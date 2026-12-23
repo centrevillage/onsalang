@@ -1,0 +1,137 @@
+//! Band-limited wavetables, computed at compile time from formulas.
+//! WAVES waves x LEVELS octave levels x SIZE points of F32. Level `l` holds the
+//! harmonics 1 to TOP_HARMONIC >> l.
+use std.math.{abs, cos, exp, max, sin, sqrt}
+
+/// The one knob for memory: 11 for 2048 points (704 KiB), 10 for 1024 (320 KiB).
+pub const BITS: U32 = 11
+pub const SIZE: U32 = 1 << BITS
+pub const LEVELS: U32 = BITS
+pub const WAVES: U32 = 8
+pub const TOP_HARMONIC: U32 = SIZE / 2
+
+pub type Cycle = [F32; SIZE]
+pub type Wave = [Cycle; LEVELS]
+
+/// One harmonic: `c * cos(k * t) + s * sin(k * t)`.
+struct Harmonic {
+  c: F64,
+  s: F64,
+}
+
+/// The spectrum of wave `w` at harmonic `k` (k >= 1).
+fn harmonic(w: U32, k: U32) -> Harmonic {
+  let n = k as F64
+  let odd = k % 2 == 1
+  match w {
+    // Sine.
+    0 => Harmonic { c: 0.0, s: if k == 1 { 1.0 } else { 0.0 } },
+    // Triangle.
+    1 => Harmonic { c: 0.0, s: if !odd { 0.0 } else if k % 4 == 1 { 1.0 / (n * n) } else { -1.0 / (n * n) } },
+    // Soft sawtooth.
+    2 => Harmonic { c: 0.0, s: 1.0 / (n * sqrt(n)) },
+    // Sawtooth.
+    3 => Harmonic { c: 0.0, s: 1.0 / n },
+    // Square.
+    4 => Harmonic { c: 0.0, s: if odd { 1.0 / n } else { 0.0 } },
+    // Pulse, 20 % wide, starting at phase 0.
+    5 => {
+      let a = 2.0 * F64.PI * 0.2 * n
+      Harmonic { c: sin(a) / n, s: (1.0 - cos(a)) / n }
+    },
+    // Formants around the harmonics 6 and 17 over a weak sawtooth.
+    6 => Harmonic { c: 0.0, s: 0.15 / n + bump(n, 6.0, 1.5) + 0.5 * bump(n, 17.0, 3.0) },
+    // Octaves (an organ stack): 1, 2, 4, 8, ...
+    _ => Harmonic { c: 0.0, s: if (k & (k - 1)) == 0 { 1.0 / sqrt(n) } else { 0.0 } },
+  }
+}
+
+fn bump(n: F64, centre: F64, width: F64) -> F64 {
+  let d = (n - centre) / width
+  exp(-0.5 * d * d)
+}
+
+const TWIDDLE: [Harmonic; SIZE / 2] = par i in 0 ..< SIZE / 2 {
+  let a = 2.0 * F64.PI * (i as F64) / (SIZE as F64)
+  Harmonic { c: cos(a), s: sin(a) }
+}
+
+fn reversed(i: U32) -> U32 {
+  var r: U32 = 0
+  for b in 0 ..< BITS {
+    if ((i >> b) & 1) == 1 {
+      r = r | (TOP_HARMONIC >> b)
+    }
+  }
+  r
+}
+
+/// The real part of the inverse DFT of the harmonics 1 to `top` of wave `w`.
+fn synthesize(w: U32, top: U32) -> [F64; SIZE] {
+  var re = [0.0; SIZE]
+  var im = [0.0; SIZE]
+  // x[n] = Re(sum (c - i s) e^{+i k n}).
+  for k in 1 ..= top {
+    if k < SIZE / 2 {
+      let h = harmonic(w, k)
+      let j = reversed(k)
+      re[j] = h.c
+      im[j] = -h.s
+    }
+  }
+  var half: U32 = 1
+  while half < SIZE {
+    let stride = SIZE / 2 / half
+    var start: U32 = 0
+    while start < SIZE {
+      for i in 0 ..< half {
+        let t = TWIDDLE[i * stride]
+        let a = start + i
+        let b = a + half
+        let xr = re[b] * t.c - im[b] * t.s
+        let xi = re[b] * t.s + im[b] * t.c
+        re[b] = re[a] - xr
+        im[b] = im[a] - xi
+        re[a] = re[a] + xr
+        im[a] = im[a] + xi
+      }
+      start = start + 2 * half
+    }
+    half = half * 2
+  }
+  re
+}
+
+/// All levels of wave `w`, scaled so that the largest peak is 1.
+fn make_wave(w: U32) -> Wave {
+  var out: Wave = [[0.0; SIZE]; LEVELS]
+  var peak: F32 = 0.0
+  for l in 0 ..< LEVELS {
+    let x = synthesize(w, TOP_HARMONIC >> l)
+    for i in 0 ..< SIZE {
+      let v = F32.from(x[i])
+      out[l][i] = v
+      peak = max(peak, abs(v))
+    }
+  }
+  for l in 0 ..< LEVELS {
+    for i in 0 ..< SIZE {
+      out[l][i] = out[l][i] / peak
+    }
+  }
+  out
+}
+
+const SINE: Wave = make_wave(0)
+const TRIANGLE: Wave = make_wave(1)
+const SOFT_SAW: Wave = make_wave(2)
+const SAW: Wave = make_wave(3)
+const SQUARE: Wave = make_wave(4)
+const PULSE: Wave = make_wave(5)
+const FORMANT: Wave = make_wave(6)
+const ORGAN: Wave = make_wave(7)
+
+/// WAVES * LEVELS * SIZE * 4 bytes of read-only data, shared by all voices.
+/// `hot` is here only to let the target name the section (SDRAM on the Daisy).
+@mem(hot)
+pub const TABLES: [Wave; WAVES] = [SINE, TRIANGLE, SOFT_SAW, SAW, SQUARE, PULSE, FORMANT, ORGAN]

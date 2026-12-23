@@ -1,0 +1,26 @@
+[package]
+name = "strip"
+edition = "2026"
+
+[export]
+prefix = "st_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict-ftz"
+provides = []
+
+[targets.clap]
+kind = "clap"
+platform = "host"
+fp = "strict-ftz"
+provides = []
+
+[[plugin]]
+id = "com.example.strip"
+name = "Onsa Channel Strip"
+vendor = "Example"
+version = "0.1.0"
+flow = "strip.strip"
+category = "effect"

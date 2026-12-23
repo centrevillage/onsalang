@@ -1,0 +1,87 @@
+//! Building blocks of the reverb.
+use std.math.{ceil, min, tan}
+use table.{BEFORE, RING_MASK, put, read}
+
+/// The highest sample rate the delay lines are sized for.
+pub const RATE_MAX: F32 = 48000.0
+
+/// Buffer length for `seconds` at `RATE_MAX`.
+pub fn room(seconds: F32) -> U32 {
+  U32.trunc_sat(ceil(seconds * RATE_MAX))
+}
+
+/// Schroeder all-pass of `d` samples.
+pub const ALLPASS_MAX: U32 = room(0.0135)
+
+pub flow allpass(x: F32 at sample, d: F32 at init, g: F32 at param) -> F32 at sample {
+  let w1 = vdelay~(^w, d, ALLPASS_MAX)
+  let w = x + g * w1
+  w1 - g * w
+}
+
+/// Moves to `x` by at most `step` per tick and arrives exactly. The first tick is `x` itself.
+pub flow slew(x: F32 at sample, step: F32 at param) -> F32 at sample {
+  let first = prev~(false at sample, true)
+  let y1 = prev~(^y)
+  let e = x - y1
+  let y = if first { x } else if e > step { y1 + step } else if e < -step { y1 - step } else { x }
+  y
+}
+
+/// Follows a control in `[0, 1]`: a full turn takes `time` seconds. Unlike `std.dsp.line`
+/// and `smooth`, it starts at the first value and not at 0.
+pub flow fade(x: F32 at param, time: F32 at param) -> F32 at sample {
+  slew~(x, 1.0 / (time * sample_rate()))
+}
+
+/// Shelf of the first order: gain `lo` at DC and `hi` at Nyquist, half way at `k`.
+/// Its gain never exceeds the larger of the two.
+pub flow damp(x: F32 at sample, lo: F32 at sample, hi: F32 at sample, k: F32 at param) -> F32 at sample {
+  let s1 = prev~(^s)
+  let v = (x - s1) * k
+  let lp = v + s1
+  let s = lp + v
+  hi * x + (lo - hi) * lp
+}
+
+pub rt fn one_pole_k(fc: F32, rate: F32) -> F32 {
+  let g = tan(F32.PI * fc / rate)
+  g / (1.0 + g)
+}
+
+/// Reach of the modulated read, either way from the centre, in samples.
+pub const WOBBLE: U32 = 10
+/// Delay of `wobble` while the modulation is 0.
+pub const WOBBLE_MID: U32 = WOBBLE + BEFORE
+
+/// A short delay of `WOBBLE_MID + m` samples, |m| <= WOBBLE, read with ten taps.
+/// The long line in front of it stays at a whole number of samples, so a resting
+/// line loses nothing at any frequency.
+pub flow wobble(x: F32 at sample, m: F32 at sample) -> F32 at sample {
+  let old = prev~(^ring)
+  let w1 = prev~(^w)
+  let w = (w1 + 1) & RING_MASK
+  let ring = put(old, w, x)
+  read(ring, w, F32.from(WOBBLE_MID) + m)
+}
+
+/// Longest grain of `octave_up`, in seconds.
+pub const GRAIN_TIME: F32 = 0.042
+const GRAIN_MAX: U32 = room(GRAIN_TIME)
+
+/// One octave up: two heads read a short line at double speed and fade over.
+/// The gain never exceeds 1, so it may stand in a feedback loop.
+pub flow octave_up(x: F32 at sample, time: F32 at init) -> F32 at sample {
+  let grain = 2 * U32.trunc(0.5 * time * min(sample_rate(), RATE_MAX))
+  let k = one_pole_k(9000.0, sample_rate()) // less to fold at a quarter of the rate
+  let lp = damp~(damp~(x, 1.0, 0.0, k), 1.0, 0.0, k)
+  let n = prev~(^count)
+  let count = if n + 1 < grain { n + 1 } else { 0 }
+  let half = grain / 2
+  let n2 = if n < half { n + half } else { n - half }
+  let a = vdelay~(lp, F32.from(grain - n), GRAIN_MAX)
+  let b = vdelay~(lp, F32.from(grain - n2), GRAIN_MAX)
+  let t = 2.0 * F32.from(if n < half { n } else { grain - n }) / F32.from(grain)
+  let w = t * t * (3.0 - 2.0 * t)
+  w * a + (1.0 - w) * b
+}

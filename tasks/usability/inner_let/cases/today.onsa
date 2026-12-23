@@ -1,0 +1,14 @@
+// 今のコンパイラ（a78ce7fe7）で通る代わりの書き方: 一腕の match / match~
+flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+pub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    match~ lp~(x, 0.1 * F32.from(i) + 0.1) * c {
+      a => a * a + prev~(a)
+    }
+  }
+  if x > 0.0 { match x * c { p => p * p + ys[0] } } else { ys[1] + ys[2] }
+}

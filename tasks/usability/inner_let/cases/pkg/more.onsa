@@ -1,0 +1,189 @@
+use std.math.{cos, sin}
+
+// 中の let のいろいろな形。_n は中の let、_s は手で flow に分けた形
+flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+// 互いに頼る二つの let と、内側の par~ から外側のブロックの let への ^
+@export
+pub flow loops_n(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 {
+    let g = 0.1 * F32.from(i) + 0.2
+    let a = x + 0.3 * prev~(^mix)
+    let parts = par~ j in 0 ..< 3 {
+      let k = g * F32.from(j) + 0.1
+      let v = a * k + 0.5 * prev~(^v) - 0.1 * prev~(^mix)
+      v
+    }
+    let mix = parts[0] + parts[1] - parts[2]
+    mix
+  }
+  ys[0] - ys[1]
+}
+
+flow loops_part(a: F32 at sample, m1: F32 at sample, k: F32 at init) -> F32 at sample {
+  let v = a * k + 0.5 * prev~(^v) - 0.1 * m1
+  v
+}
+
+flow loops_cell(x: F32 at sample, i: F32 at init) -> F32 at sample {
+  let g = 0.1 * i + 0.2
+  let m1 = prev~(^mix)
+  let a = x + 0.3 * m1
+  let parts = par~ j in 0 ..< 3 { loops_part~(a, m1, g * F32.from(j) + 0.1) }
+  let mix = parts[0] + parts[1] - parts[2]
+  mix
+}
+
+@export
+pub flow loops_s(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 { loops_cell~(x, F32.from(i)) }
+  ys[0] - ys[1]
+}
+
+// 本体の let への ^（W05 のテープエコーの形）。外の帰還なので flow には分けられず、par~ を割る
+@export
+pub flow taps_n(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 0.5) time: F32 at param, @param(min: 0.0, max: 4.0, default: 0.5) wob: F32 at param) -> F32 at sample {
+  let taps = par~ c in 0 ..< 2 {
+    let w = wob * lp~(x, 0.2 + 0.1 * F32.from(c))
+    let d = time * sample_rate() + w
+    vdelay~(^rec[c], d, 200) * 0.5 + vdelay~(^rec[c], d + 3.5, 200) * 0.25
+  }
+  let rec: [F32; 2] = par c in 0 ..< 2 {
+    let other = taps[1 - c]
+    x + other * 0.7
+  }
+  taps[0] + taps[1]
+}
+
+@export
+pub flow taps_s(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 0.5) time: F32 at param, @param(min: 0.0, max: 4.0, default: 0.5) wob: F32 at param) -> F32 at sample {
+  let w = par~ c in 0 ..< 2 { wob * lp~(x, 0.2 + 0.1 * F32.from(c)) }
+  let d = par c in 0 ..< 2 { time * sample_rate() + w[c] }
+  let taps = par~ c in 0 ..< 2 { vdelay~(^rec[c], d[c], 200) * 0.5 + vdelay~(^rec[c], d[c] + 3.5, 200) * 0.25 }
+  let rec: [F32; 2] = par c in 0 ..< 2 { x + taps[1 - c] * 0.7 }
+  taps[0] + taps[1]
+}
+
+// 遅い段: init・param・sample / 4 の let が複製ごとにある
+@export
+pub flow stages_n(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 0.5) c: F32 at param, a0: F32 at init) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    let g = sin(a0 * F32.from(i) + 0.3)
+    let k = cos(c * g)
+    let slow = 0.9 * prev~(^slow) + k
+    let s = down4~(k).down~(4)
+    let t = s * g + 0.25 * prev~(^t)
+    (t at sample) * k * x + slow
+  }
+  ys[0] + ys[1] * ys[2]
+}
+
+flow down4(x: F32 at param) -> F32 at sample {
+  let y = x + 0.5 * prev~(^y)
+  y
+}
+
+flow stages_cell(x: F32 at sample, c: F32 at param, a0: F32 at init, i: F32 at init) -> F32 at sample {
+  let g = sin(a0 * i + 0.3)
+  let k = cos(c * g)
+  let slow = 0.9 * prev~(^slow) + k
+  let s = down4~(k).down~(4)
+  let t = s * g + 0.25 * prev~(^t)
+  (t at sample) * k * x + slow
+}
+
+@export
+pub flow stages_s(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 0.5) c: F32 at param, a0: F32 at init) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 { stages_cell~(x, c, a0, F32.from(i)) }
+  ys[0] + ys[1] * ys[2]
+}
+
+// 状態の無い枝・腕・par の let と、match~ の腕の let（型の注釈、組の分解）
+enum Shape { Sine(F32), Fold(F32), Off }
+
+@export
+pub flow arms_n(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 0.5) c: F32 at param) -> F32 at sample {
+  let sh = if c > 0.5 { Shape.Sine(c) } else if c > 0.2 { Shape.Fold(c * 2.0) } else { Shape.Off }
+  let a = match~ sh {
+    Shape.Sine(k) => {
+      let p: F32 = x * k + 0.5 * prev~(^p)
+      let (u, v) = (sin(p), cos(p))
+      u * v
+    },
+    Shape.Fold(k) => {
+      let w = lp~(x, 0.3)
+      w * k
+    },
+    Shape.Off => 0.0,
+  }
+  let b = if x > 0.0 {
+    let p = x * c
+    let q = p * p
+    q - p
+  } else {
+    match sh {
+      Shape.Sine(k) => {
+        let z = k + x
+        z * z
+      },
+      _ => x,
+    }
+  }
+  a + b
+}
+
+flow arms_sine(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  let p = x * k + 0.5 * prev~(^p)
+  sin(p) * cos(p)
+}
+
+rt fn arms_q(x: F32, c: F32) -> F32 { (x * c) * (x * c) - x * c }
+
+rt fn arms_z(x: F32, k: F32) -> F32 { (k + x) * (k + x) }
+
+@export
+pub flow arms_s(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 0.5) c: F32 at param) -> F32 at sample {
+  let sh = if c > 0.5 { Shape.Sine(c) } else if c > 0.2 { Shape.Fold(c * 2.0) } else { Shape.Off }
+  let a = match~ sh {
+    Shape.Sine(k) => arms_sine~(x, k),
+    Shape.Fold(k) => lp~(x, 0.3) * k,
+    Shape.Off => 0.0,
+  }
+  let b = if x > 0.0 {
+    arms_q(x, c)
+  } else {
+    match sh {
+      Shape.Sine(k) => arms_z(x, k),
+      _ => x,
+    }
+  }
+  a + b
+}
+
+// 止まる部品と戻す部品
+@export
+pub flow gate_n(x: F32 at sample, @param(default: true) on: Bool at param) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 {
+    let hot = x > 0.1 * F32.from(i)
+    let v = lp~(x, 0.4).when~(on && hot)
+    let was = prev~(hot)
+    let r = lp~(v, 0.2).reset_if~(hot && !was)
+    r + 0.5 * prev~(^s)
+  }
+  let s = ys[0] - ys[1]
+  s
+}
+
+@export
+pub flow gate_s(x: F32 at sample, @param(default: true) on: Bool at param) -> F32 at sample {
+  let hot = par i in 0 ..< 2 { x > 0.1 * F32.from(i) }
+  let was = par~ i in 0 ..< 2 { prev~(hot[i]) }
+  let v = par~ i in 0 ..< 2 { lp~(x, 0.4).when~(on && hot[i]) }
+  let r = par~ i in 0 ..< 2 { lp~(v[i], 0.2).reset_if~(hot[i] && !was[i]) }
+  let ys = par~ i in 0 ..< 2 { r[i] + 0.5 * prev~(^s) }
+  let s = ys[0] - ys[1]
+  s
+}

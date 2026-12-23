@@ -1,0 +1,89 @@
+//! Tests of the whole strip.
+use std.math.{abs, is_finite, max, sin}
+use std.dsp.test.{impulse, assert_near}
+use strip.{Knobs, strip}
+use saturate.LATENCY
+use hpf.Slope
+use eq.Shape
+
+const N: U32 = 9600
+const HALF: U32 = 4800
+
+test "with every stage off the strip is a delay" {
+  var p = strip.Params { k: Knobs { ... } }
+  p.k.eq_on = false
+  let x = impulse(64)
+  let o = strip.render(p, [x, x], 48000.0)
+  for i in 0 ..< 64 {
+    assert o.out[0][i] == (if i == LATENCY { 1.0 } else { 0.0 })
+  }
+}
+
+fn busy() -> strip.Params {
+  var p = strip.Params { k: Knobs { ... } }
+  p.k.hp.on = true
+  p.k.gate.on = true
+  p.k.eq[0].on = true
+  p.k.eq[0].gain = 9.0
+  p.k.eq[2].on = true
+  p.k.eq[2].gain = -6.0
+  p.k.comp.on = true
+  p.k.width_on = true
+  p.k.width = 1.5
+  p
+}
+
+fn tone(hz: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(N)
+  for i in 0 ..< N {
+    b[i] = 0.4 * sin(2.0 * F32.PI * hz * F32.from(i) / 48000.0)
+  }
+  b
+}
+
+/// The largest fourth difference after `from`: a step of the height h gives about 6 h, a 220 Hz tone nearly nothing.
+fn roughness(y: Span[F32], from: U32) -> F32 {
+  var worst: F32 = 0.0
+  for i in from ..< y.len() - 4 {
+    worst = max(worst, abs(y[i] - 4.0 * y[i + 1] + 6.0 * y[i + 2] - 4.0 * y[i + 3] + y[i + 4]))
+  }
+  worst
+}
+
+/// Renders a tone with `a` for half of it and `b` for the rest.
+fn switched(a: strip.Params, b: strip.Params) -> F32 uses {Alloc} {
+  let x = tone(220.0)
+  var l: Buf[F32] = Buf.zeroed(N)
+  var r: Buf[F32] = Buf.zeroed(N)
+  var s = strip.init(48000.0)
+  strip.process(inout s, a, [x.slice(0, HALF), x.slice(0, HALF)], inout [l.slice(0, HALF), r.slice(0, HALF)])
+  strip.process(inout s, b, [x.slice(HALF, N), x.slice(HALF, N)], inout [l.slice(HALF, N), r.slice(HALF, N)])
+  roughness(l, 2400)
+}
+
+test "switches do not click" {
+  let p = busy()
+  var q = p
+  q.k.bypass = true
+  assert switched(p, q) < 0.0005
+  assert switched(q, p) < 0.0005
+  q = p
+  q.k.comp.first = true
+  assert switched(p, q) < 0.0005
+  q = p
+  q.k.hp.slope = Slope.TwentyFour
+  assert switched(p, q) < 0.0005
+  q = p
+  q.k.eq[0].shape = Shape.Bell
+  q.k.eq[0].gain = -18.0
+  assert switched(p, q) < 0.0005
+}
+
+test "a NaN from the host does not stay" {
+  var x: Buf[F32] = Buf.zeroed(256)
+  x[3] = F32.NAN
+  let o = strip.render(busy(), [x, x], 48000.0)
+  for y in o.out[0] {
+    assert is_finite(y)
+  }
+}

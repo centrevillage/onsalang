@@ -1,0 +1,71 @@
+//! 天井を超えないリミッター。4 倍のオーバーサンプルでピークを読む。
+use dynamics.one_pole_coef
+use std.dsp.fir_up2
+use std.math.{abs, clamp, lerp, max}
+
+/// 先読みの窓（サンプル数）。平均の段を 2 のべき乗で作るので変えるときは段も変える。
+const WINDOW: U32 = 64
+
+/// 4 倍の補間の遅れ（6 + 6 / 2）と窓の遅れ。
+pub const LIMITER_DELAY: U32 = 9 + WINDOW - 1
+
+flow peak4(v: F32 at (sample * 4)) -> F32 at sample {
+  max(max(abs(v[0]), abs(v[1])), max(abs(v[2]), abs(v[3])))
+}
+
+/// 9 サンプル前とその両隣の間のピーク。
+flow true_peak(x: F32 at sample) -> F32 at sample {
+  let p = peak4~(fir_up2~(fir_up2~(x)).up~(2))
+  max(p, prev~(p))
+}
+
+flow max64(x: F32 at sample) -> F32 at sample {
+  let a = max(x, prev~(x))
+  let b = max(a, delay~(a, 2))
+  let c = max(b, delay~(b, 4))
+  let d = max(c, delay~(c, 8))
+  let e = max(d, delay~(d, 16))
+  max(e, delay~(e, 32))
+}
+
+flow mean64(x: F32 at sample) -> F32 at sample {
+  let a = x + prev~(x)
+  let b = a + delay~(a, 2)
+  let c = b + delay~(b, 4)
+  let d = c + delay~(c, 8)
+  let e = d + delay~(d, 16)
+  (e + delay~(e, 32)) / 64.0
+}
+
+/// 効いた音と素通しを混ぜる。`clamp` は丸めの誤差が天井を超えないための最後の受け。
+rt fn apply(dry: F32, gain: F32, top: F32, amount: F32) -> F32 {
+  let y = clamp(dry * gain, -top, top)
+  if amount >= 1.0 { y } else { lerp(dry, y, amount) }
+}
+
+pub struct Limited {
+  out: [F32; 2],
+  gain: F32,
+}
+
+/// `ceiling` は振幅。`amount` は 0 で素通し（遅れは同じ）、1 で効く。
+@latency(samples: LIMITER_DELAY)
+pub flow limiter(
+  x: [F32; 2] at sample,
+  ceiling: F32 at sample,
+  release: F32 at param,
+  amount: F32 at sample,
+) -> Limited at sample {
+  let peaks = par~ c in 0 ..< 2 { true_peak~(x[c]) }
+  let peak = max(peaks[0], peaks[1])
+  let need = if peak > ceiling { 1.0 - ceiling / peak } else { 0.0 }
+  let hold = max64~(need)
+  let k = one_pole_coef(release, sample_rate())
+  let cut1 = prev~(^cut)
+  let cut = max(hold, cut1 + k * (hold - cut1))
+  let gain = 1.0 - mean64~(cut)
+  let dry = delay~(x, LIMITER_DELAY)
+  let top = delay~(ceiling, WINDOW)
+  let out = par c in 0 ..< 2 { apply(dry[c], gain, top, amount) }
+  Limited { out: out, gain: lerp(1.0, gain, amount) }
+}

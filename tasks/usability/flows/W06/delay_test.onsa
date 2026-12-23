@@ -1,0 +1,193 @@
+//! delay のテスト。
+
+use delay.{note_seconds, tape_delay}
+use std.dsp.test.{assert_near, energy, impulse, magnitude_at}
+use std.math.{abs, sin}
+use std.transport
+
+/// 実行系は 1 標本に 0.5 ms ほどかかるので、長いテストは 8 kHz で走らせる。
+const SR: F32 = 8000.0
+
+/// 色付けの無い設定（@param の default は読めないので、全部書く）。
+fn plain() -> tape_delay.Params {
+  tape_delay.Params {
+    tempo: 120.0,
+    beat: 0.0,
+    sync: false,
+    time: 20.0,
+    note: 8,
+    ping_pong: false,
+    spread: 0.0,
+    slide: true,
+    feedback: 0.0,
+    low_cut: 20.0,
+    high_cut: 20000.0,
+    drive: 0.0,
+    wow: 0.0,
+    flutter: 0.0,
+    freeze: false,
+    duck: 0.0,
+    mix: 100.0,
+  }
+}
+
+/// 絶対値が最大の標本の位置。
+fn peak_at(xs: Span[F32]) -> U32 {
+  var best: U32 = 0
+  for i in 0 ..< xs.len() {
+    if abs(xs[i]) > abs(xs[best]) {
+      best = i
+    }
+  }
+  best
+}
+
+/// 0.1 の大きさの正弦（SR で）。
+fn tone(n: U32, hz: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = 0.1 * sin(2.0 * F32.PI * hz * F32.from(i) / SR)
+  }
+  b
+}
+
+test "note lengths" {
+  assert_near(note_seconds(8, 120.0), 0.5, 1.0e-12)
+  assert_near(note_seconds(7, 120.0), 0.375, 1.0e-12)
+  assert_near(note_seconds(3, 100.0), 0.2, 1.0e-12)
+  assert_near(note_seconds(13, 100.0), 1.2, 1.0e-12) // 2.4 秒は半分にする
+  assert_near(note_seconds(99, 120.0), 2.0, 1.0e-12)
+}
+
+test "same time at every sample rate" {
+  for sr in [44100.0, 48000.0, 96000.0] {
+    var p = plain()
+    p.time = 50.0
+    let n = U32.trunc(sr * 0.1)
+    let o = tape_delay.render(p, [], [impulse(n), impulse(n)], sr)
+    let want = 0.05 * sr
+    assert_near(peak_at(o.out[0]) as F64, want as F64, 1.5)
+  }
+}
+
+/// 1、2、3 回目の繰り返しの近くのエネルギー。
+fn near_echoes(xs: Span[F32]) -> [F64; 3] {
+  [energy(xs, 140, 180), energy(xs, 300, 340), energy(xs, 460, 500)]
+}
+
+test "ping-pong alternates" {
+  var p = plain()
+  p.ping_pong = true
+  p.feedback = 80.0
+  let o = tape_delay.render(p, [], [impulse(640), Buf.zeroed(640)], SR)
+  // 160 標本ごとに左、右、左
+  let l = near_echoes(o.out[0])
+  let r = near_echoes(o.out[1])
+  assert l[0] > 0.01 && r[0] < 1.0e-6
+  assert r[1] > 0.005 && l[1] < l[0] * 0.01
+  assert l[2] > 0.001 && r[2] < r[1] * 0.01
+}
+
+test "feedback over 100 % stays bounded" {
+  var p = plain()
+  p.feedback = 110.0
+  p.time = 5.0
+  let x = tone(8000, 1000.0)
+  let o = tape_delay.render(p, [], [x, x], SR)
+  for y in o.out[0] {
+    assert abs(y) < 2.0
+  }
+  assert energy(o.out[0], 7200, 8000) > 10.0
+}
+
+test "a NaN does not stay in the loop" {
+  var p = plain()
+  p.feedback = 100.0
+  var x = impulse(800)
+  x[10] = F32.NAN
+  let o = tape_delay.render(p, [], [x, impulse(800)], SR)
+  assert energy(o.out[0], 0, 800) < 10.0
+}
+
+/// 二つの塊に分けて、間でつまみを変える。
+fn two_parts(a: tape_delay.Params, b: tape_delay.Params, x: Span[F32], cut: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  var st = tape_delay.init(SR)
+  var l: Buf[F32] = Buf.zeroed(x.len())
+  var r: Buf[F32] = Buf.zeroed(x.len())
+  let n = x.len()
+  tape_delay.process(inout st, a, [], [x.slice(0, cut), x.slice(0, cut)], inout [l.slice(0, cut), r.slice(0, cut)])
+  tape_delay.process(inout st, b, [], [x.slice(cut, n), x.slice(cut, n)], inout [l.slice(cut, n), r.slice(cut, n)])
+  [move l, move r]
+}
+
+test "freeze repeats exactly and ignores the input" {
+  var a = plain()
+  a.feedback = 50.0
+  a.wow = 100.0
+  var b = a
+  b.freeze = true
+  let y = two_parts(a, b, tone(8000, 333.0), 800)
+  for i in 6000 ..< 7000 {
+    assert y[0][i] == y[0][i + 160]
+  }
+  assert energy(y[0], 7000, 8000) > 1.0
+}
+
+test "slide bends the pitch, crossfade does not" {
+  let x = tone(4000, 1000.0)
+  var a = plain()
+  a.time = 200.0
+  var b = a
+  b.time = 100.0
+  let bent = two_parts(a, b, x, 2400)
+  a.slide = false
+  b.slide = false
+  let clean = two_parts(a, b, x, 2400)
+  let m0 = magnitude_at(bent[0].slice(2800, 3600), 1000.0, SR)
+  let m1 = magnitude_at(clean[0].slice(2800, 3600), 1000.0, SR)
+  assert m0 < 0.3 * m1
+}
+
+test "equal power mix" {
+  for m in [0.0, 30.0, 50.0, 100.0] {
+    var p = plain()
+    p.mix = m
+    let o = tape_delay.render(p, [], [impulse(800), impulse(800)], SR)
+    let dry = energy(o.out[0], 0, 1)
+    // 遅れの音は、mix = 100 のときの大きさで割って比べる
+    p.mix = 100.0
+    let full = tape_delay.render(p, [], [impulse(800), impulse(800)], SR)
+    let wet = energy(o.out[0], 80, 800) / energy(full.out[0], 80, 800)
+    assert_near(dry + wet, 1.0, 1.0e-4)
+  }
+}
+
+test "ducking lowers the echo while the input plays" {
+  var p = plain()
+  p.duck = 100.0
+  var x = tone(4000, 1000.0)
+  for i in 1600 ..< 4000 {
+    x[i] = 0.0
+  }
+  p.time = 300.0 // 2400 標本
+  p.feedback = 0.0
+  let quiet = tape_delay.render(p, [], [x, x], SR)
+  p.time = 100.0
+  let loud = tape_delay.render(p, [], [x, x], SR)
+  assert energy(loud.out[0], 800, 1600) < 0.1 * energy(quiet.out[0], 3200, 4000)
+}
+
+test "the wow starts from the same place at every Start" {
+  var p = plain()
+  p.wow = 100.0
+  p.flutter = 100.0
+  p.time = 100.0
+  let x = tone(12000, 1000.0)
+  let start = transport.Event.START
+  let a = tape_delay.render(p, [tape_delay.Event.play(800, start)], [x, x], SR)
+  let b = tape_delay.render(p, [tape_delay.Event.play(1600, start)], [x, x], SR)
+  // 跳びが消えた後は、800 標本ずらすと重なる
+  for i in 9600 ..< 10000 {
+    assert_near(a.out[0][i] as F64, b.out[0][i + 800] as F64, 1.0e-4)
+  }
+}

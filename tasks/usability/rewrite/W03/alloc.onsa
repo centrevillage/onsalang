@@ -1,0 +1,144 @@
+//! 声の割り当て。MIDI の列を順に読んで、8 つの声の状態を進める。
+use std.midi
+
+pub const VOICES: U32 = 8
+/// 一つのサンプルに来てよいイベントの数。全ての鍵のノートオフ（128）が一度に来ても足りる
+pub const QUEUE: U32 = 256
+
+pub struct Slot: Default {
+  key: U8,
+  vel: U8,
+  held: Bool,      // 鍵が押されている
+  sustained: Bool, // 鍵は離されたが、ペダルが保っている
+  trig: U32,       // 変わるたびに新しい音を始める
+  order: U32,      // 押されている間は押した順、離した後は離した順
+}
+
+pub struct Keys: Default {
+  slots: [Slot; 8],
+  pedal: Bool,
+  ticket: U32,
+  bend: F32,  // -1 から 1
+  wheel: F32, // 0 から 1
+  read: U32,  // 読み終えたイベントの数
+}
+
+/// 溜めたイベント。イベントの段で書き、サンプルの段で読む
+pub struct Inbox: Default {
+  ring: [midi.Message; 256],
+  count: U32,
+}
+
+pub rt fn post(b: Inbox, m: midi.Message) -> Inbox {
+  var r = b
+  r.ring[b.count % QUEUE] = m
+  r.count = b.count +% 1
+  r
+}
+
+/// 小さいほど先に使う。鳴り終わった声、離された声、ペダルで伸びている声、押されている声の順
+rt fn rank(s: Slot, idle: Bool) -> U32 {
+  if s.held { 3 } else if s.sustained { 2 } else if idle { 0 } else { 1 }
+}
+
+rt fn choose(slots: [Slot; 8], idle: [Bool; 8], ticket: U32) -> U32 {
+  var best: U32 = 0
+  for i in 1 ..< VOICES {
+    let a = rank(slots[i], idle[i])
+    let b = rank(slots[best], idle[best])
+    // 順の番号は一周しうるので、今からの差で比べる（大きいほど古い）
+    if a < b || (a == b && ticket -% slots[i].order > ticket -% slots[best].order) {
+      best = i
+    }
+  }
+  best
+}
+
+rt fn release(inout s: Slot, inout ticket: U32) {
+  s.held = false
+  s.sustained = false
+  s.order = ticket
+  ticket = ticket +% 1
+}
+
+impl Keys {
+  rt fn note_on(inout self, key: U8, vel: U8, idle: [Bool; 8]) {
+    let i = choose(self.slots, idle, self.ticket)
+    self.slots[i] = Slot {
+      key: key,
+      vel: vel,
+      held: true,
+      sustained: false,
+      trig: self.slots[i].trig +% 1,
+      order: self.ticket,
+    }
+    self.ticket = self.ticket +% 1
+  }
+
+  rt fn note_off(inout self, key: U8) {
+    for i in 0 ..< VOICES {
+      if self.slots[i].held && self.slots[i].key == key {
+        if self.pedal {
+          self.slots[i].held = false
+          self.slots[i].sustained = true
+        } else {
+          release(inout self.slots[i], inout self.ticket)
+        }
+      }
+    }
+  }
+
+  rt fn control(inout self, num: U8, val: U8) {
+    match num {
+      1 => { self.wheel = (val as F32) / 127.0 },
+      64 => {
+        self.pedal = val >= 64
+        if !self.pedal {
+          for i in 0 ..< VOICES {
+            if self.slots[i].sustained { release(inout self.slots[i], inout self.ticket) }
+          }
+        }
+      },
+      // すぐに黙らせる: ゲートの無い発音を始めさせると、声は短く消えて止まる
+      120 => {
+        for i in 0 ..< VOICES {
+          release(inout self.slots[i], inout self.ticket)
+          self.slots[i].trig = self.slots[i].trig +% 1
+        }
+      },
+      121 => {
+        self.wheel = 0.0
+        self.bend = 0.0
+      },
+      // 全ての鍵を離す。止めるための命令なので、ペダルでも保たない
+      123 => {
+        for i in 0 ..< VOICES {
+          if self.slots[i].held || self.slots[i].sustained { release(inout self.slots[i], inout self.ticket) }
+        }
+      },
+      _ => {},
+    }
+  }
+
+  rt fn receive(inout self, m: midi.Message, idle: [Bool; 8]) {
+    if midi.is_note_on(m) {
+      self.note_on!(midi.note(m), midi.velocity(m), idle)
+    } else if midi.is_note_off(m) {
+      self.note_off!(midi.note(m))
+    } else if midi.is_cc(m) {
+      self.control!(midi.cc_number(m), midi.cc_value(m))
+    } else if midi.is_bend(m) {
+      self.bend = (midi.bend(m) as F32) / 8192.0
+    }
+  }
+}
+
+/// 溜まったイベントを全て読む。`idle` は前のサンプルで鳴り終わっている声
+pub rt fn drain(old: Keys, inbox: Inbox, idle: [Bool; 8]) -> Keys {
+  var a = old
+  while a.read != inbox.count {
+    a.receive!(inbox.ring[a.read % QUEUE], idle)
+    a.read = a.read +% 1
+  }
+  a
+}

@@ -1,0 +1,124 @@
+//! The loop memory: two layers of stereo frames in SDRAM, copy-on-write in
+//! chunks so that one undo costs no bulk copy.
+
+use std.math.min
+
+/// Frames of one chunk, and the words of the two bit maps (one bit per chunk).
+/// 352 * 32 * 256 = 2,883,584 frames, enough for 60 s at 48 kHz.
+const CHUNK: U32 = 256
+const WORDS: U32 = 352
+
+pub type Frame = [F32; 2]
+
+/// What one sample does to the memory.
+pub struct Write: Default {
+  /// Start a new overdub generation: the version heard now becomes the old one.
+  begin: Bool,
+  /// With `begin`: true drops the last overdub (it was undone), false keeps it.
+  discard: Bool,
+  /// True for an overdub (the old version is kept), false for the first recording.
+  fork: Bool,
+  /// Frames to write, 0 to 2.
+  count: U32,
+  place: [U32; 2],
+  add: [Frame; 2],
+  /// Gain of what is already there.
+  keep: F32,
+}
+
+pub struct Tape[const N: U32]: Default {
+  /// Layer 0, then layer 1. One flat array: the default of a nested one is
+  /// built on the C stack, 46 MB of it.
+  layer: [Frame; N * 2],
+  /// Which layer holds the old version of a chunk (bit clear: layer 0).
+  old: [U32; WORDS],
+  /// Chunks changed by the last overdub: their new version is in the other layer.
+  dirty: [U32; WORDS],
+}
+
+rt fn bit(words: [U32; WORDS], chunk: U32) -> U32 {
+  (words[chunk / 32] >> (chunk % 32)) & 1
+}
+
+impl[const N: U32] Tape[N] {
+  /// The frame `n`: `undo` = 0 is the newest version, 1 the one before the
+  /// last overdub, and a value between crossfades the two.
+  pub rt fn frame(self, n: U32, undo: F32) -> Frame {
+    let chunk = n / CHUNK
+    let old = bit(self.old, chunk)
+    let new = old ^ bit(self.dirty, chunk)
+    let a = self.layer[new * N + n]
+    if new == old || undo == 0.0 {
+      return a
+    }
+    let b = self.layer[old * N + n]
+    par c in 0 ..< 2 { (1.0 - undo) * a[c] + undo * b[c] }
+  }
+
+  /// Reads at `pos` (in half frames) of a loop of `len` frames. `step` is the
+  /// speed in half frames per sample. Zero-phase half-band filters: between
+  /// frames at half speed, and against aliasing at double speed.
+  pub rt fn read(self, pos: U32, step: U32, len: U32, undo: F32) -> Frame {
+    if len == 0 {
+      return [0.0, 0.0]
+    }
+    let n = pos / 2
+    if pos % 2 == 1 {
+      let a = self.frame(back(n, 1, len), undo)
+      let b = self.frame(n, undo)
+      let c = self.frame(ahead(n, 1, len), undo)
+      let d = self.frame(ahead(n, 2, len), undo)
+      return par i in 0 ..< 2 { halfway(a[i], b[i], c[i], d[i]) }
+    }
+    let x = self.frame(n, undo)
+    if step < 4 {
+      return x
+    }
+    let a = self.frame(back(n, 3, len), undo)
+    let b = self.frame(back(n, 1, len), undo)
+    let c = self.frame(ahead(n, 1, len), undo)
+    let d = self.frame(ahead(n, 3, len), undo)
+    par i in 0 ..< 2 { 0.5 * x[i] + 0.5 * halfway(a[i], b[i], c[i], d[i]) }
+  }
+
+  pub rt fn write(inout self, w: Write) {
+    if w.begin {
+      for i in 0 ..< WORDS {
+        if !w.discard {
+          self.old[i] = self.old[i] ^ self.dirty[i]
+        }
+        self.dirty[i] = 0
+      }
+    }
+    for k in 0 ..< w.count {
+      let n = w.place[k]
+      let chunk = n / CHUNK
+      let old = bit(self.old, chunk)
+      if w.fork && bit(self.dirty, chunk) == 0 {
+        // First touch in this overdub: the whole chunk moves to the other layer.
+        let from = chunk * CHUNK
+        for i in from ..< min(from + CHUNK, N) {
+          self.layer[(old ^ 1) * N + i] = self.layer[old * N + i]
+        }
+        self.dirty[chunk / 32] = self.dirty[chunk / 32] | (1 << (chunk % 32))
+      }
+      let i = (old ^ bit(self.dirty, chunk)) * N + n
+      for c in 0 ..< 2 {
+        self.layer[i][c] = w.keep * self.layer[i][c] + w.add[k][c]
+      }
+    }
+  }
+}
+
+/// The value half a frame after `b`, from the frames a b c d.
+pub rt fn halfway(a: F32, b: F32, c: F32, d: F32) -> F32 {
+  0.5625 * (b + c) - 0.0625 * (a + d)
+}
+
+rt fn ahead(n: U32, d: U32, len: U32) -> U32 {
+  if n + d < len { n + d } else { n + d - len }
+}
+
+rt fn back(n: U32, d: U32, len: U32) -> U32 {
+  if n >= d { n - d } else { n + len - d }
+}

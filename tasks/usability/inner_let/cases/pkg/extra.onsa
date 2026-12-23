@@ -1,0 +1,112 @@
+// さらに細かい形。_n は中の let、_s は手で par~ を割るか flow に分けた形
+enum Kind { Plain, Bent(F32) }
+
+struct Pair { l: F32, r: F32 }
+
+pub struct Note { vel: F32, id: U32 }
+
+flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+flow slowf(c: F32 at param) -> F32 at sample {
+  c + 0.5 * prev~(c at sample)
+}
+
+// 既定値の無い型（Kind）と、分解と、定数の let
+pub flow kinds_n(x: F32 at sample, c: F32 at param) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 {
+    let half = 0.25 * 2.0
+    let m = half * F32.from(i) + 0.1
+    let n = m * c
+    let k = if x > 0.4 { Kind.Plain } else { Kind.Bent(x) }
+    let z = match k { Kind.Plain => 1.0, Kind.Bent(t) => t }
+    let (u, v): (F32, F32) = (z + 0.2 * prev~(^v), 0.5 * prev~(^u) + n)
+    let Pair { l: p, r: _ } = Pair { l: u - v, r: v }
+    lp~(p, m) * half
+  }
+  ys[0] + ys[1]
+}
+
+flow kinds_cell(x: F32 at sample, c: F32 at param, i: F32 at init) -> F32 at sample {
+  let half = 0.25 * 2.0
+  let m = half * i + 0.1
+  let n = m * c
+  let k = if x > 0.4 { Kind.Plain } else { Kind.Bent(x) }
+  let z = match k { Kind.Plain => 1.0, Kind.Bent(t) => t }
+  let (u, w): (F32, F32) = (z + 0.2 * prev~(^w), 0.5 * prev~(^u) + n)
+  let Pair { l: p, r: _ } = Pair { l: u - w, r: w }
+  lp~(p, m) * half
+}
+
+pub flow kinds_s(x: F32 at sample, c: F32 at param) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 { kinds_cell~(x, c, F32.from(i)) }
+  ys[0] + ys[1]
+}
+
+// 本体の遅い let と頼り合う、中の輪（輪のクロックは sample / 4）
+pub flow outer_n(x: F32 at sample, c: F32 at param) -> F32 at sample {
+  let u = par~ i in 0 ..< 2 {
+    let p = 0.5 * prev~(^p) + 0.1 * prev~(^w) + F32.from(i)
+    p + c
+  }
+  let s = slowf~(c).down~(4)
+  let w: F32 = s + u[0] - u[1]
+  (w at sample) * x
+}
+
+pub flow outer_s(x: F32 at sample, c: F32 at param) -> F32 at sample {
+  let p: [F32; 2] = par~ i in 0 ..< 2 { 0.5 * prev~(^p[i]) + 0.1 * prev~(^w) + F32.from(i) }
+  let u = par i in 0 ..< 2 { p[i] + c }
+  let s = slowf~(c).down~(4)
+  let w: F32 = s + u[0] - u[1]
+  (w at sample) * x
+}
+
+// 遅延の第 1 引数の中のブロックと、@mem(bulk) の線
+pub flow lines_n(x: F32 at sample) -> F32 at sample {
+  let y: F32 = 0.3 * x + 0.5 * prev~({
+    let a = 0.5 * ^y
+    a * a - 0.1
+  })
+  let ys = par~ i in 0 ..< 3 {
+    @mem(bulk) let q = delay~(y + 0.5 * prev~(^s), 5)
+    let s = q * (0.1 * F32.from(i))
+    x + s
+  }
+  ys[0] + ys[1] * ys[2]
+}
+
+flow lines_cell(x: F32 at sample, y: F32 at sample, i: F32 at init) -> F32 at sample {
+  @mem(bulk) let q = delay~(y + 0.5 * prev~(^s), 5)
+  let s = q * (0.1 * i)
+  x + s
+}
+
+pub flow lines_s(x: F32 at sample) -> F32 at sample {
+  let y: F32 = 0.3 * x + 0.5 * prev~(0.5 * ^y * (0.5 * ^y) - 0.1)
+  let ys = par~ i in 0 ..< 3 { lines_cell~(x, y, F32.from(i)) }
+  ys[0] + ys[1] * ys[2]
+}
+
+// イベントの段の let（複製ごとに、自分の番のイベントを覚える）
+pub flow events_n(m: Note at event, x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    let mine = m.id == i
+    let vel = if mine { m.vel } else { 0.0 }
+    let sum = 0.5 * prev~(^sum) + vel
+    let now = sum at sample
+    let env = 0.1 * now + 0.9 * prev~(^env)
+    env * x
+  }
+  ys[0] + ys[1] - ys[2]
+}
+
+pub flow events_s(m: Note at event, x: F32 at sample) -> F32 at sample {
+  let vel = par i in 0 ..< 3 { if m.id == i { m.vel } else { 0.0 } }
+  let sum: [F32; 3] = par~ i in 0 ..< 3 { 0.5 * prev~(^sum[i]) + vel[i] }
+  let env: [F32; 3] = par~ i in 0 ..< 3 { 0.1 * (sum[i] at sample) + 0.9 * prev~(^env[i]) }
+  let ys = par i in 0 ..< 3 { env[i] * x }
+  ys[0] + ys[1] - ys[2]
+}

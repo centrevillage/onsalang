@@ -1,0 +1,86 @@
+use delay_line.DelayLine
+use std.dsp.test.{assert_near, impulse}
+use std.math.{cos, sin}
+use std.test.{check, gen}
+
+const SR: F32 = 48000.0
+
+flow both(x: F32 at sample, d: F32 at sample) -> [F32; 2] at sample {
+  let line: DelayLine[F32, 102] = prev~(^line).push(x)
+  [line.read(d as F64), vdelay~(x, d, 100)]
+}
+
+test "read is vdelay after a push, bit for bit" {
+  var x: Buf[F32] = Buf.zeroed(1000)
+  var d: Buf[F32] = Buf.zeroed(1000)
+  for i in 0 ..< 1000 {
+    x[i] = sin(F32.from((i * i) % 977))
+    d[i] = 1.0 + 99.0 * (0.5 + 0.5 * cos(F32.from(i) * 0.37))
+  }
+  let o = both.render(both.In { x: x, d: d }, SR)
+  for i in 0 ..< 1000 { assert o.out[0][i] == o.out[1][i] }
+}
+
+flow loops(x: F32 at sample) -> [F32; 2] at sample {
+  let old: DelayLine[F32, 64] = prev~(^line)
+  let y = old.read(10.25 - 1.0)
+  let line = old.push(x + 0.5 * y)
+  let z = vdelay~(x + 0.5 * ^z, 10.25, 64)
+  [y, z]
+}
+
+test "a loop reads the old line one sample nearer" {
+  let o = loops.render(impulse(300), SR)
+  for i in 0 ..< 300 { assert o.out[0][i] == o.out[1][i] }
+}
+
+fn counted(n: U32) -> DelayLine[F32, 16] {
+  var r = DelayLine::[F32, 16].default()
+  for i in 1 ..= n { r = r.push(F32.from(i)) }
+  r
+}
+
+test "places, ends and a NaN" {
+  let r = counted(40)
+  for k in 0 ..< 16 {
+    assert r.tap(k) == F32.from(40 - k)
+    assert r.read(k as F64) == F32.from(40 - k)
+    assert r.read4(k as F64) == F32.from(40 - k)
+  }
+  assert r.tap(16) == 25.0 && r.tap(U32.MAX) == 25.0
+  assert r.read(15.5) == 25.0 && r.read(1.0e30) == 25.0 && r.read(-3.0) == 40.0
+  assert r.read(F64.NAN) == 40.0 && r.read4(F64.NAN) == 40.0
+  for i in 4 ..< 56 {
+    let q: U32 = i
+    let d = (q as F64) / 4.0
+    assert_near(r.read(d) as F64, 40.0 - d, 1.0e-6)
+    assert_near(r.read4(d) as F64, 40.0 - d, 1.0e-5)
+  }
+  // Half full: what was not pushed is 0.
+  assert counted(3).tap(2) == 1.0 && counted(3).tap(3) == 0.0
+}
+
+test "any place is safe" {
+  let r = counted(40)
+  check(1000, gen.f32(-5.0, 25.0), fn(x: F32) -> Bool {
+    let d = x as F64
+    24.0 < r.read(d) && r.read(d) <= 40.0 && 24.0 < r.read4(d) && r.read4(d) <= 40.5
+  })
+  let one = DelayLine::[F32, 1].default().push(7.0)
+  assert one.read(0.5) == 7.0 && one.read4(3.0) == 7.0
+}
+
+flow stereo(x: [F32; 2] at sample, k: U32 at param) -> [F32; 2] at sample {
+  let line: DelayLine[[F32; 2], 32] = prev~(^line).push(x)
+  line.tap(k)
+}
+
+test "frames can be delayed whole" {
+  let x = impulse(20)
+  let zero: Buf[F32] = Buf.zeroed(20)
+  let o = stereo.render(stereo.Params { k: 7 }, [x, zero], SR)
+  for i in 0 ..< 20 {
+    assert o.out[0][i] == (if i == 7 { 1.0 } else { 0.0 })
+    assert o.out[1][i] == 0.0
+  }
+}

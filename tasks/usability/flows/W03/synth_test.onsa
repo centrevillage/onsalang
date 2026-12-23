@@ -1,0 +1,128 @@
+//! fm4 の試験
+use std.midi
+use std.dsp.test.{assert_near, energy, magnitude_at}
+use std.math.{abs, max}
+use alloc.{Inbox, Keys, drain, post}
+use synth.fm4
+
+/// 正弦波一つ（オペレーター 1 だけ）
+fn sine() -> fm4.Params {
+  fm4.Params {
+    volume: 0.0, algorithm: 6, feedback: 0.0, spread: 0.0, bend_range: 2.0, wheel_depth: 1.0,
+    op1_ratio: 1.0, op1_detune: 0.0, op1_level: 1.0, op1_attack: 0.005, op1_decay: 0.1, op1_sustain: 1.0, op1_release: 0.02, op1_velocity: 0.0,
+    op2_ratio: 1.0, op2_detune: 0.0, op2_level: 0.0, op2_attack: 0.005, op2_decay: 0.1, op2_sustain: 1.0, op2_release: 0.02, op2_velocity: 0.0,
+    op3_ratio: 1.0, op3_detune: 0.0, op3_level: 0.0, op3_attack: 0.005, op3_decay: 0.1, op3_sustain: 1.0, op3_release: 0.02, op3_velocity: 0.0,
+    op4_ratio: 1.0, op4_detune: 0.0, op4_level: 0.0, op4_attack: 0.005, op4_decay: 0.1, op4_sustain: 1.0, op4_release: 0.02, op4_velocity: 0.0,
+  }
+}
+
+fn on(pos: U32, key: U8) -> fm4.Event { fm4.Event.m(pos, midi.Message.note_on(0, key, 100)) }
+fn off(pos: U32, key: U8) -> fm4.Event { fm4.Event.m(pos, midi.Message.note_off(0, key, 0)) }
+fn cc(pos: U32, num: U8, val: U8) -> fm4.Event { fm4.Event.m(pos, midi.Message.cc(0, num, val)) }
+
+test "a note has the right pitch and level at both rates" {
+  for sr in [48000.0, 96000.0] {
+    let n = U32.trunc(sr * 0.1)
+    let o = fm4.render(sine(), [on(0, 69)], n, sr)
+    // 440 Hz: 0.1 秒に 44 周期。レベルは 0.5 × cos(45°)
+    let mag = magnitude_at(o.out[0].slice(n / 2, n), 440.0, sr) / (F32.from(n) / 4.0)
+    assert_near(mag as F64, 0.35355, 0.002)
+  }
+}
+
+test "silent before the first note and after all sound off" {
+  let o = fm4.render(sine(), [on(1000, 60), cc(3000, 120, 0)], 6000, 48000.0)
+  assert energy(o.out[0], 0, 1000) == 0.0
+  assert energy(o.out[0], 1000, 3000) > 1.0
+  assert energy(o.out[0], 3400, 6000) < 1.0e-12
+}
+
+/// 割り当て器だけに列を渡す。`idle` はずっと同じ
+fn play(ms: Span[midi.Message], idle: [Bool; 8]) -> Keys {
+  var k = Keys.default()
+  for m in ms {
+    k = drain(k, post(Inbox { ring: Inbox.default().ring, count: k.read }, m), idle)
+  }
+  k
+}
+
+fn held_keys(k: Keys) -> [U8; 8] { par i in 0 ..< 8 { if k.slots[i].held { k.slots[i].key } else { 0 } } }
+
+test "the ninth note takes the oldest" {
+  let k = play([midi.Message.note_on(0, 40, 9), midi.Message.note_on(0, 41, 9), midi.Message.note_on(0, 42, 9),
+                midi.Message.note_on(0, 43, 9), midi.Message.note_on(0, 44, 9), midi.Message.note_on(0, 45, 9),
+                midi.Message.note_on(0, 46, 9), midi.Message.note_on(0, 47, 9), midi.Message.note_on(0, 48, 9)], [false; 8])
+  assert held_keys(k) == [48, 41, 42, 43, 44, 45, 46, 47]
+}
+
+fn chord() -> [midi.Message; 8] { par i in 0 ..< 8 { midi.Message.note_on(0, U8.narrow(40 + i).unwrap(), 100) } }
+
+fn then(k: Keys, m: midi.Message, idle: [Bool; 8]) -> Keys {
+  drain(k, post(Inbox { ring: Inbox.default().ring, count: k.read }, m), idle)
+}
+
+test "stealing prefers finished, then released, then sustained, then held" {
+  let busy = [false; 8]
+  var k = play(chord(), busy)
+  k = then(k, midi.Message.cc(0, 64, 127), busy)
+  k = then(k, midi.Message.note_off(0, 42, 0), busy) // ペダルが保つ
+  assert k.slots[2].sustained && !k.slots[2].held
+  k = then(k, midi.Message.cc(0, 64, 0), busy) // 離れる
+  assert !k.slots[2].sustained
+  k = then(k, midi.Message.note_off(0, 45, 0), busy)
+  // 5 は後から離されたが、もう鳴り終わっている
+  let idle = par i in 0 ..< 8 { i == 5 }
+  k = then(k, midi.Message.note_on(0, 60, 100), idle)
+  assert k.slots[5].key == 60
+  k = then(k, midi.Message.note_on(0, 61, 100), busy)
+  assert k.slots[2].key == 61
+  k = then(k, midi.Message.note_on(0, 62, 100), busy)
+  assert k.slots[0].key == 62
+}
+
+test "all notes off releases sustained voices too" {
+  let busy = [false; 8]
+  var k = then(play(chord(), busy), midi.Message.cc(0, 64, 127), busy)
+  k = then(k, midi.Message.note_off(0, 42, 0), busy)
+  k = then(k, midi.Message.cc(0, 123, 0), busy)
+  for s in k.slots {
+    assert !s.held && !s.sustained
+  }
+}
+
+test "bend moves the pitch by the range" {
+  let e = [on(0, 69), fm4.Event.m(0, midi.Message.bend(0, 8191))]
+  let o = fm4.render(sine(), e, 9600, 48000.0)
+  let high = magnitude_at(o.out[0].slice(4800, 9600), 493.87, 48000.0)
+  assert high > 10.0 * magnitude_at(o.out[0].slice(4800, 9600), 440.0, 48000.0)
+}
+
+test "splitting the call does not change the sound" {
+  let ev = [on(0, 60), on(100, 64), off(700, 60)]
+  let whole = fm4.render(sine(), ev, 1200, 48000.0)
+  var st = fm4.init(48000.0)
+  var l: Buf[F32] = Buf.zeroed(1200)
+  var r: Buf[F32] = Buf.zeroed(1200)
+  fm4.process(inout st, sine(), ev.slice(0, 2), inout [l.slice(0, 333), r.slice(0, 333)])
+  fm4.process(inout st, sine(), [off(700 - 333, 60)], inout [l.slice(333, 1200), r.slice(333, 1200)])
+  for i in 0 ..< 1200 {
+    assert l[i] == whole.out[0][i] && r[i] == whole.out[1][i]
+  }
+}
+
+/// 2 階の差分の最大。段差があれば段差の大きさ（0.1 の桁）になる
+fn worst_bend(x: Span[F32]) -> F32 {
+  var worst: F32 = 0.0
+  for i in 2 ..< x.len() {
+    worst = max(worst, abs(x[i] - 2.0 * x[i - 1] + x[i - 2]))
+  }
+  worst
+}
+
+test "a stolen voice does not click" {
+  let first = par i in 0 ..< 8 { on(i, U8.narrow(30 + i).unwrap()) }
+  var ev: [fm4.Event; 9] = [on(4000, 45); 9]
+  for i in 0 ..< 8 { ev[i] = first[i] }
+  let o = fm4.render(sine(), ev, 5000, 48000.0)
+  assert worst_bend(o.out[0].slice(3990, 5000)) < 0.002
+}

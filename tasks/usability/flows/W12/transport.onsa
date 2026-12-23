@@ -1,0 +1,334 @@
+//! What the foot switch means, and where the loop is: no audio memory here.
+
+use std.math.{max, min}
+
+/// The number is the LED state of the C API.
+pub enum Mode: PartialEq + Ordinal {
+  Empty,
+  Recording,
+  Playing,
+  Overdubbing,
+  Stopped,
+}
+
+impl Default for Mode {
+  rt fn default() -> Mode {
+    Mode.Empty
+  }
+}
+
+// Times in samples, for 48 kHz.
+/// Two presses closer than this are a double tap. Overdubs are written this
+/// much later, so a double tap leaves no trace of the overdub it began.
+pub const WINDOW: U32 = 14400
+/// Holding the switch this long clears the loop.
+const CLEAR_AFTER: U32 = 48000
+/// After an edge the switch is ignored this long (contact bounce).
+const BOUNCE: U32 = 960
+/// Every fade: play and stop, punch in and out, undo, and the seam of the loop.
+pub const FADE: U32 = 480
+const FAR: U32 = 4294967295
+
+/// The switch without contact bounce: an edge counts at once, and the
+/// bounces after it are ignored.
+pub flow debounce(raw: Bool at sample) -> Bool at sample {
+  let was = prev~(^on)
+  let wait = prev~(^left)
+  let turn = raw != was && wait == 0
+  let on = if turn { raw } else { was }
+  let left: U32 = if turn { BOUNCE - 1 } else if wait > 0 { wait - 1 } else { 0 }
+  on
+}
+
+pub struct Controls {
+  foot: Bool,
+  pressed: Bool,
+  undo: Bool,
+  /// 0 half, 1 normal, 2 double.
+  speed: U32,
+  reverse: Bool,
+  /// Longest loop in frames.
+  cap: U32,
+}
+
+pub struct Transport: Default {
+  mode: Mode,
+  /// Length of the loop in frames.
+  len: U32,
+  /// Frames recorded since the recording began. It runs on past `len` for the seam.
+  rec: U32 = FAR,
+  /// Position in half frames, 0 ..< 2 * len.
+  pos: U32,
+  /// Speed in half frames per sample: 1, 2 or 4.
+  step: U32 = 2,
+  back: Bool,
+  play: F32,
+  punch: F32,
+  undo_mix: F32,
+  undone: Bool,
+  can_undo: Bool,
+  begin: Bool,
+  discard: Bool,
+  held: U32,
+  since_press: U32 = FAR,
+  since_dub: U32 = FAR,
+  since_kill: U32 = FAR,
+}
+
+impl Transport {
+  /// The state of the next sample.
+  pub rt fn next(self, c: Controls) -> Transport {
+    var n = self
+    n.tick!(c)
+    n
+  }
+
+  rt fn tick(inout self, c: Controls) {
+    let was_begin = self.begin
+    let gap = self.since_press +| 1
+    self.begin = false
+    self.discard = false
+    self.since_press = gap
+    self.since_dub = self.since_dub +| 1
+    self.since_kill = self.since_kill +| 1
+    self.rec = self.rec +| 1
+    self.held = if c.foot { self.held +| 1 } else { 0 }
+    self.steer!(c)
+    self.move_on!()
+
+    if self.mode == Mode.Overdubbing && self.since_dub == WINDOW {
+      self.begin = true
+      self.discard = self.undone
+      self.undone = false
+      self.can_undo = true
+    }
+    if c.pressed && gap < WINDOW {
+      self.since_press = FAR
+      self.stop!()
+    } else if c.pressed {
+      self.since_press = 0
+      self.press!(c)
+    } else if self.held == CLEAR_AFTER {
+      self.clear!()
+    }
+    if c.undo {
+      self.undo!()
+    }
+    if self.mode == Mode.Recording && self.rec >= c.cap {
+      self.close!(c)
+    }
+
+    let rolling = self.mode == Mode.Playing || self.mode == Mode.Overdubbing
+    self.play = slew(self.play, rolling)
+    self.punch = slew(self.punch, self.mode == Mode.Overdubbing && self.back == c.reverse)
+    // The jump to the new version waits for the memory, which starts the new
+    // generation in this sample.
+    self.undo_mix = if was_begin { 0.0 } else { slew(self.undo_mix, self.undone || self.discard) }
+  }
+
+  /// Speed at once, direction once the punch has faded out: a turn in the
+  /// middle of an overdub would leave a step on the tape.
+  rt fn steer(inout self, c: Controls) {
+    if self.back != c.reverse && self.punch == 0.0 {
+      self.back = c.reverse
+    }
+    self.step = if c.speed == 0 { 1 } else if c.speed == 1 { 2 } else { 4 }
+    if self.step > 1 && self.pos % 2 == 1 {
+      // Onto a whole frame, back towards where the head came from.
+      self.pos = if self.back { self.pos + 1 } else { self.pos - 1 }
+    }
+  }
+
+  rt fn move_on(inout self) {
+    let size = 2 * self.len
+    if self.play > 0.0 && size > 0 {
+      let p = if self.back { self.pos + size - self.step } else { self.pos + self.step }
+      self.pos = if p >= size { p - size } else { p }
+    }
+  }
+
+  rt fn press(inout self, c: Controls) {
+    match self.mode {
+      Mode.Empty => {
+        self.mode = Mode.Recording
+        self.rec = 0
+        self.begin = true
+        self.undone = false
+        self.can_undo = false
+      },
+      Mode.Recording => self.close!(c),
+      Mode.Playing => {
+        self.mode = Mode.Overdubbing
+        self.since_dub = 0
+      },
+      Mode.Overdubbing => {
+        self.mode = Mode.Playing
+      },
+      Mode.Stopped => self.start!(c),
+    }
+  }
+
+  /// The end of the first recording.
+  rt fn close(inout self, c: Controls) {
+    self.len = self.rec
+    self.start!(c)
+  }
+
+  rt fn start(inout self, c: Controls) {
+    self.mode = Mode.Playing
+    self.back = c.reverse
+    self.pos = if c.reverse { 2 * (self.len - 1) } else { 0 }
+  }
+
+  /// The second press of a double tap: `mode` is what the first one made.
+  rt fn stop(inout self) {
+    match self.mode {
+      Mode.Recording | Mode.Empty => self.clear!(),
+      Mode.Overdubbing => {
+        self.kill!()
+        self.mode = Mode.Stopped
+      },
+      _ => {
+        self.mode = Mode.Stopped
+      },
+    }
+  }
+
+  rt fn undo(inout self) {
+    if self.mode == Mode.Overdubbing {
+      self.mode = Mode.Playing
+      if self.since_dub < WINDOW {
+        self.kill!()
+      } else {
+        self.undone = true
+      }
+    } else if self.can_undo {
+      self.undone = !self.undone
+    }
+  }
+
+  rt fn clear(inout self) {
+    self.kill!()
+    self.mode = Mode.Empty
+    self.rec = FAR
+    self.can_undo = false
+  }
+
+  /// Drops the overdub that is still waiting to be written.
+  rt fn kill(inout self) {
+    self.since_kill = 0
+    self.since_dub = FAR
+    self.punch = 0.0
+  }
+
+  /// Where the loop is, 0 to 1. While recording, how much of the memory is used.
+  pub rt fn position(self, cap: U32) -> F32 {
+    match self.mode {
+      Mode.Empty => 0.0,
+      Mode.Recording => F32.from(self.rec) / F32.from(cap),
+      _ => F32.from(self.pos) / F32.from(2 * self.len),
+    }
+  }
+}
+
+rt fn slew(x: F32, up: Bool) -> F32 {
+  let k = 1.0 / F32.from(FADE)
+  if up { min(x + k, 1.0) } else { max(x - k, 0.0) }
+}
+
+/// Runs `n` samples with the switches held still. The first sample carries the edge.
+fn hold(inout t: Transport, foot: Bool, undo: Bool, n: U32) {
+  let was = t.held > 0
+  for i in 0 ..< n {
+    let c = Controls {
+      foot: foot,
+      pressed: foot && !was && i == 0,
+      undo: undo && i == 0,
+      speed: 1,
+      reverse: false,
+      cap: 2880000,
+    }
+    t = t.next(c)
+  }
+}
+
+/// A press of 100 ms, and the time after it.
+fn tap(inout t: Transport, after: U32) {
+  hold(inout t, true, false, 4800)
+  hold(inout t, false, false, after)
+}
+
+test "one press after another: record, play, overdub, play" {
+  var t = Transport.default()
+  assert t.mode == Mode.Empty
+  tap(inout t, 40000)
+  assert t.mode == Mode.Recording
+  assert t.rec == 44799
+  tap(inout t, 20000)
+  assert t.mode == Mode.Playing
+  assert t.len == 44800
+  assert t.pos == 2 * 24799
+  tap(inout t, 40000)
+  assert t.mode == Mode.Overdubbing
+  tap(inout t, 20000)
+  assert t.mode == Mode.Playing
+  assert t.can_undo && !t.undone
+  hold(inout t, false, true, 1000)
+  assert t.undone && t.undo_mix == 1.0
+  hold(inout t, false, true, 1000)
+  assert !t.undone && t.undo_mix == 0.0
+}
+
+test "a double tap stops and leaves no overdub behind" {
+  var t = Transport.default()
+  tap(inout t, 40000)
+  tap(inout t, 20000)
+  tap(inout t, 4800)
+  assert t.mode == Mode.Overdubbing
+  tap(inout t, 20000)
+  assert t.mode == Mode.Stopped
+  assert !t.can_undo
+  assert t.play == 0.0
+  tap(inout t, 10000)
+  assert t.mode == Mode.Playing
+  assert t.pos == 2 * 14799
+}
+
+test "a double tap on an empty looper records nothing" {
+  var t = Transport.default()
+  tap(inout t, 4800)
+  tap(inout t, 20000)
+  assert t.mode == Mode.Empty
+}
+
+test "a long press clears" {
+  var t = Transport.default()
+  tap(inout t, 40000)
+  tap(inout t, 20000)
+  hold(inout t, true, false, 47999)
+  assert t.mode == Mode.Overdubbing
+  hold(inout t, true, false, 1)
+  assert t.mode == Mode.Empty
+  hold(inout t, false, false, 48000)
+  assert t.mode == Mode.Empty
+}
+
+test "contact bounce makes one press" {
+  // Pressed at 100 and released at 5000, each with 5 ms of bounce.
+  var raw: Buf[Bool] = Buf.zeroed(8000)
+  for i in 0 ..< 8000 {
+    let bounce = i % 37 < 11
+    raw[i] = if i < 100 { false } else if i < 340 { i == 100 || bounce } else if i < 5000 {
+      true
+    } else if i < 5240 { i != 5000 && bounce } else { false }
+  }
+  let o = debounce.render(raw, 48000.0)
+  var edges: U32 = 0
+  for i in 1 ..< 8000 {
+    if o.out[i] != o.out[i - 1] {
+      edges = edges + 1
+      assert i == 100 || i == 5000
+    }
+  }
+  assert edges == 2
+}

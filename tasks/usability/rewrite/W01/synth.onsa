@@ -1,0 +1,174 @@
+//! A monophonic subtractive synthesizer: two oscillators, a sub, noise, a
+//! four-pole low-pass, two envelopes and an LFO.
+use control.{Contour, LfoShape, KNOB, adsr, follow, glide, lfo}
+use filter.ladder
+use keys.Keys
+use osc.{Wave, noise, phasor, unit}
+use voices.{tones, twice}
+use std.dsp.{db_to_amp, iir_down2}
+use std.dsp.test.{assert_near, energy, magnitude_at}
+use std.math.{clamp, exp2, lerp, log2, min, sin}
+use std.midi
+
+/// The time constant of the pitch wheel, the modulation wheel and velocity.
+const WHEEL: F32 = 0.003
+/// The width of a pulse stays this far from 0 and 1.
+const NARROWEST: F32 = 0.05
+/// Vibrato, in Hz.
+const VIBRATO_RATE: F32 = 5.5
+
+/// Middle C, where the keyboard tracking of the filter is neutral.
+const CENTER_KEY: F32 = 60.0
+
+pub rt fn key_to_hz(key: F32) -> F32 {
+  440.0 * exp2((key - 69.0) / 12.0)
+}
+
+pub struct Knobs {
+  // Oscillators
+  @param(label: "Osc 1 Wave")
+  osc1_wave: Wave = Wave.Saw,
+  @param(label: "Osc 2 Wave")
+  osc2_wave: Wave = Wave.Saw,
+  @param(min: -24, max: 24, unit: "st", label: "Osc 2 Semitones")
+  osc2_semi: I8 = 0,
+  @param(min: -50.0, max: 50.0, unit: "ct", label: "Osc 2 Fine")
+  osc2_fine: F32 = 7.0,
+  @param(min: 0.0, max: 1.0, label: "Osc 1/2 Mix")
+  osc_mix: F32 = 0.5,
+  @param(min: 0.05, max: 0.95, label: "Pulse Width")
+  pulse_width: F32 = 0.5,
+  @param(min: 0.0, max: 0.45, label: "Pulse Width LFO")
+  pulse_lfo: F32 = 0.0,
+  @param(min: 0.0, max: 1.0, label: "Sub Level")
+  sub_level: F32 = 0.0,
+  @param(min: 0.0, max: 1.0, label: "Noise Level")
+  noise_level: F32 = 0.0,
+  // Filter
+  @param(min: 20.0, max: 20000.0, unit: "Hz", scale: "log", label: "Cutoff")
+  cutoff: F32 = 800.0,
+  @param(min: 0.0, max: 1.0, label: "Resonance")
+  resonance: F32 = 0.2,
+  @param(min: -8.0, max: 8.0, unit: "oct", label: "Filter Envelope")
+  filter_env: F32 = 3.0,
+  @param(min: 0.0, max: 1.0, label: "Filter Key Tracking")
+  filter_key: F32 = 0.5,
+  @param(min: 0.0, max: 4.0, unit: "oct", label: "Filter LFO")
+  filter_lfo: F32 = 0.0,
+  // Envelopes
+  @param(label: "Filter")
+  filter: Contour = Contour { attack: 0.002, decay: 0.8, sustain: 0.2, release: 0.5 },
+  @param(label: "Amp")
+  amp: Contour = Contour { attack: 0.003, decay: 1.0, sustain: 0.7, release: 0.3 },
+  @param(min: 0.0, max: 1.0, label: "Velocity Sensitivity")
+  velocity: F32 = 0.6,
+  // LFO
+  @param(label: "LFO Shape")
+  lfo_shape: LfoShape = LfoShape.Triangle,
+  @param(min: 0.02, max: 20.0, unit: "Hz", scale: "log", label: "LFO Rate")
+  lfo_rate: F32 = 2.0,
+  // Playing
+  @param(min: 0.0, max: 2.0, unit: "s", label: "Portamento Time")
+  glide_time: F32 = 0.0,
+  @param(label: "Portamento Legato Only")
+  glide_legato: Bool = true,
+  @param(min: 0.0, max: 12.0, unit: "st", label: "Pitch Bend Range")
+  bend_range: F32 = 2.0,
+  @param(min: 0.0, max: 2.0, unit: "st", label: "Vibrato Depth (Mod Wheel)")
+  vibrato: F32 = 0.5,
+  @param(min: -60.0, max: 6.0, unit: "dB", label: "Volume")
+  volume: F32 = -9.0,
+}
+
+@export
+pub flow mono_synth(
+  m: midi.Message at event,
+  @param(id: "", label: "")
+  k: Knobs at param,
+) -> F32 at sample {
+  // Read at `sample`: an expression of an event and knobs alone would be
+  // evaluated at the events only, and turning the knob would do nothing.
+  let played: Keys = prev~(^played).after(m)
+  let keys = played at sample
+  let gate = keys.count > 0
+  let vel = (keys.velocity as F32) / 127.0
+
+  // Pitch, in semitones
+  let gliding = keys.legato || (!k.glide_legato && keys.strikes > 1)
+  let note = glide~(keys.note as F32, gliding, k.glide_time)
+  let bend = follow~((keys.bend as F32) / 8192.0 * k.bend_range, WHEEL)
+  let wheel = follow~((keys.wheel as F32) / 127.0 * k.vibrato, WHEEL)
+  let vibrato_phase = phasor~(VIBRATO_RATE)
+  let pitch = note + bend + wheel * sin(2.0 * F32.PI * unit(vibrato_phase))
+  let hz1 = min(key_to_hz(pitch), 0.45 * sample_rate())
+  let detune = follow~((k.osc2_semi as F32) + k.osc2_fine / 100.0, KNOB)
+  let hz2 = min(key_to_hz(pitch + detune), 0.45 * sample_rate())
+
+  // Oscillators
+  let lfo1 = lfo~(k.lfo_rate, k.lfo_shape)
+  let width = clamp(follow~(k.pulse_width, KNOB) + follow~(k.pulse_lfo, KNOB) * lfo1, NARROWEST, 1.0 - NARROWEST)
+  let fast = tones~(twice~(hz1), twice~(hz2), twice~(width), k.osc1_wave, k.osc2_wave, k.osc_mix, k.sub_level).up~(2)
+  let source = iir_down2~(fast) + follow~(k.noise_level, KNOB) * noise~()
+
+  // Filter: the cutoff is in octaves until the end
+  let filter_adsr = adsr~(gate, keys.strikes, k.filter)
+  let depth = follow~(k.filter_env, KNOB) * follow~(lerp(1.0, vel, k.velocity), WHEEL)
+  let octaves = follow~(log2(k.cutoff), KNOB) + depth * filter_adsr + follow~(k.filter_key, KNOB) * (pitch - CENTER_KEY) / 12.0 + follow~(k.filter_lfo, KNOB) * lfo1
+  let hz = clamp(exp2(octaves), 16.0, min(20000.0, 0.45 * sample_rate()))
+  let filtered = ladder~(source, hz, follow~(k.resonance, KNOB))
+
+  // Amplifier
+  let amp_adsr = adsr~(gate, keys.strikes, k.amp)
+  let loudness = follow~(lerp(1.0, vel * vel, k.velocity), WHEEL) * follow~(db_to_amp(k.volume), KNOB)
+  filtered * amp_adsr * loudness
+}
+
+const TEST_RATE: F32 = 48000.0
+
+/// One triangle through an open filter with an organ envelope.
+fn plain() -> mono_synth.Params {
+  var p = mono_synth.Params { k: Knobs { ... } }
+  p.k.osc1_wave = Wave.Triangle
+  p.k.osc_mix = 0.0
+  p.k.cutoff = 20000.0
+  p.k.resonance = 0.0
+  p.k.filter_env = 0.0
+  p.k.amp.sustain = 1.0
+  p.k.velocity = 0.0
+  p.k.volume = 0.0
+  p
+}
+
+fn on(pos: U32, key: U8) -> mono_synth.Event { mono_synth.Event.m(pos, midi.Message.note_on(0, key, 100)) }
+fn off(pos: U32, key: U8) -> mono_synth.Event { mono_synth.Event.m(pos, midi.Message.note_off(0, key, 0)) }
+
+/// The amplitude of the partial at `hz` over 100 ms from the sample `from`.
+fn partial(xs: Span[F32], from: U32, hz: F32) -> F64 {
+  (magnitude_at(xs.slice(from, from + 4800), hz, TEST_RATE) as F64) / 2400.0
+}
+
+// The sine in a triangle of height 1 has the amplitude 8 / pi^2 = 0.81.
+test "keys sound at their pitch, and a release goes back" {
+  let events = [on(0, 69), on(7200, 81), off(14400, 81), off(21600, 69)]
+  var p = plain()
+  p.k.amp.release = 0.05
+  let o = mono_synth.render(p, events, 28800, TEST_RATE)
+  assert_near(partial(o.out, 2400, 440.0), 0.81, 0.01)
+  assert_near(partial(o.out, 9600, 880.0), 0.81, 0.01)
+  assert_near(partial(o.out, 9600, 440.0), 0.0, 0.001)
+  assert_near(partial(o.out, 16800, 440.0), 0.81, 0.01)
+  assert energy(o.out, 26400, 28800) < 1.0e-6
+}
+
+test "the bend range can be turned while the wheel is held" {
+  var p = plain()
+  p.k.bend_range = 0.0
+  var s = mono_synth.init(TEST_RATE)
+  var out: Buf[F32] = Buf.zeroed(7200)
+  let events = [on(0, 69), mono_synth.Event.m(0, midi.Message.bend(0, -8192))]
+  mono_synth.process(inout s, p, events, inout out)
+  assert_near(partial(out, 2400, 440.0), 0.81, 0.01)
+  p.k.bend_range = 12.0
+  mono_synth.process(inout s, p, [], inout out)
+  assert_near(partial(out, 2400, 220.0), 0.81, 0.01)
+}

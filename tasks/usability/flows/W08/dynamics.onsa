@@ -1,0 +1,120 @@
+//! ダイナミクスの部品: レベルの計算、静的な曲線、エンベロープ、つまみの補間。
+use std.dsp.test.assert_near
+use std.math.{exp, log2, max, tan}
+
+const DB_PER_OCTAVE: F32 = 6.0205999
+
+/// 検出の下限（-120 dB）。
+const FLOOR_AMP: F32 = 1.0e-6
+
+pub rt fn amp_to_db(x: F32) -> F32 {
+  DB_PER_OCTAVE * log2(max(x, FLOOR_AMP))
+}
+
+/// 静的な曲線: レベル（dB）から減らす量（dB、0 以上）。
+/// `slope` は 1 - 1/比。
+pub rt fn reduction(level: F32, threshold: F32, slope: F32, knee: F32) -> F32 {
+  let over = level - threshold
+  let half = 0.5 * knee
+  if over <= -half {
+    0.0
+  } else if over < half {
+    slope * (over + half) * (over + half) / (2.0 * knee)
+  } else {
+    slope * over
+  }
+}
+
+/// 時定数 `time` 秒の一次の係数。
+pub rt fn one_pole_coef(time: F32, rate: F32) -> F32 {
+  1.0 - exp(-1.0 / max(time * rate, 1.0e-3))
+}
+
+/// つまみの値を `time` 秒の直線でつなぐ。最初のサンプルから `x` で始まる。
+pub flow glide(x: F32 at param, time: F32 at param) -> F32 at sample {
+  let n = max(U32.trunc_sat(time * sample_rate()), 1)
+  let started = prev~(true at sample)
+  let x1 = prev~(x at sample)
+  let turn = started && x != x1
+  let left1: U32 = prev~(^left)
+  let y1 = prev~(^y)
+  let now = if turn { n } else { left1 }
+  let step1 = prev~(^step)
+  let step = if turn { (x - y1) / F32.from(n) } else { step1 }
+  let left: U32 = if now > 0 { now - 1 } else { 0 }
+  let y = if left > 0 { x - F32.from(left) * step } else { x }
+  y
+}
+
+/// 2 次のハイパス（バターワース、TPT）。
+pub flow highpass(x: F32 at sample, cutoff: F32 at param) -> F32 at sample {
+  let g = tan(F32.PI * cutoff / sample_rate())
+  let k: F32 = 1.41421356
+  let a1 = 1.0 / (1.0 + g * (g + k))
+  let ic1 = prev~(2.0 * ^v1 - ^ic1)
+  let ic2 = prev~(2.0 * ^v2 - ^ic2)
+  let v3 = x - ic2
+  let v1 = a1 * ic1 + g * a1 * v3
+  let v2 = ic2 + g * a1 * ic1 + g * g * a1 * v3
+  x - k * v1 - v2
+}
+
+/// 自動リリースの遅い側: 溜まる時間、戻る時間、溜まる割合。
+const SLOW_CHARGE: F32 = 0.4
+const SLOW_RELEASE: F32 = 2.0
+const SLOW_SHARE: F32 = 0.5
+
+/// 減らす量のエンベロープ。アタックとリリースは時定数（63 % に届く時間）。
+/// `auto` が 1 なら、続いた圧縮の半分は遅く戻る。
+pub flow envelope(
+  target_db: F32 at sample,
+  attack: F32 at param,
+  release: F32 at param,
+  auto: F32 at sample,
+) -> F32 at sample {
+  let attack_k = one_pole_coef(attack, sample_rate())
+  let release_k = one_pole_coef(release, sample_rate())
+  let charge_k = one_pole_coef(SLOW_CHARGE, sample_rate())
+  let slow_k = one_pole_coef(SLOW_RELEASE, sample_rate())
+  let fast1 = prev~(^fast)
+  let fast = max(target_db, fast1 + release_k * (target_db - fast1))
+  let slow1 = prev~(^slow)
+  let slow_in = SLOW_SHARE * fast
+  let slow = slow1 + (if slow_in > slow1 { charge_k } else { slow_k }) * (slow_in - slow1)
+  let held = max(fast, auto * slow)
+  let y1 = prev~(^y)
+  let y = if held > y1 { y1 + attack_k * (held - y1) } else { held }
+  y
+}
+
+test "attack and release reach 63 % in their time" {
+  var x: Buf[F32] = Buf.zeroed(9600)
+  for i in 0 ..< 4800 {
+    x[i] = 10.0
+  }
+  let auto: Buf[F32] = Buf.zeroed(9600)
+  let o = envelope.render(
+    envelope.Params { attack: 0.01, release: 0.05 },
+    envelope.In { target_db: x, auto: auto },
+    48000.0,
+  )
+  assert_near(o.out[479] as F64, 6.3212, 0.01)
+  assert_near(o.out[4799 + 2400] as F64, 3.6788, 0.01)
+}
+
+test "the knee joins both lines" {
+  assert reduction(-26.0, -20.0, 0.5, 12.0) == 0.0
+  assert_near(reduction(-14.0, -20.0, 0.5, 12.0) as F64, 3.0, 1.0e-6)
+  assert_near(reduction(-20.0, -20.0, 0.5, 12.0) as F64, 0.75, 1.0e-6)
+}
+
+test "glide starts at the value and arrives exactly" {
+  var st = glide.init(48000.0)
+  var a: Buf[F32] = Buf.zeroed(10)
+  glide.process(inout st, glide.Params { x: 0.3, time: 0.001 }, inout a)
+  assert a[0] == 0.3 && a[9] == 0.3
+  var b: Buf[F32] = Buf.zeroed(48)
+  glide.process(inout st, glide.Params { x: 0.7, time: 0.001 }, inout b)
+  assert b[0] > 0.3 && b[0] < 0.31
+  assert b[47] == 0.7
+}

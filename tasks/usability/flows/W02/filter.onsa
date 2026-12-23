@@ -1,0 +1,52 @@
+//! Four-pole ladder low-pass (zero-delay feedback, trapezoidal).
+use std.dsp.test.{energy, magnitude_at}
+use std.math.{abs, tan, tanh}
+
+/// `fc` in Hz, below half the sample rate. `k` is the feedback: it oscillates at 4.
+pub flow ladder(x: F32 at sample, fc: F32 at sample, k: F32 at sample) -> F32 at sample {
+  let g = tan(F32.PI * fc / sample_rate())
+  let a = 1.0 / (1.0 + g)
+  let b = g * a
+  let s1 = prev~(^n1)
+  let s2 = prev~(^n2)
+  let s3 = prev~(^n3)
+  let s4 = prev~(^n4)
+  let open = a * (((s1 * b + s2) * b + s3) * b + s4)
+  let b2 = b * b
+  let u = tanh((x - k * open) / (1.0 + k * b2 * b2))
+  let y1 = b * u + a * s1
+  let y2 = b * y1 + a * s2
+  let y3 = b * y2 + a * s3
+  let y4 = b * y3 + a * s4
+  let n1 = 2.0 * y1 - s1
+  let n2 = 2.0 * y2 - s2
+  let n3 = 2.0 * y3 - s3
+  let n4 = 2.0 * y4 - s4
+  y4
+}
+
+fn response(hz: F32, fc: F32, k: F32, sr: F32) -> F32 uses {Alloc} {
+  let n = U32.trunc_sat(sr)
+  var x: Buf[F32] = Buf.zeroed(n)
+  x[0] = 0.001
+  let o = ladder.render(ladder.In { x: x, fc: Buf.filled(n, fc), k: Buf.filled(n, k) }, sr)
+  1000.0 * magnitude_at(o.out, hz, sr)
+}
+
+test "24 dB per octave, -12 dB at the cutoff" {
+  for sr in [48000.0, 96000.0] {
+    assert abs(response(10.0, 1000.0, 0.0, sr) - 1.0) < 0.01
+    assert abs(response(1000.0, 1000.0, 0.0, sr) - 0.25) < 0.005
+    assert response(8000.0, 1000.0, 0.0, sr) < 0.0005
+  }
+}
+
+test "the resonance is stable just below oscillation" {
+  let n: U32 = 48000
+  var x: Buf[F32] = Buf.zeroed(n)
+  x[0] = 1.0
+  for fc in [200.0, 1000.0, 20000.0] {
+    let o = ladder.render(ladder.In { x: x, fc: Buf.filled(n, fc), k: Buf.filled(n, 3.8) }, 48000.0)
+    assert energy(o.out, 40000, 48000) < 0.01 * energy(o.out, 0, 8000)
+  }
+}

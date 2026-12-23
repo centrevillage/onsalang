@@ -1,0 +1,82 @@
+//! Saturation at four times the sample rate.
+use std.math.{tanh, clamp}
+use std.dsp.{fir_up2, fir_down2, db_to_amp}
+use smooth.{fade, glide}
+
+/// Delay of the round trip in samples. The dry path takes the same.
+pub const LATENCY: U32 = 18
+
+rt fn cubic(x: F32) -> F32 {
+  let c = clamp(x, -1.5, 1.5)
+  c - 4.0 / 27.0 * c * c * c
+}
+
+const BIAS: F32 = 0.35
+const TANH_BIAS: F32 = 0.33637554
+
+rt fn tube(x: F32) -> F32 {
+  (tanh(x + BIAS) - TANH_BIAS) / (1.0 - TANH_BIAS * TANH_BIAS)
+}
+
+rt fn curve(x: F32, w: [F32; 3]) -> F32 {
+  let a = if w[0] > 0.0 { w[0] * tanh(x) } else { 0.0 }
+  let b = if w[1] > 0.0 { w[1] * cubic(x) } else { 0.0 }
+  let c = if w[2] > 0.0 { w[2] * tube(x) } else { 0.0 }
+  a + b + c
+}
+
+pub enum Curve: PartialEq + Eq + Ordinal { Tanh, Cubic, Tube }
+
+pub struct SatKnobs {
+  @param(label: "On")
+  on: Bool = false,
+  @param(label: "Curve")
+  curve: Curve = Curve.Tanh,
+  @param(min: 0.0, max: 36.0, unit: "dB", label: "Drive")
+  drive: F32 = 6.0,
+  @param(min: -36.0, max: 12.0, unit: "dB", label: "Level")
+  level: F32 = 0.0,
+  @param(min: 0.0, max: 1.0, label: "Mix")
+  mix: F32 = 1.0,
+}
+
+flow sat_core(x: [F32; 2] at sample, p: SatKnobs at param) -> [F32; 2] at sample {
+  let drive = glide~(db_to_amp(p.drive), 0.01)
+  let level = glide~(db_to_amp(p.level), 0.01)
+  let w = par~ j in 0 ..< 3 { fade~(p.curve.ordinal() == j, 0.01) }
+  par~ i in 0 ..< 2 { level * sat_channel~(x[i] * drive, w) }
+}
+
+flow sat_channel(x: F32 at sample, w: [F32; 3] at sample) -> F32 at sample {
+  dc_block~(fir_down2~(shape2x~(fir_up2~(x), hold2~(w)).up~(2)))
+}
+
+/// The curve at twice the rate it is called at.
+flow shape2x(x: F32 at sample, w: [F32; 3] at sample) -> F32 at sample {
+  fir_down2~(shape2~(fir_up2~(x), w))
+}
+
+flow shape2(v: F32 at (sample * 2), w: [F32; 3] at sample) -> F32 at (sample * 2) {
+  par k in 0 ..< 2 { curve(v[k], w) }
+}
+
+flow dc_block(x: F32 at sample) -> F32 at sample {
+  let r = 1.0 - 2.0 * F32.PI * 3.0 / sample_rate()
+  let y = x - prev~(x) + r * prev~(^y)
+  y
+}
+
+pub flow saturate(x: [F32; 2] at sample, on: Bool at param, p: SatKnobs at param) -> [F32; 2] at sample {
+  let dry = par~ i in 0 ..< 2 { delay~(x[i], LATENCY) }
+  let fading = fade~(on && p.on, 0.01)
+  let active = fading > 0.0
+  let was = prev~(active)
+  let y = sat_core~(x, p).when~(active).reset_if~(active && !was)
+  let wet = fading * glide~(p.mix, 0.01)
+  if active { par i in 0 ..< 2 { dry[i] + wet * (y[i] - dry[i]) } } else { dry }
+}
+
+/// A slow value repeated at twice the rate.
+flow hold2(w: [F32; 3] at sample) -> [F32; 3] at (sample * 2) {
+  [w, w]
+}

@@ -1,0 +1,463 @@
+//! A granular sampler in two parts, because a flow cannot read a buffer of the host:
+//! the flow `engine` plays the notes and outputs, for each read head, the position in the
+//! sample and the two gains, and the function `mix` reads the sample there.
+
+use std.math.{clamp, cos, exp, exp2, max, min, sqrt}
+use std.dsp.line
+use std.midi
+
+/// Voices, grains of a voice, and read heads in total.
+pub const VOICES: U32 = 6
+pub const GRAINS: U32 = 16
+pub const HEADS: U32 = VOICES * GRAINS
+
+// ---------------------------------------------------------------- random
+
+/// A hash of 32 bits (the finalizer of MurmurHash3). Equal inputs give equal results.
+rt fn scramble(x: U32) -> U32 {
+  let a = (x ^ (x >> 16)) *% 0x85EBCA6B
+  let b = (a ^ (a >> 13)) *% 0xC2B2AE35
+  b ^ (b >> 16)
+}
+
+/// Uniform in [-1, 1): the k-th number of a grain.
+rt fn rand(seed: U32, k: U32) -> F32 {
+  F32.from(scramble(seed +% k *% 0x9E3779B9) >> 8) / 8388608.0 - 1.0
+}
+
+// ---------------------------------------------------------------- notes to voices
+
+/// What the notes ask of each voice. `trig` changes at every note on.
+struct Slots: Default {
+  key: [U8; VOICES],
+  vel: [U8; VOICES],
+  gate: [Bool; VOICES],
+  kill: [Bool; VOICES],
+  trig: [U32; VOICES],
+  stamp: [U32; VOICES],
+  now: U32,
+  bend: F32,
+}
+
+/// The voice for a new note: the one released first, or the oldest note.
+rt fn pick(s: Slots) -> U32 {
+  var best: U32 = 0
+  for i in 1 ..< VOICES {
+    let freer = s.gate[best] && !s.gate[i]
+    let same = s.gate[best] == s.gate[i]
+    if freer || (same && s.stamp[i] < s.stamp[best]) { best = i }
+  }
+  best
+}
+
+rt fn assign(m: midi.Message, before: Slots) -> Slots {
+  var s = before
+  s.now = s.now + 1
+  if midi.is_note_on(m) {
+    let i = pick(s)
+    s.key[i] = midi.note(m)
+    s.vel[i] = midi.velocity(m)
+    s.gate[i] = true
+    s.kill[i] = false
+    s.trig[i] = s.now
+    s.stamp[i] = s.now
+  } else if midi.is_note_off(m) {
+    for i in 0 ..< VOICES {
+      if s.gate[i] && s.key[i] == midi.note(m) {
+        s.gate[i] = false
+        s.stamp[i] = s.now
+      }
+    }
+  } else if midi.is_bend(m) {
+    s.bend = (midi.bend(m) as F32) / 4096.0
+  } else if midi.is_cc(m) && (midi.cc_number(m) == 120 || midi.cc_number(m) == 123) {
+    for i in 0 ..< VOICES {
+      s.gate[i] = false
+      s.kill[i] = midi.cc_number(m) == 120
+    }
+  }
+  s
+}
+
+// ---------------------------------------------------------------- one voice
+
+/// The controls that a voice reads at every sample.
+struct Knobs {
+  granular: Bool,
+  looped: Bool,
+  reverse: Bool,
+  first: F64,
+  region: F64,
+  fade: F64,
+  up: F32,
+  down: F32,
+  quick: F32,
+  ratio: F32,
+  tune: F32,
+}
+
+struct Play: Default {
+  seen: U32,
+  live: Bool,
+  born: Bool,
+  key: F32,
+  loud: F32,
+  inc: F32,
+  amp: F32,
+  u: F64,
+  granular: Bool,
+  looped: Bool,
+  reverse: Bool,
+  first: F64,
+  region: F64,
+  fade: F64,
+}
+
+/// One sample of a voice: the envelope and the phase `u` in the region.
+/// A stolen voice first fades out quickly and then starts the new note.
+/// The key and the velocity are kept from the start of the note, so that the fade is of the old note.
+rt fn play_next(before: Play, trig: U32, key: U8, vel: U8, gate: Bool, kill: Bool, bend: F32, k: Knobs) -> Play {
+  var s = before
+  s.born = false
+  s.inc = exp2((s.key + bend + k.tune) / 12.0) * k.ratio
+  let waiting = s.seen != trig
+  if waiting && !s.live {
+    return Play {
+      seen: trig, live: k.region > 0.0, born: true, amp: k.up, u: 0.0,
+      key: key as F32, loud: (vel as F32) / 127.0, inc: exp2(((key as F32) + bend + k.tune) / 12.0) * k.ratio,
+      granular: k.granular, looped: k.looped, reverse: k.reverse,
+      first: k.first, region: k.region, fade: k.fade,
+    }
+  }
+  if !s.live { return s }
+  s.amp = if waiting || kill {
+    max(s.amp - k.quick, 0.0)
+  } else if gate {
+    min(s.amp + k.up, 1.0)
+  } else {
+    max(s.amp - k.down, 0.0)
+  }
+  if !s.granular {
+    s.u = s.u + (s.inc as F64)
+    if s.u >= s.region {
+      if s.looped { s.u = s.u - (s.region - s.fade) } else { s.live = false }
+    }
+  }
+  if s.amp <= 0.0 && (waiting || !gate) { s.live = false }
+  s
+}
+
+// ---------------------------------------------------------------- one grain
+
+struct Seed: Default {
+  pos: F64,
+  inc: F64,
+  size: F32,
+  left: F32,
+  right: F32,
+  shape: U32,
+}
+
+struct Head: Default {
+  pos: F64,
+  left: F32,
+  right: F32,
+}
+
+/// Raised cosine from 0 to 1 while `x` goes from 0 to 1.
+rt fn rise(x: F32) -> F32 { 0.5 - 0.5 * cos(F32.PI * x) }
+
+/// The window of a grain at `x` in [0, 1]: 0 at both ends for every shape.
+/// 0: Hann, 1: triangle, 2: flat with cosine edges (Tukey), 3: a pluck.
+pub rt fn window(shape: U32, x: F32) -> F32 {
+  let e = min(x, 1.0 - x)
+  if e <= 0.0 { return 0.0 }
+  match shape {
+    0 => rise(2.0 * e),
+    1 => 2.0 * e,
+    2 => rise(min(e * 8.0, 1.0)),
+    _ => rise(min(x * 20.0, 1.0)) * exp(-4.0 * x) * min((1.0 - x) * 8.0, 1.0),
+  }
+}
+
+/// One grain slot: `fire` starts it with the other inputs. A size of 0 is a free slot.
+flow grain(
+  fire: Bool at sample,
+  start: F64 at sample,
+  inc: F64 at sample,
+  size: F32 at sample,
+  left: F32 at sample,
+  right: F32 at sample,
+  shape: U32 at param,
+) -> Head at sample {
+  let held: Seed = prev~(^now)
+  let now = if fire { Seed { pos: start, inc: inc, size: size, left: left, right: right, shape: shape } } else { held }
+  let last: F32 = prev~(^age)
+  let age = if fire { 0.0 } else { last + 1.0 }
+  let w = if age < now.size { window(now.shape, (age + 0.5) / now.size) } else { 0.0 }
+  Head { pos: now.pos + (age as F64) * now.inc, left: w * now.left, right: w * now.right }
+}
+
+// ---------------------------------------------------------------- a voice
+
+/// The grain controls, in frames of the sample and of the output.
+struct Cloud {
+  size: F32,
+  rate: F64,
+  center: F64,
+  spread: F64,
+  bend: F32,
+  pan: F32,
+  shape: U32,
+  frames: F64,
+  norm: F32,
+}
+
+struct Clock: Default {
+  wait: F64,
+  now: U32,
+  count: U32,
+  slot: U32,
+  fire: Bool,
+  free: [U32; GRAINS],
+}
+
+/// The time to the next grain. While the next slot is busy, the grain waits: a grain
+/// that sounds is never cut.
+rt fn clock_next(before: Clock, born: Bool, on: Bool, rate: F64, size: F32) -> Clock {
+  var c = if born { Clock.default() } else { before }
+  c.fire = false
+  if !on { return c }
+  c.slot = c.count % GRAINS
+  if c.wait >= 0.5 * rate { c.wait = c.wait - rate }
+  if c.wait < 0.5 * rate && c.now >= c.free[c.slot] {
+    c.fire = true
+    c.wait = c.wait + 1.0
+    c.free[c.slot] = c.now + U32.trunc(size) + 1
+    c.count = c.count + 1
+  }
+  c.now = c.now + 1
+  c
+}
+
+struct Voice: Default {
+  pos: [F64; GRAINS],
+  left: [F32; GRAINS],
+  right: [F32; GRAINS],
+  play: F64,
+}
+
+/// Where a new grain starts, so that all of it lies inside the sample.
+rt fn grain_start(c: Cloud, inc: F64, r: F32) -> F64 {
+  let start = c.center + (r as F64) * c.spread
+  let span = inc * (c.size as F64)
+  let lo = max(0.0, -span)
+  let hi = min(c.frames - 1.0, c.frames - 1.0 - span)
+  max(min(start, hi), lo)
+}
+
+flow voice(
+  trig: U32 at sample,
+  key: U8 at sample,
+  vel: U8 at sample,
+  gate: Bool at sample,
+  kill: Bool at sample,
+  bend: F32 at sample,
+  seed: U32 at param,
+  knobs: Knobs at param,
+  cloud: Cloud at param,
+) -> Voice at sample {
+  let p = play_next(prev~(^p), trig, key, vel, gate, kill, bend, knobs)
+  let level = p.amp * p.loud
+
+  // the grains
+  let c = clock_next(prev~(^c), p.born, p.live && p.granular, cloud.rate, cloud.size)
+  let id = scramble(seed ^ (p.seen *% 0x9E3779B9)) +% (c.count *% 8)
+  let speed = p.inc * exp2(rand(id, 1) * cloud.bend / 12.0)
+  let step = if p.reverse { -(speed as F64) } else { speed as F64 }
+  let start = grain_start(cloud, step, rand(id, 2))
+  let pan = rand(id, 3) * cloud.pan
+  let to_l = cloud.norm * sqrt(1.0 - pan)
+  let to_r = cloud.norm * sqrt(1.0 + pan)
+  let grains = par~ g in 0 ..< GRAINS {
+    grain~(
+      c.fire && c.slot == g, start, step, cloud.size, to_l, to_r, cloud.shape,
+    ).reset_if~(p.born).when~(p.live && p.granular)
+  }
+
+  // the plain player: head 0, and head 1 for the crossfade of the loop
+  let near = if p.live { ease(F32.from(max(min((p.region - p.u) / p.fade, 1.0), 0.0))) } else { 0.0 }
+  let u1 = p.u - (p.region - p.fade)
+  let on = if p.live { level } else { 0.0 }
+  let plain = [place(p, p.u, on * near), place(p, u1, if p.looped { on * (1.0 - near) } else { 0.0 })]
+  Voice {
+    pos: par g in 0 ..< GRAINS { if p.granular { grains[g].pos } else if g < 2 { plain[g].pos } else { 0.0 } },
+    left: par g in 0 ..< GRAINS { if p.granular { grains[g].left * on } else if g < 2 { plain[g].left } else { 0.0 } },
+    right: par g in 0 ..< GRAINS { if p.granular { grains[g].right * on } else if g < 2 { plain[g].right } else { 0.0 } },
+    play: if !p.live { -1.0 } else if p.granular { cloud.center } else { plain[0].pos },
+  }
+}
+
+/// From 0 to 1 with no corner; `ease(x) + ease(1 - x)` is 1.
+rt fn ease(x: F32) -> F32 { x * x * (3.0 - 2.0 * x) }
+
+/// The phase `u` of the region as a place in the sample.
+rt fn place(p: Play, u: F64, gain: F32) -> Head {
+  let x = if p.reverse { p.first + p.region - 1.0 - u } else { p.first + u }
+  Head { pos: x, left: gain, right: gain }
+}
+
+// ---------------------------------------------------------------- the engine
+
+pub struct Heads {
+  pos: [F64; HEADS],
+  left: [F32; HEADS],
+  right: [F32; HEADS],
+  play: [F64; VOICES],
+}
+
+@export
+pub flow engine(
+  m: midi.Message at event,
+  @param(min: 0, max: 480000, default: 0, label: "Frames of the sample")
+  frames: U32 at param,
+  @param(min: 0.01, max: 100.0, default: 1.0, label: "Rate of the sample / rate of the output")
+  ratio: F32 at param,
+  @param(min: 0, max: 1, default: 0, label: "0: plain, 1: granular")
+  mode: U32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0)
+  start: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 1.0)
+  end: F32 at param,
+  @param(default: false)
+  looped: Bool at param,
+  @param(default: false)
+  reverse: Bool at param,
+  @param(min: -48.0, max: 48.0, default: 0.0, unit: "semitones")
+  tune: F32 at param,
+  @param(min: 0, max: 127, default: 60)
+  root: U32 at param,
+  @param(min: 1.0, max: 500.0, default: 10.0, unit: "ms", label: "Crossfade")
+  fade: F32 at param,
+  @param(min: 1.0, max: 5000.0, default: 3.0, unit: "ms", scale: "log")
+  attack: F32 at param,
+  @param(min: 2.0, max: 10000.0, default: 80.0, unit: "ms", scale: "log")
+  release: F32 at param,
+  @param(min: 10.0, max: 500.0, default: 80.0, unit: "ms", scale: "log", label: "Grain size")
+  size: F32 at param,
+  @param(min: 0.5, max: 200.0, default: 30.0, unit: "grains/s", scale: "log")
+  density: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.25)
+  position: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.02, label: "Position scatter")
+  scatter: F32 at param,
+  @param(min: 0.0, max: 24.0, default: 0.1, unit: "semitones", label: "Pitch scatter")
+  detune: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5, label: "Pan scatter")
+  width: F32 at param,
+  @param(min: 0, max: 3, default: 0, label: "0: Hann, 1: triangle, 2: flat, 3: pluck")
+  shape: U32 at param,
+  @param(min: 0, max: 4294967295, default: 1)
+  seed: U32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  gain: F32 at param,
+) -> Heads at sample {
+  let notes = assign(m, prev~(^notes))
+  let sr = sample_rate()
+  let total = (frames as F64)
+  let first = total * (clamp(min(start, end), 0.0, 1.0) as F64)
+  let region = max(total * (clamp(max(start, end), 0.0, 1.0) as F64) - first, 0.0)
+  let knobs = Knobs {
+    granular: mode == 1,
+    looped: looped,
+    reverse: reverse,
+    first: first,
+    region: region,
+    fade: max(min((fade * 0.001 * sr * ratio) as F64, region * 0.5), 1.0),
+    up: 1.0 / max(attack * 0.001 * sr, 1.0),
+    down: 1.0 / max(release * 0.001 * sr, 1.0),
+    quick: 1.0 / (0.004 * sr),
+    ratio: ratio,
+    tune: tune - F32.from(root),
+  }
+  let grain_size = max(size * 0.001 * sr, 16.0)
+  let grain_rate = min(density / sr, F32.from(GRAINS) / (grain_size + 2.0))
+  let cloud = Cloud {
+    size: grain_size,
+    rate: grain_rate as F64,
+    center: total * (position as F64),
+    spread: total * (scatter as F64),
+    bend: detune,
+    pan: width,
+    shape: shape,
+    frames: total,
+    norm: 1.0 / sqrt(max(grain_rate * grain_size, 1.0)),
+  }
+  let volume = line~(gain, 0.01)
+  let v = par~ i in 0 ..< VOICES {
+    voice~(notes.trig[i], notes.key[i], notes.vel[i], notes.gate[i], notes.kill[i], notes.bend, seed, knobs, cloud)
+  }
+  Heads {
+    pos: par h in 0 ..< HEADS { v[h / GRAINS].pos[h % GRAINS] },
+    left: par h in 0 ..< HEADS { v[h / GRAINS].left[h % GRAINS] * volume },
+    right: par h in 0 ..< HEADS { v[h / GRAINS].right[h % GRAINS] * volume },
+    play: par i in 0 ..< VOICES { v[i].play },
+  }
+}
+
+// ---------------------------------------------------------------- the reader
+
+rt fn hermite(a: F32, b: F32, c: F32, d: F32, t: F32) -> F32 {
+  let c1 = 0.5 * (c - a)
+  let c2 = a - 2.5 * b + 2.0 * c - 0.5 * d
+  let c3 = 0.5 * (d - a) + 1.5 * (b - c)
+  ((c3 * t + c2) * t + c1) * t + b
+}
+
+/// Where to read: the four frames around a place, and the part between. The ends are held.
+struct Taps {
+  idx: [U32; 4],
+  part: F32,
+}
+
+rt fn taps(pos: F64, len: U32) -> Taps {
+  let last = len - 1
+  let p = min(max(pos, 0.0), last as F64)
+  let i = U32.trunc(p)
+  Taps {
+    idx: [if i == 0 { 0 } else { i - 1 }, i, min(i + 1, last), min(i + 2, last)],
+    part: F32.from(p - (i as F64)),
+  }
+}
+
+rt fn read(xs: Span[F32], t: Taps) -> F32 {
+  hermite(xs[t.idx[0]], xs[t.idx[1]], xs[t.idx[2]], xs[t.idx[3]], t.part)
+}
+
+/// Adds the read heads of `engine` up: `pos`, `left` and `right` hold the `HEADS` channels
+/// one after another, `out_l.len()` values each. For a mono sample pass the same data twice.
+@export
+pub rt fn mix(
+  data_l: Span[F32],
+  data_r: Span[F32],
+  pos: Span[F64],
+  left: Span[F32],
+  right: Span[F32],
+  inout out_l: Span[F32],
+  inout out_r: Span[F32],
+) {
+  out_l.fill!(0.0)
+  out_r.fill!(0.0)
+  let n = out_l.len()
+  if data_l.len() == 0 { return }
+  for h in 0 ..< HEADS {
+    for i in 0 ..< n {
+      let k = h * n + i
+      if left[k] != 0.0 || right[k] != 0.0 {
+        let t = taps(pos[k], data_l.len())
+        out_l[i] = out_l[i] + left[k] * read(data_l, t)
+        out_r[i] = out_r[i] + right[k] * read(data_r, t)
+      }
+    }
+  }
+}

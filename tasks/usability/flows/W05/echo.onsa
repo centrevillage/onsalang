@@ -1,0 +1,522 @@
+//! テンポに合うステレオのテープ風ディレイ。
+use std.dsp.{db_to_amp, lin_up16, trig}
+use std.dsp.test.{assert_near, energy, impulse}
+use std.math.{abs, clamp, cos, exp, floor, is_finite, lerp, max, min, round, sin, sqrt, tan}
+use std.transport
+
+/// 録音の長さ（2 のべき）。192 kHz で 2.7 秒（2 秒 + スプレッド 50 ms + 揺れに足りる）。
+const LINE: U32 = 524288
+const MASK: U32 = LINE - 1
+const MAX_READ: F64 = 524284.0
+const MAX_SEC: F64 = 2.0
+
+/// 揺れの最大の振れ（秒）。
+const WOW_SEC: F64 = 0.002
+const FLUTTER_SEC: F64 = 0.00015
+
+/// 音価（四分音符 = 1）。並びは `division` のつまみの番号。
+const BEATS: [F64; 12] = [
+  0.125, 1.0 / 6.0, 0.25, 0.375, 1.0 / 3.0, 0.5, 0.75, 2.0 / 3.0, 1.0, 1.5, 4.0 / 3.0, 2.0,
+]
+
+/// 音価の長さ（秒）。上限を超える間は半分にして、拍の中の位置を保つ。
+rt fn division_seconds(division: U8, tempo: F64) -> F64 {
+  let i = min(division as U32, 11)
+  var s = BEATS[i] * 60.0 / max(tempo, 1.0)
+  while s > MAX_SEC {
+    s = s * 0.5
+  }
+  s
+}
+
+/// 一次の平滑。最初のサンプルは目標の値から始まる。
+flow glide(x: F32 at param, time: F32 at param) -> F32 at sample {
+  // 状態は F64。F32 では目標の手前で丸めが止まる
+  let k = 1.0 - exp(-1.0 / ((time * sample_rate()) as F64))
+  let first = prev~(false at sample, true)
+  let last = prev~(^y)
+  let y = if first { x as F64 } else { last + k * ((x as F64) - last) }
+  F32.from(y)
+}
+
+/// 0 と 1 の間を `time` 秒の直線で動き、端に正確に着く。最初のサンプルは端から始まる。
+flow ramp(on: Bool at param, time: F32 at param) -> F32 at sample {
+  let goal: F32 = if on { 1.0 } else { 0.0 }
+  let step = 1.0 / (time * sample_rate())
+  let first = prev~(false at sample, true)
+  let last = prev~(^y)
+  let y = if first { goal } else if on { min(last + step, goal) } else { max(last - step, goal) }
+  y
+}
+
+// ---- 読み出し位置 ----
+
+/// 二つの読み出し位置と、その間のクロスフェード。
+struct Head: Default {
+  live: Bool,
+  /// 鳴っている側（true なら b）
+  on_b: Bool,
+  a: F64,
+  b: F64,
+  /// a から b への 0〜1
+  mix: F32,
+  /// テープの速さのずれ（サンプル / サンプル）
+  speed: F64,
+}
+
+struct HeadRates {
+  pull: F64,
+  inertia: F64,
+  fade: F32,
+}
+
+rt fn head_rates(sr: F32) -> HeadRates {
+  let s = sr as F64
+  HeadRates {
+    pull: 1.0 / (0.12 * s),
+    inertia: 1.0 / (0.02 * s),
+    fade: 1.0 / (0.05 * sr),
+  }
+}
+
+/// 1 サンプル進める。`goal` は整数のサンプル数。
+rt fn advance(h: Head, goal: F64, tape: Bool, r: HeadRates) -> Head {
+  if !h.live {
+    return Head { live: true, on_b: false, a: goal, b: goal, mix: 0.0, speed: 0.0 }
+  }
+  var n = h
+  let now = if h.on_b { h.b } else { h.a }
+  if tape {
+    // 一定より速くは動かない（上は 1 オクターブ、下は半分の速さまで）
+    let want = clamp((goal - now) * r.pull, -1.0, 0.5)
+    n.speed = h.speed + (want - h.speed) * r.inertia
+    var to = now + n.speed
+    if abs(goal - to) < 0.001 && abs(n.speed) < 0.001 {
+      to = goal
+      n.speed = 0.0
+    }
+    if h.on_b { n.b = to } else { n.a = to }
+  } else {
+    n.speed = 0.0
+    let idle = h.mix == (if h.on_b { 1.0 } else { 0.0 })
+    if idle && goal != now {
+      if h.on_b { n.a = goal } else { n.b = goal }
+      n.on_b = !h.on_b
+    }
+  }
+  n.mix = if n.on_b { min(h.mix + r.fade, 1.0) } else { max(h.mix - r.fade, 0.0) }
+  n
+}
+
+flow head(goal: F64 at sample, tape: Bool at param) -> Head at sample {
+  let r = head_rates(sample_rate())
+  let h = advance(prev~(^h), goal, tape, r)
+  h
+}
+
+// ---- テープ ----
+
+/// 左右の録音。`w` は次に書く位置。
+struct Tape: Default {
+  buf: [[F32; LINE]; 2],
+  w: U32,
+}
+
+rt fn record(t: Tape, x: [F32; 2]) -> Tape {
+  var n = t
+  n.buf[0][t.w] = x[0]
+  n.buf[1][t.w] = x[1]
+  n.w = (t.w + 1) & MASK
+  n
+}
+
+/// `d` サンプル前を 4 点のエルミート補間で読む。`d` が整数なら録音のまま。
+rt fn play_back(t: Tape, c: U32, d: F64) -> F32 {
+  let at_ = clamp(d, 1.0, MAX_READ)
+  let k = U32.trunc_sat(at_)
+  let f = F32.from(at_ - (k as F64))
+  let i = t.w +% (LINE - k)
+  let x0 = t.buf[c][i & MASK]
+  if f == 0.0 {
+    return x0
+  }
+  // 1 サンプル前（新しい側）は、まだ書いていなければ x0 で代える
+  let xm = if k > 1 { t.buf[c][(i + 1) & MASK] } else { x0 }
+  let x1 = t.buf[c][(i -% 1) & MASK]
+  let x2 = t.buf[c][(i -% 2) & MASK]
+  let c1 = 0.5 * (x1 - xm)
+  let c2 = xm - 2.5 * x0 + 2.0 * x1 - 0.5 * x2
+  let c3 = 0.5 * (x2 - xm) + 1.5 * (x0 - x1)
+  ((c3 * f + c2) * f + c1) * f + x0
+}
+
+/// 揺れを足した位置。遅れが `room` より短ければ、揺れも比例して浅くする。
+rt fn place(d: F64, sway: F64, room: F64) -> F64 {
+  d + sway * min(d / room, 1.0)
+}
+
+/// 二つの位置を混ぜて読む。鳴っていない側は読まない。
+rt fn play_head(t: Tape, c: U32, h: Head, sway: F64, room: F64) -> F32 {
+  if h.mix <= 0.0 {
+    play_back(t, c, place(h.a, sway, room))
+  } else if h.mix >= 1.0 {
+    play_back(t, c, place(h.b, sway, room))
+  } else {
+    blend(play_back(t, c, place(h.a, sway, room)), play_back(t, c, place(h.b, sway, room)), h.mix)
+  }
+}
+
+/// 等しいパワーのクロスフェード。
+rt fn blend(a: F32, b: F32, mix: F32) -> F32 {
+  // 端で傾きを 0 にして、混ぜ始めと終わりの折れを消す
+  let w = mix * mix * (3.0 - 2.0 * mix) * F32.PI * 0.5
+  a * cos(w) + b * sin(w)
+}
+
+// ---- 揺れ ----
+
+/// 揺れのための時計（秒）。再生の開始で曲の位置に合わせる。
+flow song_clock(start: Bool at sample, position: F64 at param) -> F64 at sample {
+  let t = if~ start { position } else { prev~(^t) + 1.0 / (sample_rate() as F64) }
+  t
+}
+
+rt fn wave(t: F64, hz: F64, offset: F64) -> F64 {
+  let p = t * hz + offset
+  sin(2.0 * F64.PI * (p - floor(p)))
+}
+
+/// 時計を 16 サンプルに一度だけ読む。
+flow take16(t: F64 at (sample * 16)) -> F64 at sample {
+  t[15]
+}
+
+/// 遅れに足す揺れ（秒）。`.down~(16)` で動かす。時計が飛んだときは、差を足して 60 ms で消す。
+flow wobble(
+  t: F64 at sample,
+  offset: F64 at param,
+  wow: F32 at param,
+  flutter: F32 at param,
+  still: Bool at param,
+) -> F32 at sample {
+  let dt = 1.0 / (sample_rate() as F64)
+  let move_ = ramp~(!still, 0.25)
+  let slow = 0.7 * wave(t, 0.55, offset) + 0.3 * wave(t, 1.27, offset * 1.7)
+  let fast = 0.6 * wave(t, 6.3, offset) + 0.4 * wave(t, 9.7, offset * 2.3)
+  let deep = WOW_SEC * (glide~(wow, 0.05) as F64) * slow + FLUTTER_SEC * (glide~(flutter, 0.05) as F64) * fast
+  let raw = F32.from(deep)
+  let jump = abs(t - prev~(t) - dt) > 0.5 * dt
+  let gap = if~ jump { prev~(^y) - raw } else { prev~(^gap) * exp(-1.0 / (0.06 * sample_rate())) }
+  let y = raw + gap
+  y * move_
+}
+
+// ---- 音色 ----
+
+struct Svf {
+  lp: F32,
+  hp: F32,
+}
+
+rt fn warp(hz: F32, sr: F32) -> F32 {
+  tan(F32.PI * min(hz, 0.49 * sr) / sr)
+}
+
+/// 二次の状態変数フィルタ（バタワース）。g は tan(πf/fs)。
+flow svf(x: F32 at sample, g: F32 at sample) -> Svf at sample {
+  let k = 1.41421356
+  let a1 = 1.0 / (1.0 + g * (g + k))
+  let s1 = prev~(^s1n)
+  let s2 = prev~(^s2n)
+  let v3 = x - s2
+  let v1 = a1 * (s1 + g * v3)
+  let v2 = s2 + g * v1
+  let s1n = 2.0 * v1 - s1
+  let s2n = 2.0 * v2 - s2
+  Svf { lp: v2, hp: x - k * v1 - v2 }
+}
+
+/// テープの飽和。小さい音の増幅は 1 で、±1/drive に収まる（drive の 0 dB は、つまみの 6 dB）。
+rt fn saturate(x: F32, drive: F32) -> F32 {
+  let d = x * drive
+  x / sqrt(1.0 + d * d)
+}
+
+/// 輪の中の音色: ローカット、ハイカット、飽和。
+flow tone(x: F32 at sample, g_low: F32 at sample, g_high: F32 at sample, drive: F32 at sample) -> F32 at sample {
+  let low = svf~(x, g_low).hp
+  saturate(svf~(low, g_high).lp, drive)
+}
+
+// ---- ダッキング ----
+
+/// 入力の大きさ（0〜1）。-20 dBFS で 1 になる。
+flow activity(x: [F32; 2] at sample) -> F32 at sample {
+  let up = 1.0 - exp(-1.0 / (0.005 * sample_rate()))
+  let down = 1.0 - exp(-1.0 / (0.12 * sample_rate()))
+  let p = max(abs(x[0]), abs(x[1]))
+  let e1 = prev~(^e)
+  let e = e1 + (if p > e1 { up } else { down }) * (p - e1)
+  min(e * 10.0, 1.0)
+}
+
+// ---- 全体 ----
+
+rt fn clean(x: F32) -> F32 {
+  if is_finite(x) { x } else { 0.0 }
+}
+
+@export
+pub flow tape_echo(
+  x: [F32; 2] at sample,
+  play: transport.Event at event,
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @param(default: false, label: "Tempo Sync")
+  sync: Bool at param,
+  @param(min: 1.0, max: 2000.0, default: 350.0, unit: "ms", scale: "log", label: "Time")
+  time: F32 at param,
+  @param(min: 0, max: 11, default: 6, label: "Division")
+  division: U8 at param,
+  @param(default: false, label: "Ping-Pong")
+  pingpong: Bool at param,
+  @param(min: -100.0, max: 100.0, default: 0.0, unit: "ms", label: "Spread")
+  spread: F32 at param,
+  @param(default: true, label: "Tape Glide")
+  tape: Bool at param,
+  @param(min: 0.0, max: 110.0, default: 45.0, unit: "%", label: "Feedback")
+  feedback: F32 at param,
+  @param(min: 20.0, max: 2000.0, default: 80.0, unit: "Hz", scale: "log", label: "Low Cut")
+  low_cut: F32 at param,
+  @param(min: 500.0, max: 20000.0, default: 7000.0, unit: "Hz", scale: "log", label: "High Cut")
+  high_cut: F32 at param,
+  @param(min: 0.0, max: 24.0, default: 3.0, unit: "dB", label: "Drive")
+  drive: F32 at param,
+  @param(min: 0.0, max: 100.0, default: 25.0, unit: "%", label: "Wow")
+  wow: F32 at param,
+  @param(min: 0.0, max: 100.0, default: 20.0, unit: "%", label: "Flutter")
+  flutter: F32 at param,
+  @param(default: false, label: "Freeze")
+  freeze: Bool at param,
+  @param(min: 0.0, max: 36.0, default: 0.0, unit: "dB", label: "Ducking")
+  duck: F32 at param,
+  @param(min: 0.0, max: 100.0, default: 35.0, unit: "%", label: "Mix")
+  mix: F32 at param,
+) -> [F32; 2] at sample {
+  let sr = sample_rate() as F64
+  let dry = par c in 0 ..< 2 { clean(x[c]) }
+
+  // 遅れの時間（整数のサンプル）。フリーズの間は変えない
+  let seconds = if sync { division_seconds(division, tempo) } else { (time as F64) * 0.001 }
+  let half = (spread as F64) * 0.0005
+  let goals = par c in 0 ..< 2 {
+    round(max((seconds + (if c == 0 { -half } else { half })) * sr, 1.0))
+  }
+  let held = prev~(^goal)
+  let first = prev~(false at sample, true)
+  let goal = if freeze && !first { held } else { goals }
+  let heads = par~ c in 0 ..< 2 { head~(goal[c], tape) }
+
+  // 揺れ。フリーズでは止める
+  let start = trig~(transport.is_start(play) || transport.is_continue(play))
+  let now = song_clock~(start, beat * 60.0 / max(tempo, 1.0))
+  let slow_now = take16~(now).down~(16)
+
+  // 読み出し
+  let sway = par~ c in 0 ..< 2 {
+    lin_up16~(wobble~(slow_now, 0.13 * (c as F64), wow * 0.01, flutter * 0.01, freeze).down~(16))
+  }
+  let room = 2.0 * (WOW_SEC + FLUTTER_SEC) * sr
+  let old = prev~(^reel)
+  let taps = par c in 0 ..< 2 { play_head(old, c, heads[c], (sway[c] as F64) * sr, room) }
+
+  // 帰還の輪
+  let cross = ramp~(pingpong, 0.02)
+  let hold = ramp~(freeze, 0.01)
+  let back = [lerp(taps[0], taps[1], cross), lerp(taps[1], taps[0], cross)]
+  let feed = [lerp(dry[0], 0.5 * (dry[0] + dry[1]), cross), lerp(dry[1], 0.0, cross)]
+  let fb = glide~(feedback * 0.01, 0.02)
+  let g_low = glide~(warp(low_cut, sample_rate()), 0.02)
+  let g_high = glide~(warp(high_cut, sample_rate()), 0.02)
+  let push = glide~(db_to_amp(drive - 6.0), 0.02)
+  let rec = par~ c in 0 ..< 2 {
+    lerp(tone~(feed[c] + fb * back[c], g_low, g_high, push), back[c], hold)
+  }
+  let reel = record(old, rec)
+
+  // 出口
+  let duck_g = glide~(1.0 - db_to_amp(-duck), 0.02)
+  let duck_to = 1.0 - duck_g * activity~(dry)
+  let dry_g = glide~(cos(mix * 0.01 * F32.PI * 0.5), 0.02)
+  let wet_g = glide~(sin(mix * 0.01 * F32.PI * 0.5), 0.02)
+  par c in 0 ..< 2 { dry_g * dry[c] + wet_g * duck_to * taps[c] }
+}
+
+// ---- テスト ----
+
+/// 色も揺れも無い、ウェットだけの設定。
+fn plain() -> tape_echo.Params {
+  tape_echo.Params {
+    tempo: 120.0,
+    beat: 0.0,
+    sync: false,
+    time: 10.0,
+    division: 6,
+    pingpong: false,
+    spread: 0.0,
+    tape: true,
+    feedback: 0.0,
+    low_cut: 20.0,
+    high_cut: 20000.0,
+    drive: 0.0,
+    wow: 0.0,
+    flutter: 0.0,
+    freeze: false,
+    duck: 0.0,
+    mix: 100.0,
+  }
+}
+
+test "note values" {
+  assert_near(division_seconds(6, 120.0), 0.375, 1.0e-12)
+  assert_near(division_seconds(7, 100.0), 0.4, 1.0e-12)
+  // 2 分音符は 40 BPM で 3 秒。半分の 1.5 秒にする
+  assert_near(division_seconds(11, 40.0), 1.5, 1.0e-12)
+}
+
+// 録音の線を値で写すインタプリタは 1 サンプルに数ミリ秒かかるので、低いレートで短く確かめる。
+
+test "the echo comes at the time of the knob" {
+  for sr in [44100.0, 48000.0, 96000.0] {
+    var p = plain()
+    p.time = 2.0
+    let n = U32.trunc_sat(sr * 0.002 + 0.5)
+    let x = impulse(n + 40)
+    let o = tape_echo.render(p, [], [x, x], sr)
+    assert energy(o.out[0], 0, n) < 1.0e-9
+    assert energy(o.out[0], n, n + 6) > 0.9 * energy(o.out[0], 0, n + 40)
+  }
+}
+
+test "ping-pong goes left, right, left" {
+  let x = impulse(80)
+  var p = plain()
+  p.pingpong = true
+  p.feedback = 100.0
+  let o = tape_echo.render(p, [], [x, x], 2000.0)
+  assert energy(o.out[0], 20, 26) > 20.0 * energy(o.out[1], 20, 26)
+  assert energy(o.out[1], 40, 46) > 20.0 * energy(o.out[0], 40, 46)
+  assert energy(o.out[0], 60, 66) > 20.0 * energy(o.out[1], 60, 66)
+}
+
+test "freeze repeats and shuts the input out" {
+  let sr: F32 = 2000.0
+  var p = plain()
+  p.feedback = 70.0
+  p.wow = 100.0
+  var st = tape_echo.init(sr)
+  var x: Buf[F32] = Buf.zeroed(100)
+  var l: Buf[F32] = Buf.zeroed(100)
+  var r: Buf[F32] = Buf.zeroed(100)
+  for i in 0 ..< 100 {
+    x[i] = sin(F32.from(i * i) * 0.01) * 0.5
+  }
+  tape_echo.process(inout st, p, [], [x, x], inout [l, r])
+  p.freeze = true
+  // 揺れが止まるまで 0.25 秒と、補間の 32 サンプル
+  for _ in 0 ..< 7 {
+    tape_echo.process(inout st, p, [], [x, x], inout [l, r])
+  }
+  assert energy(l, 0, 100) > 0.01
+  for i in 20 ..< 100 {
+    assert_near(l[i] as F64, l[i - 20] as F64, 1.0e-6)
+  }
+}
+
+test "tape glides to the new time, crossfade jumps with two heads" {
+  let r = head_rates(48000.0)
+  var h = advance(Head.default(), 4800.0, true, r)
+  assert h.a == 4800.0
+  for _ in 0 ..< 96000 {
+    let next = advance(h, 9600.0, true, r)
+    // 読む速さは 0.5〜2 倍の中
+    assert next.a - h.a <= 0.5
+    assert next.a - h.a >= -1.0
+    h = next
+  }
+  assert h.a == 9600.0
+  assert h.mix == 0.0
+  h = advance(h, 480.0, false, r)
+  assert h.a == 9600.0
+  assert h.b == 480.0
+  for _ in 0 ..< 2400 {
+    h = advance(h, 480.0, false, r)
+  }
+  assert h.mix == 1.0
+}
+
+test "the clock follows the song from the start of playback" {
+  let start = [false, false, true, false, false]
+  let o = song_clock.render(song_clock.Params { position: 8.0 }, start, 4.0)
+  assert o.out[1] == 0.5
+  assert o.out[2] == 8.0
+  assert o.out[4] == 8.5
+}
+
+test "the wobble does not jump when the clock does" {
+  var t: Buf[F64] = Buf.zeroed(200)
+  for i in 0 ..< 200 {
+    t[i] = (if i < 100 { 0.3 } else { 7.7 }) + (i as F64) / 3000.0
+  }
+  let p = wobble.Params { offset: 0.0, wow: 1.0, flutter: 1.0, still: false }
+  let o = wobble.render(p, t, 3000.0)
+  for i in 1 ..< 200 {
+    // 48 kHz の 1 サンプルに 0.15 サンプルより多く動かない（3 kHz の 1 刻みは 16 サンプル）
+    assert abs(o.out[i] - o.out[i - 1]) * 3000.0 < 0.15
+  }
+}
+
+test "the loop stays bounded above 100 %" {
+  var p = plain()
+  p.feedback = 110.0
+  p.time = 1.0
+  var x: Buf[F32] = Buf.zeroed(1000)
+  for i in 0 ..< 20 {
+    x[i] = 10.0
+  }
+  let o = tape_echo.render(p, [], [x, x], 4000.0)
+  for y in o.out[0] {
+    assert is_finite(y)
+    assert abs(y) <= 2.0
+  }
+}
+
+test "dry and wet have equal power" {
+  let x = impulse(60)
+  for m in [0.0, 30.0, 50.0, 100.0] {
+    var p = plain()
+    p.mix = m
+    let o = tape_echo.render(p, [], [x, x], 2000.0)
+    let dry = o.out[0][0]
+    let wet = sin(m * 0.01 * F32.PI * 0.5)
+    assert_near((dry * dry + wet * wet) as F64, 1.0, 1.0e-5)
+  }
+}
+
+test "ducking lowers the echo while the input plays" {
+  var x: Buf[F32] = Buf.zeroed(200)
+  for i in 0 ..< 200 {
+    x[i] = if i % 2 == 0 { 0.25 } else { -0.25 }
+  }
+  var p = plain()
+  p.duck = 24.0
+  let quiet = activity.render([x, x], 2000.0)
+  assert quiet.out[199] == 1.0
+  let a = tape_echo.render(p, [], [x, x], 2000.0)
+  p.duck = 0.0
+  let b = tape_echo.render(p, [], [x, x], 2000.0)
+  let ratio = energy(a.out[0], 150, 200) / energy(b.out[0], 150, 200)
+  assert_near(ratio, 0.003981, 1.0e-4)
+}

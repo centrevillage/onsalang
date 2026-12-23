@@ -1,0 +1,207 @@
+//! The reverb: early reflections, diffusion and a feedback delay network.
+use std.dsp.lin_up16
+use std.math.{exp, exp2, floor, is_finite, log2, min, round, sin, sqrt, sum}
+
+use matrix.hadamard
+use parts.{GRAIN_TIME, RATE_MAX, WOBBLE, WOBBLE_MID, allpass, damp, fade, octave_up, one_pole_k, room, slew, wobble}
+
+/// The number of lines of the network: 8 or 16.
+const LINES: U32 = 8
+
+/// Lines that carry the octave.
+const SHIMMER_LINES: U32 = LINES / 4
+
+const SIZE_MIN: F32 = 0.25
+const SIZE_MAX: F32 = 2.0
+
+/// The lines at size 1, in seconds: spread evenly in pitch, a little off the grid.
+const LINE_SHORT: F32 = 0.029
+const LINE_LONG: F32 = 0.089
+const LINE_TIMES: [F32; LINES] = par i in 0 ..< LINES {
+  LINE_SHORT * exp2(log2(LINE_LONG / LINE_SHORT) * (F32.from(i) + stray(i)) / F32.from(LINES))
+}
+const LINE_MAX: U32 = room(LINE_LONG * SIZE_MAX)
+
+/// A fraction from the golden ratio: scattered, and never the same twice.
+fn stray(i: U32) -> F32 {
+  let x = F32.from(i + 1) * 0.6180340
+  x - floor(x)
+}
+
+/// Control rate: one tick in 16 samples (`lin_up16` below has the same number).
+const CTL: U32 = 16
+
+struct Control {
+  time: [F32; LINES], // whole samples of each long line, at rest
+  lo: [F32; LINES],   // gain of one turn at DC
+  hi: [F32; LINES],   // and at Nyquist
+  sway: [F32; LINES], // modulation in samples
+}
+
+/// Runs at `sample / CTL`.
+flow control(
+  size: F32 at param, rt_lo: F32 at param, rt_hi: F32 at param,
+  depth: F32 at param, rate: F32 at param, hold: Bool at param,
+) -> Control at sample {
+  let fs = sample_rate() * F32.from(CTL)
+  let span = min(fs, RATE_MAX) // above RATE_MAX the hall gets smaller, not wrong
+  let held = fade~(if hold { 1.0 } else { 0.0 }, 0.02)
+  let time = par~ i in 0 ..< LINES {
+    slew~(round(LINE_TIMES[i] * size * span) - F32.from(WOBBLE_MID + 1),
+          0.25 * F32.from(CTL) * LINE_TIMES[i] / LINE_LONG)
+  }
+  let phase = par~ i in 0 ..< LINES { phasor~(rate * (1.0 + 0.5 * stray(i))) }
+  let amount = fade~(depth, 0.05) * (1.0 - held) * F32.from(WOBBLE)
+  Control {
+    time: time,
+    lo: par i in 0 ..< LINES { turn_gain(time[i], rt_lo * fs, held) },
+    hi: par i in 0 ..< LINES { turn_gain(time[i], rt_hi * fs, held) },
+    sway: par i in 0 ..< LINES {
+      amount * sin(2.0 * F32.PI * (phase[i] + stray(i)))
+    },
+  }
+}
+
+flow phasor(freq: F32 at param) -> F32 at sample {
+  let x = prev~(^y) + freq / sample_rate()
+  let y = x - floor(x)
+  y
+}
+
+/// The gain of one turn so that the loop falls by 60 dB in `t60` samples; 1 while held.
+rt fn turn_gain(time: F32, t60: F32, held: F32) -> F32 {
+  let g = exp(-6.9077553 * (time + F32.from(WOBBLE_MID + 1)) / t60)
+  (1.0 - held) * g + held
+}
+
+flow long_line(x: F32 at sample, time: F32 at sample) -> F32 at sample {
+  @mem(bulk) let buf = vdelay~(x, time, LINE_MAX)
+  buf
+}
+
+/// The late tail. `gate` opens the lines to `x`; while `hold` is on, the loop loses nothing.
+flow network(
+  x: [F32; 2] at sample, gate: F32 at sample,
+  size: F32 at param, rt_lo: F32 at param, rt_hi: F32 at param, split: F32 at param,
+  depth: F32 at param, rate: F32 at param, shimmer: F32 at param, hold: Bool at param,
+) -> [F32; 2] at sample {
+  let c = control~(size, rt_lo, rt_hi, depth, rate, hold).down~(CTL)
+  let k = one_pole_k(split, sample_rate())
+  let back = prev~(^turned)
+  let outs = par~ i in 0 ..< LINES {
+    damp~(
+      wobble~(long_line~(back[i] + gate * feed(i, x), lin_up16~(c.time[i])), lin_up16~(c.sway[i])),
+      lin_up16~(c.lo[i]), lin_up16~(c.hi[i]), k,
+    )
+  }
+  let mixed = hadamard(outs)
+  let octave = par~ i in 0 ..< SHIMMER_LINES { octave_up~(mixed[i], GRAIN_TIME * (1.0 - 0.2 * stray(i))) }
+  let s = fade~(shimmer, 0.05) * gate
+  let turned: [F32; LINES] = par i in 0 ..< LINES {
+    if i < SHIMMER_LINES { (1.0 - s) * mixed[i] + s * octave[i] } else { mixed[i] }
+  }
+  par side in 0 ..< 2 { tap_sum(outs, side) }
+}
+
+/// Even lines take the left, odd lines the right, with signs in pairs.
+rt fn feed(i: U32, x: [F32; 2]) -> F32 {
+  if i % 4 < 2 { x[i % 2] } else { -x[i % 2] }
+}
+
+/// The sum of the lines of one side (0 or 1), scaled to the number of lines.
+rt fn tap_sum(y: [F32; LINES], side: U32) -> F32 {
+  var acc: F32 = 0.0
+  for i in 0 ..< LINES / 2 {
+    let v = y[2 * i + side]
+    acc = acc + (if i % 2 == 0 { v } else { -v })
+  }
+  acc * TAP_GAIN
+}
+const TAP_GAIN: F32 = 1.0 / sqrt(F32.from(LINES))
+
+/// Six reflections and more for each side: seconds at size 1, and gain.
+const EARLY: U32 = 7
+const EARLY_TIME: [[F32; EARLY]; 2] = [
+  [0.0043, 0.0215, 0.0225, 0.0268, 0.0370, 0.0483, 0.0612],
+  [0.0057, 0.0189, 0.0243, 0.0301, 0.0397, 0.0451, 0.0587],
+]
+const EARLY_GAIN: [[F32; EARLY]; 2] = [
+  [0.841, -0.504, 0.491, 0.379, -0.380, 0.346, 0.289],
+  [0.819, 0.527, -0.472, 0.395, 0.363, -0.331, 0.297],
+]
+const EARLY_MAX: U32 = room(0.0612 * SIZE_MAX)
+
+flow reflection(x: F32 at sample, time: F32 at param) -> F32 at sample {
+  let d = slew~(round(time * min(sample_rate(), RATE_MAX)) at sample, 0.25)
+  @mem(bulk) let buf = vdelay~(x, d, EARLY_MAX)
+  buf
+}
+
+flow early(x: F32 at sample, side: U32 at init, size: F32 at param) -> F32 at sample {
+  let taps = par~ i in 0 ..< EARLY {
+    EARLY_GAIN[side][i] * reflection~(x, EARLY_TIME[side][i] * size)
+  }
+  sum(taps) * 0.5
+}
+
+/// Four all-passes in series. Seconds for each side.
+const SMEAR: [[F32; 4]; 2] = [
+  [0.00477, 0.00360, 0.01273, 0.00931],
+  [0.00503, 0.00339, 0.01238, 0.00973],
+]
+
+flow diffuse(x: F32 at sample, side: U32 at init, amount: F32 at param) -> F32 at sample {
+  let t = SMEAR[side]
+  let fs = min(sample_rate(), RATE_MAX)
+  let a = allpass~(x, round(t[0] * fs), 0.75 * amount)
+  let b = allpass~(a, round(t[1] * fs), 0.75 * amount)
+  let c = allpass~(b, round(t[2] * fs), 0.625 * amount)
+  allpass~(c, round(t[3] * fs), 0.625 * amount)
+}
+
+const PREDELAY_MAX: U32 = room(0.25)
+
+flow predelay(x: F32 at sample, time: F32 at param) -> F32 at sample {
+  let d = slew~(round(time * min(sample_rate(), RATE_MAX)) at sample, 0.5)
+  @mem(bulk) let buf = vdelay~(x, d, PREDELAY_MAX)
+  buf
+}
+
+@export
+pub flow hall(
+  x: [F32; 2] at sample,
+  @param(min: 0.0, max: 250.0, default: 20.0, unit: "ms")
+  predelay_ms: F32 at param,
+  @param(min: SIZE_MIN, max: SIZE_MAX, default: 1.0)
+  size: F32 at param,
+  @param(min: 0.2, max: 20.0, default: 2.5, unit: "s", scale: "log")
+  rt_low: F32 at param,
+  @param(min: 0.2, max: 20.0, default: 1.2, unit: "s", scale: "log")
+  rt_high: F32 at param,
+  @param(min: 200.0, max: 10000.0, default: 2500.0, unit: "Hz", scale: "log")
+  split: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.7)
+  diffusion: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.4)
+  mod_depth: F32 at param,
+  @param(min: 0.05, max: 3.0, default: 0.5, unit: "Hz", scale: "log")
+  mod_rate: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0)
+  shimmer: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  early_level: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.3)
+  mix: F32 at param,
+  @param(default: false)
+  hold: Bool at param,
+) -> [F32; 2] at sample {
+  let safe = par c in 0 ..< 2 { if is_finite(x[c]) { x[c] } else { 0.0 } } // a NaN would never leave
+  let gate = fade~(if hold { 0.0 } else { 1.0 }, 0.02)
+  let input = par~ c in 0 ..< 2 { predelay~(safe[c] * gate, predelay_ms * 0.001) }
+  let near = par~ c in 0 ..< 2 { early~(input[c], c, size) }
+  let smeared = par~ c in 0 ..< 2 { diffuse~(input[c], c, diffusion) }
+  let late = network~(smeared, gate, size, rt_low, rt_high, split, mod_depth, mod_rate, shimmer, hold)
+  let e = fade~(early_level, 0.02)
+  let wet = fade~(mix, 0.02)
+  par c in 0 ..< 2 { (1.0 - wet) * safe[c] + wet * (late[c] + e * near[c]) }
+}

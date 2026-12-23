@@ -1,0 +1,28 @@
+//! Click-free parameter smoothing. Unlike `std.dsp.smooth`, these start at the target.
+use std.math.{exp, min, max}
+
+/// Two one-pole glides in a row to `x`, so that the slope has no corner. The first output is `x` itself.
+pub flow glide(x: F32 at sample, time: F32 at param) -> F32 at sample {
+  let k = 1.0 - exp(-1.0 / max(0.5 * time * sample_rate(), 1.0))
+  let first = prev~(false at sample, true)
+  let last1 = prev~(^y1)
+  let last2 = prev~(^y2)
+  let y1 = if first { x } else { last1 + k * (x - last1) }
+  let y2 = if first { x } else { last2 + k * (y1 - last2) }
+  y2
+}
+
+/// A 0 to 1 fade (smoothstep) that follows a switch, starting where the switch is. Arrives exactly at 0 and 1.
+pub flow fade(on: Bool at sample, time: F32 at param) -> F32 at sample {
+  let step = 1.0 / max(time * sample_rate(), 1.0)
+  let first = prev~(false at sample, true)
+  let last = prev~(^t)
+  let t = if first {
+    if on { 1.0 } else { 0.0 }
+  } else if on {
+    min(last + step, 1.0)
+  } else {
+    max(last - step, 0.0)
+  }
+  t * t * (3.0 - 2.0 * t)
+}

@@ -1,0 +1,10 @@
+[package]
+name = "lo"
+edition = "2026"
+
+[export]
+prefix = "lo_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"

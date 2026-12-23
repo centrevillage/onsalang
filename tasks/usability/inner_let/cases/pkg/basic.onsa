@@ -1,0 +1,48 @@
+// par~ の中の let 二つ（片方は帰還つき）と if~ の腕の let。手で flow に分けた形と比べる
+@export
+pub flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+@export
+pub flow nested(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 0.5) c: F32 at param, @param(default: true) on: Bool at param) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    let a = lp~(x, 0.1 * F32.from(i) + 0.1) * c
+    let y = a + 0.5 * prev~(^y)
+    y * y + a
+  }
+  let z = if~ on {
+    let d = delay~(ys[0], 7)
+    let e = d + 0.25 * prev~(^e)
+    e - ys[1]
+  } else {
+    let s = ys[2] * c
+    s + prev~(s)
+  }
+  z + ys[0] + ys[1] + ys[2]
+}
+
+flow cell(x: F32 at sample, i: F32 at init, c: F32 at param) -> F32 at sample {
+  let a = lp~(x, 0.1 * i + 0.1) * c
+  let y = a + 0.5 * prev~(^y)
+  y * y + a
+}
+
+flow arm1(p: F32 at sample, q: F32 at sample) -> F32 at sample {
+  let d = delay~(p, 7)
+  let e = d + 0.25 * prev~(^e)
+  e - q
+}
+
+flow arm2(p: F32 at sample, c: F32 at param) -> F32 at sample {
+  let s = p * c
+  s + prev~(s)
+}
+
+@export
+pub flow split(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 0.5) c: F32 at param, @param(default: true) on: Bool at param) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 { cell~(x, F32.from(i), c) }
+  let z = if~ on { arm1~(ys[0], ys[1]) } else { arm2~(ys[2], c) }
+  z + ys[0] + ys[1] + ys[2]
+}

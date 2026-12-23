@@ -1,0 +1,35 @@
+use check.{noise, same}
+use extra.{kinds_n, kinds_s, outer_n, outer_s, lines_n, lines_s, events_n, events_s, Note}
+
+test "no default, patterns, constants" {
+  let x = noise(400, 3)
+  let a = kinds_n.render(kinds_n.Params { c: 0.7 }, x, 48000.0)
+  let b = kinds_s.render(kinds_s.Params { c: 0.7 }, x, 48000.0)
+  same(a.out, b.out)
+  assert a.out[300] != 0.0
+}
+
+test "a slow loop with the body" {
+  let x = noise(400, 3)
+  let a = outer_n.render(outer_n.Params { c: 0.7 }, x, 48000.0)
+  let b = outer_s.render(outer_s.Params { c: 0.7 }, x, 48000.0)
+  same(a.out, b.out)
+  assert a.out[300] != 0.0
+}
+
+test "blocks in a delay and bulk lines" {
+  let x = noise(400, 3)
+  let a = lines_n.render(x, 48000.0)
+  let b = lines_s.render(x, 48000.0)
+  same(a.out, b.out)
+  assert a.out[300] != 0.0
+}
+
+test "events" {
+  let x = noise(400, 3)
+  let note = fn(vel: F32, id: U32) -> Note { Note { vel: vel, id: id } }
+  let a = events_n.render([events_n.Event.m(3, note.(0.5, 0)), events_n.Event.m(90, note.(0.7, 2)), events_n.Event.m(91, note.(0.2, 0)), events_n.Event.m(200, note.(0.9, 1))], x, 48000.0)
+  let b = events_s.render([events_s.Event.m(3, note.(0.5, 0)), events_s.Event.m(90, note.(0.7, 2)), events_s.Event.m(91, note.(0.2, 0)), events_s.Event.m(200, note.(0.9, 1))], x, 48000.0)
+  same(a.out, b.out)
+  assert a.out[300] != 0.0
+}

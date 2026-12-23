@@ -1,0 +1,122 @@
+//! 8 音ポリフォニックの 4 オペレーター FM シンセ（プラグインの入口）
+use std.midi
+use std.math.{cos, sin, exp2, sum}
+use std.dsp.{db_to_amp, iir_down2}
+use alloc.{Keys, Inbox, VOICES, post, drain}
+use dsp.{OpKnobs, VoiceOut, algo, op_coef, voice}
+
+/// 変調の深さの基準（周期の数）。レベル 1 のとき 4π rad
+const DEPTH: F32 = 2.0
+/// 自己フィードバックの一番深いところ（周期の数）
+const FB_DEPTH: F32 = 0.5
+/// つまみの動きをならす時間（秒）
+const GLIDE: F32 = 0.005
+
+/// 一次のならし。最初のサンプルは入力の値から始める（std の smooth は 0 から始まる）
+flow glide(x: F32 at sample) -> F32 at sample {
+  let started = prev~(true at sample)
+  let old = prev~(^y)
+  let k = 1.0 / (1.0 + GLIDE * sample_rate())
+  let y = if started { old + k * (x - old) } else { x }
+  y
+}
+
+/// 声の左右の位置（-1 から 1）。隣り合う番号が反対の側へ行くように並べる
+const PLACE: [F32; 8] = [-0.14, 0.14, -0.43, 0.43, -0.71, 0.71, -1.0, 1.0]
+
+/// 初めの音色: エレクトリックピアノ
+const OPS: [OpKnobs; 4] = [
+  OpKnobs { decay: 4.0, ... },
+  OpKnobs { level: 0.12, attack: 0.001, velocity: 0.8, ... },
+  OpKnobs { detune: 3.0, level: 0.8, ... },
+  OpKnobs { ratio: 14.0, level: 0.08, attack: 0.001, decay: 0.6, release: 0.2, velocity: 0.9, ... },
+]
+
+/// 全てのつまみ
+pub struct Knobs {
+  @param(min: -60.0, max: 6.0, unit: "dB", label: "Volume")
+  volume: F32 = -12.0,
+  @param(min: 1, max: 6, label: "Algorithm")
+  algorithm: U32 = 4,
+  @param(min: 0.0, max: 1.0, label: "Feedback")
+  feedback: F32 = 0.2,
+  @param(min: 0.0, max: 1.0, label: "Spread")
+  spread: F32 = 0.5,
+  @param(min: 0.0, max: 24.0, unit: "st", label: "Bend Range")
+  bend_range: F32 = 2.0,
+  @param(min: 0.0, max: 4.0, label: "Wheel Depth")
+  wheel_depth: F32 = 1.0,
+  @param(label: "Op")
+  ops: [OpKnobs; 4] = OPS,
+}
+
+/// シンセの全体。どのレートでも動くが、折り返しを抑えるため 64 kHz 以上で動かす
+flow engine(m: midi.Message at event, k: Knobs at param) -> [F32; 2] at sample {
+  let sr = sample_rate()
+  let ops = par i in 0 ..< 4 { op_coef(k.ops[i], sr) }
+  let route = algo(k.algorithm)
+
+  // MIDI: イベントの段では溜めるだけにし、サンプルの段で割り当てる（声の終わりを見るため）
+  let inbox = post(prev~(^inbox), m)
+  let last = prev~(^vs)
+  let idle = par i in 0 ..< VOICES { last[i].idle }
+  let keys = drain(prev~(^keys), inbox at sample, idle)
+
+  // 全ての声に共通の、ならした値
+  let levels = par~ i in 0 ..< 4 { glide~(k.ops[i].level) }
+  let mods = par~ i in 0 ..< 6 { glide~(route.mods[i]) }
+  let outs = par~ i in 0 ..< 4 { glide~(route.outs[i]) }
+  let fb = glide~(k.feedback * FB_DEPTH)
+  let bend = exp2(glide~(keys.bend * k.bend_range) / 12.0)
+  let depth = glide~(DEPTH * (1.0 + keys.wheel * k.wheel_depth))
+
+  // 鳴っていない声は止める（止まる前の最後の出力は 0）
+  let slots = keys.slots
+  let struck = par~ i in 0 ..< VOICES { slots[i].trig != prev~(slots[i].trig) }
+  let vs: [VoiceOut; 8] = par~ i in 0 ..< VOICES {
+    voice~(
+      slots[i].trig,
+      slots[i].held || slots[i].sustained,
+      slots[i].key,
+      slots[i].vel,
+      bend,
+      depth,
+      fb,
+      levels,
+      mods,
+      outs,
+      ops,
+    ).when~(!idle[i] || struck[i])
+  }
+
+  // 等しいパワーの左右の位置
+  let pan_l = par~ i in 0 ..< VOICES { glide~(cos(0.25 * F32.PI * (1.0 + PLACE[i] * k.spread))) }
+  let pan_r = par~ i in 0 ..< VOICES { glide~(sin(0.25 * F32.PI * (1.0 + PLACE[i] * k.spread))) }
+  let left = par i in 0 ..< VOICES { vs[i].x * pan_l[i] }
+  let right = par i in 0 ..< VOICES { vs[i].x * pan_r[i] }
+  let gain = glide~(db_to_amp(k.volume))
+  [sum(left) * gain, sum(right) * gain]
+}
+
+/// 2 倍のレートのステレオから一つのチャンネルを取り出す
+flow channel(x: [F32; 2] at (sample * 2), c: U32 at param) -> F32 at (sample * 2) {
+  [x[0][c], x[1][c]]
+}
+
+flow doubled(m: midi.Message at event, k: Knobs at param) -> [F32; 2] at sample {
+  let e = engine~(m, k).up~(2)
+  par~ c in 0 ..< 2 { iir_down2~(channel~(e, c)) }
+}
+
+@export
+pub flow fm4(
+  m: midi.Message at event,
+  @param(id: "", label: "")
+  k: Knobs at param,
+) -> [F32; 2] at sample {
+  // 48 kHz のホストでは中を 2 倍で動かし、96 kHz のホストと同じ計算にする
+  let slow = sample_rate() < 64000.0
+  let hi = engine~(m, k).when~(!slow)
+  let lo = doubled~(m, k).when~(slow)
+  if slow { lo } else { hi }
+}

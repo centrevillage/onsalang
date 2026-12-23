@@ -1,0 +1,13 @@
+/// The volume of CC-like events, 127 before the first one (I thought).
+@export
+pub flow vol(v: U32 at event) -> U32 at sample {
+  let old = prev~(^volume, 127)
+  let volume = if v > 0 { v } else { old }
+  volume
+}
+
+test "starts at 127" {
+  let ev: [vol.Event; 0] = []
+  let o = vol.render(ev, 4, 48000.0)
+  assert o.out[0] == 127
+}

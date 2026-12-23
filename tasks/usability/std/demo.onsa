@@ -1,0 +1,35 @@
+//! Exported uses of the drafts, to look at the generated C: no copy of the
+//! whole array in the loop over the samples.
+
+use delay_line.DelayLine
+use dsp.{line_now, rise, smooth_now}
+use std.dsp.db_to_amp
+
+/// An echo with two heads on one line. A frozen echo records what it reads.
+@export
+pub flow echo(
+  x: F32 at sample,
+  @param(min: 1.0, max: 900.0, default: 350.0, unit: "ms")
+  time: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  feedback: F32 at param,
+  @param(default: false)
+  freeze: Bool at param,
+  @param(min: -60.0, max: 6.0, default: 0.0, unit: "dB")
+  volume: F32 at param,
+) -> F32 at sample {
+  let d = (smooth_now~(time, 0.05) as F64) * 0.001 * (sample_rate() as F64)
+  let old: DelayLine[F32, 48000] = prev~(^tape)
+  let y = old.read4(d - 1.0)
+  let half = old.read4(0.5 * d - 1.0)
+  let hold = line_now~(if freeze { 1.0 } else { 0.0 }, 0.01)
+  let fresh = x + smooth_now~(feedback, 0.02) * y
+  let tape = old.push((1.0 - hold) * fresh + hold * y)
+  smooth_now~(db_to_amp(volume), 0.01) * (x + y + 0.5 * half)
+}
+
+/// One pulse at each rise of a gate input.
+@export
+pub flow pulse(gate: F32 at sample) -> F32 at sample {
+  if rise~(gate > 0.5) { 1.0 } else { 0.0 }
+}

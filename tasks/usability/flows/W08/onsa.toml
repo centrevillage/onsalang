@@ -1,0 +1,24 @@
+[package]
+name = "mastercomp"
+edition = "2026"
+
+[export]
+prefix = "mc_"
+
+[[plugin]]
+flow = "comp.master"
+id = "lab.w08.mastercomp"
+name = "Master Comp"
+vendor = "W08"
+version = "0.1.0"
+category = "effect"
+
+[targets.clap]
+kind = "clap"
+platform = "host"
+fp = "strict-ftz"
+
+[targets.lib]
+kind = "staticlib"
+platform = "host"
+fp = "strict-ftz"

@@ -1,0 +1,125 @@
+//! A wavetable VCO for a Eurorack module: 1 V/oct at audio rate, morphing over
+//! eight band-limited tables, through-zero linear FM, hard sync, and a second
+//! output with a phase offset.
+use std.math.{abs, clamp, exp2, floor, lerp, log2, min}
+use tables.{BITS, LEVELS, SIZE, TABLES, WAVES}
+
+/// The frequency at 0 V with `tune` at 0 (C4).
+const BASE_HZ: F32 = 261.6256
+/// The full scale of the pitch input: 1.0 is 5 V.
+const VOLTS: F32 = 5.0
+const TURN: F32 = 4294967296.0
+/// The upper part of an octave where one level fades into the next.
+const FADE: F32 = 0.5
+const MAX_FM: F32 = 8.0
+/// The bits of the phase below the table index, and one table step.
+const FRACTION: U32 = 32 - BITS
+const STEP: U32 = 1 << FRACTION
+
+pub struct VcoOut {
+  main: F32,
+  aux: F32,
+}
+
+/// Where to read the tables: two waves, two levels, and their mixes.
+struct Spot {
+  wave: U32,
+  wave_mix: F32,
+  level: U32,
+  level_next: U32,
+  level_mix: F32,
+}
+
+rt fn spot(morph: F32, inc: F32) -> Spot {
+  let m = clamp(morph, 0.0, 1.0) * F32.from(WAVES - 1)
+  let w = min(U32.trunc_sat(m), WAVES - 2)
+  // The harmonics up to TOP_HARMONIC >> l stay below Nyquist while l >= x.
+  let x = clamp(log2(abs(inc) * F32.from(SIZE)), -1.0, F32.from(LEVELS - 2))
+  let l = U32.trunc_sat(floor(x) + 1.0)
+  let part = x - floor(x)
+  Spot {
+    wave: w,
+    wave_mix: m - F32.from(w),
+    level: l,
+    level_next: min(l + 1, LEVELS - 1),
+    level_mix: clamp((part - (1.0 - FADE)) / FADE, 0.0, 1.0),
+  }
+}
+
+/// Four-point Hermite interpolation in one cycle.
+rt fn read(w: U32, l: U32, phase: U32) -> F32 {
+  let i = phase >> FRACTION
+  let t = F32.from(phase & (STEP - 1)) / F32.from(STEP)
+  let a = TABLES[w][l][(i + SIZE - 1) % SIZE]
+  let b = TABLES[w][l][i]
+  let c = TABLES[w][l][(i + 1) % SIZE]
+  let d = TABLES[w][l][(i + 2) % SIZE]
+  let c1 = 0.5 * (c - a)
+  let c2 = a - 2.5 * b + 2.0 * c - 0.5 * d
+  let c3 = 0.5 * (d - a) + 1.5 * (b - c)
+  ((c3 * t + c2) * t + c1) * t + b
+}
+
+rt fn read_wave(w: U32, s: Spot, phase: U32) -> F32 {
+  lerp(read(w, s.level, phase), read(w, s.level_next, phase), s.level_mix)
+}
+
+rt fn sound(s: Spot, phase: U32) -> F32 {
+  lerp(read_wave(s.wave, s, phase), read_wave(s.wave + 1, s, phase), s.wave_mix)
+}
+
+/// Turns to the 32-bit phase, modulo one turn.
+rt fn to_phase(turns: F32) -> U32 {
+  U32.trunc_sat((turns - floor(turns)) * TURN)
+}
+
+/// A one-pole smoother for a knob that starts at the knob, not at 0.
+flow glide(x: F32 at param) -> F32 at sample {
+  let k = 1.0 / (1.0 + 0.005 * sample_rate())
+  let before = prev~(^y)
+  let y = if sample_tick() == 0 { x } else { before + k * (x - before) }
+  y
+}
+
+@export
+pub flow vco(
+  /// Pitch, -1 to 1 for -5 V to +5 V.
+  voct: F32 at sample,
+  /// Linear FM signal.
+  fm: F32 at sample,
+  /// CV added to `fm_depth` (1.0 is an index of MAX_FM).
+  fm_cv: F32 at sample,
+  /// Hard sync: a rise through 0 restarts the cycle.
+  sync: F32 at sample,
+  /// CV added to `morph`.
+  morph_cv: F32 at sample,
+  /// CV added to `phase`, in turns.
+  phase_cv: F32 at sample,
+  @param(min: -0.5, max: 0.5, default: 0.0, unit: "V")
+  cal_offset: F32 at param,
+  @param(min: 0.9, max: 1.1, default: 1.0)
+  cal_scale: F32 at param,
+  @param(min: -24.0, max: 24.0, default: 0.0, unit: "st")
+  tune: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0)
+  fm_depth: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0)
+  morph: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.25, unit: "turn")
+  phase: F32 at param,
+) -> VcoOut at sample {
+  let volts = voct * VOLTS * cal_scale + cal_offset
+  let f0 = BASE_HZ * exp2(clamp(volts, -5.0, 5.0) + tune / 12.0)
+  let depth = clamp(glide~(fm_depth) + fm_cv, 0.0, 1.0) * MAX_FM
+  let inc = clamp(f0 * (1.0 + fm * depth) / sample_rate(), -0.499, 0.499)
+  let step = U32.trunc_sat(abs(inc) * TURN)
+  let sync_before = prev~(sync)
+  let rise = sync > 0.0 && sync_before <= 0.0
+  let now = if~ rise { 0 } else { prev~(^next) }
+  let next = if inc < 0.0 { now -% step } else { now +% step }
+  let s = spot(glide~(morph) + morph_cv, inc)
+  VcoOut {
+    main: sound(s, now),
+    aux: sound(s, now +% to_phase(glide~(phase) + phase_cv)),
+  }
+}

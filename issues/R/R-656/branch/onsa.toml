@@ -1,0 +1,9 @@
+[package]
+name = "ring"
+edition = "2026"
+[export]
+prefix = "r_"
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict-ftz"

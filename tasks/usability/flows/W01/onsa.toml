@@ -1,0 +1,26 @@
+[package]
+name = "mono_synth"
+edition = "2026"
+
+[export]
+prefix = "ms_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict"
+provides = []
+
+[targets.clap]
+kind = "clap"
+platform = "host"
+fp = "strict-ftz"
+provides = []
+
+[[plugin]]
+flow = "synth.mono_synth"
+id = "example.onsa.mono-synth"
+name = "Mono Synth"
+vendor = "W01"
+version = "0.1.0"
+category = "instrument"

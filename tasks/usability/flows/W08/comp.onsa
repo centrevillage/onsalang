@@ -1,0 +1,255 @@
+//! マスタリング寄りのコンプレッサーとリミッター。
+use dynamics.{amp_to_db, envelope, glide, highpass, one_pole_coef, reduction}
+use limiter.{LIMITER_DELAY, limiter}
+use meter.interval_peak
+use std.dsp.db_to_amp
+use std.dsp.test.{assert_near, impulse}
+use std.math.{abs, clamp, cos, is_finite, lerp, max, sin, sqrt}
+
+const LOOKAHEAD_MAX: F32 = 0.010
+/// 384 kHz までの 10 ms と 1 サンプル。
+const DELAY_MAX: U32 = 3841
+/// 比のつまみの右端は ∞:1。
+const RATIO_MAX: F32 = 50.0
+const GLIDE: F32 = 0.02
+const RMS_TIME: F32 = 0.010
+
+/// 音と、画面のための値（1 秒に 50 回変わる）。
+pub struct MasterOut {
+  main: [F32; 2],
+  /// コンプレッサーが減らした量（dB）。M/S のときは M と S。
+  comp_db: [F32; 2],
+  /// リミッターが減らした量（dB）。
+  limit_db: F32,
+  in_peak: [F32; 2],
+  out_peak: [F32; 2],
+}
+
+rt fn ratio_to_slope(ratio: F32) -> F32 {
+  if ratio >= RATIO_MAX { 1.0 } else { 1.0 - 1.0 / max(ratio, 1.0) }
+}
+
+/// NaN と無限大は 0 に、大きすぎる値は切る。帰還の状態が壊れたまま残らないように。
+rt fn clean(x: F32) -> F32 {
+  if is_finite(x) { clamp(x, -1.0e6, 1.0e6) } else { 0.0 }
+}
+
+rt fn switch(on: Bool) -> F32 {
+  if on { 1.0 } else { 0.0 }
+}
+
+rt fn level_db(peak: F32, square: F32, rms: F32) -> F32 {
+  if rms <= 0.0 {
+    amp_to_db(peak)
+  } else if rms >= 1.0 {
+    amp_to_db(sqrt(square))
+  } else {
+    lerp(amp_to_db(peak), amp_to_db(sqrt(square)), rms)
+  }
+}
+
+flow mean_square(x: F32 at sample) -> F32 at sample {
+  let k = one_pole_coef(RMS_TIME, sample_rate())
+  let y1 = prev~(^y)
+  let y = y1 + k * (x * x - y1)
+  y
+}
+
+@export
+@latency(samples: 1 + LIMITER_DELAY, seconds: LOOKAHEAD_MAX)
+pub flow master(
+  x: [F32; 2] at sample,
+  sidechain: [F32; 2] at sample,
+  @param(min: -60.0, max: 0.0, default: -18.0, unit: "dB", label: "Threshold")
+  threshold: F32 at param,
+  @param(min: 1.0, max: RATIO_MAX, default: 2.0, scale: "log", label: "Ratio (max = inf)")
+  ratio: F32 at param,
+  @param(min: 0.0, max: 24.0, default: 6.0, unit: "dB", label: "Knee")
+  knee: F32 at param,
+  @param(min: 0.05, max: 200.0, default: 10.0, unit: "ms", scale: "log", label: "Attack")
+  attack: F32 at param,
+  @param(min: 5.0, max: 2000.0, default: 100.0, unit: "ms", scale: "log", label: "Release")
+  release: F32 at param,
+  @param(default: false, label: "Auto Release")
+  auto_release: Bool at param,
+  @param(min: 0.0, max: 10.0, default: 0.0, unit: "ms", label: "Lookahead")
+  lookahead: F32 at param,
+  @param(min: -12.0, max: 24.0, default: 0.0, unit: "dB", label: "Makeup")
+  makeup: F32 at param,
+  @param(default: false, label: "Auto Makeup")
+  auto_makeup: Bool at param,
+  @param(min: 0.0, max: 1.0, default: 1.0, label: "Mix")
+  mix: F32 at param,
+  @param(default: false, label: "RMS Detector")
+  rms: Bool at param,
+  @param(default: false, label: "External Sidechain")
+  external: Bool at param,
+  @param(default: false, label: "Sidechain HPF")
+  hpf: Bool at param,
+  @param(min: 20.0, max: 500.0, default: 100.0, unit: "Hz", scale: "log", label: "HPF Freq")
+  hpf_freq: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 1.0, label: "Stereo Link")
+  link: F32 at param,
+  @param(default: false, label: "Mid/Side")
+  mid_side: Bool at param,
+  @param(default: true, label: "Limiter")
+  limit: Bool at param,
+  @param(min: -20.0, max: 0.0, default: -1.0, unit: "dB", label: "Ceiling")
+  ceiling: F32 at param,
+  @param(min: 10.0, max: 1000.0, default: 100.0, unit: "ms", scale: "log", label: "Limiter Release")
+  limit_release: F32 at param,
+) -> MasterOut at sample {
+  let main = par c in 0 ..< 2 { clean(x[c]) }
+  let side = par c in 0 ..< 2 { clean(sidechain[c]) }
+
+  // つまみ
+  let slope = ratio_to_slope(ratio)
+  let thr_s = glide~(threshold, GLIDE)
+  let slope_s = glide~(slope, GLIDE)
+  let knee_s = glide~(knee, GLIDE)
+  let auto_db = if auto_makeup { 0.5 * reduction(0.0, threshold, slope, knee) } else { 0.0 }
+  let makeup_s = glide~(makeup + auto_db, GLIDE)
+  let mix_s = glide~(mix, GLIDE)
+  let link_s = glide~(link, GLIDE)
+  let rms_s = glide~(switch(rms), GLIDE)
+  let ext_s = glide~(switch(external), GLIDE)
+  let hpf_s = glide~(switch(hpf), GLIDE)
+  let ms_s = glide~(switch(mid_side), GLIDE)
+  let auto_s = glide~(switch(auto_release), GLIDE)
+  let limit_s = glide~(switch(limit), GLIDE)
+  let ceil_s = glide~(db_to_amp(ceiling), GLIDE)
+
+  // M/S は 45 度の回転。途中の角度でも元に戻るので、切り替えの段差が無い。
+  let co = cos(ms_s * (0.25 * F32.PI))
+  let si = sin(ms_s * (0.25 * F32.PI))
+
+  // 検出の信号: 選ぶ → ハイパス → 回す → ルックアヘッドの分だけ早く読む
+  let source = par c in 0 ..< 2 { lerp(main[c], side[c], ext_s) }
+  let picked = par~ c in 0 ..< 2 { lerp(source[c], highpass~(source[c], hpf_freq), hpf_s) }
+  let key_gain = lerp(1.0, 0.70710678, ms_s)
+  let key = [
+    key_gain * (co * picked[0] + si * picked[1]),
+    key_gain * (co * picked[1] - si * picked[0]),
+  ]
+  let full = F32.from(U32.trunc_sat(LOOKAHEAD_MAX * sample_rate()))
+  let ahead = F32.from(U32.trunc_sat(0.001 * lookahead * sample_rate() + 0.5))
+  let key_delay = glide~(1.0 + max(full - ahead, 0.0), GLIDE)
+  let early = par~ c in 0 ..< 2 { vdelay~(key[c], key_delay, DELAY_MAX) }
+
+  // レベル（dB）とリンク
+  let level = par~ c in 0 ..< 2 { level_db(abs(early[c]), mean_square~(early[c]), rms_s) }
+  let loud = max(level[0], level[1])
+
+  // 静的な曲線とエンベロープ
+  let cut_db = par~ c in 0 ..< 2 {
+    envelope~(
+      reduction(lerp(level[c], loud, link_s), thr_s, slope_s, knee_s),
+      0.001 * attack,
+      0.001 * release,
+      auto_s,
+    )
+  }
+
+  // 音の経路
+  let dry = par~ c in 0 ..< 2 { vdelay~(main[c], 1.0 + full, DELAY_MAX) }
+  let a = db_to_amp(makeup_s - cut_db[0]) * (co * dry[0] + si * dry[1])
+  let b = db_to_amp(makeup_s - cut_db[1]) * (co * dry[1] - si * dry[0])
+  let wet = [co * a - si * b, si * a + co * b]
+  let mixed = par c in 0 ..< 2 { lerp(dry[c], wet[c], mix_s) }
+  let lim = limiter~(mixed, ceil_s, 0.001 * limit_release, limit_s)
+
+  MasterOut {
+    main: lim.out,
+    comp_db: par~ c in 0 ..< 2 { interval_peak~(cut_db[c]) },
+    limit_db: interval_peak~(-amp_to_db(lim.gain)),
+    in_peak: par~ c in 0 ..< 2 { interval_peak~(x[c]) },
+    out_peak: par~ c in 0 ..< 2 { interval_peak~(lim.out[c]) },
+  }
+}
+
+/// テストの出発点: ニー無しの 4:1、しきい値 -20 dB、リミッター無し。
+fn test_params() -> master.Params {
+  master.Params {
+    threshold: -20.0, ratio: 4.0, knee: 0.0, attack: 1.0, release: 50.0, auto_release: false,
+    lookahead: 0.0, makeup: 0.0, auto_makeup: false, mix: 1.0, rms: false, external: false,
+    hpf: false, hpf_freq: 100.0, link: 1.0, mid_side: false, limit: false, ceiling: -1.0,
+    limit_release: 100.0,
+  }
+}
+
+fn flat(n: U32, amp: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = amp
+  }
+  b
+}
+
+fn run(p: master.Params, l: Span[F32], r: Span[F32]) -> master.Rendered uses {Alloc} {
+  master.render(p, master.In { x: [l, r], sidechain: [r, l] }, 48000.0)
+}
+
+test "static curve follows the ratio" {
+  for i in 0 ..< 5 {
+    let db = -28.0 + 6.0 * F32.from(i)
+    let x = flat(1500, db_to_amp(db))
+    let o = run(test_params(), x, x)
+    let want = if db > -20.0 { db - 0.75 * (db + 20.0) } else { db }
+    assert_near(amp_to_db(o.main[0][1499]) as F64, want as F64, 0.02)
+  }
+}
+
+test "the right end of the ratio is a limiter curve" {
+  var p = test_params()
+  p.ratio = RATIO_MAX
+  let x = flat(1500, 1.0)
+  let o = run(p, x, x)
+  assert_near(amp_to_db(o.main[0][1499]) as F64, -20.0, 0.02)
+}
+
+test "ratio 1 is a pure delay in both stereo modes" {
+  var p = test_params()
+  p.ratio = 1.0
+  let l = impulse(700)
+  let r = flat(700, 0.25)
+  let a = run(p, l, r)
+  assert a.main[0][552] == 0.0
+  assert a.main[0][553] == 1.0
+  assert a.main[0][554] == 0.0
+  p.mid_side = true
+  let b = run(p, l, r)
+  assert_near(b.main[0][553] as F64, 1.0, 1.0e-6)
+  assert_near(b.main[1][699] as F64, 0.25, 1.0e-6)
+}
+
+test "the limiter holds the ceiling" {
+  var p = test_params()
+  p.ratio = 1.0
+  p.limit = true
+  p.ceiling = -6.0
+  var x: Buf[F32] = Buf.zeroed(3000)
+  for i in 0 ..< 3000 {
+    let t = F32.from(i)
+    x[i] = 1.5 * sin(0.13 * t) * sin(0.0021 * t) + (if i % 700 == 0 { 2.0 } else { 0.0 })
+  }
+  let o = run(p, x, x)
+  let top = db_to_amp(-6.0)
+  for y in o.main[0] {
+    assert abs(y) <= top
+  }
+}
+
+test "a NaN does not stay" {
+  var x = flat(3000, 0.05)
+  x[10] = F32.NAN
+  x[11] = F32.INFINITY
+  let o = run(test_params(), x, x)
+  assert_near(o.main[0][2999] as F64, 0.05, 1.0e-6)
+}
+
+test "meters report the reduction" {
+  let x = flat(2400, 1.0)
+  let o = run(test_params(), x, x)
+  assert_near(o.comp_db[0][2399] as F64, 15.0, 0.02)
+  assert_near(o.in_peak[0][2399] as F64, 1.0, 1.0e-6)
+}

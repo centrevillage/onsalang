@@ -1,0 +1,84 @@
+use dsp.hermite
+use std.math.min
+
+/// The last `N` values of a signal, to be read at as many places as needed:
+/// echoes with two heads, early reflections, a chorus. One `DelayLine` for
+/// several readings takes the memory of one `vdelay~`. `N` is at least 1.
+///
+/// Keep it in the state of a flow and push once in every sample. The type
+/// has to be written:
+///
+///     let tape: DelayLine[F32, 48000] = prev~(^tape).push(x)
+///     0.5 * tape.read(d1) + 0.5 * tape.read(d2)
+///
+/// A place counts samples back from the last one pushed, so after the push
+/// above `tape.read(d)` equals `vdelay~(x, d, MAX)`, and `d` may also be 0.
+///
+/// In a feedback loop read the old line first and push last. The newest value
+/// in it is already one sample old, so subtract 1 from the delay:
+///
+///     let old: DelayLine[F32, 48000] = prev~(^tape)
+///     let y = old.read(d - 1.0)
+///     let tape = old.push(x + 0.5 * y)
+///
+/// Write every reading of `old` above the line that pushes. A reading below
+/// it, or a push in one branch of an `if`, gives the same sound but copies
+/// the whole array in every sample. To freeze an echo, push what was read.
+/// For several channels, give each a flow with a line of its own (`par~`): an
+/// array of lines pushed at once may be copied too.
+///
+/// Before the first push, and after `reset` and `reset_if~`, every value is
+/// `T.default()` (0 for a number).
+pub struct DelayLine[T, const N: U32]: Default {
+  priv buf: [T; N],
+  priv w: U32,
+}
+
+impl[T: Copy, const N: U32] DelayLine[T, N] {
+  /// The line one sample later, with `x` as its newest value.
+  pub rt fn push(self, x: T) -> DelayLine[T, N] {
+    var next = self
+    next.w = (self.w + 1) % N
+    next.buf[next.w] = x
+    next
+  }
+
+  /// The value `k` samples back, as it was pushed: 0 is the newest, `N - 1`
+  /// the oldest, and a larger `k` gives the oldest.
+  pub rt fn tap(self, k: U32) -> T {
+    self.buf[(self.w + N - min(k, N - 1)) % N]
+  }
+}
+
+/// `d` kept between 0 and `n - 1`. A NaN gives 0.
+rt fn place(d: F64, n: U32) -> F64 {
+  let last = (n - 1) as F64
+  if d > 0.0 { if d < last { d } else { last } } else { 0.0 }
+}
+
+impl[T: Float, const N: U32] DelayLine[T, N] {
+  /// Between two samples on a straight line, computed as `vdelay~` does:
+  /// `(1 - f) * a + f * b`. `d` is kept between 0 and `N - 1`, and a NaN
+  /// counts as 0. A `d` with a fraction takes off the high end: at most 0.7
+  /// dB at an eighth of the sample rate and 3 dB at a quarter, when it is
+  /// half way between two samples.
+  /// The place is an `F64`, so that a long delay can move by a small fraction
+  /// of a sample. On a chip that computes `F64` in software, `tap` is cheap.
+  pub rt fn read(self, d: F64) -> T {
+    let p = place(d, N)
+    let k = U32.trunc(p)
+    let f = T.from(p - (k as F64))
+    (T.ONE - f) * self.tap(k) + f * self.tap(k + 1)
+  }
+
+  /// Between two samples on a curve through four (`hermite`), which keeps
+  /// more of the high end than `read`: at most 0.1 dB off at an eighth of the
+  /// sample rate and 1.1 dB at a quarter. `d` as in `read`. At the two ends of
+  /// the line the last value stands in for the missing one.
+  pub rt fn read4(self, d: F64) -> T {
+    let p = place(d, N)
+    let k = U32.trunc(p)
+    let f = T.from(p - (k as F64))
+    hermite(self.tap(if k > 0 { k - 1 } else { 0 }), self.tap(k), self.tap(k + 1), self.tap(k + 2), f)
+  }
+}

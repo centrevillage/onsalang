@@ -1,0 +1,332 @@
+//! テンポに合うステレオのテープ風ディレイ。
+
+use std.math.{abs, clamp, cos, exp, floor, is_finite, max, min, round, sin, sqrt, tan, tanh}
+use std.dsp.{db_to_amp, line, trig}
+use std.transport
+
+/// 遅れの上限（秒）。
+const MAX_SECONDS: F64 = 2.0
+/// テープの長さ（標本）: 96 kHz で 2 秒と、揺れの余裕。
+const TAPE_LEN: U32 = 196608
+/// 揺れの速さ（Hz）。
+const WOW_HZ: F32 = 0.7
+const FLUTTER_HZ: F32 = 6.3
+const HALF_PI: F32 = F32.PI * 0.5
+
+/// 音価（四分音符の数）。短い順。
+const NOTES: [F64; 14] = [
+  0.125,     // 1/32
+  1.0 / 6.0, // 1/16T
+  0.25,      // 1/16
+  1.0 / 3.0, // 1/8T
+  0.375,     // 1/16D
+  0.5,       // 1/8
+  2.0 / 3.0, // 1/4T
+  0.75,      // 1/8D
+  1.0,       // 1/4
+  4.0 / 3.0, // 1/2T
+  1.5,       // 1/4D
+  2.0,       // 1/2
+  3.0,       // 1/2D
+  4.0,       // 1/1
+]
+
+/// 音価の長さ（秒）。2 秒を超えるときは、拍に合ったまま半分にしていく。
+pub rt fn note_seconds(note: U32, tempo: F64) -> F64 {
+  let beats = NOTES[min(note, NOTES.len() - 1)]
+  var t = beats * 60.0 / clamp(tempo, 1.0, 1000.0)
+  while t > MAX_SECONDS {
+    t = t * 0.5
+  }
+  t
+}
+
+/// 左右の遅れ（標本の数、整数）。正の spread は左を、負は右を短くする。
+rt fn side_delay(seconds: F64, spread: F32, side: U32, sr: F32) -> F64 {
+  let s = if side == 0 { spread } else { -spread }
+  let t = seconds * (1.0 - (max(s, 0.0) as F64))
+  round(clamp(t, 0.001, MAX_SECONDS) * (sr as F64))
+}
+
+rt fn wrap01(x: F64) -> F64 {
+  x - floor(x)
+}
+
+/// つまみの値を指数で均す。最初の標本は目標の値そのもの。
+flow soft(x: F32 at param, time: F32 at param) -> F32 at sample {
+  let started = prev~(true at sample)
+  let k = 1.0 - exp(-1.0 / (time * sample_rate()))
+  let last = prev~(^y)
+  let y = if started { last + k * (x - last) } else { x }
+  y
+}
+
+/// 一本のテープ。何か所からでも読める。
+struct Reel: Default {
+  buf: [F32; TAPE_LEN],
+  w: U32,
+}
+
+/// 一標本書いて進める。
+rt fn write_reel(r: Reel, x: F32) -> Reel {
+  var n = r
+  n.buf[r.w] = x
+  n.w = (r.w + 1) % TAPE_LEN
+  n
+}
+
+/// d 標本前（最後に書いた標本が 0）。
+rt fn at_age(r: Reel, d: U32) -> F32 {
+  r.buf[(r.w + TAPE_LEN - 1 - d) % TAPE_LEN]
+}
+
+/// d 標本前を 4 点の三次（Hermite）で読む。d が整数なら標本そのもの。
+rt fn read_reel(r: Reel, d: F64) -> F32 {
+  let dc = clamp(d, 1.0, (TAPE_LEN - 4) as F64)
+  let k = U32.trunc(dc)
+  let f = F32.from(dc - (k as F64))
+  let y0 = at_age(r, k)
+  if f == 0.0 {
+    return y0
+  }
+  let ym = at_age(r, k - 1)
+  let y1 = at_age(r, k + 1)
+  let y2 = at_age(r, k + 2)
+  let c1 = 0.5 * (y1 - ym)
+  let c2 = ym - 2.5 * y0 + 2.0 * y1 - 0.5 * y2
+  let c3 = 0.5 * (y2 - ym) + 1.5 * (y0 - y1)
+  ((c3 * f + c2) * f + c1) * f + y0
+}
+
+/// 読む頭。a は今の遅れ、b は移る先、fade は 0 で a だけ、1 で b だけ。
+struct Head: Default {
+  ready: Bool,
+  a: F64,
+  b: F64,
+  speed: F64, // 滑りの速さ（一標本あたりの a の変化）
+  fade: F32,
+}
+
+/// 頭の動き方の係数。
+struct Motion {
+  slide: Bool,
+  pull: F64,    // 目標へ近づく割合
+  inertia: F64, // 速さが変わる割合
+  fade: F32,    // クロスフェードの一歩
+}
+
+/// 頭を一標本進める。
+rt fn advance(h: Head, goal: F64, m: Motion) -> Head {
+  var n = h
+  if !h.ready {
+    n.ready = true
+    n.a = goal
+    n.b = goal
+  } else if h.fade > 0.0 {
+    n.fade = h.fade + m.fade
+    n.speed = 0.0
+    if n.fade >= 1.0 {
+      n.a = h.b
+      n.fade = 0.0
+    }
+  } else if !m.slide && h.a != goal {
+    n.b = goal
+    n.fade = m.fade
+  } else {
+    // 速さは半分から倍まで（上下 1 オクターブ）。速さも急には変えない
+    let e = goal - h.a
+    n.speed = h.speed + m.inertia * (clamp(e * m.pull, -1.0, 0.5) - h.speed)
+    n.a = h.a + n.speed
+    if abs(e) < 0.001 && abs(n.speed) < 0.0001 {
+      n.a = goal
+      n.speed = 0.0
+    }
+  }
+  n
+}
+
+rt fn read_head(r: Reel, h: Head, offset: F64) -> F32 {
+  let a = read_reel(r, h.a + offset)
+  if h.fade == 0.0 {
+    return a
+  }
+  let p = HALF_PI * h.fade
+  a * cos(p) + read_reel(r, h.b + offset) * sin(p)
+}
+
+/// 一つのチャンネルのテープと頭。x は 1 標本遅れて届く（帰還の prev~）ので、
+/// 遅れを 1 引く。最後に書いた標本が 0 なので、あわせて d - 1。
+flow tape(x: F32 at sample, goal: F64 at param, slide: Bool at param, wob: F32 at sample) -> F32 at sample {
+  let sr = sample_rate() as F64
+  let motion = Motion {
+    slide: slide,
+    pull: 1.0 - exp(-1.0 / (0.15 * sr)),
+    inertia: 1.0 - exp(-1.0 / (0.02 * sr)),
+    fade: 1.0 / (0.04 * sample_rate()),
+  }
+  let head = advance(prev~(^head), goal, motion)
+  let reel = write_reel(prev~(^reel), x)
+  read_head(reel, head, (wob as F64) - 1.0)
+}
+
+struct Bands {
+  low: F32,
+  high: F32,
+}
+
+/// 二次のバターワース（TPT の状態変数フィルタ）。
+flow svf(x: F32 at sample, fc: F32 at param) -> Bands at sample {
+  let g = soft~(tan(F32.PI * min(fc / sample_rate(), 0.49)), 0.02)
+  let k = sqrt(2.0)
+  let a1 = 1.0 / (1.0 + g * (g + k))
+  let s1 = prev~(^n1)
+  let s2 = prev~(^n2)
+  let v3 = x - s2
+  let v1 = a1 * (s1 + g * v3)
+  let v2 = s2 + g * v1
+  let n1 = 2.0 * v1 - s1
+  let n2 = 2.0 * v2 - s2
+  Bands { low: v2, high: x - k * v1 - v2 }
+}
+
+/// 速さの振れ（最大の割合）から、遅れの振れ幅（標本の数）。
+rt fn depth(speed: F32, hz: F32, sr: F32) -> F32 {
+  speed * sr / (2.0 * F32.PI * hz)
+}
+
+/// ワウとフラッター: 遅れに足す標本の数。wow と flutter は 0 から 1 で、
+/// 速さの振れは最大でワウが 1 %、フラッターが 0.4 %。
+/// 再生が始まると、曲の位置から決まる位相に揃える。跳びは 0.1 秒かけて消す。
+flow wobble(play: Bool at event, song: F64 at param, wow: F32 at param, flutter: F32 at param, still: Bool at param) -> F32 at sample {
+  let hit = trig~(play)
+  let last1 = prev~(^p1)
+  let last2 = prev~(^p2)
+  let p1 = if hit { wrap01(song * (WOW_HZ as F64)) } else { wrap01(last1 + turn(WOW_HZ, sample_rate())) }
+  let p2 = if hit { wrap01(song * (FLUTTER_HZ as F64)) } else { wrap01(last2 + turn(FLUTTER_HZ, sample_rate())) }
+  let d1 = soft~(depth(wow * 0.01, WOW_HZ, sample_rate()), 0.05)
+  let d2 = soft~(depth(flutter * 0.004, FLUTTER_HZ, sample_rate()), 0.05)
+  let raw = d1 * swing(p1) + d2 * swing(p2)
+  let keep = exp(-1.0 / (0.1 * sample_rate()))
+  let last_out = prev~(^out)
+  let last_gap = prev~(^gap)
+  let gap = if hit { last_out - raw } else { last_gap * keep }
+  // still では、正確に 0 にする（遅れが整数になり、読んだ音がそのまま回る）
+  let sway = line~(if still { 0.0 } else { 1.0 }, 0.05)
+  let out = raw + gap
+  sway * out
+}
+
+/// 一標本で進む位相。F32 で積もらせると 2 秒で 0.4 標本ぶんずれるので F64 で持つ。
+rt fn turn(hz: F32, sr: F32) -> F64 {
+  (hz as F64) / (sr as F64)
+}
+
+rt fn swing(phase: F64) -> F32 {
+  sin(2.0 * F32.PI * F32.from(phase))
+}
+
+/// 入力の大きさから、遅れの音を下げる量（0 で下げない、1 で全部）。
+flow duck_amount(level: F32 at sample) -> F32 at sample {
+  let up = 1.0 - exp(-1.0 / (0.005 * sample_rate()))
+  let down = 1.0 - exp(-1.0 / (0.25 * sample_rate()))
+  let last = prev~(^env)
+  let env = last + (if level > last { up } else { down }) * (level - last)
+  clamp((env - 0.01) * 10.0, 0.0, 1.0)
+}
+
+rt fn mix2(a: F32, b: F32, t: F32) -> F32 {
+  (1.0 - t) * a + t * b
+}
+
+rt fn finite(x: F32) -> F32 {
+  if is_finite(x) { x } else { 0.0 }
+}
+
+@export
+pub flow tape_delay(
+  x: [F32; 2] at sample,
+  play: transport.Event at event,
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @param(default: false, label: "Sync")
+  sync: Bool at param,
+  @param(min: 1.0, max: 2000.0, default: 350.0, unit: "ms", scale: "log", label: "Time")
+  time: F32 at param,
+  @param(min: 0, max: 13, default: 7, label: "Note")
+  note: U32 at param,
+  @param(default: false, label: "Ping-pong")
+  ping_pong: Bool at param,
+  @param(min: -50.0, max: 50.0, default: 0.0, unit: "%", label: "Spread")
+  spread: F32 at param,
+  @param(default: true, label: "Tape slide")
+  slide: Bool at param,
+  @param(min: 0.0, max: 110.0, default: 45.0, unit: "%", label: "Feedback")
+  feedback: F32 at param,
+  @param(min: 20.0, max: 2000.0, default: 80.0, unit: "Hz", scale: "log", label: "Low cut")
+  low_cut: F32 at param,
+  @param(min: 500.0, max: 20000.0, default: 7000.0, unit: "Hz", scale: "log", label: "High cut")
+  high_cut: F32 at param,
+  @param(min: 0.0, max: 18.0, default: 3.0, unit: "dB", label: "Drive")
+  drive: F32 at param,
+  @param(min: 0.0, max: 100.0, default: 20.0, unit: "%", label: "Wow")
+  wow: F32 at param,
+  @param(min: 0.0, max: 100.0, default: 20.0, unit: "%", label: "Flutter")
+  flutter: F32 at param,
+  @param(default: false, label: "Freeze")
+  freeze: Bool at param,
+  @param(min: 0.0, max: 100.0, default: 0.0, unit: "%", label: "Ducking")
+  duck: F32 at param,
+  @param(min: 0.0, max: 100.0, default: 35.0, unit: "%", label: "Mix")
+  mix: F32 at param,
+) -> [F32; 2] at sample {
+  let dry = par c in 0 ..< 2 { finite(x[c]) }
+
+  // 切り替えは 20 ms で渡り、端では正確に 0 と 1 になる
+  let fz = line~(if freeze { 1.0 } else { 0.0 }, 0.02)
+  let pp = line~(if ping_pong { 1.0 } else { 0.0 }, 0.02)
+
+  let seconds = if sync { note_seconds(note, tempo) } else { (time as F64) * 0.001 }
+  let song = beat * 60.0 / clamp(tempo, 1.0, 1000.0)
+  // 遅れが短いときは、振れ（最大 2.4 ms）が遅れを越えないようにする
+  let sway = 0.01 * min(1.0, 190.0 * F32.from(seconds))
+  let started = transport.is_start(play) || transport.is_continue(play)
+  let wob = wobble~(started, song, wow * sway, flutter * sway, freeze)
+
+  // 帰還の輪
+  let back = prev~(^write)
+  let echo = par~ c in 0 ..< 2 {
+    tape~(back[c], side_delay(seconds, spread * 0.01, c, sample_rate()), slide, wob)
+  }
+  let from = par c in 0 ..< 2 { mix2(echo[c], echo[1 - c], pp) }
+  let mono = (dry[0] + dry[1]) * 0.5
+  let feed = [mix2(dry[0], mono, pp), dry[1] * (1.0 - pp)]
+  let fb = soft~(feedback * 0.01, 0.02)
+  let gain = soft~(db_to_amp(drive), 0.02)
+  let write: [F32; 2] = par~ c in 0 ..< 2 {
+    record~(feed[c] * (1.0 - fz) + fb * from[c], from[c], fz, gain, low_cut, high_cut)
+  }
+
+  let amount = duck_amount~(max(abs(dry[0]), abs(dry[1])))
+  let ducked = 1.0 - soft~(duck * 0.01, 0.02) * amount
+  let dry_gain = soft~(max(cos(HALF_PI * 0.01 * mix), 0.0), 0.02)
+  let wet_gain = soft~(sin(HALF_PI * 0.01 * mix), 0.02)
+  let wet = wet_gain * ducked * sqrt(gain)
+  par c in 0 ..< 2 { dry_gain * dry[c] + wet * echo[c] }
+}
+
+/// 書き込む音: 飽和、ハイカット、ローカット。freeze が 1 なら、読んだ音をそのまま戻す。
+flow record(
+  x: F32 at sample,
+  loop_back: F32 at sample,
+  freeze: F32 at sample,
+  gain: F32 at sample,
+  low_cut: F32 at param,
+  high_cut: F32 at param,
+) -> F32 at sample {
+  let hot = tanh(gain * x) / gain
+  let dull = svf~(hot, high_cut)
+  let clean = svf~(dull.low, low_cut)
+  mix2(clean.high, loop_back, freeze)
+}

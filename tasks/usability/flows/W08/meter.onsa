@@ -1,0 +1,15 @@
+//! 画面のための値。1 秒に 50 回だけ変わる。
+use std.math.{abs, max}
+
+const METER_RATE: F32 = 50.0
+
+/// 直前の区間（1/50 秒）の最大の絶対値を、次の区間の間保つ。
+pub flow interval_peak(x: F32 at sample) -> F32 at sample {
+  let period = max(U32.trunc_sat(sample_rate() / METER_RATE), 1)
+  let start = sample_tick() % period == 0
+  let acc1 = prev~(^acc)
+  let acc = if start { abs(x) } else { max(acc1, abs(x)) }
+  let shown1 = prev~(^shown)
+  let shown = if start { acc1 } else { shown1 }
+  shown
+}

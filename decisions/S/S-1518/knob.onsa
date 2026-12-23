@@ -1,0 +1,23 @@
+// The knob `range` does nothing until the next event, and `1.0 - v` is 0.0
+// before the first event: both expressions belong to the event clock.
+flow bent(bend: F32 at event, range: F32 at param) -> F32 at sample {
+  bend * range
+}
+
+flow gain(v: F32 at event) -> F32 at sample {
+  1.0 - v
+}
+
+test "a knob moves the bent pitch" {
+  var s = bent.init(48000.0)
+  var out: Buf[F32] = Buf.zeroed(4)
+  bent.process(inout s, bent.Params { range: 2.0 }, [bent.Event.bend(0, 1.0)], inout out)
+  assert out[3] == 2.0
+  bent.process(inout s, bent.Params { range: 12.0 }, [], inout out)
+  assert out[3] == 12.0
+}
+
+test "before the first event" {
+  let o = gain.render([], 4, 48000.0)
+  assert o.out[0] == 1.0
+}

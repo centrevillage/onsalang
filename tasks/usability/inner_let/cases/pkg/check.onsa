@@ -1,0 +1,100 @@
+use std.math.sin
+use basic
+use more
+
+pub fn noise(n: U32, k: U32) -> Buf[F32] uses {Alloc} {
+  var x: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    x[i] = sin(F32.from((i + k) * ((i + 3 * k) % 977))) * 0.9
+  }
+  x
+}
+
+pub fn same(a: Span[F32], b: Span[F32]) {
+  assert a.len() == b.len()
+  for i in 0 ..< a.len() {
+    assert a[i].to_bits() == b[i].to_bits()
+  }
+}
+
+test "par~ and if~" {
+  for on in [true, false] {
+    let x = noise(400, 5)
+    let n = basic.nested.render(basic.nested.Params { c: 0.7, on: on }, x, 48000.0)
+    let s = basic.split.render(basic.split.Params { c: 0.7, on: on }, x, 48000.0)
+    same(n.out, s.out)
+    assert n.out[300] != 0.0
+  }
+}
+
+test "loops in the block" {
+  let x = noise(400, 7)
+  let n = more.loops_n.render(x, 48000.0)
+  let s = more.loops_s.render(x, 48000.0)
+  same(n.out, s.out)
+  assert n.out[300] != 0.0
+}
+
+test "a loop of the body" {
+  var a = more.taps_n.init(48000.0)
+  var b = more.taps_s.init(48000.0)
+  var last: F32 = 0.0
+  for k in 0 ..< 6 {
+    let x = noise(150, 11 + k)
+    var o: Buf[F32] = Buf.zeroed(150)
+    var q: Buf[F32] = Buf.zeroed(150)
+    more.taps_n.process(inout a, more.taps_n.Params { time: 0.0004 * F32.from(k + 1), wob: 2.0 }, x, inout o)
+    more.taps_s.process(inout b, more.taps_s.Params { time: 0.0004 * F32.from(k + 1), wob: 2.0 }, x, inout q)
+    same(o, q)
+    last = o[149]
+  }
+  assert last != 0.0
+}
+
+test "the slower stages" {
+  var a = more.stages_n.init(more.stages_n.Config { a0: 0.8 }, 48000.0)
+  var b = more.stages_s.init(more.stages_s.Config { a0: 0.8 }, 48000.0)
+  var last: F32 = 0.0
+  for k in 0 ..< 6 {
+    let x = noise(150, 11 + k)
+    var o: Buf[F32] = Buf.zeroed(150)
+    var q: Buf[F32] = Buf.zeroed(150)
+    more.stages_n.process(inout a, more.stages_n.Params { c: 0.3 * F32.from(k) }, x, inout o)
+    more.stages_s.process(inout b, more.stages_s.Params { c: 0.3 * F32.from(k) }, x, inout q)
+    same(o, q)
+    last = o[149]
+  }
+  assert last != 0.0
+}
+
+test "the arms" {
+  var a = more.arms_n.init(48000.0)
+  var b = more.arms_s.init(48000.0)
+  var last: F32 = 0.0
+  for k in 0 ..< 6 {
+    let x = noise(150, 11 + k)
+    var o: Buf[F32] = Buf.zeroed(150)
+    var q: Buf[F32] = Buf.zeroed(150)
+    more.arms_n.process(inout a, more.arms_n.Params { c: 0.15 * F32.from(k) }, x, inout o)
+    more.arms_s.process(inout b, more.arms_s.Params { c: 0.15 * F32.from(k) }, x, inout q)
+    same(o, q)
+    last = o[149]
+  }
+  assert last != 0.0
+}
+
+test "modifiers" {
+  var a = more.gate_n.init(48000.0)
+  var b = more.gate_s.init(48000.0)
+  var last: F32 = 0.0
+  for k in 0 ..< 6 {
+    let x = noise(150, 11 + k)
+    var o: Buf[F32] = Buf.zeroed(150)
+    var q: Buf[F32] = Buf.zeroed(150)
+    more.gate_n.process(inout a, more.gate_n.Params { on: k != 2 }, x, inout o)
+    more.gate_s.process(inout b, more.gate_s.Params { on: k != 2 }, x, inout q)
+    same(o, q)
+    last = o[149]
+  }
+  assert last != 0.0
+}

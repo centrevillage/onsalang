@@ -1,0 +1,115 @@
+use sampler.{engine, mix, window, HEADS, VOICES}
+use std.dsp.test.{assert_near, magnitude_at}
+use std.math.{abs, is_finite, max, sin}
+use std.midi
+use std.test.{check, gen}
+
+const RATE: F32 = 48000.0
+
+fn knobs(mode: U32) -> engine.Params {
+  engine.Params {
+    frames: 4800, ratio: 1.0, mode: mode, start: 0.0, end: 1.0, looped: true, reverse: false, tune: 0.0, root: 60,
+    fade: 5.0, attack: 1.0, release: 2.0, size: 20.0, density: 200.0, position: 0.5, scatter: 0.2,
+    detune: 0.0, width: 1.0, shape: 0, seed: 1, gain: 1.0,
+  }
+}
+
+fn note_on(pos: U32, key: U8) -> engine.Event { engine.Event.m(pos, midi.Message.note_on(0, key, 127)) }
+
+/// A sine of 1 kHz and 4800 frames.
+fn tone() -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(4800)
+  for i in 0 ..< 4800 { b[i] = 0.5 * sin(2.0 * F32.PI * 1000.0 * F32.from(i) / RATE) }
+  move b
+}
+
+/// The left and the right output of the engine and the reader together.
+fn sound(p: engine.Params, events: Span[engine.Event], frames: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  let o = engine.render(p, events, frames, RATE)
+  var pos: Buf[F64] = Buf.zeroed(HEADS * frames)
+  var left: Buf[F32] = Buf.zeroed(HEADS * frames)
+  var right: Buf[F32] = Buf.zeroed(HEADS * frames)
+  for h in 0 ..< HEADS {
+    for i in 0 ..< frames {
+      pos[h * frames + i] = o.pos[h][i]
+      left[h * frames + i] = o.left[h][i]
+      right[h * frames + i] = o.right[h][i]
+    }
+  }
+  let data = tone()
+  var l: Buf[F32] = Buf.zeroed(frames)
+  var r: Buf[F32] = Buf.zeroed(frames)
+  mix(data, data, pos, left, right, inout l, inout r)
+  [move l, move r]
+}
+
+test "head 0 walks through the sample" {
+  let o = engine.render(knobs(0), [note_on(10, 60)], 100, RATE)
+  assert o.play[0][9] == -1.0
+  assert o.pos[0][10] == 0.0
+  assert o.pos[0][99] == 89.0
+  assert o.left[0][99] > 0.0
+}
+
+test "an octave up goes twice as fast, and reverse goes back" {
+  var p = knobs(0)
+  p.reverse = true
+  let o = engine.render(p, [note_on(0, 72)], 100, RATE)
+  assert o.pos[0][0] == 4799.0
+  assert_near(o.pos[0][99], 4799.0 - 198.0, 1.0e-3)
+}
+
+test "the loop keeps the tone" {
+  var p = knobs(0)
+  p.end = 0.1
+  let o = sound(p, [note_on(480, 60)], 480 + 1920)
+  // 1 kHz lasts 48 frames, the loop 480 - 240: a whole number of periods.
+  assert_near(magnitude_at(o[0], 1000.0, RATE) as F64, 0.25 * 1920.0, 7.0)
+  for x in o[0] { assert abs(x) < 0.5001 }
+}
+
+test "silence is silent and everything is finite" {
+  let quiet = sound(knobs(0), [], 200)
+  for x in quiet[0] { assert x == 0.0 }
+  for mode in 0 ..< 2 {
+    let o = sound(knobs(mode), [note_on(0, 60), note_on(50, 64), note_on(100, 127), note_on(100, 0)], 600)
+    for x in o[0] { assert is_finite(x) }
+  }
+}
+
+test "the seed decides the grains" {
+  var p = knobs(1)
+  let a = sound(p, [note_on(0, 60)], 1200)
+  let b = sound(p, [note_on(0, 60)], 1200)
+  p.seed = 2
+  let c = sound(p, [note_on(0, 60)], 1200)
+  var apart: F32 = 0.0
+  for i in 0 ..< 1200 {
+    assert a[0][i] == b[0][i]
+    apart = max(apart, abs(a[0][i] - c[0][i]))
+  }
+  assert apart > 0.05
+}
+
+test "six notes sound together, the seventh takes the oldest" {
+  let notes = par i in 0 ..< VOICES { note_on(i, U8.narrow(60 + i).unwrap()) }
+  let o = engine.render(knobs(0), notes, 100, RATE)
+  for v in 0 ..< VOICES { assert o.play[v][99] > 0.0 }
+  let more = engine.render(knobs(0), [notes[0], notes[1], notes[2], notes[3], notes[4], notes[5], note_on(20, 72)], 300, RATE)
+  // The old note fades out at its own pitch for about 80 samples, then the new one runs at twice the speed.
+  assert more.play[0][20] == 20.0
+  assert more.play[0][60] == 60.0
+  assert more.play[0][299] > 380.0 && more.play[0][299] < 420.0
+  assert_near(more.play[1][299], 298.0 * 1.0594631, 1.0e-3) // one semitone up
+}
+
+test "the windows start and end at 0" {
+  check(500, gen.pair(gen.u32(0, 3), gen.f32(0.0, 1.0)), fn(a: (U32, F32)) -> Bool {
+    let y = window(a.0, a.1)
+    0.0 <= y && y <= 1.0
+  })
+  for shape in 0 ..< 4 {
+    assert window(shape, 0.0) == 0.0
+    assert window(shape, 1.0) == 0.0
+  }
+}

@@ -1,0 +1,45 @@
+[package]
+name = "reverb"
+edition = "2026"
+
+[export]
+prefix = "hall_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict-ftz"
+provides = []
+
+[targets.host.memory]
+bulk = true
+
+[targets.daisy]
+kind = "source"
+lang = "c"
+platform = "thumbv7em-none-eabihf"
+fp = "strict-ftz"
+provides = []
+panic = "reset"
+panic_messages = false
+
+[targets.daisy.memory]
+bulk = true
+
+[targets.clap]
+kind = "clap"
+platform = "host"
+fp = "strict-ftz"
+provides = ["Alloc"]
+
+[targets.web]
+kind = "wasm-worklet"
+fp = "strict"
+
+[[plugin]]
+flow = "hall.hall"
+id = "example.hall"
+name = "Hall"
+vendor = "Example"
+version = "0.1.0"
+category = "effect"

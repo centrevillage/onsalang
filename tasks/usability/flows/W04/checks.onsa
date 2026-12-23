@@ -1,0 +1,154 @@
+//! Tests of the tables and of the oscillator.
+use std.dsp.test.{assert_near, magnitude_at}
+use std.math.{abs, cos, sin, sqrt}
+use tables.{LEVELS, SIZE, TABLES, TOP_HARMONIC, WAVES}
+use vco.vco
+
+const RATE: F32 = 48000.0
+
+/// The amplitude of harmonic `k` in one cycle.
+fn harmonic_of(xs: Span[F32], k: U32) -> F64 {
+  let f = F32.from(k)
+  (magnitude_at(xs, f, F32.from(xs.len())) as F64) / (xs.len() as F64) * 2.0
+}
+
+test "each level stops at its top harmonic" {
+  for w in 0 ..< WAVES {
+    for l in 1 ..< LEVELS {
+      let top = TOP_HARMONIC >> l
+      for k in top + 1 ..< top + 6 {
+        assert harmonic_of(TABLES[w][l], k) < 1.0e-6
+      }
+    }
+  }
+}
+
+test "the tables stay within one" {
+  for w in 0 ..< WAVES {
+    for l in 0 ..< LEVELS {
+      for x in TABLES[w][l] {
+        assert abs(x) <= 1.0
+      }
+    }
+  }
+}
+
+test "sawtooth harmonics fall as 1 / k" {
+  let one = harmonic_of(TABLES[3][2], 1)
+  for k in 2 ..< 100 {
+    assert_near(harmonic_of(TABLES[3][2], k) * (k as F64), one, 1.0e-4)
+  }
+}
+
+struct Knobs {
+  fm_depth: F32,
+  morph: F32,
+  phase: F32,
+}
+
+fn render(volts: F32, fm: F32, knobs: Knobs, sync: Span[F32], frames: U32) -> vco.Rendered uses {Alloc} {
+  let zero: Buf[F32] = Buf.zeroed(frames)
+  let pitch = Buf.filled(frames, volts / 5.0)
+  let fms = Buf.filled(frames, fm)
+  let p = vco.Params {
+    cal_offset: 0.0,
+    cal_scale: 1.0,
+    tune: 0.0,
+    fm_depth: knobs.fm_depth,
+    morph: knobs.morph,
+    phase: knobs.phase,
+  }
+  vco.render(
+    p,
+    vco.In { voct: pitch, fm: fms, fm_cv: zero, sync: sync, morph_cv: zero, phase_cv: zero },
+    RATE,
+  )
+}
+
+test "one volt is one octave" {
+  let none: Buf[F32] = Buf.zeroed(24000)
+  for v in 0 ..< 5 {
+    let volts = F32.from(v)
+    let hz = 261.6256 * F32.from(1 << v)
+    let r = render(volts, 0.0, Knobs { fm_depth: 0.0, morph: 0.0, phase: 0.0 }, none, 24000)
+    assert_near(magnitude_at(r.main, hz, RATE) as F64, 12000.0, 30.0)
+  }
+}
+
+test "FM through zero runs the phase backwards" {
+  // 1 + fm * 8 is 2 with fm = 1 / 8 and -2 with fm = -3 / 8.
+  let none: Buf[F32] = Buf.zeroed(4800)
+  let k = Knobs { fm_depth: 1.0, morph: 3.0 / 7.0, phase: 0.0 }
+  let up = render(0.0, 0.125, k, none, 4800)
+  let down = render(0.0, -0.375, k, none, 4800)
+  // The sawtooth is odd.
+  for i in 0 ..< 4800 {
+    assert_near(down.main[i] as F64, -up.main[i] as F64, 1.0e-4)
+  }
+}
+
+test "sync restarts the cycle" {
+  var sync = Buf.filled(4800, -1.0)
+  for i in 1000 ..< 1100 {
+    sync[i] = 1.0
+  }
+  let k = Knobs { fm_depth: 0.0, morph: 2.5 / 7.0, phase: 0.25 }
+  let r = render(0.3, 0.0, k, sync, 4800)
+  for i in 0 ..< 1000 {
+    assert_near(r.main[1000 + i] as F64, r.main[i] as F64, 1.0e-6)
+    assert_near(r.aux[1000 + i] as F64, r.aux[i] as F64, 1.0e-6)
+  }
+}
+
+test "the second output is shifted" {
+  let none: Buf[F32] = Buf.zeroed(480)
+  let r = render(0.0, 0.0, Knobs { fm_depth: 0.0, morph: 0.0, phase: 0.25 }, none, 480)
+  // sin^2 + cos^2 of the sine wave.
+  for i in 0 ..< 480 {
+    assert_near((r.main[i] * r.main[i] + r.aux[i] * r.aux[i]) as F64, 1.0, 1.0e-5)
+  }
+}
+
+/// One block with the signal `f` at every input but the pitch and the FM CV.
+fn step(
+  inout st: vco.State,
+  p: vco.Params,
+  z: Span[F32],
+  f: Span[F32],
+  inout a: Span[F32],
+  inout b: Span[F32],
+) {
+  vco.process(
+    inout st,
+    p,
+    vco.In { voct: z, fm: f, fm_cv: z, sync: f, morph_cv: f, phase_cv: f },
+    inout vco.Out { main: a, aux: b },
+  )
+}
+
+test "blocks of any length give the same sound" {
+  let rate = RATE
+  let n: U32 = 960
+  let zero: Buf[F32] = Buf.zeroed(n)
+  let p = vco.Params { cal_offset: 0.01, cal_scale: 1.01, tune: -3.0, fm_depth: 0.2, morph: 0.6, phase: 0.1 }
+  var fm: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    fm[i] = sin(F32.from(i) * 0.05)
+  }
+  let whole = vco.render(p, vco.In { voct: zero, fm: fm, fm_cv: zero, sync: fm, morph_cv: fm, phase_cv: fm }, rate)
+  for size in 4 ..= 48 {
+    var st = vco.init(rate)
+    var a: Buf[F32] = Buf.zeroed(n)
+    var b: Buf[F32] = Buf.zeroed(n)
+    var done: U32 = 0
+    while done < n {
+      let end = if done + size < n { done + size } else { n }
+      step(inout st, p, zero.slice(done, end), fm.slice(done, end), inout a.slice(done, end), inout b.slice(done, end))
+      done = end
+    }
+    for i in 0 ..< n {
+      assert a[i] == whole.main[i]
+      assert b[i] == whole.aux[i]
+    }
+  }
+}

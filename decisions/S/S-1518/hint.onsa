@@ -1,0 +1,21 @@
+// 診断の note に従って `m at sample` と書くと通るが、意味が変わる
+use std.midi
+
+/// 正しい形: イベントごとに数える
+pub flow per_event(m: midi.Message at event) -> U32 at sample {
+  let n = prev~(^n) + (if midi.is_note_on(m) { 1 } else { 0 })
+  n
+}
+
+/// note の形: サンプルごとに、最後のイベントをもう一度数える
+pub flow per_note_hint(m: midi.Message at event) -> U32 at sample {
+  let n = prev~(^n) + (if midi.is_note_on(m at sample) { 1 } else { 0 })
+  n
+}
+
+test "two notes at position 0, 100 samples" {
+  let a = per_event.render([per_event.Event.m(0, midi.Message.note_on(0, 60, 1)), per_event.Event.m(0, midi.Message.note_on(0, 61, 1))], 100, 48000.0)
+  let b = per_note_hint.render([per_note_hint.Event.m(0, midi.Message.note_on(0, 60, 1)), per_note_hint.Event.m(0, midi.Message.note_on(0, 61, 1))], 100, 48000.0)
+  assert a.out[99] == 2
+  assert b.out[99] == 2
+}

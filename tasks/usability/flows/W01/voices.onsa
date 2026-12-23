@@ -1,0 +1,25 @@
+//! The two oscillators and the sub, which run at twice the sample rate.
+use control.{KNOB, choose, follow}
+use osc.{phasor, pulse, waveform}
+use std.math.lerp
+
+/// The same value for both halves of a sample.
+pub flow twice(x: F32 at sample) -> F32 at (sample * 2) {
+  [x, x]
+}
+
+/// The oscillators mixed by `mix`, and the square an octave below the first.
+pub flow tones(
+  hz1: F32 at sample,
+  hz2: F32 at sample,
+  width: F32 at sample,
+  wave1: U8 at param,
+  wave2: U8 at param,
+  mix: F32 at param,
+  sub_level: F32 at param,
+) -> F32 at sample {
+  let osc1 = waveform(phasor~(hz1), hz1 / sample_rate(), width, choose~(wave1))
+  let osc2 = waveform(phasor~(hz2), hz2 / sample_rate(), width, choose~(wave2))
+  let sub = pulse(phasor~(hz1 / 2.0), hz1 / 2.0 / sample_rate(), 0.5)
+  lerp(osc1, osc2, follow~(mix, KNOB)) + follow~(sub_level, KNOB) * sub
+}

@@ -1,0 +1,20 @@
+// The default of a nested array goes through the C stack: init and reset need
+// about 24 MB of stack here (2 * 8 MB in the literal + 8 MB in the element).
+struct Mem: Default {
+  layer: [[F32; 2000000]; 2],
+}
+
+rt fn put(m: Mem, i: U32, x: F32) -> Mem {
+  var n = m
+  n.layer[0][i % 2000000] = x
+  n
+}
+
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let i = prev~(^i) +% 1
+  let m: Mem = prev~(^n)
+  let y = m.layer[0][(i +% 1) % 2000000]
+  let n = put(m, i, x)
+  y
+}

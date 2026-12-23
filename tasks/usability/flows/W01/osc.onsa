@@ -1,0 +1,109 @@
+//! Oscillators with little aliasing: the steps are rounded with PolyBLEP and
+//! the corners of the triangle with its integral (PolyBLAMP).
+use std.dsp.test.magnitude_at
+use std.math.{abs, min, sqrt}
+use std.test.{check, gen}
+
+/// 2^32 as a float: a phase is a `U32` that wraps, so that it never drifts.
+const TURN: F32 = 4294967296.0
+
+/// The phase step of a frequency, in 1/2^32 of a cycle.
+pub rt fn phase_step(cycles_per_sample: F32) -> U32 {
+  U32.trunc_sat(cycles_per_sample * TURN)
+}
+
+/// A phase as a float in [0, 1). The upper 24 bits, which `F32` holds exactly.
+pub rt fn unit(phase: U32) -> F32 {
+  F32.from(phase >> 8) / 16777216.0
+}
+
+/// The correction of a step from 0 up to 1 at phase 0, `dt` cycles per sample.
+rt fn blep(t: F32, dt: F32) -> F32 {
+  if t < dt {
+    let d = 1.0 - t / dt
+    -0.5 * d * d
+  } else if t > 1.0 - dt {
+    let d = 1.0 - (1.0 - t) / dt
+    0.5 * d * d
+  } else {
+    0.0
+  }
+}
+
+/// The correction of a corner at phase 0 whose slope grows by 1 per sample.
+rt fn blamp(t: F32, dt: F32) -> F32 {
+  let away = min(t, 1.0 - t) / dt
+  if away < 1.0 {
+    let d = 1.0 - away
+    d * d * d / 6.0
+  } else {
+    0.0
+  }
+}
+
+/// Falls by 2 at phase 0 and rises in between, from -1 to 1.
+pub rt fn saw(phase: U32, dt: F32) -> F32 {
+  let t = unit(phase)
+  2.0 * t - 1.0 - 2.0 * blep(t, dt)
+}
+
+/// High for the first `width` of the cycle and lower by 2 for the rest. The
+/// levels are 2 * (1 - width) and -2 * width, so that there is no DC.
+pub rt fn pulse(phase: U32, dt: F32, width: F32) -> F32 {
+  let edge = phase -% U32.trunc_sat(width * TURN)
+  saw(edge, dt) - saw(phase, dt)
+}
+
+/// From 1 at phase 0 down to -1 at half and back.
+pub rt fn triangle(phase: U32, dt: F32) -> F32 {
+  let t = unit(phase)
+  let corner = blamp(unit(phase +% 0x80000000), dt) - blamp(t, dt)
+  (if t < 0.5 { 1.0 - 4.0 * t } else { 4.0 * t - 3.0 }) + 8.0 * dt * corner
+}
+
+/// The saw, the pulse and the triangle at one phase, mixed by `level`.
+pub rt fn waveform(phase: U32, dt: F32, width: F32, level: [F32; 3]) -> F32 {
+  level[0] * saw(phase, dt) + level[1] * pulse(phase, dt, width) + level[2] * triangle(phase, dt)
+}
+
+/// A phase that moves `hz` cycles per second.
+pub flow phasor(hz: F32 at sample) -> U32 at sample {
+  let phase = prev~(^phase) +% phase_step(hz / sample_rate())
+  phase
+}
+
+/// White noise from -1 to 1. The level per hertz is the same at every sample
+/// rate: the numbers are for 48 kHz.
+pub flow noise() -> F32 at sample {
+  let n: U32 = prev~(^n, 1) *% 1664525 +% 1013904223
+  (F32.from(n >> 8) / 8388608.0 - 1.0) * sqrt(sample_rate() / 48000.0)
+}
+
+/// A well mixed number for each `n`, from -1 to 1.
+pub rt fn random_at(n: U32) -> F32 {
+  let a = (n ^ (n >> 16)) *% 0x7FEB352D
+  let b = (a ^ (a >> 15)) *% 0x846CA68B
+  F32.from((b ^ (b >> 16)) >> 8) / 8388608.0 - 1.0
+}
+
+flow saw_at(hz: F32 at param) -> F32 at sample {
+  saw(phasor~(hz), hz / sample_rate())
+}
+
+test "the saw has the partials of a saw and little aliasing" {
+  // 4200 Hz at 48 kHz: the 7th partial (29400) would fold to 18600 Hz.
+  let o = saw_at.render(saw_at.Params { hz: 4200.0 }, 48000, 48000.0)
+  let first = magnitude_at(o.out, 4200.0, 48000.0)
+  let second = magnitude_at(o.out, 8400.0, 48000.0)
+  let folded = magnitude_at(o.out, 18600.0, 48000.0)
+  assert first / 24000.0 > 0.55
+  assert second / first > 0.35 && second / first < 0.5
+  assert folded / first < 0.05 // a saw without PolyBLEP gives 1 / 7
+}
+
+test "waveforms stay in range at every phase and width" {
+  check(2000, gen.pair(gen.u32(0, U32.MAX), gen.f32(0.05, 0.95)), fn(c: (U32, F32)) -> Bool {
+    let dt = 0.01
+    abs(saw(c.0, dt)) <= 1.001 && abs(triangle(c.0, dt)) <= 1.001 && abs(pulse(c.0, dt, c.1)) <= 1.95
+  })
+}

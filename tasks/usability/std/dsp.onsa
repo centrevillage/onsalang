@@ -1,0 +1,109 @@
+//! Draft additions to `std.dsp`: the smoothers that start from the input, a
+//! delay line read at several places, and small helpers.
+
+use std.math.{floor, is_finite, exp2, log2}
+
+/// Linear amplitude to decibels: 20 * log10(amp), the inverse of `db_to_amp`.
+/// 0 gives negative infinity and a negative `amp` gives a NaN. An infinity
+/// that enters a filter or a smoother stays there, so for a meter or a
+/// detector set a floor first: `amp_to_db(max(level, 1.0e-6))` stops at
+/// -120 dB.
+pub rt fn amp_to_db(amp: F32) -> F32 {
+  6.0205999133 * log2(amp)
+}
+
+/// The frequency in Hz of a MIDI key in equal temperament, with key 69 at
+/// 440 Hz. A fraction of a key is a fraction of a semitone: add a bend or a
+/// glide in semitones before the call. For another tuning, scale the result.
+/// The result is not limited: keep it below half the sample rate.
+pub rt fn key_to_hz(key: F32) -> F32 {
+  440.0 * exp2((key - 69.0) / 12.0)
+}
+
+/// The fractional part of `x`, in [0, 1) for every finite `x`: a phase that
+/// went past either end comes back. `x - floor(x)` alone rounds to 1.0 for a
+/// tiny negative `x`, which is out of range as the place in a table.
+/// For a NaN or an infinity the result is a NaN.
+pub rt fn wrap01[T: Float](x: T) -> T {
+  let y = x - floor(x)
+  if y == T.ONE { T.ZERO } else { y }
+}
+
+/// Four-point cubic interpolation (Catmull-Rom, also called Hermite) between
+/// `b` at `t = 0` and `c` at `t = 1`. `a` is the point before `b` and `d` the
+/// point after `c`, all evenly spaced. Exactly `b` at `t = 0` when all four
+/// are finite. The result can go past the four points by up to an eighth of
+/// their range.
+pub rt fn hermite[T: Float](a: T, b: T, c: T, d: T, t: T) -> T {
+  let c1 = 0.5 * (c - a)
+  let c2 = a - 2.5 * b + 2.0 * c - 0.5 * d
+  let c3 = 0.5 * (d - a) + 1.5 * (b - c)
+  ((c3 * t + c2) * t + c1) * t + b
+}
+
+/// Follows `x` as `smooth` does, but starts from `x` instead of 0: the first
+/// output is `x`, and so is the first one after `reset` and `reset_if~`. Use
+/// it for a knob: nothing slides up from 0 when the sound starts.
+/// `time` is the time constant in seconds. With `T = time * sample_rate()`
+/// and `k = 1 / (1 + T)`, each later output is `previous + k * (x - previous)`,
+/// so a constant `x` is given back exactly from the first sample.
+/// Only the first value counts as the start: when `x` moves from the first
+/// sample on, the output starts at that value and lags behind. A value made
+/// from events is its default until the first event arrives.
+/// When `time` is not greater than 0 (a NaN included), the output equals `x`.
+/// Rounding can stop the output near a new `x`, and the gap grows with
+/// `time`. Use `line_now` to arrive exactly.
+/// While `x` is a NaN or an infinity the output is not finite. It starts
+/// again from `x` at the next finite `x`.
+pub flow smooth_now(x: F32 at sample, time: F32 at param) -> F32 at sample {
+  let t = time * sample_rate()
+  let k = 1.0 / (1.0 + t)
+  // Not finite before the first sample: that is what marks the start.
+  let y1 = prev~(^y, F32.NAN)
+  let y = if t > 0.0 && is_finite(y1) { y1 + k * (x - y1) } else { x }
+  y
+}
+
+/// Moves to `x` along a straight line that takes `time` seconds, as `line`
+/// does, but starts from `x` instead of 0: the first output is `x`, and so is
+/// the first one after `reset` and `reset_if~`. Use it for a knob or a switch
+/// that has to arrive: a mix that ends at exactly 0 or 1.
+/// Each time `x` changes, a new line starts from the current output and
+/// arrives at exactly `x` on the n-th sample, where n is
+/// `time * sample_rate()` rounded to the nearest whole number. The sample
+/// where `x` changes is the first of the line.
+/// When n is 0 (`time` not greater than 0, or a NaN, included), the output is
+/// `x` at once.
+/// `time` is read when `x` changes. While `x` changes at every sample, the
+/// line restarts each time and lags behind: use `smooth_now` for a signal
+/// that keeps moving.
+/// A switch turned back half way takes the whole `time` for the way back.
+/// While `x` is a NaN or an infinity the output is not finite. It starts
+/// again from `x` at the next finite `x`.
+pub flow line_now(x: F32 at sample, time: F32 at param) -> F32 at sample {
+  let n = U32.trunc_sat(time * sample_rate() + 0.5)
+  // Not finite before the first sample: that is what marks the start.
+  let y1 = prev~(^y, F32.NAN)
+  let going = is_finite(y1)
+  let x1 = prev~(x)
+  let left1: U32 = prev~(^left)
+  let step1 = prev~(^step)
+  let turn = x != x1
+  let now = if !going { 0 } else if turn { n } else { left1 }
+  let step = if going && turn && n > 1 { (x - y1) / F32.from(n) } else { step1 }
+  // From the end, so that the rounding does not add up along the line.
+  let y = if now > 1 { x - F32.from(now - 1) * step } else { x }
+  let left: U32 = if now > 0 { now - 1 } else { 0 }
+  y
+}
+
+/// True on each sample where `x` turns from false to true, for one sample.
+/// `x` counts as false before the first sample, so a `x` that is true from
+/// the start gives true on the first sample, and again after `reset` and
+/// `reset_if~`.
+/// Compare first: `rise~(clock > 0.5)`. For pulses made of events use `trig`:
+/// two events at one sample have no false between them.
+pub flow rise(x: Bool at sample) -> Bool at sample {
+  let x1 = prev~(x)
+  x && !x1
+}

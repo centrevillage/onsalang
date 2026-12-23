@@ -1,0 +1,27 @@
+[package]
+name = "wtvco"
+edition = "2026"
+
+[export]
+prefix = "wt_"
+
+# The PC used for checking: a static library built with the host cc.
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict-ftz"
+provides = []
+
+# Daisy Seed (Cortex-M7): C sources only, compiled by the firmware's Makefile.
+[targets.daisy]
+kind = "source"
+lang = "c"
+platform = "thumbv7em-none-eabihf"
+fp = "strict-ftz"
+provides = []
+panic = "reset"
+panic_messages = false
+
+[targets.daisy.memory]
+hot_section = ".sdram_data"
+fast_budget = 1024

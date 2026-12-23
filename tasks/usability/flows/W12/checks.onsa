@@ -1,0 +1,184 @@
+//! Tests of the memory, and of `cues` with a short memory. The interpreter
+//! copies the memory in every sample of the flow `looper` (19 ms per sample for
+//! 20000 frames), so the tests call `Tape.write` in place instead.
+
+use looper.cues
+use std.dsp.test.assert_near
+use std.math.sin
+use tape.{Tape, Write}
+use transport.Mode
+
+const SHORT: U32 = 20000
+const BLOCK: U32 = 480
+
+/// The looper on a short memory, one block of BLOCK samples at a time. What
+/// `looper.looper` does, but with the memory written in place.
+struct Rig {
+  st: cues.State,
+  tape: Tape[SHORT],
+  // One buffer for each output of `cues`.
+  dry: [Buf[F32]; 2],
+  add0: [Buf[F32]; 2],
+  add1: [Buf[F32]; 2],
+  place: [Buf[U32]; 2],
+  mode: Buf[U32],
+  pos: Buf[U32],
+  step: Buf[U32],
+  len: Buf[U32],
+  count: Buf[U32],
+  position: Buf[F32],
+  undo: Buf[F32],
+  gain: Buf[F32],
+  keep: Buf[F32],
+  begin: Buf[Bool],
+  discard: Buf[Bool],
+  fork: Buf[Bool],
+}
+
+fn pair() -> [Buf[F32]; 2] uses {Alloc} {
+  [Buf.zeroed(BLOCK), Buf.zeroed(BLOCK)]
+}
+
+impl Rig {
+  fn new() -> Rig uses {Alloc} {
+    Rig {
+      st: cues.init(48000.0),
+      tape: Tape.default(),
+      dry: pair(),
+      add0: pair(),
+      add1: pair(),
+      place: [Buf.zeroed(BLOCK), Buf.zeroed(BLOCK)],
+      mode: Buf.zeroed(BLOCK),
+      pos: Buf.zeroed(BLOCK),
+      step: Buf.zeroed(BLOCK),
+      len: Buf.zeroed(BLOCK),
+      count: Buf.zeroed(BLOCK),
+      position: Buf.zeroed(BLOCK),
+      undo: Buf.zeroed(BLOCK),
+      gain: Buf.zeroed(BLOCK),
+      keep: Buf.zeroed(BLOCK),
+      begin: Buf.zeroed(BLOCK),
+      discard: Buf.zeroed(BLOCK),
+      fork: Buf.zeroed(BLOCK),
+    }
+  }
+
+  fn run(inout self, p: cues.Params, x: Span[F32], inout out: Span[F32]) {
+    cues.process(
+      inout self.st,
+      p,
+      [x, x],
+      inout cues.Out {
+        dry: self.dry,
+        mode: self.mode,
+        position: self.position,
+        pos: self.pos,
+        step: self.step,
+        len: self.len,
+        undo: self.undo,
+        gain: self.gain,
+        begin: self.begin,
+        discard: self.discard,
+        fork: self.fork,
+        count: self.count,
+        place: self.place,
+        add0: self.add0,
+        add1: self.add1,
+        keep: self.keep,
+      },
+    )
+    for i in 0 ..< BLOCK {
+      let y = self.tape.read(self.pos[i], self.step[i], self.len[i], self.undo[i])
+      out[i] = self.gain[i] * y[0]
+      self.tape.write!(Write {
+        begin: self.begin[i],
+        discard: self.discard[i],
+        fork: self.fork[i],
+        count: self.count[i],
+        place: [self.place[0][i], self.place[1][i]],
+        add: [[self.add0[0][i], self.add0[1][i]], [self.add1[0][i], self.add1[1][i]]],
+        keep: self.keep[i],
+      })
+    }
+  }
+}
+
+fn put(inout t: Tape[600], begin: Bool, discard: Bool, fork: Bool, n: U32, x: F32) {
+  t.write!(Write {
+    begin: begin,
+    discard: discard,
+    fork: fork,
+    count: 1,
+    place: [n, 0],
+    add: [[x, -x], [0.0, 0.0]],
+    keep: if fork { 0.5 } else { 0.0 },
+  })
+}
+
+test "undo and redo of one overdub, and the next overdub keeps what is heard" {
+  var t = Tape::[600].default()
+  for i in 0 ..< 600 {
+    put(inout t, i == 0, true, false, i, F32.from(i))
+  }
+  // Overdub on 250 ..< 270: two chunks.
+  for i in 250 ..< 270 {
+    put(inout t, i == 250, false, true, i, 1000.0)
+  }
+  assert t.frame(249, 0.0)[0] == 249.0
+  assert t.frame(250, 0.0)[0] == 1125.0
+  assert t.frame(250, 0.0)[1] == -1125.0
+  assert t.frame(250, 1.0)[0] == 250.0
+  assert t.frame(250, 0.5)[0] == 687.5
+  assert t.frame(599, 0.0)[0] == 599.0
+  // The next one keeps the overdub, and its undo goes back to 1125.
+  put(inout t, true, false, true, 250, 0.0)
+  assert t.frame(250, 0.0)[0] == 562.5
+  assert t.frame(250, 1.0)[0] == 1125.0
+  assert t.frame(269, 1.0)[0] == 1134.5
+  // And after an undo, the next one starts from what is heard.
+  put(inout t, true, true, true, 251, 0.0)
+  assert t.frame(250, 0.0)[0] == 1125.0
+  assert t.frame(251, 0.0)[0] == 562.75
+}
+
+test "a short loop repeats bit for bit and goes back in reverse" {
+  let blocks: U32 = 130
+  var rig = Rig.new()
+  var x: Buf[F32] = Buf.zeroed(BLOCK)
+  var out: Buf[F32] = Buf.zeroed(BLOCK)
+  var all: Buf[F32] = Buf.zeroed(blocks * BLOCK)
+  for b in 0 ..< blocks {
+    for i in 0 ..< BLOCK {
+      x[i] = sin(0.05 * F32.from(b * BLOCK + i))
+    }
+    // Pressed at block 12 (record) and block 45 (play, 15840 frames).
+    // Not at once: the input level fades in after `init`.
+    rig.run!(
+      cues.Params {
+        cap: SHORT,
+        foot: (b >= 12 && b < 17) || (b >= 45 && b < 50),
+        undo: false,
+        speed: 1,
+        reverse: b >= 110,
+        decay: 0.0,
+        loop_level: 1.0,
+        input_level: 1.0,
+      },
+      x,
+      inout out,
+    )
+    for i in 0 ..< BLOCK {
+      all[b * BLOCK + i] = out[i]
+    }
+  }
+  assert rig.mode[0] == Mode.Playing.ordinal()
+  // After the seam, the loop is what was played.
+  for i in 1000 ..< 15000 {
+    assert_near(all[21600 + i] as F64, sin(0.05 * F32.from(5760 + i)) as F64, 1.0e-5)
+    assert all[21600 + i] == all[21600 + 15840 + i]
+  }
+  // Reversed at 52800: what was just heard comes again, backwards.
+  for i in 1 ..< 1000 {
+    assert all[52799 - i] == all[52799 + i]
+  }
+}

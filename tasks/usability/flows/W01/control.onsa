@@ -1,0 +1,136 @@
+//! Slow signals: knobs without steps, envelopes, the glide and the LFO.
+use osc.{phase_step, random_at, unit}
+use std.dsp.test.assert_near
+use std.math.{exp, min, sin}
+
+/// The time constant of the knobs, in seconds.
+pub const KNOB: F32 = 0.01
+
+/// The part of the way a one-pole filter covers per sample, `time` seconds
+/// being its time constant. In F64, because 1 - exp(-1e-6) is too rough in F32.
+rt fn rate_of(time: F64, sample_rate: F64) -> F64 {
+  1.0 - exp(-1.0 / (time * sample_rate))
+}
+
+/// Follows a knob or a controller with a time constant of `time` seconds. The
+/// first sample is already at `x`: nothing sweeps up from 0.
+pub flow follow(x: F32 at sample, time: F32 at param) -> F32 at sample {
+  let k = F32.from(rate_of(time as F64, sample_rate() as F64))
+  let started = prev~(true at sample)
+  let last = prev~(^y)
+  let y = if started { last + k * (x - last) } else { x }
+  y
+}
+
+/// The attack aims above 1, so that it arrives instead of creeping.
+const AIM: F64 = 1.3
+/// log(AIM / (AIM - 1)): how many time constants the attack takes to reach 1.
+const ATTACK_TAUS: F64 = 1.4663370687934272
+/// log(1000): how many time constants a fall of 60 dB takes.
+const FALL_TAUS: F64 = 6.907755278982137
+
+/// The knobs of an envelope. `attack` is the time from 0 to 1 in seconds;
+/// `decay` and `release` are the times to come within 1/1000 (60 dB) of the
+/// goal. `sustain` is a level from 0 to 1.
+pub struct Contour {
+  attack: F32,
+  decay: F32,
+  sustain: F32,
+  release: F32,
+}
+
+/// An exponential ADSR envelope from 0 to 1. A change of `strikes` starts the
+/// attack from the present level.
+pub flow adsr(gate: Bool at sample, strikes: U32 at sample, contour: Contour at param) -> F32 at sample {
+  let sr = sample_rate() as F64
+  let up = rate_of((contour.attack as F64) / ATTACK_TAUS, sr)
+  let down = rate_of((contour.decay as F64) / FALL_TAUS, sr)
+  let out = rate_of((contour.release as F64) / FALL_TAUS, sr)
+  let last: F64 = prev~(^level)
+  let struck = strikes != prev~(strikes)
+  let was_rising = prev~(^rising)
+  let rising = gate && (struck || (was_rising && last < 1.0))
+  let level = if rising {
+    min(last + up * (AIM - last), 1.0)
+  } else if gate {
+    last + down * ((contour.sustain as F64) - last)
+  } else {
+    last - out * last
+  }
+  F32.from(level)
+}
+
+/// The pitch, in semitones. When `note` changes while `gliding`, a straight
+/// line of `time` seconds leads there; otherwise it jumps.
+pub flow glide(note: F32 at sample, gliding: Bool at sample, time: F32 at param) -> F32 at sample {
+  let n = U32.trunc_sat(time * sample_rate() + 0.5)
+  let turn = note != prev~(note)
+  let last_rest = prev~(^rest)
+  let last_step = prev~(^step)
+  let last_pitch = prev~(^pitch)
+  let left = if !turn { last_rest } else if gliding { n } else { 0 }
+  let step = if turn && n > 0 { (note - last_pitch) / F32.from(n) } else { last_step }
+  let pitch = if left > 1 { note - F32.from(left - 1) * step } else { note }
+  let rest = if left > 0 { left - 1 } else { 0 }
+  pitch
+}
+
+/// How much of each of three choices is heard: switching is a short crossfade.
+pub flow choose(index: U8 at param) -> [F32; 3] at sample {
+  par~ i in 0 ..< 3 {
+    follow~(if (index as U32) == i { 1.0 } else { 0.0 }, 0.005)
+  }
+}
+
+/// A low-frequency oscillator from -1 to 1: a triangle, a sine, or a random
+/// value held for each cycle (sample and hold), by `shape` 0, 1 and 2.
+pub flow lfo(rate: F32 at sample, shape: U8 at param) -> F32 at sample {
+  let last: U32 = prev~(^phase)
+  let phase = last +% phase_step(rate / sample_rate())
+  let cycle = prev~(^cycle) +% (if phase < last { 1 } else { 0 })
+  let t = unit(phase)
+  let triangle = if t < 0.25 { 4.0 * t } else if t < 0.75 { 2.0 - 4.0 * t } else { 4.0 * t - 4.0 }
+  let level = choose~(shape)
+  let wave = level[0] * triangle + level[1] * sin(2.0 * F32.PI * t) + level[2] * random_at(cycle)
+  follow~(wave, 0.001)
+}
+
+fn level_after(o: Buf[F32], seconds: F32, sr: F32) -> F64 {
+  o[U32.trunc(seconds * sr) - 1] as F64
+}
+
+test "the envelope takes the times of its knobs at both sample rates" {
+  for sr in [48000.0, 96000.0] {
+    let n = U32.trunc(2.0 * sr)
+    var gate: Buf[Bool] = Buf.zeroed(n)
+    var strikes: Buf[U32] = Buf.zeroed(n)
+    for i in 0 ..< n {
+      gate[i] = i < n / 2
+      strikes[i] = 1
+    }
+    let p = adsr.Params { contour: Contour { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.4 } }
+    let o = adsr.render(p, adsr.In { gate: gate, strikes: strikes }, sr)
+    assert_near(level_after(o.out, 0.1, sr), 1.0, 1.0e-3)
+    assert level_after(o.out, 0.099, sr) < 1.0
+    assert_near(level_after(o.out, 0.3, sr), 0.5005, 1.0e-3)
+    assert_near(level_after(o.out, 1.0, sr), 0.5, 1.0e-4)
+    assert_near(level_after(o.out, 1.4, sr), 0.0005, 1.0e-5)
+  }
+}
+
+test "the glide is a line in semitones and a jump without gliding" {
+  let n: U32 = 1000
+  var note: Buf[F32] = Buf.zeroed(n)
+  var gliding: Buf[Bool] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    note[i] = if i < 100 { 60.0 } else if i < 800 { 72.0 } else { 50.0 }
+    gliding[i] = i >= 100 && i < 800
+  }
+  let o = glide.render(glide.Params { time: 0.01 }, glide.In { note: note, gliding: gliding }, 48000.0)
+  assert o.out[0] == 60.0
+  assert o.out[99] == 60.0
+  assert_near(o.out[100 + 239] as F64, 66.0, 1.0e-4)
+  assert o.out[100 + 479] == 72.0
+  assert o.out[799] == 72.0
+  assert o.out[800] == 50.0
+}

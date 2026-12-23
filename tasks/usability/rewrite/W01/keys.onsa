@@ -1,0 +1,128 @@
+//! The held keys of a monophonic keyboard: the last key pressed sounds, and
+//! releasing it goes back to the key pressed before it.
+use std.midi
+
+/// How many held keys are remembered. A ninth, tenth… key is no problem; the
+/// seventeenth forgets the oldest.
+pub const MAX_HELD: U32 = 16
+
+/// What the keyboard and the controllers say, after the last MIDI message.
+pub struct Keys: Default + PartialEq {
+  /// The held keys, oldest first. Only the first `count` are valid.
+  held: [U8; MAX_HELD],
+  count: U32,
+  /// The sounding key. Stays after the last release, for the release tail.
+  note: U8,
+  /// The velocity of the last detached (not legato) note.
+  velocity: U8,
+  /// Counts detached notes: a change starts the envelopes.
+  strikes: U32,
+  /// True when the last change of `note` was between held keys.
+  legato: Bool,
+  /// -8192 to 8191.
+  bend: I16,
+  /// 0 to 127.
+  wheel: U8,
+}
+
+impl Keys {
+  /// `self` without `key`, the order of the others kept.
+  rt fn without(self, key: U8) -> Keys {
+    var out = self
+    out.count = 0
+    for i in 0 ..< self.count {
+      if self.held[i] != key {
+        out.held[out.count] = self.held[i]
+        out.count = out.count + 1
+      }
+    }
+    out
+  }
+
+  rt fn press(self, key: U8, velocity: U8) -> Keys {
+    var out = self.without(key)
+    if out.count == MAX_HELD {
+      out = out.without(out.held[0])
+    }
+    out.held[out.count] = key
+    out.count = out.count + 1
+    out.note = key
+    out.legato = self.count > 0
+    if self.count == 0 {
+      out.velocity = velocity
+      out.strikes = self.strikes +% 1
+    }
+    out
+  }
+
+  rt fn release(self, key: U8) -> Keys {
+    var out = self.without(key)
+    if out.count > 0 {
+      out.note = out.held[out.count - 1]
+      out.legato = true
+    }
+    out
+  }
+
+  /// The state after the message `m`.
+  pub rt fn after(self, m: midi.Message) -> Keys {
+    var out = self
+    if midi.is_note_on(m) {
+      out = self.press(midi.note(m), midi.velocity(m))
+    } else if midi.is_note_off(m) {
+      out = self.release(midi.note(m))
+    } else if midi.is_bend(m) {
+      out.bend = midi.bend(m)
+    } else if midi.is_cc(m) {
+      match midi.cc_number(m) {
+        1 => { out.wheel = midi.cc_value(m) },
+        120 | 123 => { out.count = 0 },
+        _ => {},
+      }
+    }
+    out
+  }
+}
+
+test "the last key sounds and a release goes back" {
+  var k = Keys.default()
+  for key in [60, 64, 67] {
+    k = k.after(midi.Message.note_on(0, key, 100))
+  }
+  assert k.note == 67
+  assert k.strikes == 1
+  k = k.after(midi.Message.note_off(0, 64, 0))
+  assert k.note == 67
+  k = k.after(midi.Message.note_off(0, 67, 0))
+  assert k.note == 60
+  assert k.legato
+  k = k.after(midi.Message.note_off(0, 60, 0))
+  assert k.count == 0
+  assert k.note == 60
+  k = k.after(midi.Message.note_on(0, 72, 20))
+  assert k.strikes == 2
+  assert !k.legato
+  assert k.velocity == 20
+}
+
+test "eight keys are remembered in order" {
+  var k = Keys.default()
+  for i in 0 ..< 8 {
+    k = k.after(midi.Message.note_on(0, 40 + U8.narrow(i).unwrap(), 100))
+  }
+  for i in 0 ..< 7 {
+    k = k.after(midi.Message.note_off(0, 47 - U8.narrow(i).unwrap(), 0))
+    assert k.note == 46 - U8.narrow(i).unwrap()
+  }
+  assert k.count == 1
+}
+
+test "too many keys forget the oldest" {
+  var k = Keys.default()
+  for i in 0 ..< 20 {
+    k = k.after(midi.Message.note_on(0, 40 + U8.narrow(i).unwrap(), 100))
+  }
+  assert k.count == MAX_HELD
+  assert k.held[0] == 44
+  assert k.note == 59
+}

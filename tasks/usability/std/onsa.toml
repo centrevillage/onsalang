@@ -1,0 +1,10 @@
+[package]
+name = "std_draft"
+edition = "2026"
+
+[export]
+prefix = "sd_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"

@@ -1,0 +1,26 @@
+[package]
+name = "monosub"
+edition = "2026"
+
+[export]
+prefix = "ms_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict"
+provides = []
+
+[targets.clap]
+kind = "clap"
+platform = "host"
+fp = "strict-ftz"
+provides = []
+
+[[plugin]]
+flow = "synth.monosub"
+id = "example.onsa.monosub"
+name = "MonoSub"
+vendor = "W02"
+version = "0.1.0"
+category = "instrument"

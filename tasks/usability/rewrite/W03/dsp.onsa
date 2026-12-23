@@ -1,0 +1,201 @@
+//! FM の声: 包絡、オペレーター、つなぎ方。
+use std.math.{exp, exp2, sin, cos, floor, max, min, sqrt, sum}
+
+pub const OPS: U32 = 4
+pub const ALGOS: U32 = 6
+
+/// レベル 1、包絡 1、ホイール 0 のときの変調の深さ（周期の数。0.955 で 6 rad）
+pub const DEPTH: F32 = 1.2
+
+/// 一つのオペレーターのつまみ
+pub struct OpKnobs {
+  @param(min: 0.125, max: 16.0, scale: "log", label: "Ratio")
+  ratio: F32 = 1.0,
+  @param(min: -50.0, max: 50.0, unit: "cent", label: "Detune")
+  detune: F32 = 0.0,
+  @param(min: 0.0, max: 1.0, label: "Level")
+  level: F32 = 1.0,
+  @param(min: 0.001, max: 10.0, unit: "s", scale: "log", label: "Attack")
+  attack: F32 = 0.002,
+  @param(min: 0.001, max: 20.0, unit: "s", scale: "log", label: "Decay")
+  decay: F32 = 3.0,
+  @param(min: 0.0, max: 1.0, label: "Sustain")
+  sustain: F32 = 0.0,
+  @param(min: 0.001, max: 20.0, unit: "s", scale: "log", label: "Release")
+  release: F32 = 0.4,
+  @param(min: 0.0, max: 1.0, label: "Velocity")
+  velocity: F32 = 0.5,
+}
+
+/// 一つのオペレーターのつまみから作った、サンプルごとに読む値
+pub struct OpCoef: Default {
+  freq: F32, // 鍵の周波数に掛ける比（比 × ずらし）
+  vel_sens: F32,
+  attack_step: F32,
+  decay_k: F32,
+  sustain: F32,
+  release_k: F32,
+}
+
+/// つなぎ方。`mods` は変調の量で、順は 2→1、3→1、4→1、3→2、4→2、4→3。`outs` は音に出す量
+pub struct Algo: Default {
+  mods: [F32; 6],
+  outs: [F32; 4],
+}
+
+const ALGO: [Algo; 6] = [
+  Algo { mods: [1.0, 0.0, 0.0, 1.0, 0.0, 1.0], outs: [1.0, 0.0, 0.0, 0.0] }, // 1: 4 → 3 → 2 → 1
+  Algo { mods: [1.0, 0.0, 0.0, 1.0, 1.0, 0.0], outs: [1.0, 0.0, 0.0, 0.0] }, // 2: (3 + 4) → 2 → 1
+  Algo { mods: [1.0, 1.0, 0.0, 0.0, 0.0, 1.0], outs: [1.0, 0.0, 0.0, 0.0] }, // 3: (4 → 3) + 2 → 1
+  Algo { mods: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0], outs: [0.7, 0.0, 0.7, 0.0] }, // 4: 2 → 1、4 → 3
+  Algo { mods: [0.0, 0.0, 1.0, 0.0, 1.0, 1.0], outs: [0.5, 0.5, 0.5, 0.0] }, // 5: 4 → 1、2、3
+  Algo { mods: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], outs: [0.5, 0.5, 0.5, 0.5] }, // 6: 全て並べる
+]
+
+/// 1 から 6 の番号のつなぎ方
+pub rt fn algo(n: U32) -> Algo { ALGO[min(max(n, 1), ALGOS) - 1] }
+
+/// 残りが time 秒で 60 dB 小さくなる一次の係数
+rt fn decay_coef(time: F32, sr: F32) -> F32 {
+  exp(-6.9077553 / max(time * sr, 1.0))
+}
+
+pub rt fn op_coef(k: OpKnobs, sr: F32) -> OpCoef {
+  OpCoef {
+    freq: k.ratio * exp2(k.detune / 1200.0),
+    vel_sens: k.velocity,
+    attack_step: 1.0 / max(k.attack * sr, 1.0),
+    decay_k: decay_coef(k.decay, sr),
+    sustain: k.sustain,
+    release_k: decay_coef(k.release, sr),
+  }
+}
+
+pub struct EnvState: Default {
+  value: F32,
+  falling: Bool, // 頂点を過ぎた
+}
+
+rt fn env_step(e: EnvState, c: OpCoef, gate: Bool) -> EnvState {
+  if !gate {
+    let v = e.value * c.release_k
+    EnvState { value: if v < 1.0e-5 { 0.0 } else { v }, falling: true }
+  } else if e.falling {
+    EnvState { value: c.sustain + (e.value - c.sustain) * c.decay_k, falling: true }
+  } else {
+    let v = e.value + c.attack_step
+    if v >= 1.0 { EnvState { value: 1.0, falling: true } } else { EnvState { value: v, falling: false } }
+  }
+}
+
+/// 立ち上がりは直線、減衰と離した後は指数。`start` で 0 から始める。
+flow adsr(gate: Bool at sample, start: Bool at sample, c: OpCoef at param) -> F32 at sample {
+  let old = prev~(^st)
+  let st = env_step(if start { EnvState.default() } else { old }, c, gate)
+  st.value
+}
+
+pub rt fn wrap01(x: F32) -> F32 { x - floor(x) }
+
+/// 位相（0 以上 1 未満）を hz で進める。`start` で 0 に戻す。
+flow phasor(hz: F32 at sample, start: Bool at sample) -> F32 at sample {
+  let next1 = prev~(^next)
+  let p = if start { 0.0 } else { next1 }
+  let next = wrap01(p + hz / sample_rate())
+  p
+}
+
+rt fn osc(phase: F32) -> F32 { sin(2.0 * F32.PI * phase) }
+
+struct Ops {
+  out: F32,
+  op4: F32,
+}
+
+/// 4 つのオペレーターを 4 から 1 の順に計算する。`depth` は変調の深さ（周期の数）
+rt fn run_ops(ph: [F32; 4], amp: [F32; 4], mods: [F32; 6], outs: [F32; 4], fb: F32, depth: F32) -> Ops {
+  let y4 = osc(ph[3] + fb) * amp[3]
+  let y3 = osc(ph[2] + depth * (mods[5] * y4)) * amp[2]
+  let y2 = osc(ph[1] + depth * (mods[3] * y3 + mods[4] * y4)) * amp[1]
+  let y1 = osc(ph[0] + depth * (mods[0] * y2 + mods[1] * y3 + mods[2] * y4)) * amp[0]
+  Ops { out: outs[0] * y1 + outs[1] * y2 + outs[2] * y3 + outs[3] * y4, op4: y4 }
+}
+
+/// 自己フィードバックの遅れの基準。48 kHz で 1 サンプル。他のレートでも同じ時間にして、音色を揃える
+const FB_TIME: F32 = 1.0 / 48000.0
+
+/// 奪われた声が消えるまでの時間（秒）
+const STEAL_FADE: F32 = 0.003
+
+struct Ctl: Default {
+  seen: U32, // 鳴らし始めた発音の番号
+  fade: F32,
+  start: Bool,
+  hz: F32,
+  vel: F32,
+}
+
+/// 新しい発音が来たら、まだ鳴っていれば STEAL_FADE で消してから始める
+rt fn ctl_step(c: Ctl, trig: U32, key: U8, vel: U8, quiet: Bool, step: F32) -> Ctl {
+  if trig == c.seen {
+    return Ctl { seen: c.seen, fade: c.fade, start: false, hz: c.hz, vel: c.vel }
+  }
+  let fade = c.fade - step
+  if quiet || fade <= 0.0 {
+    let hz = 440.0 * exp2(((key as F32) - 69.0) / 12.0)
+    Ctl { seen: trig, fade: 1.0, start: true, hz: hz, vel: (vel as F32) / 127.0 }
+  } else {
+    Ctl { seen: c.seen, fade: fade, start: false, hz: c.hz, vel: c.vel }
+  }
+}
+
+/// 音に出るオペレーターが全て -100 dB より小さい
+rt fn inaudible(amp: [F32; 4], outs: [F32; 4]) -> Bool {
+  var all = true
+  for i in 0 ..< OPS {
+    all = all && amp[i] * outs[i] < 1.0e-5
+  }
+  all
+}
+
+rt fn smoothstep(x: F32) -> F32 { x * x * (3.0 - 2.0 * x) }
+
+pub struct VoiceOut: Default {
+  x: F32,
+  idle: Bool, // 鳴り終わって、割り当ててよい
+}
+
+/// 一つの声。`trig` が変わるたびに新しい音を始める
+pub flow voice(
+  trig: U32 at sample,
+  gate: Bool at sample,
+  key: U8 at sample,
+  vel: U8 at sample,
+  bend: F32 at sample,  // 周波数に掛ける比
+  depth: F32 at sample, // 変調の深さ（周期の数）
+  fb: F32 at sample,
+  levels: [F32; 4] at sample,
+  mods: [F32; 6] at sample,
+  outs: [F32; 4] at sample,
+  ops: [OpCoef; 4] at param,
+) -> VoiceOut at sample {
+  let quiet = prev~(^silent, true)
+  let ctl = ctl_step(prev~(^ctl), trig, key, vel, quiet, 1.0 / (STEAL_FADE * sample_rate()))
+  let old_gain = prev~(^vgain)
+  let vgain: [F32; 4] = par i in 0 ..< 4 {
+    if ctl.start { 1.0 - ops[i].vel_sens * (1.0 - ctl.vel) } else { old_gain[i] }
+  }
+  let env = par~ i in 0 ..< 4 { adsr~(gate, ctl.start, ops[i]) }
+  let ph = par~ i in 0 ..< 4 { phasor~(ctl.hz * bend * ops[i].freq, ctl.start) }
+  let amp = par i in 0 ..< 4 { env[i] * vgain[i] * levels[i] }
+  let silent = inaudible(amp, outs)
+  // 過去の二点の平均（一点だけだと高い所で発振しやすい）
+  let d = FB_TIME * sample_rate()
+  let tap1 = vdelay~(^y.op4, d, 8).reset_if~(ctl.start)
+  let tap2 = vdelay~(^y.op4, 2.0 * d, 8).reset_if~(ctl.start)
+  let tap = (tap1 + tap2) * 0.5
+  let y: Ops = run_ops(ph, amp, mods, outs, fb * tap, depth)
+  let idle = silent && !gate && trig == ctl.seen
+  // 止めた声は最後の出力を保つので、終わりのサンプルは必ず 0 にする
+  VoiceOut { x: if idle { 0.0 } else { y.out * smoothstep(ctl.fade) }, idle: idle }
+}

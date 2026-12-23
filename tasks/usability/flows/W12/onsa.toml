@@ -1,0 +1,30 @@
+# Stereo looper pedal, 60 s at 48 kHz.
+[package]
+name = "looper"
+edition = "2026"
+
+[export]
+prefix = "lp_"
+
+# This machine: static library for the C test host.
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict"
+provides = []
+
+[targets.host.memory]
+fast_budget = 67108864 # 64 MB SDRAM
+
+# Daisy Seed (Cortex-M7): C sources only, compiled by the firmware's toolchain.
+[targets.daisy]
+kind = "source"
+lang = "c"
+platform = "thumbv7em-none-eabihf"
+fp = "strict-ftz"
+provides = []
+panic = "reset"
+panic_messages = false
+
+[targets.daisy.memory]
+fast_budget = 67108864

@@ -1,0 +1,68 @@
+//! A four-pole low-pass ladder without a delay in its loop (trapezoidal
+//! integrators), so that the cutoff is right up to high frequencies.
+use std.dsp.test.{assert_near, energy, impulse, magnitude_at}
+use std.math.{tan, tanh}
+
+/// The feedback at which the linear ladder would start to oscillate.
+pub const SELF_OSCILLATION: F32 = 4.0
+
+struct Ladder: Default {
+  s: [F32; 4],
+  out: F32,
+}
+
+impl Ladder {
+  /// One sample. `g` is tan(pi * cutoff / sample_rate) and `k` the feedback.
+  /// The fed back signal is saturated: the resonance is bounded.
+  rt fn step(self, x: F32, g: F32, k: F32) -> Ladder {
+    let a = g / (1.0 + g)
+    let b = 1.0 / (1.0 + g)
+    // What the last stage gives for no input, and then for x with feedback.
+    let rest = b * (((self.s[0] * a + self.s[1]) * a + self.s[2]) * a + self.s[3])
+    let a4 = a * a * a * a
+    let guess = (a4 * x + rest) / (1.0 + k * a4)
+    var y = x - k * tanh(guess)
+    var next = self
+    for i in 0 ..< 4 {
+      let v = (y - self.s[i]) * a
+      y = v + self.s[i]
+      next.s[i] = y + v
+    }
+    next.out = y
+    next
+  }
+}
+
+/// `cutoff` in Hz, below half the sample rate. `resonance` from 0 to 1 is just
+/// below self-oscillation. Half of the loss of bass by resonance is made up.
+pub flow ladder(x: F32 at sample, cutoff: F32 at sample, resonance: F32 at sample) -> F32 at sample {
+  let g = tan(F32.PI * cutoff / sample_rate())
+  let k = 0.975 * SELF_OSCILLATION * resonance
+  let state: Ladder = prev~(^state).step(x * (1.0 + 0.5 * k), g, k)
+  state.out
+}
+
+test "the cutoff is where the four poles say" {
+  // (1 / sqrt(2))^4 = 0.25 at the cutoff, 1 / 5^2 one octave above.
+  for sr in [48000.0, 96000.0] {
+    let n = U32.trunc(sr) / 2
+    var fc: Buf[F32] = Buf.zeroed(n)
+    var q: Buf[F32] = Buf.zeroed(n)
+    fc.fill!(1000.0)
+    let o = ladder.render(ladder.In { x: impulse(n), cutoff: fc, resonance: q }, sr)
+    assert_near(magnitude_at(o.out, 10.0, sr) as F64, 1.0, 1.0e-3)
+    assert_near(magnitude_at(o.out, 1000.0, sr) as F64, 0.25, 1.0e-3)
+    assert_near(magnitude_at(o.out, 2000.0, sr) as F64, 0.04, 1.0e-3)
+  }
+}
+
+test "full resonance dies away" {
+  let n: U32 = 48000
+  var fc: Buf[F32] = Buf.zeroed(n)
+  var q: Buf[F32] = Buf.zeroed(n)
+  fc.fill!(1000.0)
+  q.fill!(1.0)
+  let o = ladder.render(ladder.In { x: impulse(n), cutoff: fc, resonance: q }, 48000.0)
+  assert energy(o.out, 0, 4800) > 1.0e-3
+  assert energy(o.out, 43200, 48000) < 1.0e-9
+}

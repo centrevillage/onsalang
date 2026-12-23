@@ -1,0 +1,32 @@
+// `good` and `bad` differ only in the order of two `let`s with the same values.
+// `good` writes the array in place. `bad` copies 4 MB to the C stack and back
+// in every sample (written as `old[i]`, `bad` is in place too). `onsa check` and `onsa build` say nothing.
+const N: U32 = 1000000
+
+rt fn put(m: [F32; N], i: U32, x: F32) -> [F32; N] {
+  var n = m
+  n[i] = x
+  n
+}
+
+rt fn get(m: [F32; N], i: U32) -> F32 {
+  m[i]
+}
+
+@export
+pub flow good(x: F32 at sample) -> F32 at sample {
+  let i = (prev~(^i) + 1) % N
+  let old: [F32; N] = prev~(^new)
+  let y = get(old, i)
+  let new = put(old, i, x)
+  y
+}
+
+@export
+pub flow bad(x: F32 at sample) -> F32 at sample {
+  let i = (prev~(^i) + 1) % N
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, x)
+  let y = get(old, i)
+  y
+}

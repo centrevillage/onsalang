@@ -1,0 +1,26 @@
+[package]
+name = "fm4"
+edition = "2026"
+
+[export]
+prefix = "fm4_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict-ftz"
+provides = []
+
+[targets.clap]
+kind = "clap"
+platform = "host"
+fp = "strict-ftz"
+provides = []
+
+[[plugin]]
+flow = "synth.fm4"
+id = "test.w03.fm4"
+name = "FM4"
+vendor = "W03"
+version = "0.1.0"
+category = "instrument"

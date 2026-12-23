@@ -1,0 +1,236 @@
+//! 8 音ポリフォニックの 4 オペレーター FM シンセ（プラグインの入口）
+use std.midi
+use std.math.{cos, sin, exp2, sum}
+use std.dsp.{db_to_amp, iir_down2}
+use alloc.{Keys, Inbox, VOICES, post, drain}
+use dsp.{OpKnobs, VoiceOut, algo, op_coef, voice}
+
+/// 変調の深さの基準（周期の数）。レベル 1 のとき 4π rad
+const DEPTH: F32 = 2.0
+/// 自己フィードバックの一番深いところ（周期の数）
+const FB_DEPTH: F32 = 0.5
+/// つまみの動きをならす時間（秒）
+const GLIDE: F32 = 0.005
+
+/// 一次のならし。最初のサンプルは入力の値から始める（std の smooth は 0 から始まる）
+flow glide(x: F32 at sample) -> F32 at sample {
+  let started = prev~(true at sample)
+  let old = prev~(^y)
+  let k = 1.0 / (1.0 + GLIDE * sample_rate())
+  let y = if started { old + k * (x - old) } else { x }
+  y
+}
+
+/// 声の左右の位置（-1 から 1）。隣り合う番号が反対の側へ行くように並べる
+const PLACE: [F32; 8] = [-0.14, 0.14, -0.43, 0.43, -0.71, 0.71, -1.0, 1.0]
+
+/// 全てのつまみ。`@param` は平らな入力にしか付けられないので、入口で組み直す
+struct Knobs {
+  volume: F32,
+  algorithm: U32,
+  feedback: F32,
+  spread: F32,
+  bend_range: F32,
+  wheel_depth: F32,
+  ops: [OpKnobs; 4],
+}
+
+/// シンセの全体。どのレートでも動くが、折り返しを抑えるため 64 kHz 以上で動かす
+flow engine(m: midi.Message at event, k: Knobs at param) -> [F32; 2] at sample {
+  let sr = sample_rate()
+  let ops = par i in 0 ..< 4 { op_coef(k.ops[i], sr) }
+  let route = algo(k.algorithm)
+
+  // MIDI: イベントの段では溜めるだけにし、サンプルの段で割り当てる（声の終わりを見るため）
+  let inbox = post(prev~(^inbox), m)
+  let last = prev~(^vs)
+  let idle = par i in 0 ..< VOICES { last[i].idle }
+  let keys = drain(prev~(^keys), inbox at sample, idle)
+
+  // 全ての声に共通の、ならした値
+  let levels = par~ i in 0 ..< 4 { glide~(k.ops[i].level) }
+  let mods = par~ i in 0 ..< 6 { glide~(route.mods[i]) }
+  let outs = par~ i in 0 ..< 4 { glide~(route.outs[i]) }
+  let fb = glide~(k.feedback * FB_DEPTH)
+  let bend = exp2(glide~(keys.bend * k.bend_range) / 12.0)
+  let depth = glide~(DEPTH * (1.0 + keys.wheel * k.wheel_depth))
+
+  // 鳴っていない声は止める（止まる前の最後の出力は 0）
+  let slots = keys.slots
+  let struck = par~ i in 0 ..< VOICES { slots[i].trig != prev~(slots[i].trig) }
+  let vs: [VoiceOut; 8] = par~ i in 0 ..< VOICES {
+    voice~(
+      slots[i].trig,
+      slots[i].held || slots[i].sustained,
+      slots[i].key,
+      slots[i].vel,
+      bend,
+      depth,
+      fb,
+      levels,
+      mods,
+      outs,
+      ops,
+    ).when~(!idle[i] || struck[i])
+  }
+
+  // 等しいパワーの左右の位置
+  let pan_l = par~ i in 0 ..< VOICES { glide~(cos(0.25 * F32.PI * (1.0 + PLACE[i] * k.spread))) }
+  let pan_r = par~ i in 0 ..< VOICES { glide~(sin(0.25 * F32.PI * (1.0 + PLACE[i] * k.spread))) }
+  let left = par i in 0 ..< VOICES { vs[i].x * pan_l[i] }
+  let right = par i in 0 ..< VOICES { vs[i].x * pan_r[i] }
+  let gain = glide~(db_to_amp(k.volume))
+  [sum(left) * gain, sum(right) * gain]
+}
+
+/// 2 倍のレートのステレオから一つのチャンネルを取り出す
+flow channel(x: [F32; 2] at (sample * 2), c: U32 at param) -> F32 at (sample * 2) {
+  [x[0][c], x[1][c]]
+}
+
+flow doubled(m: midi.Message at event, k: Knobs at param) -> [F32; 2] at sample {
+  let e = engine~(m, k).up~(2)
+  par~ c in 0 ..< 2 { iir_down2~(channel~(e, c)) }
+}
+
+@export
+pub flow fm4(
+  m: midi.Message at event,
+
+  @param(min: -60.0, max: 6.0, default: -12.0, unit: "dB", label: "Volume")
+  volume: F32 at param,
+  @param(min: 1, max: 6, default: 4, label: "Algorithm")
+  algorithm: U32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.2, label: "Feedback")
+  feedback: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5, label: "Spread")
+  spread: F32 at param,
+  @param(min: 0.0, max: 24.0, default: 2.0, unit: "st", label: "Bend Range")
+  bend_range: F32 at param,
+  @param(min: 0.0, max: 4.0, default: 1.0, label: "Wheel Depth")
+  wheel_depth: F32 at param,
+
+  @param(min: 0.125, max: 16.0, default: 1.0, label: "Op1 Ratio", scale: "log")
+  op1_ratio: F32 at param,
+  @param(min: -50.0, max: 50.0, default: 0.0, unit: "cent", label: "Op1 Detune")
+  op1_detune: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 1.0, label: "Op1 Level")
+  op1_level: F32 at param,
+  @param(min: 0.001, max: 10.0, default: 0.002, unit: "s", label: "Op1 Attack", scale: "log")
+  op1_attack: F32 at param,
+  @param(min: 0.001, max: 20.0, default: 4.0, unit: "s", label: "Op1 Decay", scale: "log")
+  op1_decay: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0, label: "Op1 Sustain")
+  op1_sustain: F32 at param,
+  @param(min: 0.001, max: 20.0, default: 0.4, unit: "s", label: "Op1 Release", scale: "log")
+  op1_release: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5, label: "Op1 Velocity")
+  op1_velocity: F32 at param,
+
+  @param(min: 0.125, max: 16.0, default: 1.0, label: "Op2 Ratio", scale: "log")
+  op2_ratio: F32 at param,
+  @param(min: -50.0, max: 50.0, default: 0.0, unit: "cent", label: "Op2 Detune")
+  op2_detune: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.12, label: "Op2 Level")
+  op2_level: F32 at param,
+  @param(min: 0.001, max: 10.0, default: 0.001, unit: "s", label: "Op2 Attack", scale: "log")
+  op2_attack: F32 at param,
+  @param(min: 0.001, max: 20.0, default: 3.0, unit: "s", label: "Op2 Decay", scale: "log")
+  op2_decay: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0, label: "Op2 Sustain")
+  op2_sustain: F32 at param,
+  @param(min: 0.001, max: 20.0, default: 0.4, unit: "s", label: "Op2 Release", scale: "log")
+  op2_release: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.8, label: "Op2 Velocity")
+  op2_velocity: F32 at param,
+
+  @param(min: 0.125, max: 16.0, default: 1.0, label: "Op3 Ratio", scale: "log")
+  op3_ratio: F32 at param,
+  @param(min: -50.0, max: 50.0, default: 3.0, unit: "cent", label: "Op3 Detune")
+  op3_detune: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.8, label: "Op3 Level")
+  op3_level: F32 at param,
+  @param(min: 0.001, max: 10.0, default: 0.002, unit: "s", label: "Op3 Attack", scale: "log")
+  op3_attack: F32 at param,
+  @param(min: 0.001, max: 20.0, default: 3.0, unit: "s", label: "Op3 Decay", scale: "log")
+  op3_decay: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0, label: "Op3 Sustain")
+  op3_sustain: F32 at param,
+  @param(min: 0.001, max: 20.0, default: 0.4, unit: "s", label: "Op3 Release", scale: "log")
+  op3_release: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5, label: "Op3 Velocity")
+  op3_velocity: F32 at param,
+
+  @param(min: 0.125, max: 16.0, default: 14.0, label: "Op4 Ratio", scale: "log")
+  op4_ratio: F32 at param,
+  @param(min: -50.0, max: 50.0, default: 0.0, unit: "cent", label: "Op4 Detune")
+  op4_detune: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.08, label: "Op4 Level")
+  op4_level: F32 at param,
+  @param(min: 0.001, max: 10.0, default: 0.001, unit: "s", label: "Op4 Attack", scale: "log")
+  op4_attack: F32 at param,
+  @param(min: 0.001, max: 20.0, default: 0.6, unit: "s", label: "Op4 Decay", scale: "log")
+  op4_decay: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0, label: "Op4 Sustain")
+  op4_sustain: F32 at param,
+  @param(min: 0.001, max: 20.0, default: 0.2, unit: "s", label: "Op4 Release", scale: "log")
+  op4_release: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.9, label: "Op4 Velocity")
+  op4_velocity: F32 at param,
+) -> [F32; 2] at sample {
+  let k = Knobs {
+    volume: volume,
+    algorithm: algorithm,
+    feedback: feedback,
+    spread: spread,
+    bend_range: bend_range,
+    wheel_depth: wheel_depth,
+    ops: [
+      OpKnobs {
+        ratio: op1_ratio,
+        detune: op1_detune,
+        level: op1_level,
+        attack: op1_attack,
+        decay: op1_decay,
+        sustain: op1_sustain,
+        release: op1_release,
+        velocity: op1_velocity,
+      },
+      OpKnobs {
+        ratio: op2_ratio,
+        detune: op2_detune,
+        level: op2_level,
+        attack: op2_attack,
+        decay: op2_decay,
+        sustain: op2_sustain,
+        release: op2_release,
+        velocity: op2_velocity,
+      },
+      OpKnobs {
+        ratio: op3_ratio,
+        detune: op3_detune,
+        level: op3_level,
+        attack: op3_attack,
+        decay: op3_decay,
+        sustain: op3_sustain,
+        release: op3_release,
+        velocity: op3_velocity,
+      },
+      OpKnobs {
+        ratio: op4_ratio,
+        detune: op4_detune,
+        level: op4_level,
+        attack: op4_attack,
+        decay: op4_decay,
+        sustain: op4_sustain,
+        release: op4_release,
+        velocity: op4_velocity,
+      },
+    ],
+  }
+  // 48 kHz のホストでは中を 2 倍で動かし、96 kHz のホストと同じ計算にする
+  let slow = sample_rate() < 64000.0
+  let hi = engine~(m, k).when~(!slow)
+  let lo = doubled~(m, k).when~(slow)
+  if slow { lo } else { hi }
+}

@@ -1,0 +1,144 @@
+//! Tests of the whole strip.
+use std.math.{abs, is_finite, max, sin}
+use std.dsp.test.{impulse, assert_near}
+use strip.strip
+use saturate.LATENCY
+
+const N: U32 = 9600
+const HALF: U32 = 4800
+
+/// The defaults of `@param` written once more: Onsa code cannot read them.
+fn defaults() -> strip.Params {
+  strip.Params {
+    bypass: false,
+    in_gain: 0.0,
+    hp_on: false,
+    hp_freq: 80.0,
+    hp_slope: 1,
+    gate_on: false,
+    gate_threshold: -50.0,
+    gate_range: 40.0,
+    gate_attack: 1.0,
+    gate_hold: 50.0,
+    gate_release: 100.0,
+    eq_on: true,
+    eq1_on: false,
+    eq1_freq: 100.0,
+    eq1_gain: 0.0,
+    eq1_q: 0.707,
+    eq1_shape: 1,
+    eq2_on: false,
+    eq2_freq: 400.0,
+    eq2_gain: 0.0,
+    eq2_q: 0.707,
+    eq2_shape: 0,
+    eq3_on: false,
+    eq3_freq: 2500.0,
+    eq3_gain: 0.0,
+    eq3_q: 0.707,
+    eq3_shape: 0,
+    eq4_on: false,
+    eq4_freq: 8000.0,
+    eq4_gain: 0.0,
+    eq4_q: 0.707,
+    eq4_shape: 2,
+    comp_on: false,
+    comp_first: false,
+    comp_threshold: -18.0,
+    comp_ratio: 2.0,
+    comp_knee: 6.0,
+    comp_attack: 10.0,
+    comp_release: 120.0,
+    comp_makeup: 0.0,
+    comp_mix: 1.0,
+    sat_on: false,
+    sat_curve: 0,
+    sat_drive: 6.0,
+    sat_level: 0.0,
+    sat_mix: 1.0,
+    width_on: false,
+    width: 1.0,
+    pan_on: false,
+    pan: 0.0,
+    out_gain: 0.0,
+  }
+}
+
+test "with every stage off the strip is a delay" {
+  var p = defaults()
+  p.eq_on = false
+  let x = impulse(64)
+  let o = strip.render(p, [x, x], 48000.0)
+  for i in 0 ..< 64 {
+    assert o.out[0][i] == (if i == LATENCY { 1.0 } else { 0.0 })
+  }
+}
+
+fn busy() -> strip.Params {
+  var p = defaults()
+  p.hp_on = true
+  p.gate_on = true
+  p.eq1_on = true
+  p.eq1_gain = 9.0
+  p.eq3_on = true
+  p.eq3_gain = -6.0
+  p.comp_on = true
+  p.width_on = true
+  p.width = 1.5
+  p
+}
+
+fn tone(hz: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(N)
+  for i in 0 ..< N {
+    b[i] = 0.4 * sin(2.0 * F32.PI * hz * F32.from(i) / 48000.0)
+  }
+  b
+}
+
+/// The largest fourth difference after `from`: a step of the height h gives about 6 h, a 220 Hz tone nearly nothing.
+fn roughness(y: Span[F32], from: U32) -> F32 {
+  var worst: F32 = 0.0
+  for i in from ..< y.len() - 4 {
+    worst = max(worst, abs(y[i] - 4.0 * y[i + 1] + 6.0 * y[i + 2] - 4.0 * y[i + 3] + y[i + 4]))
+  }
+  worst
+}
+
+/// Renders a tone with `a` for half of it and `b` for the rest.
+fn switched(a: strip.Params, b: strip.Params) -> F32 uses {Alloc} {
+  let x = tone(220.0)
+  var l: Buf[F32] = Buf.zeroed(N)
+  var r: Buf[F32] = Buf.zeroed(N)
+  var s = strip.init(48000.0)
+  strip.process(inout s, a, [x.slice(0, HALF), x.slice(0, HALF)], inout [l.slice(0, HALF), r.slice(0, HALF)])
+  strip.process(inout s, b, [x.slice(HALF, N), x.slice(HALF, N)], inout [l.slice(HALF, N), r.slice(HALF, N)])
+  roughness(l, 2400)
+}
+
+test "switches do not click" {
+  let p = busy()
+  var q = p
+  q.bypass = true
+  assert switched(p, q) < 0.0005
+  assert switched(q, p) < 0.0005
+  q = p
+  q.comp_first = true
+  assert switched(p, q) < 0.0005
+  q = p
+  q.hp_slope = 3
+  assert switched(p, q) < 0.0005
+  q = p
+  q.eq1_shape = 0
+  q.eq1_gain = -18.0
+  assert switched(p, q) < 0.0005
+}
+
+test "a NaN from the host does not stay" {
+  var x: Buf[F32] = Buf.zeroed(256)
+  x[3] = F32.NAN
+  let o = strip.render(busy(), [x, x], 48000.0)
+  for y in o.out[0] {
+    assert is_finite(y)
+  }
+}

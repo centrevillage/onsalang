@@ -1,0 +1,104 @@
+//! MIDI to mono voice control: last-note priority with a stack of held keys.
+use std.midi
+
+pub const MAX_KEYS: U32 = 16
+
+/// Everything the voice needs to know, updated once per MIDI message.
+pub struct Keys: Default {
+  held: [U8; MAX_KEYS], // held[0 ..< count], oldest first
+  count: U32,
+  key: U8,      // the sounding key, kept after release
+  vel: U8,      // velocity of the note that started the phrase
+  starts: U32,  // +1 at every non-legato note on
+  legato: Bool, // the last change of key was legato
+  wheel: U8,
+  bend: I16,
+}
+
+impl Keys {
+  rt fn remove(inout self, key: U8) {
+    var n: U32 = 0
+    for i in 0 ..< self.count {
+      if self.held[i] != key {
+        self.held[n] = self.held[i]
+        n = n + 1
+      }
+    }
+    self.count = n
+  }
+
+  rt fn push(inout self, key: U8) {
+    self.remove!(key)
+    if self.count == MAX_KEYS {
+      for i in 1 ..< MAX_KEYS {
+        self.held[i - 1] = self.held[i]
+      }
+      self.count = MAX_KEYS - 1
+    }
+    self.held[self.count] = key
+    self.count = self.count + 1
+  }
+}
+
+/// The next state after one message.
+pub rt fn step(k: Keys, m: midi.Message) -> Keys {
+  var s = k
+  if midi.is_note_on(m) {
+    let legato = s.count > 0
+    s.push!(midi.note(m))
+    s.key = midi.note(m)
+    s.legato = legato
+    if !legato {
+      s.vel = midi.velocity(m)
+      s.starts = s.starts +% 1
+    }
+  } else if midi.is_note_off(m) {
+    s.remove!(midi.note(m))
+    if s.count > 0 {
+      let top = s.held[s.count - 1]
+      if top != s.key {
+        s.key = top
+        s.legato = true
+      }
+    }
+  } else if midi.is_bend(m) {
+    s.bend = midi.bend(m)
+  } else if midi.is_cc(m) {
+    let cc = midi.cc_number(m)
+    if cc == 1 {
+      s.wheel = midi.cc_value(m)
+    } else if cc == 120 || cc == 123 {
+      s.count = 0
+    }
+  }
+  s
+}
+
+/// Folds the messages into the state of the keys.
+pub flow keys(m: midi.Message at event) -> Keys at sample {
+  let k = step(prev~(^k), m)
+  k at sample
+}
+
+rt fn on(key: U8) -> midi.Message { midi.Message.note_on(0, key, 100) }
+rt fn off(key: U8) -> midi.Message { midi.Message.note_off(0, key, 0) }
+
+test "last key wins and release goes back" {
+  var k = Keys.default()
+  for i in 0 ..< 10 {
+    k = step(k, on(60 + i))
+  }
+  assert k.starts == 1
+  assert k.key == 69
+  k = step(k, off(65))
+  assert k.key == 69
+  k = step(k, off(69))
+  assert k.key == 68
+  k = step(k, off(68))
+  k = step(k, off(67))
+  k = step(k, off(66))
+  assert k.key == 64
+  assert k.count == 5
+  assert k.legato
+  assert k.starts == 1
+}

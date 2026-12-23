@@ -1,0 +1,118 @@
+//! EQ bands: a trapezoidal state-variable filter, stereo.
+use std.dsp.test.{assert_near, impulse, magnitude_at}
+use std.math.{cos, log2, min, pow, sin, tan}
+use smooth.{glide, fade}
+
+pub enum Shape: PartialEq + Eq {
+  Bell,
+  LowShelf,
+  HighShelf,
+}
+
+pub struct BandParams {
+  freq: F32,
+  gain: F32,
+  q: F32,
+  shape: Shape,
+}
+
+pub rt fn shape_of(n: U32) -> Shape {
+  if n == 0 { Shape.Bell } else if n == 1 { Shape.LowShelf } else { Shape.HighShelf }
+}
+
+/// Coefficients of the band
+pub struct Coefs {
+  g: F32,
+  k: F32,
+  m0: F32,
+  m1: F32,
+  m2: F32,
+}
+
+pub rt fn coefs(p: BandParams, sr: F32) -> Coefs {
+  let a = pow(10.0, p.gain / 40.0)
+  let g0 = tan(F32.PI * min(p.freq, 0.49 * sr) / sr)
+  match p.shape {
+    Shape.Bell => Coefs { g: g0, k: 1.0 / (p.q * a), m0: 1.0, m1: (a * a - 1.0) / (p.q * a), m2: 0.0 },
+    Shape.LowShelf => Coefs { g: g0 / pow(a, 0.5), k: 1.0 / p.q, m0: 1.0, m1: (a - 1.0) / p.q, m2: a * a - 1.0 },
+    Shape.HighShelf => Coefs { g: g0 * pow(a, 0.5), k: 1.0 / p.q, m0: a * a, m1: (1.0 - a) * a / p.q, m2: 1.0 - a * a },
+  }
+}
+
+/// The filter itself: Simper's trapezoidal SVF, the same coefficients for both channels.
+/// The state is F64: at 96 kHz a high Q at 20 Hz loses 0.09 dB in F32.
+pub flow svf(x: [F32; 2] at sample, c: Coefs at param) -> [F32; 2] at sample {
+  let g = glide~(c.g, 0.01) as F64
+  let k = glide~(c.k, 0.01) as F64
+  let m0 = glide~(c.m0, 0.01) as F64
+  let m1 = glide~(c.m1, 0.01) as F64
+  let m2 = glide~(c.m2, 0.01) as F64
+  let a1 = 1.0 / (1.0 + g * (g + k))
+  let a2 = g * a1
+  let a3 = g * a2
+  par~ i in 0 ..< 2 { svf_tick~(x[i], a1, a2, a3, m0, m1, m2) }
+}
+
+flow svf_tick(
+  x: F32 at sample,
+  a1: F64 at sample,
+  a2: F64 at sample,
+  a3: F64 at sample,
+  m0: F64 at sample,
+  m1: F64 at sample,
+  m2: F64 at sample,
+) -> F32 at sample {
+  let v0 = x as F64
+  let ic1 = prev~(^n1)
+  let ic2 = prev~(^n2)
+  let v3 = v0 - ic2
+  let v1 = a1 * ic1 + a2 * v3
+  let v2 = ic2 + a2 * ic1 + a3 * v3
+  let n1 = 2.0 * v1 - ic1
+  let n2 = 2.0 * v2 - ic2
+  F32.from(m0 * v0 + m1 * v1 + m2 * v2)
+}
+
+/// A filter section that fades to and from the dry signal, and rests while it is off.
+pub flow section(x: [F32; 2] at sample, on: Bool at param, c: Coefs at param) -> [F32; 2] at sample {
+  let wet = fade~(on, 0.01)
+  let active = wet > 0.0
+  let was = prev~(active)
+  let y = svf~(x, c).when~(active).reset_if~(active && !was)
+  if active { par i in 0 ..< 2 { x[i] + wet * (y[i] - x[i]) } } else { x }
+}
+
+/// One EQ band with its on/off switch.
+pub flow band(x: [F32; 2] at sample, on: Bool at param, p: BandParams at param) -> [F32; 2] at sample {
+  section~(x, on, coefs(p, sample_rate()))
+}
+
+/// |b0 + b1 z^-1 + b2 z^-2|^2 at the angular frequency `w`.
+fn power(b0: F64, b1: F64, b2: F64, w: F64) -> F64 {
+  let re = b0 + b1 * cos(w) + b2 * cos(2.0 * w)
+  let im = b1 * sin(w) + b2 * sin(2.0 * w)
+  re * re + im * im
+}
+
+/// Magnitude of the RBJ cookbook peaking filter in dB, computed in F64.
+fn bell_db(f: F64, f0: F64, gain: F64, q: F64, sr: F64) -> F64 {
+  let a = pow(10.0, gain / 40.0)
+  let w0 = 2.0 * F64.PI * f0 / sr
+  let w = 2.0 * F64.PI * f / sr
+  let al = sin(w0) / (2.0 * q)
+  let num = power(1.0 + al * a, -2.0 * cos(w0), 1.0 - al * a, w)
+  let den = power(1.0 + al / a, -2.0 * cos(w0), 1.0 - al / a, w)
+  10.0 / log2(10.0) * log2(num / den)
+}
+
+test "bell matches the cookbook within 0.1 dB at three rates" {
+  let x = impulse(16384)
+  for sr in [44100.0, 48000.0, 96000.0] {
+    let p = band.Params { on: true, p: BandParams { freq: 1000.0, gain: 9.0, q: 2.0, shape: Shape.Bell } }
+    let o = band.render(p, [x, x], sr)
+    for f in [100.0, 500.0, 900.0, 1000.0, 1500.0, 8000.0] {
+      let got = 20.0 / log2(10.0) * log2(magnitude_at(o.out[0], f, sr) as F64)
+      assert_near(got, bell_db(f as F64, 1000.0, 9.0, 2.0, sr as F64), 0.1)
+    }
+  }
+}

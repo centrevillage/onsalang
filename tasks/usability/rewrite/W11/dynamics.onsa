@@ -1,0 +1,116 @@
+//! Stereo-linked gate and compressor.
+use std.math.{abs, max, min, exp, log2}
+use std.dsp.db_to_amp
+use smooth.{fade, glide}
+
+/// The one-pole coefficient of a time constant.
+rt fn pole(time: F32, sr: F32) -> F32 {
+  1.0 - exp(-1.0 / max(time * sr, 1.0))
+}
+
+rt fn peak(x: [F32; 2]) -> F32 { max(abs(x[0]), abs(x[1])) }
+
+pub struct GateKnobs {
+  @param(label: "On")
+  on: Bool = false,
+  @param(min: -80.0, max: 0.0, unit: "dB", label: "Threshold")
+  threshold: F32 = -50.0,
+  @param(min: 0.0, max: 80.0, unit: "dB", label: "Range")
+  range: F32 = 40.0,
+  @param(min: 0.1, max: 100.0, unit: "ms", scale: "log", label: "Attack")
+  attack: F32 = 1.0,
+  @param(min: 0.0, max: 1000.0, unit: "ms", label: "Hold")
+  hold: F32 = 50.0,
+  @param(min: 5.0, max: 2000.0, unit: "ms", scale: "log", label: "Release")
+  release: F32 = 100.0,
+}
+
+/// The gain of the gate. Closes 4 dB below the threshold.
+flow gate_gain(level: F32 at sample, p: GateKnobs at param) -> F32 at sample {
+  let sr = sample_rate()
+  let thr = db_to_amp(p.threshold)
+  let floor_gain = db_to_amp(-p.range)
+  let hold = U32.trunc_sat(0.001 * p.hold * sr)
+  let ka = pole(0.001 * p.attack, sr)
+  let kr = pole(0.001 * p.release, sr)
+  let fall = 1.0 - pole(0.01, sr)
+  let env = max(level, fall * prev~(^env))
+  let left1: U32 = prev~(^left)
+  let open1 = prev~(^open, true)
+  let above = env > (if open1 { thr * 0.63 } else { thr })
+  let left = if above { hold } else if left1 > 0 { left1 - 1 } else { 0 }
+  let open = above || left > 0
+  let goal = if open { 1.0 } else { floor_gain }
+  let last = prev~(^g, 1.0)
+  let g = last + (if goal > last { ka } else { kr }) * (goal - last)
+  g
+}
+
+pub flow gate(x: [F32; 2] at sample, on: Bool at param, p: GateKnobs at param) -> [F32; 2] at sample {
+  let wet = fade~(on && p.on, 0.01)
+  let active = wet > 0.0
+  let was = prev~(active)
+  let g = gate_gain~(peak(x), p).when~(active).reset_if~(active && !was)
+  let gain = 1.0 + wet * (g - 1.0)
+  if active { par i in 0 ..< 2 { x[i] * gain } } else { x }
+}
+
+pub struct CompKnobs {
+  @param(label: "On")
+  on: Bool = false,
+  @param(label: "First")
+  first: Bool = false,
+  @param(min: -60.0, max: 0.0, unit: "dB", label: "Threshold")
+  threshold: F32 = -18.0,
+  @param(min: 1.0, max: 20.0, scale: "log", label: "Ratio")
+  ratio: F32 = 2.0,
+  @param(min: 0.0, max: 24.0, unit: "dB", label: "Knee")
+  knee: F32 = 6.0,
+  @param(min: 0.1, max: 200.0, unit: "ms", scale: "log", label: "Attack")
+  attack: F32 = 10.0,
+  @param(min: 5.0, max: 2000.0, unit: "ms", scale: "log", label: "Release")
+  release: F32 = 120.0,
+  @param(min: 0.0, max: 24.0, unit: "dB", label: "Makeup")
+  makeup: F32 = 0.0,
+  @param(min: 0.0, max: 1.0, label: "Mix")
+  mix: F32 = 1.0,
+}
+
+/// The wanted gain reduction in dB (>= 0) for a level `over` dB above the threshold.
+pub rt fn reduction(over: F32, slope: F32, knee: F32) -> F32 {
+  let half = 0.5 * knee
+  if over <= -half {
+    0.0
+  } else if over < half {
+    let t = over + half
+    slope * t * t / (2.0 * knee)
+  } else {
+    slope * over
+  }
+}
+
+/// The gain of the compressor, the mix included.
+flow comp_gain(level: F32 at sample, p: CompKnobs at param) -> F32 at sample {
+  let sr = sample_rate()
+  let ka = pole(0.001 * p.attack, sr)
+  let kr = pole(0.001 * p.release, sr)
+  let thr = glide~(p.threshold, 0.01)
+  let slope = glide~(1.0 - 1.0 / p.ratio, 0.01)
+  let makeup = glide~(p.makeup, 0.01)
+  let mix = glide~(p.mix, 0.01)
+  let db = 6.0205999 * log2(max(level, 1.0e-6))
+  let want = reduction(db - thr, slope, p.knee)
+  let last = prev~(^gr)
+  let gr = last + (if want > last { ka } else { kr }) * (want - last)
+  1.0 + mix * (db_to_amp(makeup - gr) - 1.0)
+}
+
+/// `on` fades the whole compressor in and out, so that two of them can trade places.
+pub flow comp(x: [F32; 2] at sample, on: Bool at param, p: CompKnobs at param) -> [F32; 2] at sample {
+  let wet = fade~(on && p.on, 0.02)
+  let active = wet > 0.0
+  let was = prev~(active)
+  let g = comp_gain~(peak(x), p).when~(active).reset_if~(active && !was)
+  let gain = 1.0 + wet * (g - 1.0)
+  if active { par i in 0 ..< 2 { x[i] * gain } } else { x }
+}

@@ -1,0 +1,33 @@
+//! Mixing matrix of the feedback network.
+use std.math.sqrt
+use std.dsp.test.assert_near
+
+/// Normalized Hadamard transform. `N` is a power of two.
+pub rt fn hadamard[const N: U32](x: [F32; N]) -> [F32; N] {
+  var y = x
+  var half: U32 = 1
+  while half < N {
+    for i in 0 ..< N {
+      if (i & half) == 0 {
+        let a = y[i]
+        let b = y[i + half]
+        y[i] = a + b
+        y[i + half] = a - b
+      }
+    }
+    half = half * 2
+  }
+  let g = 1.0 / sqrt(F32.from(N))
+  for i in 0 ..< N {
+    y[i] = y[i] * g
+  }
+  y
+}
+
+test "hadamard twice is identity" {
+  let x: [F32; 8] = [1.0, 2.0, -3.0, 4.0, 0.5, -6.0, 7.0, 0.0]
+  let y = hadamard(hadamard(x))
+  for i in 0 ..< 8 {
+    assert_near(y[i] as F64, x[i] as F64, 1.0e-5)
+  }
+}

@@ -1,0 +1,150 @@
+use dsp.{amp_to_db, hermite, key_to_hz, line_now, rise, smooth_now, wrap01}
+use std.dsp.{db_to_amp, line, smooth}
+use std.dsp.test.assert_near
+use std.math.{abs, is_finite, is_nan, max}
+use std.test.{check, gen}
+
+const SR: F32 = 48000.0
+
+test "amp_to_db undoes db_to_amp" {
+  assert amp_to_db(1.0) == 0.0
+  assert amp_to_db(0.0) == -F32.INFINITY
+  assert is_nan(amp_to_db(-1.0))
+  assert_near(amp_to_db(10.0) as F64, 20.0, 2.0e-6)
+  for i in 0 ..< 60 {
+    let db = F32.from(i) * 4.0 - 120.0
+    assert_near(amp_to_db(db_to_amp(db)) as F64, db as F64, 2.0e-5)
+  }
+}
+
+test "key_to_hz" {
+  assert key_to_hz(69.0) == 440.0
+  assert key_to_hz(57.0) == 220.0
+  assert_near(key_to_hz(60.0) as F64, 261.6255653, 2.0e-4)
+  assert_near(key_to_hz(69.5) as F64, 452.8929841, 2.0e-4)
+}
+
+test "wrap01 is below 1" {
+  let xs: [F32; 4] = [0.25, 3.0, -0.25, -1.0e-9]
+  let want: [F32; 4] = [0.25, 0.0, 0.75, 0.0]
+  for i in 0 ..< 4 { assert wrap01(xs[i]) == want[i] }
+  let tiny: F64 = -1.0e-17
+  assert wrap01(tiny) == 0.0
+  assert is_nan(wrap01(F32.INFINITY))
+  check(2000, gen.f32(-100.0, 100.0), fn(x: F32) -> Bool { 0.0 <= wrap01(x) && wrap01(x) < 1.0 })
+}
+
+test "hermite goes through the inner points and is exact on a parabola" {
+  let b: F32 = 0.1
+  let c: F64 = 0.7
+  assert hermite(3.0, b, 0.7, -2.0, 0.0) == b
+  assert_near(hermite(3.0, 0.1, c, -2.0, 1.0), 0.7, 1.0e-12)
+  for q in 0 ..= 8 {
+    let i: U32 = q
+    let t = (i as F64) / 8.0
+    assert_near(hermite(1.0, 0.0, 1.0, 4.0, t), t * t, 1.0e-12)
+  }
+}
+
+test "a knob is there at the first sample and stays" {
+  // `smooth` drifts off a constant it starts at; this one may not.
+  for x in [0.7, 1.0, -18.0, 0.123456, 20000.0] {
+    let a = smooth_now.render(smooth_now.Params { time: 0.1 }, Buf.filled(2000, x), SR)
+    let b = line_now.render(line_now.Params { time: 0.1 }, Buf.filled(2000, x), SR)
+    for i in 0 ..< 2000 {
+      assert a.out[i] == x && b.out[i] == x
+    }
+  }
+}
+
+fn step(n: U32, at_: U32, a: F32, b: F32) -> Buf[F32] uses {Alloc} {
+  var x = Buf.filled(n, a)
+  for i in at_ ..< n { x[i] = b }
+  x
+}
+
+test "smooth_now takes its time constant" {
+  let o = smooth_now.render(smooth_now.Params { time: 0.01 }, step(3000, 100, 1.0, 3.0), SR)
+  assert o.out[99] == 1.0
+  assert_near(o.out[99 + 480] as F64, 3.0 - 2.0 * 0.3678794, 2.0e-3)
+}
+
+test "line_now moves as line does after the first value" {
+  let x = step(2000, 700, 0.0, 0.7)
+  let a = line_now.render(line_now.Params { time: 0.01 }, x, SR)
+  let b = line.render(line.Params { time: 0.01 }, x, SR)
+  for i in 0 ..< 2000 { assert a.out[i] == b.out[i] }
+  assert a.out[1178] < 0.7 && a.out[1179] == 0.7
+}
+
+test "no time means no smoothing" {
+  let x = [0.3, -0.2, 0.9, 0.9, 0.1]
+  for t in [0.0, -1.0, F32.NAN] {
+    let a = smooth_now.render(smooth_now.Params { time: t }, x, SR)
+    let b = line_now.render(line_now.Params { time: t }, x, SR)
+    for i in 0 ..< 5 {
+      assert a.out[i] == x[i] && b.out[i] == x[i]
+    }
+  }
+}
+
+test "a NaN or an infinity does not stay" {
+  for bad in [F32.NAN, F32.INFINITY, -F32.INFINITY] {
+    var x = Buf.filled(20, 0.5)
+    x[5] = bad
+    x[6] = bad
+    for i in 7 ..< 20 { x[i] = 0.25 }
+    let a = smooth_now.render(smooth_now.Params { time: 0.01 }, x, SR)
+    let b = line_now.render(line_now.Params { time: 0.01 }, x, SR)
+    for i in 0 ..< 20 {
+      assert is_finite(a.out[i]) == (i != 5 && i != 6)
+      assert is_finite(b.out[i]) == (i != 5 && i != 6)
+    }
+    assert a.out[7] == 0.25 && b.out[7] == 0.25
+  }
+}
+
+test "a signal that moves from the first sample" {
+  var x: Buf[F32] = Buf.zeroed(1000)
+  for i in 0 ..< 1000 { x[i] = 5.0 + 0.001 * F32.from(i) }
+  let o = smooth_now.render(smooth_now.Params { time: 0.001 }, x, SR)
+  assert o.out[0] == 5.0
+  // Lags a ramp by the time constant: 48 samples.
+  assert_near(o.out[999] as F64, 5.0 + 0.001 * (999.0 - 48.0), 1.0e-4)
+}
+
+flow note(pitch: F32 at sample, start: Bool at sample) -> [F32; 3] at sample {
+  [
+    smooth_now~(pitch, 0.01).reset_if~(start),
+    line_now~(pitch, 0.01).reset_if~(start),
+    smooth~(pitch, 0.01).reset_if~(start),
+  ]
+}
+
+test "reset_if starts again from the input" {
+  var start: Buf[Bool] = Buf.zeroed(300)
+  start[200] = true
+  let o = note.render(note.In { pitch: step(300, 200, 60.0, 72.0), start: start }, SR)
+  for c in 0 ..< 2 { assert o.out[c][199] == 60.0 && o.out[c][200] == 72.0 && o.out[c][299] == 72.0 }
+  assert o.out[2][200] < 1.0
+}
+
+flow knob(volume: F32 at param) -> F32 at sample { smooth_now~(volume, 0.01) }
+
+test "a knob can move between two calls, and reset starts again" {
+  var st = knob.init(SR)
+  var out: Buf[F32] = Buf.zeroed(10)
+  knob.process(inout st, knob.Params { volume: 0.8 }, inout out)
+  assert out[0] == 0.8 && out[9] == 0.8
+  knob.process(inout st, knob.Params { volume: 0.2 }, inout out)
+  assert out[0] < 0.8 && out[9] > 0.7
+  knob.reset(inout st)
+  knob.process(inout st, knob.Params { volume: 0.2 }, inout out)
+  assert out[0] == 0.2
+}
+
+test "rise is one sample long" {
+  let o = rise.render([true, true, false, true, false, false, true, true], SR)
+  let want = [true, false, false, true, false, false, true, false]
+  for i in 0 ..< 8 { assert o.out[i] == want[i] }
+}

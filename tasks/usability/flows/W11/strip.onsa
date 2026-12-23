@@ -1,0 +1,173 @@
+//! The channel strip: gain, high-pass, gate, four EQ bands, compressor, saturation, width, pan, gain.
+use std.math.{cos, is_finite, sin}
+use std.dsp.db_to_amp
+use smooth.glide
+use hpf.hpf
+use eq.{BandParams, band, shape_of}
+use dynamics.{GateParams, CompParams, gate, comp}
+use saturate.{LATENCY, SatParams, saturate}
+
+/// A NaN or an infinity from the host would stay in the filters, so it becomes 0 here.
+rt fn finite(x: [F32; 2]) -> [F32; 2] {
+  par i in 0 ..< 2 { if is_finite(x[i]) { x[i] } else { 0.0 } }
+}
+
+/// A gain in dB, smoothed.
+flow gain_db(x: [F32; 2] at sample, db: F32 at param) -> [F32; 2] at sample {
+  let g = glide~(db_to_amp(db), 0.01)
+  par i in 0 ..< 2 { x[i] * g }
+}
+
+/// Mid/side width: 0 is mono, 1 leaves the signal, 2 doubles the sides.
+flow widen(x: [F32; 2] at sample, width: F32 at param) -> [F32; 2] at sample {
+  // The change alone is added, so a width of 1 is exact.
+  let d = 0.5 * (glide~(width, 0.01) - 1.0) * (x[0] - x[1])
+  [x[0] + d, x[1] - d]
+}
+
+/// Constant-power pan, unity in the centre.
+flow panner(x: [F32; 2] at sample, pan: F32 at param) -> [F32; 2] at sample {
+  let a = 0.25 * F32.PI * (pan + 1.0)
+  let l = glide~(if pan == 0.0 { 1.0 } else { 1.4142135 * cos(a) }, 0.01)
+  let r = glide~(if pan == 0.0 { 1.0 } else { 1.4142135 * sin(a) }, 0.01)
+  [x[0] * l, x[1] * r]
+}
+
+@export
+@latency(samples: LATENCY)
+pub flow strip(
+  x: [F32; 2] at sample,
+  @param(default: false, label: "Bypass")
+  bypass: Bool at param,
+  @param(min: -24.0, max: 24.0, default: 0.0, unit: "dB", label: "Input Gain")
+  in_gain: F32 at param,
+  @param(default: false, label: "HP On")
+  hp_on: Bool at param,
+  @param(min: 20.0, max: 1000.0, default: 80.0, unit: "Hz", scale: "log", label: "HP Freq")
+  hp_freq: F32 at param,
+  @param(min: 0, max: 3, default: 1, label: "HP Slope")
+  hp_slope: U32 at param,
+  @param(default: false, label: "Gate On")
+  gate_on: Bool at param,
+  @param(min: -80.0, max: 0.0, default: -50.0, unit: "dB", label: "Gate Threshold")
+  gate_threshold: F32 at param,
+  @param(min: 0.0, max: 80.0, default: 40.0, unit: "dB", label: "Gate Range")
+  gate_range: F32 at param,
+  @param(min: 0.1, max: 100.0, default: 1.0, unit: "ms", scale: "log", label: "Gate Attack")
+  gate_attack: F32 at param,
+  @param(min: 0.0, max: 1000.0, default: 50.0, unit: "ms", label: "Gate Hold")
+  gate_hold: F32 at param,
+  @param(min: 5.0, max: 2000.0, default: 100.0, unit: "ms", scale: "log", label: "Gate Release")
+  gate_release: F32 at param,
+  @param(default: true, label: "EQ On")
+  eq_on: Bool at param,
+  @param(default: false, label: "EQ 1 On")
+  eq1_on: Bool at param,
+  @param(min: 20.0, max: 20000.0, default: 100.0, unit: "Hz", scale: "log", label: "EQ 1 Freq")
+  eq1_freq: F32 at param,
+  @param(min: -18.0, max: 18.0, default: 0.0, unit: "dB", label: "EQ 1 Gain")
+  eq1_gain: F32 at param,
+  @param(min: 0.1, max: 18.0, default: 0.707, scale: "log", label: "EQ 1 Q")
+  eq1_q: F32 at param,
+  @param(min: 0, max: 2, default: 1, label: "EQ 1 Shape")
+  eq1_shape: U32 at param,
+  @param(default: false, label: "EQ 2 On")
+  eq2_on: Bool at param,
+  @param(min: 20.0, max: 20000.0, default: 400.0, unit: "Hz", scale: "log", label: "EQ 2 Freq")
+  eq2_freq: F32 at param,
+  @param(min: -18.0, max: 18.0, default: 0.0, unit: "dB", label: "EQ 2 Gain")
+  eq2_gain: F32 at param,
+  @param(min: 0.1, max: 18.0, default: 0.707, scale: "log", label: "EQ 2 Q")
+  eq2_q: F32 at param,
+  @param(min: 0, max: 2, default: 0, label: "EQ 2 Shape")
+  eq2_shape: U32 at param,
+  @param(default: false, label: "EQ 3 On")
+  eq3_on: Bool at param,
+  @param(min: 20.0, max: 20000.0, default: 2500.0, unit: "Hz", scale: "log", label: "EQ 3 Freq")
+  eq3_freq: F32 at param,
+  @param(min: -18.0, max: 18.0, default: 0.0, unit: "dB", label: "EQ 3 Gain")
+  eq3_gain: F32 at param,
+  @param(min: 0.1, max: 18.0, default: 0.707, scale: "log", label: "EQ 3 Q")
+  eq3_q: F32 at param,
+  @param(min: 0, max: 2, default: 0, label: "EQ 3 Shape")
+  eq3_shape: U32 at param,
+  @param(default: false, label: "EQ 4 On")
+  eq4_on: Bool at param,
+  @param(min: 20.0, max: 20000.0, default: 8000.0, unit: "Hz", scale: "log", label: "EQ 4 Freq")
+  eq4_freq: F32 at param,
+  @param(min: -18.0, max: 18.0, default: 0.0, unit: "dB", label: "EQ 4 Gain")
+  eq4_gain: F32 at param,
+  @param(min: 0.1, max: 18.0, default: 0.707, scale: "log", label: "EQ 4 Q")
+  eq4_q: F32 at param,
+  @param(min: 0, max: 2, default: 2, label: "EQ 4 Shape")
+  eq4_shape: U32 at param,
+  @param(default: false, label: "Comp On")
+  comp_on: Bool at param,
+  @param(default: false, label: "Comp First")
+  comp_first: Bool at param,
+  @param(min: -60.0, max: 0.0, default: -18.0, unit: "dB", label: "Comp Threshold")
+  comp_threshold: F32 at param,
+  @param(min: 1.0, max: 20.0, default: 2.0, scale: "log", label: "Comp Ratio")
+  comp_ratio: F32 at param,
+  @param(min: 0.0, max: 24.0, default: 6.0, unit: "dB", label: "Comp Knee")
+  comp_knee: F32 at param,
+  @param(min: 0.1, max: 200.0, default: 10.0, unit: "ms", scale: "log", label: "Comp Attack")
+  comp_attack: F32 at param,
+  @param(min: 5.0, max: 2000.0, default: 120.0, unit: "ms", scale: "log", label: "Comp Release")
+  comp_release: F32 at param,
+  @param(min: 0.0, max: 24.0, default: 0.0, unit: "dB", label: "Comp Makeup")
+  comp_makeup: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 1.0, label: "Comp Mix")
+  comp_mix: F32 at param,
+  @param(default: false, label: "Sat On")
+  sat_on: Bool at param,
+  @param(min: 0, max: 2, default: 0, label: "Sat Curve")
+  sat_curve: U32 at param,
+  @param(min: 0.0, max: 36.0, default: 6.0, unit: "dB", label: "Sat Drive")
+  sat_drive: F32 at param,
+  @param(min: -36.0, max: 12.0, default: 0.0, unit: "dB", label: "Sat Level")
+  sat_level: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 1.0, label: "Sat Mix")
+  sat_mix: F32 at param,
+  @param(default: false, label: "Width On")
+  width_on: Bool at param,
+  @param(min: 0.0, max: 2.0, default: 1.0, label: "Width")
+  width: F32 at param,
+  @param(default: false, label: "Pan On")
+  pan_on: Bool at param,
+  @param(min: -1.0, max: 1.0, default: 0.0, label: "Pan")
+  pan: F32 at param,
+  @param(min: -24.0, max: 24.0, default: 0.0, unit: "dB", label: "Output Gain")
+  out_gain: F32 at param,
+) -> [F32; 2] at sample {
+  let live = !bypass
+  let trimmed = gain_db~(finite(x), if live { in_gain } else { 0.0 })
+  let high = hpf~(trimmed, live && hp_on, hp_freq, hp_slope)
+  let gated = gate~(high, live && gate_on, GateParams {
+    threshold: gate_threshold,
+    range: gate_range,
+    attack: 0.001 * gate_attack,
+    hold: 0.001 * gate_hold,
+    release: 0.001 * gate_release,
+  })
+  // Two compressors, one before and one after the EQ. The order switch fades from one to the other.
+  let cp = CompParams {
+    threshold: comp_threshold,
+    ratio: comp_ratio,
+    knee: comp_knee,
+    attack: 0.001 * comp_attack,
+    release: 0.001 * comp_release,
+    makeup: comp_makeup,
+    mix: comp_mix,
+  }
+  let c1 = comp~(gated, live && comp_on && comp_first, cp)
+  let e1 = band~(c1, live && eq_on && eq1_on, BandParams { freq: eq1_freq, gain: eq1_gain, q: eq1_q, shape: shape_of(eq1_shape) })
+  let e2 = band~(e1, live && eq_on && eq2_on, BandParams { freq: eq2_freq, gain: eq2_gain, q: eq2_q, shape: shape_of(eq2_shape) })
+  let e3 = band~(e2, live && eq_on && eq3_on, BandParams { freq: eq3_freq, gain: eq3_gain, q: eq3_q, shape: shape_of(eq3_shape) })
+  let e4 = band~(e3, live && eq_on && eq4_on, BandParams { freq: eq4_freq, gain: eq4_gain, q: eq4_q, shape: shape_of(eq4_shape) })
+  let c2 = comp~(e4, live && comp_on && !comp_first, cp)
+  let sat = saturate~(c2, live && sat_on, SatParams { curve: sat_curve, drive: sat_drive, level: sat_level, mix: sat_mix })
+  let wide = widen~(sat, if live && width_on { width } else { 1.0 })
+  let placed = panner~(wide, if live && pan_on { pan } else { 0.0 })
+  gain_db~(placed, if live { out_gain } else { 0.0 })
+}

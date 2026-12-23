@@ -1,0 +1,88 @@
+//! Oscillators without state of their own: the phase comes from outside.
+use std.math.{abs, floor, sin}
+
+pub rt fn wrap01(x: F32) -> F32 { x - floor(x) }
+
+/// Residual of a step of height 2 at phase 0 (PolyBLEP). `dt` is the phase per sample.
+rt fn blep(p: F32, dt: F32) -> F32 {
+  if p < dt {
+    let x = p / dt
+    x + x - x * x - 1.0
+  } else if p > 1.0 - dt {
+    let x = (p - 1.0) / dt
+    x * x + x + x + 1.0
+  } else {
+    0.0
+  }
+}
+
+/// Residual of a corner whose slope changes by 2 per sample (PolyBLAMP).
+rt fn blamp(p: F32, dt: F32) -> F32 {
+  if p < dt {
+    let x = p / dt - 1.0
+    -(x * x * x) / 3.0
+  } else if p > 1.0 - dt {
+    let x = (p - 1.0) / dt + 1.0
+    x * x * x / 3.0
+  } else {
+    0.0
+  }
+}
+
+pub rt fn saw(p: F32, dt: F32) -> F32 { 2.0 * p - 1.0 - blep(p, dt) }
+
+/// High for the first `width` of the period, without DC.
+pub rt fn pulse(p: F32, dt: F32, width: F32) -> F32 {
+  let raw = if p < width { 1.0 } else { -1.0 }
+  raw + blep(p, dt) - blep(wrap01(p - width), dt) - (2.0 * width - 1.0)
+}
+
+pub rt fn triangle(p: F32, dt: F32) -> F32 {
+  1.0 - 4.0 * abs(p - 0.5) + 4.0 * dt * (blamp(p, dt) - blamp(wrap01(p + 0.5), dt))
+}
+
+pub enum Wave: Ordinal { Saw, Pulse, Triangle }
+
+pub enum LfoWave: Ordinal { Triangle, Sine, Random }
+
+pub flow phasor(hz: F32 at sample) -> F32 at sample {
+  let p = wrap01(prev~(^p) + hz / sample_rate())
+  p
+}
+
+/// One of the three waves. A change of `wave` fades over a few milliseconds.
+pub flow wave_osc(p: F32 at sample, dt: F32 at sample, width: F32 at sample, wave: U32 at param) -> F32 at sample {
+  let a = glue~(if wave == Wave.Saw.ordinal() { 1.0 } else { 0.0 })
+  let b = glue~(if wave == Wave.Pulse.ordinal() { 1.0 } else { 0.0 })
+  let c = glue~(if wave == Wave.Triangle.ordinal() { 1.0 } else { 0.0 })
+  a * saw(p, dt) + b * pulse(p, dt, width) + c * triangle(p, dt)
+}
+
+/// Follows a knob with a one-pole of 5 ms, and starts at its value.
+pub flow glue(x: F32 at param) -> F32 at sample {
+  let k = 1.0 / (1.0 + 0.005 * sample_rate())
+  let running = prev~(true at sample)
+  let last = prev~(^y)
+  let y = if running { last + k * (x - last) } else { x }
+  y
+}
+
+/// White noise from -1 to 1.
+pub flow noise() -> F32 at sample {
+  let r: U32 = prev~(^r, 12345) *% 1664525 +% 1013904223
+  F32.from(r >> 8) / 8388608.0 - 1.0
+}
+
+pub flow lfo(rate: F32 at param, wave: U32 at param) -> F32 at sample {
+  let p = phasor~(rate)
+  let n = noise~()
+  let last = prev~(^held)
+  let held = if p < prev~(p) { n } else { last }
+  if wave == LfoWave.Sine.ordinal() {
+    sin(2.0 * F32.PI * p)
+  } else if wave == LfoWave.Random.ordinal() {
+    held
+  } else {
+    1.0 - 4.0 * abs(p - 0.5)
+  }
+}

@@ -1,0 +1,82 @@
+//! Interpolation of the modulated read, made at compile time.
+use std.dsp.test.assert_near
+use std.math.sin
+
+pub const TAPS: U32 = 10
+/// Taps before the read point.
+pub const BEFORE: U32 = TAPS / 2 - 1
+const PHASES: U32 = 64
+
+/// Row `p` reads at the fraction `p / PHASES`: the least squares fit of the ideal
+/// delay up to a quarter of the rate (12 kHz at 48 kHz).
+@mem(hot)
+const ROWS: [[F32; TAPS]; PHASES + 1] = make_rows()
+
+fn make_rows() -> [[F32; TAPS]; PHASES + 1] {
+  let edge = 0.5 * F64.PI
+  var a: [[F64; TAPS]; TAPS] = par i in 0 ..< TAPS {
+    par j in 0 ..< TAPS { band(edge, (i as F64) - (j as F64)) }
+  }
+  var b: [[F64; PHASES + 1]; TAPS] = par i in 0 ..< TAPS {
+    par p in 0 ..= PHASES { band(edge, (i as F64) - (BEFORE as F64) - (p as F64) / (PHASES as F64)) }
+  }
+  // Gauss-Jordan: the matrix is symmetric and positive, so no pivoting.
+  for i in 0 ..< TAPS {
+    let d = 1.0 / a[i][i]
+    for j in 0 ..< TAPS { a[i][j] = a[i][j] * d }
+    for p in 0 ..= PHASES { b[i][p] = b[i][p] * d }
+    for k in 0 ..< TAPS {
+      if k != i {
+        let m = a[k][i]
+        for j in 0 ..< TAPS { a[k][j] = a[k][j] - m * a[i][j] }
+        for p in 0 ..= PHASES { b[k][p] = b[k][p] - m * b[i][p] }
+      }
+    }
+  }
+  par p in 0 ..= PHASES { par i in 0 ..< TAPS { F32.from(b[i][p]) } }
+}
+
+/// The integral of cos(w t) for w from 0 to `edge`.
+fn band(edge: F64, t: F64) -> F64 {
+  if t == 0.0 { edge } else { sin(edge * t) / t }
+}
+
+/// The short memory in front of the taps: a power of two.
+pub const RING: U32 = 32
+pub const RING_MASK: U32 = RING - 1
+
+pub rt fn put(old: [F32; RING], w: U32, x: F32) -> [F32; RING] {
+  var ring = old
+  ring[w] = x
+  ring
+}
+
+/// Reads the sample `p` samples before the newest one, which is at `w`. `p` stays `BEFORE`
+/// away from the start and `TAPS / 2` from the end. A whole `p` returns the sample as it is.
+pub rt fn read(ring: [F32; RING], w: U32, p: F32) -> F32 {
+  let k = U32.trunc(p)
+  let f = (p - F32.from(k)) * F32.from(PHASES)
+  let row = U32.trunc(f)
+  let g = f - F32.from(row)
+  if f == 0.0 {
+    return ring[(w -% k) & RING_MASK]
+  }
+  let first = w -% k +% BEFORE
+  var a: F32 = 0.0
+  var b: F32 = 0.0
+  for i in 0 ..< TAPS {
+    let x = ring[(first -% i) & RING_MASK]
+    a = a + ROWS[row][i] * x
+    b = b + ROWS[row + 1][i] * x
+  }
+  (1.0 - g) * a + g * b
+}
+
+test "a sine keeps its height at any fraction" {
+  for q in 0 ..< 23 {
+    let p = 9.0 + F32.from(q) / 23.0
+    let w: F32 = 1.3 // 10 kHz at 48 kHz
+    let ring: [F32; RING] = par i in 0 ..< RING { sin(w * F32.from(i)) }
+    assert_near(read(ring, 30, p) as F64, sin(w * (30.0 - p)) as F64, 1.0e-3)
+  }
+}

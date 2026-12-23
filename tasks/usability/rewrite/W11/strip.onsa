@@ -1,0 +1,94 @@
+//! The channel strip: gain, high-pass, gate, four EQ bands, compressor, saturation, width, pan, gain.
+use std.math.{cos, is_finite, sin}
+use std.dsp.db_to_amp
+use smooth.glide
+use hpf.{HpfKnobs, hpf}
+use eq.{BandKnobs, Shape, band}
+use dynamics.{GateKnobs, CompKnobs, gate, comp}
+use saturate.{LATENCY, SatKnobs, saturate}
+
+/// A NaN or an infinity from the host would stay in the filters, so it becomes 0 here.
+rt fn finite(x: [F32; 2]) -> [F32; 2] {
+  par i in 0 ..< 2 { if is_finite(x[i]) { x[i] } else { 0.0 } }
+}
+
+/// A gain in dB, smoothed.
+flow gain_db(x: [F32; 2] at sample, db: F32 at param) -> [F32; 2] at sample {
+  let g = glide~(db_to_amp(db), 0.01)
+  par i in 0 ..< 2 { x[i] * g }
+}
+
+/// Mid/side width: 0 is mono, 1 leaves the signal, 2 doubles the sides.
+flow widen(x: [F32; 2] at sample, width: F32 at param) -> [F32; 2] at sample {
+  // The change alone is added, so a width of 1 is exact.
+  let d = 0.5 * (glide~(width, 0.01) - 1.0) * (x[0] - x[1])
+  [x[0] + d, x[1] - d]
+}
+
+/// Constant-power pan, unity in the centre.
+flow panner(x: [F32; 2] at sample, pan: F32 at param) -> [F32; 2] at sample {
+  let a = 0.25 * F32.PI * (pan + 1.0)
+  let l = glide~(if pan == 0.0 { 1.0 } else { 1.4142135 * cos(a) }, 0.01)
+  let r = glide~(if pan == 0.0 { 1.0 } else { 1.4142135 * sin(a) }, 0.01)
+  [x[0] * l, x[1] * r]
+}
+
+const EQ: [BandKnobs; 4] = [
+  BandKnobs { freq: 100.0, shape: Shape.LowShelf, ... },
+  BandKnobs { freq: 400.0, ... },
+  BandKnobs { freq: 2500.0, ... },
+  BandKnobs { freq: 8000.0, shape: Shape.HighShelf, ... },
+]
+
+pub struct Knobs {
+  @param(label: "Bypass")
+  bypass: Bool = false,
+  @param(min: -24.0, max: 24.0, unit: "dB", label: "Input Gain")
+  in_gain: F32 = 0.0,
+  @param(label: "HP")
+  hp: HpfKnobs = HpfKnobs { ... },
+  @param(label: "Gate")
+  gate: GateKnobs = GateKnobs { ... },
+  @param(label: "EQ On")
+  eq_on: Bool = true,
+  @param(label: "EQ")
+  eq: [BandKnobs; 4] = EQ,
+  @param(label: "Comp")
+  comp: CompKnobs = CompKnobs { ... },
+  @param(label: "Sat")
+  sat: SatKnobs = SatKnobs { ... },
+  @param(label: "Width On")
+  width_on: Bool = false,
+  @param(min: 0.0, max: 2.0, label: "Width")
+  width: F32 = 1.0,
+  @param(label: "Pan On")
+  pan_on: Bool = false,
+  @param(min: -1.0, max: 1.0, label: "Pan")
+  pan: F32 = 0.0,
+  @param(min: -24.0, max: 24.0, unit: "dB", label: "Output Gain")
+  out_gain: F32 = 0.0,
+}
+
+@export
+@latency(samples: LATENCY)
+pub flow strip(
+  x: [F32; 2] at sample,
+  @param(id: "", label: "")
+  k: Knobs at param,
+) -> [F32; 2] at sample {
+  let live = !k.bypass
+  let trimmed = gain_db~(finite(x), if live { k.in_gain } else { 0.0 })
+  let high = hpf~(trimmed, live, k.hp)
+  let gated = gate~(high, live, k.gate)
+  // Two compressors, one before and one after the EQ. The order switch fades from one to the other.
+  let c1 = comp~(gated, live && k.comp.first, k.comp)
+  let e1 = band~(c1, live && k.eq_on, k.eq[0])
+  let e2 = band~(e1, live && k.eq_on, k.eq[1])
+  let e3 = band~(e2, live && k.eq_on, k.eq[2])
+  let e4 = band~(e3, live && k.eq_on, k.eq[3])
+  let c2 = comp~(e4, live && !k.comp.first, k.comp)
+  let sat = saturate~(c2, live, k.sat)
+  let wide = widen~(sat, if live && k.width_on { k.width } else { 1.0 })
+  let placed = panner~(wide, if live && k.pan_on { k.pan } else { 0.0 })
+  gain_db~(placed, if live { k.out_gain } else { 0.0 })
+}

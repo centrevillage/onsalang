@@ -1,0 +1,775 @@
+//! Four-track, sixteen-step sequencer for modular gear.
+//!
+//! Everything a track does at a sample is computed from the absolute position
+//! (whole steps since the reset, and the fraction of the step), so nothing
+//! adds up and nothing drifts.
+use std.math.{exp2, floor, sin, tan, tanh, min, max, clamp}
+
+pub const STEPS: U32 = 16
+pub const TRACKS: U32 = 4
+pub const PATTERNS: U32 = 8
+const SLOTS: U32 = PATTERNS * TRACKS
+
+// ---- The words that the host sends -----------------------------------------
+
+/// One step as the sequencer keeps it. Packed in the low 23 bits of a word:
+/// pitch 0-6, gate 7-11, prob 12-18, ratchet 19-20, on 21, slide 22.
+/// The address is in the high 9 bits: step 23-26, track 27-28, pattern 29-31.
+pub struct Step: PartialEq {
+  /// Semitones above 0 V, before the scale.
+  pitch: U32,
+  /// Length of the gate in 1/31 of the step (of the ratchet).
+  gate: U32,
+  /// Chance of playing, out of 127. 127 always plays.
+  prob: U32,
+  /// Number of hits in the step, 1 to 4.
+  hits: U32,
+  on: Bool,
+  /// Glide into the next step and hold the gate until it.
+  slide: Bool,
+}
+
+pub rt fn pack_step(s: Step) -> U32 {
+  (s.pitch & 127) | ((s.gate & 31) << 7) | ((s.prob & 127) << 12) | (((s.hits - 1) & 3) << 19) |
+    (if s.on { 1 << 21 } else { 0 }) | (if s.slide { 1 << 22 } else { 0 })
+}
+
+pub rt fn unpack_step(w: U32) -> Step {
+  Step {
+    pitch: w & 127,
+    gate: (w >> 7) & 31,
+    prob: (w >> 12) & 127,
+    hits: ((w >> 19) & 3) + 1,
+    on: ((w >> 21) & 1) == 1,
+    slide: ((w >> 22) & 1) == 1,
+  }
+}
+
+pub enum Direction: PartialEq {
+  Forward,
+  Backward,
+  PingPong,
+  Random,
+}
+
+/// The settings of one track in one pattern. Packed: len-1 0-3, direction 4-5,
+/// rate 6-8, euclid 9, pulses 10-14, rotation 15-18; track 27-28, pattern 29-31.
+pub struct Setup: PartialEq {
+  len: U32,
+  dir: Direction,
+  /// 0 to 6: /4 /3 /2 x1 x2 x3 x4.
+  rate: U32,
+  euclid: Bool,
+  pulses: U32,
+  rotation: U32,
+}
+
+pub rt fn unpack_setup(w: U32) -> Setup {
+  Setup {
+    len: (w & 15) + 1,
+    dir: match (w >> 4) & 3 {
+      0 => Direction.Forward,
+      1 => Direction.Backward,
+      2 => Direction.PingPong,
+      _ => Direction.Random,
+    },
+    rate: (w >> 6) & 7,
+    euclid: ((w >> 9) & 1) == 1,
+    pulses: (w >> 10) & 31,
+    rotation: (w >> 15) & 15,
+  }
+}
+
+/// 16 steps, forward, x1, step mode.
+const DEFAULT_SETUP: U32 = 15 | (3 << 6)
+
+// ---- Pure rules -------------------------------------------------------------
+
+/// Stateless random bits: the same (seed, track, step, salt) always gives the same word.
+pub rt fn hash(seed: U32, t: U32, k: U32, salt: U32) -> U32 {
+  let a = (seed ^ 0x9E3779B9) *% 0x85EBCA6B +% (t *% 4 +% salt) *% 0xC2B2AE35
+  let b = (a ^ (a >> 15) ^ k) *% 0x2C1B3C6D
+  let c = (b ^ (b >> 12)) *% 0x297A2D39
+  let d = (c ^ (c >> 15)) *% 0x7ED55D16 +% 0x165667B1
+  d ^ (d >> 16)
+}
+
+/// Where the k-th step of a track reads the pattern.
+pub rt fn step_index(k: U32, len: U32, dir: Direction, seed: U32, t: U32) -> U32 {
+  match dir {
+    Direction.Forward => k % len,
+    Direction.Backward => len - 1 - (k % len),
+    Direction.PingPong => {
+      if len < 2 {
+        0
+      } else {
+        let i = k % (2 * (len - 1))
+        if i < len { i } else { 2 * (len - 1) - i }
+      }
+    },
+    Direction.Random => hash(seed, t, k, 1) % len,
+  }
+}
+
+/// Euclidean rhythm: `pulses` hits spread over `len`, moved right by `rotation`.
+pub rt fn euclid(i: U32, len: U32, pulses: U32, rotation: U32) -> Bool {
+  let j = (i + len - (rotation % len)) % len
+  (j * pulses) % len < min(pulses, len)
+}
+
+const SCALES: [U32; 8] = [
+  0b1111_1111_1111, // chromatic
+  0b1010_1011_0101, // major
+  0b0101_1010_1101, // natural minor
+  0b0110_1010_1101, // dorian
+  0b0110_1011_0101, // mixolydian
+  0b0010_1001_0101, // major pentatonic
+  0b0100_1010_1001, // minor pentatonic
+  0b0101_0101_0101, // whole tone
+]
+
+/// The nearest semitone of the scale, the lower one when two are as near.
+pub rt fn quantize(semi: I32, scale: U32, root: I32) -> I32 {
+  let mask = SCALES[min(scale, 7)]
+  for d in 0 ..< 7 {
+    let lo = semi - d
+    if ((mask >> U32.narrow((lo - root).rem_euclid(12)).unwrap()) & 1) == 1 {
+      return lo
+    }
+    let hi = semi + d
+    if ((mask >> U32.narrow((hi - root).rem_euclid(12)).unwrap()) & 1) == 1 {
+      return hi
+    }
+  }
+  semi
+}
+
+// ---- The clock --------------------------------------------------------------
+
+/// Where the master is: `n` whole steps since the reset and `f` of the next.
+pub struct Pos: PartialEq {
+  n: U32,
+  f: F32,
+  /// False before the first step and while waiting for the clock after a reset.
+  valid: Bool,
+  /// True on the sample where step 0 starts after a reset.
+  fresh: Bool,
+  /// False while stopped: the gates are closed and the place is kept.
+  moving: Bool,
+}
+
+/// The largest fraction of a clock period reached while the next pulse is late.
+const HOLD: F32 = 0.9999
+
+/// The internal tempo, four steps to a beat. The phase is an exact fraction of
+/// whole numbers, so it never drifts.
+flow internal_clock(run: Bool at sample, reset: Bool at sample, bpm: F32 at param) -> Pos at sample {
+  let den = U32.trunc_sat(sample_rate() + 0.5) * 15000
+  let inc = U32.trunc_sat(clamp(bpm, 1.0, 1000.0) * 1000.0 + 0.5)
+  let started1 = prev~(^started)
+  let started = run || (started1 && !reset)
+  let fresh = run && (reset || !started1)
+  let num1 = prev~(^num)
+  let n1 = prev~(^n)
+  let sum = num1 + (if run { inc } else { 0 })
+  let wrap = sum >= den
+  let num = if fresh { 0 } else if wrap { sum - den } else { sum }
+  let n: U32 = if fresh { 0 } else if wrap { n1 +% 1 } else { n1 }
+  Pos { n: n, f: min(F32.from(num) / F32.from(den), HOLD), valid: started, fresh: fresh, moving: run }
+}
+
+/// Follows pulses from outside, `pps` of them to a step. `count` pulses arrived at
+/// this sample. The time between the last two pulses predicts the fraction.
+flow follow_clock(moving: Bool at sample, count: U32 at sample, reset: Bool at sample, pps: U32 at param, guess: F32 at param) -> Pos at sample {
+  let waiting1 = prev~(^waiting, true)
+  let pulse = count > 0
+  let first = pulse && (waiting1 || reset)
+  let waiting = !pulse && (waiting1 || reset)
+  let c1 = prev~(^c)
+  let c: U32 = if first { 0 } else { c1 +% count }
+  let gap: U32 = prev~(^age) + 1
+  let age: U32 = if pulse { 0 } else { min(gap, 100_000_000) }
+  // Seen a pulse before, and the last gap was no pause.
+  let known1 = prev~(^known)
+  let seen1 = prev~(^seen)
+  let seen = seen1 || pulse
+  let period1 = prev~(^period)
+  let pause = known1 && F32.from(gap) > 4.0 * period1
+  let known = if pulse { seen1 && !pause } else { known1 }
+  let measured = F32.from(gap) / F32.from(max(count, 1))
+  let period = if pulse && known { measured } else { period1 }
+  let p = if period > 0.0 { period } else { guess }
+  let part = min(F32.from(age) / p, HOLD)
+  Pos {
+    n: c / pps,
+    f: (F32.from(c % pps) + part) / F32.from(pps),
+    valid: !waiting,
+    fresh: first,
+    moving: moving,
+  }
+}
+
+// ---- One track ----------------------------------------------------------------
+
+const MUL: [U32; 7] = [1, 1, 1, 1, 2, 3, 4]
+const DIV: [U32; 7] = [4, 3, 2, 1, 1, 1, 1]
+
+/// The step of a track, and the fraction of it, after the rate and the swing.
+pub rt fn track_pos(n: U32, f: F32, rate: U32, swing: F32) -> (U32, F32) {
+  let r = min(rate, 6)
+  let part = (F32.from(n % DIV[r]) + f) / F32.from(DIV[r]) * F32.from(MUL[r])
+  let whole = floor(part)
+  let k = (n / DIV[r]) *% MUL[r] +% U32.trunc_sat(whole)
+  let pair = (F32.from(k & 1) + (part - whole)) * 0.5
+  if pair < swing {
+    (k & !1, pair / swing)
+  } else {
+    (k | 1, (pair - swing) / (1.0 - swing))
+  }
+}
+
+/// What a track has read at the start of the current step.
+struct Note {
+  step: Step,
+  index: U32,
+  /// The step plays.
+  active: Bool,
+  volts: F32,
+}
+
+const REST: Note = Note {
+  step: Step { pitch: 0, gate: 0, prob: 0, hits: 1, on: false, slide: false },
+  index: 0,
+  active: false,
+  volts: 0.0,
+}
+
+rt fn read_note(words: [U32; STEPS], set: Setup, k: U32, seed: U32, t: U32, scale: U32, root: U32) -> Note {
+  let i = step_index(k, set.len, set.dir, seed, t)
+  let s = unpack_step(words[i])
+  let on = if set.euclid { euclid(i, set.len, set.pulses, set.rotation) } else { s.on }
+  let lucky = s.prob == 127 || (hash(seed, t, k, 0) >> 25) < s.prob
+  let semi = quantize(I32.narrow(s.pitch).unwrap(), scale, I32.narrow(root).unwrap())
+  Note { step: s, index: i, active: on && lucky, volts: F32.from(semi) / 12.0 }
+}
+
+pub struct TrackOut {
+  cv: F32,
+  gate: Bool,
+  trig: Bool,
+  index: U32,
+}
+
+/// Goes to `x` in a straight line of `len` samples, `len` read when `x` changes.
+/// (`std.dsp.line` with a time that can differ at each change.)
+flow slew(x: F32 at sample, len: U32 at sample) -> F32 at sample {
+  let left1: U32 = prev~(^left)
+  let y1 = prev~(^y)
+  let step1 = prev~(^step)
+  let x1 = prev~(x)
+  let now = if x != x1 { len } else { left1 }
+  let step = if x != x1 && len > 1 { (x - y1) / F32.from(len) } else { step1 }
+  let y = if now > 1 { x - F32.from(now - 1) * step } else { x }
+  let left: U32 = if now > 0 { now - 1 } else { 0 }
+  y
+}
+
+flow track(
+  n: U32 at sample,
+  f: F32 at sample,
+  valid: Bool at sample,
+  fresh: Bool at sample,
+  moving: Bool at sample,
+  words: [U32; STEPS] at sample,
+  setup: U32 at sample,
+  t: U32 at init,
+  glide_len: U32 at param,
+  knobs: Knobs at param,
+) -> TrackOut at sample {
+  let set = unpack_setup(setup)
+  let (k, phase) = track_pos(n, f, set.rate, clamp(knobs.swing, 0.5, 0.75))
+  let was = prev~(valid)
+  let k1 = prev~(k)
+  let new = valid && (fresh || !was || k != k1)
+
+  let note1 = prev~(^note, REST)
+  let note = if new { read_note(words, set, k, knobs.seed, t, knobs.scale, knobs.root) } else { note1 }
+  // Tied to the step before: glide, and no new trigger.
+  let tied1 = prev~(^tied)
+  let tied = if new { !fresh && note1.active && note1.step.slide && note.active } else { tied1 }
+
+  // The hits of a ratchet divide the step evenly.
+  let along = phase * F32.from(note.step.hits)
+  let hit = floor(along)
+  let last = U32.trunc_sat(hit) + 1 >= note.step.hits
+  let held = note.step.slide && last
+  let gate = moving && valid && note.active && (held || (along - hit) * 31.0 < F32.from(note.step.gate))
+  let hit1 = prev~(hit)
+  let strike = valid && note.active && (if new { !tied } else { hit != hit1 })
+
+  let volts1 = prev~(^volts)
+  let volts = if note.active { note.volts } else { volts1 }
+  let cv = slew~(volts, if tied { glide_len } else { 0 })
+
+  // A trigger of 1 ms.
+  let left1 = prev~(^left)
+  let left: U32 = if strike { U32.trunc_sat(sample_rate() * 0.001) } else if left1 > 0 { left1 - 1 } else { 0 }
+  TrackOut { cv: cv, gate: gate, trig: left > 0, index: note.index }
+}
+
+// ---- The sequencer ------------------------------------------------------------
+
+rt fn put[const N: U32](words: [U32; N], i: U32, w: U32) -> [U32; N] {
+  var out = words
+  out[i] = w
+  out
+}
+
+rt fn row(words: [U32; STEPS * SLOTS], slot: U32) -> [U32; STEPS] {
+  par i in 0 ..< STEPS { words[slot * STEPS + i] }
+}
+
+pub struct SeqOut {
+  cv: [F32; TRACKS],
+  gate: [F32; TRACKS],
+  trig: [F32; TRACKS],
+  /// The step each track is on, and the pattern that plays, for a display.
+  step: [U32; TRACKS],
+  pattern: U32,
+}
+
+/// MIDI realtime bytes: clock, start, continue, stop.
+const RT_CLOCK: U8 = 0xF8
+const RT_START: U8 = 0xFA
+const RT_CONTINUE: U8 = 0xFB
+const RT_STOP: U8 = 0xFC
+
+flow rise(x: Bool at sample) -> Bool at sample {
+  let x1 = prev~(x)
+  x && !x1
+}
+
+/// The knobs of the sequencer: the `@param` inputs of `seq` and `demo`.
+struct Knobs {
+  source: U32,
+  run: Bool,
+  bpm: F32,
+  swing: F32,
+  pattern: U32,
+  scale: U32,
+  root: U32,
+  glide: F32,
+  seed: U32,
+}
+
+flow engine(
+  edit: U32 at event,
+  setup: U32 at event,
+  realtime: U8 at event,
+  clk: F32 at sample,
+  reset: F32 at sample,
+  knobs: Knobs at param,
+) -> SeqOut at sample {
+  // The patterns live in the state and change only at an event.
+  let words = put(prev~(^words), edit >> 23, edit & 0x7F_FFFF)
+  // Before the first event a sample reads 0 here, not an initial value of the
+  // `prev~`, so 0 stands for the default.
+  let setups: [U32; SLOTS] = put(prev~(^setups), setup >> 27, (setup & 0x7FF_FFFF) ^ DEFAULT_SETUP)
+
+  let running1 = prev~(^running)
+  let running: Bool = if realtime == RT_START || realtime == RT_CONTINUE { true } else if realtime == RT_STOP { false } else { running1 }
+  let ticks = prev~(^ticks) +% (if realtime == RT_CLOCK && running { 1 } else { 0 })
+  let starts = prev~(^starts) +% (if realtime == RT_START { 1 } else { 0 })
+
+  // Gates, with hysteresis.
+  let clock_high = clk > (if prev~(^clock_high) { 0.5 } else { 1.0 })
+  let reset_high = reset > (if prev~(^reset_high) { 0.5 } else { 1.0 })
+  let clock_edge = rise~(clock_high)
+  let reset_edge = rise~(reset_high)
+
+  let step_len = 15.0 / clamp(knobs.bpm, 1.0, 1000.0) * sample_rate()
+  let inner = internal_clock~(knobs.run, reset_edge, knobs.bpm)
+  let gated = follow_clock~(true, if clock_edge { 1 } else { 0 }, reset_edge, 1, step_len)
+  let midi_ticks = (ticks at sample) -% prev~(ticks at sample)
+  let midi_start = (starts at sample) != prev~(starts at sample)
+  let midi = follow_clock~(running at sample, midi_ticks, midi_start || reset_edge, 6, step_len / 6.0)
+  let pos = if knobs.source == 0 { inner } else if knobs.source == 1 { gated } else { midi }
+
+  // A new pattern waits for the bar: 16 steps.
+  let n1 = prev~(pos.n)
+  let bar = pos.fresh || (pos.n != n1 && pos.n % 16 == 0)
+  let playing1 = prev~(^playing)
+  let playing: U32 = if bar || !pos.valid { min(knobs.pattern, PATTERNS - 1) } else { playing1 }
+
+  let glide_len = U32.trunc_sat(knobs.glide * sample_rate() + 0.5)
+  let outs = par~ t in 0 ..< TRACKS {
+    track~(pos.n, pos.f, pos.valid, pos.fresh, pos.moving, row(words, playing * TRACKS + t), setups[playing * TRACKS + t] ^ DEFAULT_SETUP, t, glide_len, knobs)
+  }
+  SeqOut {
+    cv: par t in 0 ..< TRACKS { outs[t].cv },
+    gate: par t in 0 ..< TRACKS { if outs[t].gate { 1.0 } else { 0.0 } },
+    trig: par t in 0 ..< TRACKS { if outs[t].trig { 1.0 } else { 0.0 } },
+    step: par t in 0 ..< TRACKS { outs[t].index },
+    pattern: playing,
+  }
+}
+
+@export
+pub flow seq(
+  /// One step: `(pattern << 29) | (track << 27) | (step << 23) | pack_step(...)`.
+  edit: U32 at event,
+  /// The settings of one track in one pattern: see `Setup`.
+  setup: U32 at event,
+  /// The status byte of a MIDI realtime message.
+  realtime: U8 at event,
+  clk: F32 at sample,
+  reset: F32 at sample,
+  /// 0: internal, 1: gate, 2: MIDI clock.
+  @param(min: 0, max: 2, default: 0)
+  source: U32 at param,
+  @param(default: true)
+  run: Bool at param,
+  @param(min: 20.0, max: 300.0, default: 120.0, unit: "BPM")
+  bpm: F32 at param,
+  @param(min: 0.5, max: 0.75, default: 0.5)
+  swing: F32 at param,
+  @param(min: 0, max: 7, default: 0)
+  pattern: U32 at param,
+  @param(min: 0, max: 7, default: 0)
+  scale: U32 at param,
+  @param(min: 0, max: 11, default: 0)
+  root: U32 at param,
+  @param(min: 0.0, max: 0.5, default: 0.05, unit: "s")
+  glide: F32 at param,
+  @param(min: 0, max: 65535, default: 1)
+  seed: U32 at param,
+) -> SeqOut at sample {
+  engine~(edit, setup, realtime, clk, reset, Knobs {
+    source: source,
+    run: run,
+    bpm: bpm,
+    swing: swing,
+    pattern: pattern,
+    scale: scale,
+    root: root,
+    glide: glide,
+    seed: seed,
+  })
+}
+
+// ---- Two simple voices ----------------------------------------------------------
+
+/// Rounds the step of a saw or a pulse (polyBLEP). `p` is the phase, `d` the step of it.
+rt fn blep(p: F32, d: F32) -> F32 {
+  if p < d {
+    let x = p / d
+    x + x - x * x - 1.0
+  } else if p > 1.0 - d {
+    let x = (p - 1.0) / d
+    x * x + x + x + 1.0
+  } else {
+    0.0
+  }
+}
+
+/// A one-pole envelope: up in `attack`, down in `release` seconds.
+flow env(gate: Bool at sample, attack: F32 at param, release: F32 at param) -> F32 at sample {
+  let up = 1.0 - exp2(-1.4427 / (attack * sample_rate()))
+  let down = 1.0 - exp2(-1.4427 / (release * sample_rate()))
+  let y1 = prev~(^y)
+  let y = y1 + (if gate { up * (1.0 - y1) } else { -(down * y1) })
+  y
+}
+
+/// A saw through a resonant low-pass filter that follows the gate. 0 V is C1.
+@export
+pub flow bass(
+  cv: F32 at sample,
+  gate: F32 at sample,
+  @param(min: 60.0, max: 2000.0, default: 250.0, unit: "Hz", scale: "log")
+  cutoff: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.6)
+  resonance: F32 at param,
+) -> F32 at sample {
+  let dt = 32.703196 * exp2(cv) / sample_rate()
+  let p = prev~(^phase) + dt
+  let phase = p - floor(p)
+  let saw = 2.0 * phase - 1.0 - blep(phase, dt)
+  let amp = env~(gate > 0.5, 0.002, 0.03)
+  let bite = env~(gate > 0.5, 0.004, 0.12)
+  // State variable filter, trapezoidal.
+  let g = tan(F32.PI * min(cutoff * exp2(3.0 * bite), 0.4 * sample_rate()) / sample_rate())
+  let k = 2.0 - 1.8 * resonance
+  let a1 = 1.0 / (1.0 + g * (g + k))
+  let ic1 = prev~(^s1)
+  let ic2 = prev~(^s2)
+  let v3 = saw - ic2
+  let v1 = a1 * (ic1 + g * v3)
+  let v2 = ic2 + g * v1
+  let s1 = 2.0 * v1 - ic1
+  let s2 = 2.0 * v2 - ic2
+  tanh(v2 * 1.5) * amp
+}
+
+/// A short drum: a sine that falls to `tune`, and a click of noise.
+@export
+pub flow drum(
+  trig: F32 at sample,
+  @param(min: 30.0, max: 1000.0, default: 50.0, unit: "Hz", scale: "log")
+  tune: F32 at param,
+  @param(min: 0.01, max: 1.0, default: 0.25, unit: "s")
+  decay: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.1)
+  noise: F32 at param,
+) -> F32 at sample {
+  let hit = rise~(trig > 0.5)
+  let fall = exp2(-9.966 / (decay * sample_rate())) // 60 dB in `decay`
+  let drop = exp2(-9.966 / (0.05 * sample_rate()))
+  let amp1 = prev~(^amp)
+  let amp = if hit { 1.0 } else { amp1 * fall }
+  let bend1 = prev~(^bend)
+  let bend = if hit { 1.0 } else { bend1 * drop }
+  let p = prev~(^phase) + tune * (1.0 + 4.0 * bend) / sample_rate()
+  let phase = if hit { 0.0 } else { p - floor(p) }
+  let r = prev~(^rand) *% 1664525 +% 1013904223
+  let rand: U32 = r
+  let white = F32.from(rand >> 8) / 8388608.0 - 1.0
+  amp * ((1.0 - noise) * sin(2.0 * F32.PI * phase) + noise * white)
+}
+
+/// The sequencer with a bass on track 1, and drums on tracks 2 to 4: for a trial in a browser.
+@export
+pub flow demo(
+  /// One step: `(pattern << 29) | (track << 27) | (step << 23) | pack_step(...)`.
+  edit: U32 at event,
+  /// The settings of one track in one pattern: see `Setup`.
+  setup: U32 at event,
+  /// The status byte of a MIDI realtime message.
+  realtime: U8 at event,
+  clk: F32 at sample,
+  reset: F32 at sample,
+  /// 0: internal, 1: gate, 2: MIDI clock.
+  @param(min: 0, max: 2, default: 0)
+  source: U32 at param,
+  @param(default: true)
+  run: Bool at param,
+  @param(min: 20.0, max: 300.0, default: 120.0, unit: "BPM")
+  bpm: F32 at param,
+  @param(min: 0.5, max: 0.75, default: 0.5)
+  swing: F32 at param,
+  @param(min: 0, max: 7, default: 0)
+  pattern: U32 at param,
+  @param(min: 0, max: 7, default: 0)
+  scale: U32 at param,
+  @param(min: 0, max: 11, default: 0)
+  root: U32 at param,
+  @param(min: 0.0, max: 0.5, default: 0.05, unit: "s")
+  glide: F32 at param,
+  @param(min: 0, max: 65535, default: 1)
+  seed: U32 at param,
+) -> [F32; 2] at sample {
+  let s = engine~(edit, setup, realtime, clk, reset, Knobs {
+    source: source,
+    run: run,
+    bpm: bpm,
+    swing: swing,
+    pattern: pattern,
+    scale: scale,
+    root: root,
+    glide: glide,
+    seed: seed,
+  })
+  let low = bass~(s.cv[0], s.gate[0], 250.0, 0.6)
+  let kick = drum~(s.trig[1], 50.0, 0.3, 0.05)
+  let snare = drum~(s.trig[2], 180.0, 0.15, 0.7)
+  let hat = drum~(s.trig[3], 800.0, 0.05, 1.0)
+  let mid = 0.35 * low + 0.6 * kick + 0.3 * snare
+  [mid + 0.15 * hat, mid + 0.05 * hat]
+}
+
+// ---- Tests ----------------------------------------------------------------------
+
+test "euclid 3 of 8 is the tresillo" {
+  let hits = [true, false, false, true, false, false, true, false]
+  for i in 0 ..< 8 {
+    assert euclid(i, 8, 3, 0) == hits[i]
+    assert euclid((i + 2) % 8, 8, 3, 2) == hits[i]
+  }
+}
+
+test "euclid places exactly the pulses asked for" {
+  for len in 1 ..= 16 {
+    for pulses in 0 ..= 16 {
+      var n: U32 = 0
+      for i in 0 ..< len {
+        if euclid(i, len, pulses, 5) { n = n + 1 }
+      }
+      assert n == min(pulses, len)
+    }
+  }
+}
+
+test "directions" {
+  let dirs = [Direction.Forward, Direction.Backward, Direction.PingPong]
+  let want: [[U32; 8]; 3] = [[0, 1, 2, 3, 0, 1, 2, 3], [3, 2, 1, 0, 3, 2, 1, 0], [0, 1, 2, 3, 2, 1, 0, 1]]
+  for d in 0 ..< 3 {
+    for k in 0 ..< 8 {
+      assert step_index(k, 4, dirs[d], 1, 0) == want[d][k]
+    }
+  }
+}
+
+test "quantize" {
+  // C major: C# falls to C, F# to F; from D, C falls to B.
+  assert quantize(61, 1, 0) == 60
+  assert quantize(66, 1, 0) == 65
+  assert quantize(60, 1, 2) == 59
+  assert quantize(0, 6, 11) == -1
+  for s in 0 ..< 128 {
+    assert quantize(s, 0, 3) == s
+  }
+}
+
+test "a step survives packing" {
+  let s = Step { pitch: 100, gate: 17, prob: 64, hits: 4, on: true, slide: true }
+  assert unpack_step(pack_step(s)) == s
+}
+
+rt fn put_at(pattern: U32, t: U32, i: U32, s: Step) -> U32 {
+  (pattern << 29) | (t << 27) | (i << 23) | pack_step(s)
+}
+
+rt fn plain(pitch: U32) -> Step {
+  Step { pitch: pitch, gate: 16, prob: 127, hits: 1, on: true, slide: false }
+}
+
+test "internal clock: 6000 samples to a step at 120 BPM" {
+  let p = seq.Params { source: 0, run: true, bpm: 120.0, swing: 0.5, pattern: 0, scale: 0, root: 0, glide: 0.05, seed: 1 }
+  let zero: Buf[F32] = Buf.zeroed(30000)
+  let ev = [seq.Event.edit(0, put_at(0, 0, 0, plain(12))), seq.Event.edit(0, put_at(0, 0, 2, plain(24)))]
+  let o = seq.render(p, ev, seq.In { clk: zero, reset: zero }, 48000.0)
+  assert o.cv[0][0] == 1.0
+  assert o.gate[0][0] == 1.0
+  assert o.trig[0][47] == 1.0
+  assert o.trig[0][48] == 0.0
+  assert o.gate[0][3095] == 1.0
+  assert o.gate[0][3100] == 0.0
+  assert o.gate[0][11999] == 0.0
+  assert o.gate[0][12000] == 1.0
+  assert o.cv[0][11999] == 1.0
+  assert o.cv[0][12000] == 2.0
+  assert o.step[0][24000] == 4
+}
+
+/// The samples where `x` rises, up to eight, and how many there are.
+fn rises(x: Buf[F32]) -> ([U32; 8], U32) {
+  var at_: [U32; 8] = [0; 8]
+  var n: U32 = 0
+  for i in 0 ..< x.len() {
+    if x[i] > 0.5 && (i == 0 || x[i - 1] <= 0.5) {
+      if n < 8 {
+        at_[n] = i
+      }
+      n = n + 1
+    }
+  }
+  (at_, n)
+}
+
+fn pulses_every(gap: U32, len: U32) -> Buf[F32] uses {Alloc} {
+  var out: Buf[F32] = Buf.zeroed(len)
+  for i in 0 ..< len {
+    if i % gap < 10 {
+      out[i] = 5.0
+    }
+  }
+  out
+}
+
+const TEST_PARAMS: seq.Params = seq.Params {
+  source: 0,
+  run: true,
+  bpm: 120.0,
+  swing: 0.5,
+  pattern: 0,
+  scale: 0,
+  root: 0,
+  glide: 0.0,
+  seed: 1,
+}
+
+rt fn pack_setup(pattern: U32, t: U32, len: U32, rate: U32) -> U32 {
+  (pattern << 29) | (t << 27) | (rate << 6) | (len - 1)
+}
+
+test "gate clock: x4 divides the measured period, the reset waits for the next pulse" {
+  let clk = pulses_every(800, 4800)
+  var reset: Buf[F32] = Buf.zeroed(4800)
+  for i in 2500 ..< 2510 {
+    reset[i] = 5.0
+  }
+  var p = TEST_PARAMS
+  p.source = 1
+  let ev = [
+    seq.Event.setup(0, pack_setup(0, 0, 1, 6)),
+    seq.Event.setup(0, pack_setup(0, 1, 3, 3)),
+    seq.Event.edit(0, put_at(0, 0, 0, plain(0))),
+    seq.Event.edit(0, put_at(0, 1, 0, plain(0))),
+  ]
+  let o = seq.render(p, ev, seq.In { clk: clk, reset: reset }, 8000.0)
+  // Before two pulses the tempo knob guesses the period (1000).
+  assert rises(o.trig[0]) == ([0, 250, 500, 750, 800, 1000, 1200, 1400], 21)
+  // Step 0 of three at 0 and 2400, then again at 3200, after the reset.
+  assert rises(o.trig[1]) == ([0, 2400, 3200, 0, 0, 0, 0, 0], 3)
+}
+
+test "MIDI clock: starts with the clock after Start, stops at Stop" {
+  let zero: Buf[F32] = Buf.zeroed(4000)
+  var p = TEST_PARAMS
+  p.source = 2
+  var ev = [seq.Event.setup(0, pack_setup(0, 0, 1, 3)); 24]
+  ev[1] = seq.Event.edit(0, put_at(0, 0, 0, plain(0)))
+  ev[2] = seq.Event.realtime(50, RT_CLOCK)
+  ev[3] = seq.Event.realtime(100, RT_START)
+  for i in 0 ..< 19 {
+    ev[4 + i] = seq.Event.realtime(200 + 100 * i, RT_CLOCK)
+  }
+  ev[23] = seq.Event.realtime(2050, RT_STOP)
+  let o = seq.render(p, ev, seq.In { clk: zero, reset: zero }, 8000.0)
+  assert rises(o.trig[0]) == ([200, 800, 1400, 2000, 0, 0, 0, 0], 4)
+  assert o.gate[0][2049] == 1.0
+  assert o.gate[0][2050] == 0.0
+}
+
+test "a pattern change waits for 16 steps" {
+  // 100 samples to a step.
+  let zero: Buf[F32] = Buf.zeroed(1000)
+  var cv: [Buf[F32]; 4] = [Buf.zeroed(1000), Buf.zeroed(1000), Buf.zeroed(1000), Buf.zeroed(1000)]
+  var gate: [Buf[F32]; 4] = [Buf.zeroed(1000), Buf.zeroed(1000), Buf.zeroed(1000), Buf.zeroed(1000)]
+  var trig: [Buf[F32]; 4] = [Buf.zeroed(1000), Buf.zeroed(1000), Buf.zeroed(1000), Buf.zeroed(1000)]
+  var step: [Buf[U32]; 4] = [Buf.zeroed(1000), Buf.zeroed(1000), Buf.zeroed(1000), Buf.zeroed(1000)]
+  var playing: Buf[U32] = Buf.zeroed(1000)
+  var p = TEST_PARAMS
+  p.bpm = 150.0
+  let none: [seq.Event; 0] = []
+  var s = seq.init(1000.0)
+  seq.process(inout s, p, none, seq.In { clk: zero, reset: zero }, inout seq.Out { cv: cv, gate: gate, trig: trig, step: step, pattern: playing })
+  assert playing[999] == 0
+  p.pattern = 5
+  seq.process(inout s, p, none, seq.In { clk: zero, reset: zero }, inout seq.Out { cv: cv, gate: gate, trig: trig, step: step, pattern: playing })
+  assert playing[599] == 0
+  assert playing[600] == 5
+}
+
+test "the same seed gives the same chances" {
+  for k in 0 ..< 100 {
+    assert hash(5, 2, k, 0) == hash(5, 2, k, 0)
+  }
+  var hits: U32 = 0
+  for k in 0 ..< 4000 {
+    if (hash(5, 2, k, 0) >> 25) < 32 {
+      hits = hits + 1
+    }
+  }
+  assert hits > 920 && hits < 1080 // 1000 expected, 27 of deviation
+}

@@ -1,0 +1,289 @@
+//! The plugin: a monophonic subtractive synthesizer.
+use std.dsp.{db_to_amp, fir_down2, smooth}
+use std.dsp.test.{assert_near, energy, magnitude_at}
+use std.math.{clamp, exp2, log2, min, sqrt}
+use std.midi
+use env.adsr
+use filter.ladder
+use keys.keys
+use osc
+use osc.{glue, lfo, noise, phasor, wave_osc, wrap01}
+
+/// Moves to `goal` in a straight line of `time` seconds when `on`, else jumps.
+pub flow glide(goal: F32 at sample, time: F32 at param, on: Bool at sample) -> F32 at sample {
+  let n = U32.trunc_sat(time * sample_rate() + 0.5)
+  let turn = goal != prev~(goal)
+  let last = prev~(^y)
+  let left0 = prev~(^left)
+  let step0 = prev~(^step)
+  let left: U32 = if turn { if on { n } else { 0 } } else if left0 > 0 { left0 - 1 } else { 0 }
+  let step = if turn && on && n > 0 { (goal - last) / F32.from(n) } else { step0 }
+  let y = if left > 1 { goal - F32.from(left - 1) * step } else { goal }
+  y
+}
+
+/// Smooths over 5 ms, but jumps while `jump` holds.
+flow follow(x: F32 at sample, jump: Bool at sample) -> F32 at sample {
+  let last = prev~(^y)
+  let y = if jump { x } else { last + (x - last) / (1.0 + 0.005 * sample_rate()) }
+  y
+}
+
+pub rt fn semitones_to_hz(st: F32) -> F32 { 440.0 * exp2((st - 69.0) / 12.0) }
+
+/// What the oversampled part reads at every sample.
+struct Tone {
+  hz1: F32,
+  hz2: F32,
+  width: F32,
+  osc1: F32,
+  osc2: F32,
+  sub: F32,
+  noise: F32,
+  fc: F32,
+  res: F32,
+}
+
+// A flow takes no struct at `sample`, so the values cross as an array.
+rt fn pack(c: Tone) -> [F32; 9] { [c.hz1, c.hz2, c.width, c.osc1, c.osc2, c.sub, c.noise, c.fc, c.res] }
+
+rt fn unpack(v: [F32; 9]) -> Tone {
+  Tone { hz1: v[0], hz2: v[1], width: v[2], osc1: v[3], osc2: v[4], sub: v[5], noise: v[6], fc: v[7], res: v[8] }
+}
+
+/// Repeats the values for the two steps of an oversampled part.
+flow hold2(x: [F32; 9] at sample) -> [F32; 9] at (sample * 2) { [x, x] }
+
+/// Oscillators and filter, run at twice the sample rate.
+flow tone(packed: [F32; 9] at sample, wave1: U32 at param, wave2: U32 at param) -> F32 at sample {
+  let c = unpack(packed)
+  let sub_phase = phasor~(c.hz1 * 0.5)
+  let dt1 = c.hz1 / sample_rate()
+  let dt2 = c.hz2 / sample_rate()
+  let o1 = wave_osc~(wrap01(2.0 * sub_phase), dt1, c.width, wave1)
+  let o2 = wave_osc~(phasor~(c.hz2), dt2, c.width, wave2)
+  let sub = osc.pulse(sub_phase, dt1 * 0.5, 0.5)
+  let hiss = noise~() * sqrt(sample_rate() / 48000.0) // the same density at every rate
+  let mix = o1 * c.osc1 + o2 * c.osc2 + sub * c.sub + hiss * c.noise
+  ladder~(0.5 * mix, c.fc, c.res) * (1.0 + 0.5 * c.res)
+}
+
+@export
+pub flow monosub(
+  m: midi.Message at event,
+  @param(min: 0, max: 2, default: 0, label: "Osc 1 Wave (0 Saw 1 Pulse 2 Tri)")
+  osc1_wave: U32 at param,
+  @param(min: 0, max: 2, default: 1, label: "Osc 2 Wave (0 Saw 1 Pulse 2 Tri)")
+  osc2_wave: U32 at param,
+  @param(min: -24, max: 24, default: 0, unit: "st", label: "Osc 2 Coarse")
+  osc2_coarse: I32 at param,
+  @param(min: -100.0, max: 100.0, default: 7.0, unit: "ct", label: "Osc 2 Fine")
+  osc2_fine: F32 at param,
+  @param(min: 0.05, max: 0.95, default: 0.5, label: "Pulse Width")
+  pulse_width: F32 at param,
+  @param(min: 0.0, max: 0.45, default: 0.1, label: "LFO to Pulse Width")
+  lfo_width: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.7, label: "Osc 1 Level")
+  osc1_level: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5, label: "Osc 2 Level")
+  osc2_level: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.3, label: "Sub Level")
+  sub_level: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.0, label: "Noise Level")
+  noise_level: F32 at param,
+  @param(min: 20.0, max: 20000.0, default: 800.0, unit: "Hz", scale: "log", label: "Cutoff")
+  cutoff: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.3, label: "Resonance")
+  resonance: F32 at param,
+  @param(min: -6.0, max: 6.0, default: 3.0, unit: "oct", label: "Envelope to Cutoff")
+  env_cutoff: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5, label: "Key to Cutoff")
+  key_cutoff: F32 at param,
+  @param(min: 0.0, max: 4.0, default: 0.0, unit: "oct", label: "LFO to Cutoff")
+  lfo_cutoff: F32 at param,
+  @param(min: 0.001, max: 10.0, default: 0.005, unit: "s", scale: "log", label: "Filter Attack")
+  filter_attack: F32 at param,
+  @param(min: 0.005, max: 20.0, default: 0.6, unit: "s", scale: "log", label: "Filter Decay")
+  filter_decay: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.2, label: "Filter Sustain")
+  filter_sustain: F32 at param,
+  @param(min: 0.005, max: 20.0, default: 0.4, unit: "s", scale: "log", label: "Filter Release")
+  filter_release: F32 at param,
+  @param(min: 0.001, max: 10.0, default: 0.003, unit: "s", scale: "log", label: "Amp Attack")
+  amp_attack: F32 at param,
+  @param(min: 0.005, max: 20.0, default: 1.0, unit: "s", scale: "log", label: "Amp Decay")
+  amp_decay: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.7, label: "Amp Sustain")
+  amp_sustain: F32 at param,
+  @param(min: 0.005, max: 20.0, default: 0.3, unit: "s", scale: "log", label: "Amp Release")
+  amp_release: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.6, label: "Velocity Amount")
+  velocity: F32 at param,
+  @param(min: 0, max: 2, default: 0, label: "LFO Wave (0 Tri 1 Sine 2 S&H)")
+  lfo_wave: U32 at param,
+  @param(min: 0.05, max: 30.0, default: 5.0, unit: "Hz", scale: "log", label: "LFO Rate")
+  lfo_rate: F32 at param,
+  @param(min: 0.0, max: 2.0, default: 0.5, unit: "st", label: "Wheel Vibrato Depth")
+  vibrato: F32 at param,
+  @param(min: 0.0, max: 12.0, default: 2.0, unit: "st", label: "Bend Range")
+  bend_range: F32 at param,
+  @param(min: 0.0, max: 2.0, default: 0.0, unit: "s", label: "Glide Time")
+  glide_time: F32 at param,
+  @param(default: true, label: "Glide on Legato Only")
+  glide_legato: Bool at param,
+  @param(min: -60.0, max: 6.0, default: -6.0, unit: "dB", label: "Volume")
+  volume: F32 at param,
+) -> F32 at sample {
+  let k = keys~(m)
+  let gate = k.count > 0
+  let start = k.starts != prev~(k.starts)
+
+  let wobble = smooth~(lfo~(lfo_rate, lfo_wave), 0.001)
+  let wheel = smooth~((k.wheel as F32) / 127.0, 0.01)
+  let bend = smooth~((k.bend as F32) / 8192.0, 0.005)
+
+  // Pitch, in semitones.
+  let may_glide = if k.legato { true } else { !glide_legato && k.starts > 1 }
+  let key = glide~((k.key as F32), glide_time, may_glide)
+  let pitch = key + bend * glue~(bend_range) + wobble * wheel * glue~(vibrato)
+  let top = 0.45 * sample_rate()
+  let hz1 = min(semitones_to_hz(pitch), top)
+  let hz2 = min(semitones_to_hz(pitch + glue~(F32.from(osc2_coarse) + osc2_fine / 100.0)), top)
+
+  // Filter. The cutoff moves in octaves.
+  let vel = (k.vel as F32) / 127.0
+  let was = prev~(^aenv)
+  let accent = follow~(1.0 - velocity * (1.0 - vel), start && was == 0.0)
+  let fenv = adsr~(gate, start, filter_attack, filter_decay, filter_sustain, filter_release)
+  let oct = glue~(log2(cutoff)) + fenv * accent * glue~(env_cutoff) + (key - 60.0) / 12.0 * glue~(key_cutoff) +
+    wobble * glue~(lfo_cutoff)
+  let fc = clamp(exp2(oct), 10.0, min(20000.0, top))
+  let res = glue~(resonance * 3.8)
+  let c = Tone {
+    hz1: hz1,
+    hz2: hz2,
+    width: clamp(glue~(pulse_width) + wobble * glue~(lfo_width), 0.03, 0.97),
+    osc1: glue~(osc1_level),
+    osc2: glue~(osc2_level),
+    sub: glue~(sub_level),
+    noise: glue~(noise_level),
+    fc: fc,
+    res: res,
+  }
+  let low = fir_down2~(tone~(hold2~(pack(c)), osc1_wave, osc2_wave).up~(2))
+
+  let aenv = adsr~(gate, start, amp_attack, amp_decay, amp_sustain, amp_release)
+  low * aenv * accent * accent * glue~(db_to_amp(volume))
+}
+
+impl Default for monosub.Params {
+  /// The same values as the `default` of each `@param`.
+  rt fn default() -> monosub.Params {
+    monosub.Params {
+      osc1_wave: 0,
+      osc2_wave: 1,
+      osc2_coarse: 0,
+      osc2_fine: 7.0,
+      pulse_width: 0.5,
+      lfo_width: 0.1,
+      osc1_level: 0.7,
+      osc2_level: 0.5,
+      sub_level: 0.3,
+      noise_level: 0.0,
+      cutoff: 800.0,
+      resonance: 0.3,
+      env_cutoff: 3.0,
+      key_cutoff: 0.5,
+      lfo_cutoff: 0.0,
+      filter_attack: 0.005,
+      filter_decay: 0.6,
+      filter_sustain: 0.2,
+      filter_release: 0.4,
+      amp_attack: 0.003,
+      amp_decay: 1.0,
+      amp_sustain: 0.7,
+      amp_release: 0.3,
+      velocity: 0.6,
+      lfo_wave: 0,
+      lfo_rate: 5.0,
+      vibrato: 0.5,
+      bend_range: 2.0,
+      glide_time: 0.0,
+      glide_legato: true,
+      volume: -6.0,
+    }
+  }
+}
+
+rt fn ev(pos: U32, m: midi.Message) -> monosub.Event { monosub.Event.m(pos, m) }
+
+/// One bare triangle, open filter, flat envelope.
+rt fn plain() -> monosub.Params {
+  var p = monosub.Params.default()
+  p.osc1_wave = 2
+  p.osc1_level = 1.0
+  p.osc2_level = 0.0
+  p.sub_level = 0.0
+  p.cutoff = 20000.0
+  p.resonance = 0.0
+  p.env_cutoff = 0.0
+  p.key_cutoff = 0.0
+  p.amp_attack = 0.001
+  p.amp_sustain = 1.0
+  p.amp_release = 0.01
+  p
+}
+
+/// Energy at `hz` against the energy at `other`, over 0.1 s from `from`.
+fn stands_out(xs: Span[F32], from: U32, sr: F32, hz: F32, other: F32) -> Bool {
+  let n = U32.trunc_sat(sr * 0.1)
+  let part = xs.slice(from, from + n)
+  magnitude_at(part, hz, sr) > 20.0 * magnitude_at(part, other, sr)
+}
+
+test "the key sets the pitch at 48 and 96 kHz" {
+  for sr in [48000.0, 96000.0] {
+    let n = U32.trunc_sat(sr * 0.2)
+    let o = monosub.render(plain(), [ev(0, midi.Message.note_on(0, 69, 100))], n, sr)
+    assert stands_out(o.out, n / 2, sr, 440.0, 470.0)
+  }
+}
+
+test "releasing the last key returns to the one before, and then to silence" {
+  let on = fn(k: U8) { midi.Message.note_on(0, k, 100) }
+  let off = fn(k: U8) { midi.Message.note_off(0, k, 0) }
+  let o = monosub.render(
+    plain(), [ev(0, on.(57)), ev(9600, on.(69)), ev(19200, off.(69)), ev(28800, off.(57))], 38400, 48000.0,
+  )
+  assert stands_out(o.out, 4800, 48000.0, 220.0, 440.0)
+  assert stands_out(o.out, 14400, 48000.0, 440.0, 220.0)
+  assert stands_out(o.out, 24000, 48000.0, 220.0, 440.0)
+  assert energy(o.out, 36000, 38400) < 1.0e-12
+}
+
+test "glide takes the same time at both rates and jumps when it is off" {
+  for sr in [48000.0, 96000.0] {
+    let n = U32.trunc_sat(sr * 0.1)
+    var goal: Buf[F32] = Buf.zeroed(3 * n)
+    var on: Buf[Bool] = Buf.zeroed(3 * n)
+    for i in 0 ..< 3 * n {
+      goal[i] = if i < n { 48.0 } else { 60.0 }
+      on[i] = i >= n
+    }
+    let o = glide.render(glide.Params { time: 0.1 }, glide.In { goal: goal, on: on }, sr)
+    assert o.out[0] == 48.0
+    assert_near(o.out[n + n / 2] as F64, 54.0, 0.01)
+    assert o.out[2 * n] == 60.0
+  }
+}
+
+test "a soft note is softer, from its first sample" {
+  var p = plain()
+  p.velocity = 1.0
+  let loud = monosub.render(p, [ev(0, midi.Message.note_on(0, 69, 127))], 4800, 48000.0)
+  let soft = monosub.render(p, [ev(0, midi.Message.note_on(0, 69, 64))], 4800, 48000.0)
+  let want = 64.0 / 127.0
+  for i in [100, 300, 4000] {
+    assert_near(soft.out[i] as F64, (loud.out[i] * want * want) as F64, 0.0001)
+  }
+}

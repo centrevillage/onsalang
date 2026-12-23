@@ -1,0 +1,81 @@
+//! Checks of the whole hall, at 8 kHz to keep the interpreter quick.
+use std.dsp.test.{assert_near, energy, impulse, magnitude_at}
+use std.math.{log2, sin}
+
+use hall.hall
+use parts.{allpass, damp, octave_up, slew}
+
+const RATE: F32 = 8000.0
+
+fn plain() -> hall.Params {
+  hall.Params {
+    predelay_ms: 0.0, size: 1.0, rt_low: 1.0, rt_high: 1.0, split: 1500.0, diffusion: 0.7,
+    mod_depth: 0.0, mod_rate: 0.5, shimmer: 0.0, early_level: 0.0, mix: 1.0, hold: false,
+  }
+}
+
+fn db(ratio: F64) -> F64 { 3.010299956639812 * log2(ratio) }
+
+/// The decay time from the energy of two windows of 0.2 s, 0.5 s apart.
+fn decay(xs: Span[F32]) -> F64 {
+  let fall = db(energy(xs, 1600, 3200) / energy(xs, 5600, 7200))
+  60.0 * 0.5 / fall
+}
+
+test "the tail falls by 60 dB in the time asked for" {
+  for t in [0.5, 1.0, 4.0] {
+    var p = plain()
+    p.rt_low = t
+    p.rt_high = t
+    let x = impulse(8000)
+    let o = hall.render(p, [x, x], RATE)
+    assert_near(decay(o.out[0]) / (t as F64), 1.0, 0.12)
+    assert_near(decay(o.out[1]) / (t as F64), 1.0, 0.12)
+  }
+}
+
+test "hold keeps the tail and shuts the input" {
+  var s = hall.init(RATE)
+  var p = plain()
+  let x = impulse(4000)
+  let loud: Buf[F32] = Buf.filled(8000, 0.5)
+  var l: Buf[F32] = Buf.zeroed(4000)
+  var r: Buf[F32] = Buf.zeroed(4000)
+  hall.process(inout s, p, [x, x], inout [l, r])
+  p.hold = true
+  var hl: Buf[F32] = Buf.zeroed(8000)
+  var hr: Buf[F32] = Buf.zeroed(8000)
+  hall.process(inout s, p, [loud, loud], inout [hl, hr])
+  let first = energy(hl, 1000, 4000)
+  let second = energy(hl, 5000, 8000)
+  assert_near(db(second / first), 0.0, 1.0)
+}
+
+test "silence stays silent and a NaN does not enter" {
+  var x: Buf[F32] = Buf.zeroed(2000)
+  x[10] = F32.NAN
+  let o = hall.render(plain(), [x, x], RATE)
+  assert energy(o.out[0], 0, 2000) == 0.0
+}
+
+test "octave_up doubles the frequency" {
+  var x: Buf[F32] = Buf.zeroed(24000)
+  for i in 0 ..< 24000 {
+    x[i] = sin(2.0 * F32.PI * F32.from(i % 120) / 120.0) // 400 Hz
+  }
+  let o = octave_up.render(octave_up.Config { time: 0.0375 }, x, 48000.0)
+  let high = magnitude_at(o.out.slice(12000, 24000), 800.0, 48000.0)
+  assert high > 30.0 * magnitude_at(o.out.slice(12000, 24000), 400.0, 48000.0)
+}
+
+test "slew arrives exactly" {
+  var x: Buf[F32] = Buf.filled(100, 7.0)
+  x[0] = 0.0
+  let o = slew.render(slew.Params { step: 0.3 }, x, RATE)
+  assert o.out[0] == 0.0 && o.out[10] < 7.0 && o.out[99] == 7.0
+}
+
+test "allpass keeps the energy" {
+  let o = allpass.render(allpass.Config { d: 37.0 }, allpass.Params { g: 0.7 }, impulse(8000), RATE)
+  assert_near(energy(o.out, 0, 8000), 1.0, 1.0e-5)
+}
