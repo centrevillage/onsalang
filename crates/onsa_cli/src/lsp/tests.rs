@@ -15,7 +15,7 @@ fn last_change_sets_deadline() {
             "textDocument/didChange".into(),
             json!({
                 "textDocument":{"uri":uri,"version":2+i},
-                "contentChanges":[{"text":"fn f() {}"}]
+                "contentChanges":[{"text":"first"},{"text":"fn f() {}"}]
             }),
         );
         let now = start + Duration::from_secs(i);
@@ -23,7 +23,17 @@ fn last_change_sets_deadline() {
         assert_eq!(deadline, Some(now + delay));
         assert!(client.receiver.is_empty());
     }
-    assert_eq!(state.open[&uri].0, 3);
+    assert_eq!(state.open[&uri], (3, "fn f() {}".into()));
+}
+
+#[test]
+fn expired_deadline_precedes_queued_request() {
+    let (server, client) = Connection::memory();
+    let request = lsp_server::Request::new(1.into(), "textDocument/formatting".into(), json!({}));
+    client.sender.send(request.into()).unwrap();
+    let at = Instant::now() + Duration::from_secs(2);
+    assert!(recv_until(&server, at, at + Duration::from_millis(1)).unwrap().is_none());
+    assert!(matches!(server.receiver.try_recv(), Ok(Message::Request(_))));
 }
 
 fn messages(c: &Connection) -> Vec<Notification> {
@@ -54,6 +64,16 @@ fn repeated_failure_and_internal_error() {
     assert_eq!(first[0].params["message"], "internal error");
     state.review(&server, failed).unwrap();
     assert!(messages(&client).is_empty());
+    let shifted = |docs: &[(Uri, &str)], doc: &Uri| Check {
+        failure: Some("internal error at line 2".into()),
+        ..failed(docs, doc)
+    };
+    state.review(&server, shifted).unwrap();
+    assert!(messages(&client).is_empty());
+    state.review(&server, |_, _| Check { files: [(uri.clone(), Some(vec![]))].into(), failure: None }).unwrap();
+    assert_eq!(messages(&client)[0].method, "textDocument/publishDiagnostics");
+    state.review(&server, shifted).unwrap();
+    assert_eq!(messages(&client)[0].method, "window/showMessage");
     let open = std::mem::take(&mut state.open);
     state.review(&server, failed).unwrap();
     let cleared = messages(&client);
@@ -62,6 +82,36 @@ fn repeated_failure_and_internal_error() {
     state.open = open;
     state.review(&server, failed).unwrap();
     assert_eq!(messages(&client).len(), 1);
+}
+
+#[test]
+fn diagnostics_follow_path_across_open_and_close() {
+    let dir = std::env::temp_dir().join(format!("onsa_日本_{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let b = dir.join("b.onsa");
+    let bad = "fn f() -> I32 { true }";
+    fs::write(dir.join("onsa.toml"), "[package]\nname = \"p\"\nedition = \"2026\"\n").unwrap();
+    fs::write(&b, bad).unwrap();
+    let server_uri = onsa_lsp::to_uri(&b);
+    let uri = server_uri.as_str().replace("%E6%97%A5%E6%9C%AC", "%e6%97%a5%e6%9c%ac");
+    assert_ne!(uri, server_uri.as_str());
+    let (server, client) = Connection::memory();
+    let mut state = State::default();
+    state.open.insert(onsa_lsp::to_uri(&dir.join("a.onsa")), (1, String::new()));
+    state.review(&server, onsa_lsp::check).unwrap();
+    let mut editor = BTreeMap::new();
+    for (method, code) in [("textDocument/didOpen", "E0302"), ("textDocument/didClose", "E0401")] {
+        let doc = json!({"uri":uri,"languageId":"onsa","version":1,"text":"fn f() -> I32 { nope }"});
+        let n = Notification::new(method.into(), json!({"textDocument":doc}));
+        state.sync(&server, n, Instant::now(), Duration::ZERO, &mut None).unwrap();
+        for n in messages(&client) {
+            let file: Uri = serde_json::from_value(n.params["uri"].clone()).unwrap();
+            editor.insert(onsa_lsp::to_path(&file).unwrap(), n.params["diagnostics"].clone());
+        }
+        assert_eq!(editor[&b][0]["code"], code, "{method}");
+    }
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

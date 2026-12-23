@@ -391,6 +391,21 @@ fn actions_match_check() {
 }
 
 #[test]
+fn actions_only_for_requested_file() {
+    let dir = Dir::new("actions");
+    fs::write(dir.0.join("onsa.toml"), TOML).unwrap();
+    let text = "fn f() -> I32 {\n  if true { 1 }\n  else { 2 }\n}\n";
+    fs::write(dir.0.join("b.onsa"), text).unwrap();
+    let p = Position::new(2, 2);
+    let here = Range::new(p, p);
+    let context = json!({"diagnostics":[{"message":"error","range":here}]});
+    let a = dir.uri("a.onsa");
+    let result = actions(&a, text, here, context);
+    assert_eq!(result.as_array().unwrap().len(), 1);
+    assert_eq!(result[0]["edit"]["documentChanges"][0]["textDocument"]["uri"], json!(a));
+}
+
+#[test]
 fn cursor_and_context() {
     let uri = to_uri(&std::env::temp_dir().join("cursor.onsa"));
     let text = "fn f() -> I32 {\n  if true { 1 }\n  else { 2 }\n}\n";
@@ -400,6 +415,8 @@ fn cursor_and_context() {
     assert_eq!(actions(&uri, text, here, context.clone()).as_array().unwrap().len(), 1);
     assert_eq!(actions(&uri, text, Range::default(), context.clone()), json!([]));
     assert_eq!(actions(&uri, text, here, json!({"diagnostics":[]})), json!([]));
+    context["only"] = json!([""]);
+    assert_eq!(actions(&uri, text, here, context.clone()).as_array().unwrap().len(), 1);
     context["only"] = json!(["refactor"]);
     assert_eq!(actions(&uri, text, here, context), json!([]));
 

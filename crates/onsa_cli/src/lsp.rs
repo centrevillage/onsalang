@@ -18,6 +18,18 @@ pub(super) fn run() -> Outcome {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+fn recv_until(c: &Connection, at: Instant, now: Instant) -> Result<Option<Message>> {
+    // recv_deadline takes a queued message even after the deadline.
+    if now >= at {
+        return Ok(None);
+    }
+    match c.receiver.recv_deadline(at) {
+        Ok(msg) => Ok(Some(msg)),
+        Err(e) if e.is_timeout() => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn serve(c: Connection) -> Result<()> {
     let params = c.initialize(json!({
         "positionEncoding":"utf-16",
@@ -31,14 +43,13 @@ fn serve(c: Connection) -> Result<()> {
     loop {
         let msg = match deadline {
             None => c.receiver.recv()?,
-            Some(at) => match c.receiver.recv_deadline(at) {
-                Ok(msg) => msg,
-                Err(e) if e.is_timeout() => {
+            Some(at) => match recv_until(&c, at, Instant::now())? {
+                Some(msg) => msg,
+                None => {
                     state.review(&c, onsa_lsp::check)?;
                     deadline = None;
                     continue;
                 }
-                Err(e) => return Err(e.into()),
             },
         };
         match msg {
@@ -60,7 +71,7 @@ fn serve(c: Connection) -> Result<()> {
 struct State {
     open: Documents,
     published: BTreeSet<Uri>,
-    failures: BTreeSet<String>,
+    failures: BTreeSet<Uri>,
 }
 
 impl State {
@@ -119,13 +130,25 @@ impl State {
         let open = texts(&self.open);
         let mut files = BTreeMap::new();
         let mut failures = BTreeSet::new();
+        let mut messages = Vec::new();
         for (uri, _) in &open {
             if files.contains_key(uri) {
                 continue;
             }
             let result = check(&open, uri);
             files.extend(result.files);
-            failures.extend(result.failure);
+            if let Some(message) = result.failure {
+                failures.insert(uri.clone());
+                if !self.failures.contains(uri) {
+                    messages.push(message);
+                }
+            }
+        }
+        // Clear old URI spellings first: editors may group publications by path.
+        for uri in &self.published {
+            if !files.contains_key(uri) {
+                publish(uri, &[])?;
+            }
         }
         let mut published = BTreeSet::new();
         for (uri, ds) in files {
@@ -137,10 +160,7 @@ impl State {
             }
             published.insert(uri);
         }
-        for uri in self.published.difference(&published) {
-            publish(uri, &[])?;
-        }
-        for message in failures.difference(&self.failures) {
+        for message in messages {
             notify("window/showMessage", json!({"type":1,"message":message}))?;
         }
         self.published = published;

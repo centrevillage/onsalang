@@ -112,10 +112,10 @@ fn check_file(
     mut emit: impl FnMut(&mut Check, &SourceMap, &onsa_diag::Diagnostic, &dyn Fn(FileId) -> Uri),
 ) -> Result<Check, String> {
     let (mut loaded, uris) = input?;
-    let checked = if loaded.manifest_diagnostics().is_empty() {
-        onsa_driver::check_loaded(&mut loaded).map(|result| result.diagnostics)
-    } else {
-        Ok(loaded.manifest_diagnostics().to_vec())
+    let checked = match loaded.select(None) {
+        Ok(_) => onsa_driver::check_loaded(&mut loaded).map(|result| result.diagnostics),
+        Err(onsa_driver::BuildError::Manifest { diagnostics, .. }) => Ok(diagnostics),
+        Err(_) => unreachable!("select without a target only checks the manifest"),
     };
     let sources = &loaded.sources;
     let uri = |id: FileId| {

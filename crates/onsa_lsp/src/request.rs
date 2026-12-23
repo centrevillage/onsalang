@@ -123,7 +123,11 @@ fn overlaps(a: Range, b: Range) -> bool {
 fn actions(open: &Workspace, params: CodeActionParams) -> Result<Value, String> {
     let doc = params.text_document.uri;
     let ctx = params.context;
-    if ctx.diagnostics.is_empty() || ctx.only.is_some_and(|kinds| !kinds.contains(&CodeActionKind::QUICKFIX)) {
+    if ctx.diagnostics.is_empty()
+        || ctx
+            .only
+            .is_some_and(|kinds| !kinds.contains(&CodeActionKind::EMPTY) && !kinds.contains(&CodeActionKind::QUICKFIX))
+    {
         return Ok(json!([]));
     }
     let Some(input) = open.load(&doc) else { return Ok(json!([])) };
