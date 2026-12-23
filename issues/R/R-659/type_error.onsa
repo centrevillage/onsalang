@@ -1,0 +1,14 @@
+fn f(a: I32) -> I32 {
+    let x = a + 1
+    let y: Bool = x
+    let z = x * 2
+    z
+}
+
+flow g(inp: F32 at sample) -> F32 at sample {
+    let k = 2.0
+    let s = inp * k
+    let b: Bool = s
+    let d = prev~(s)
+    d
+}
