@@ -14,14 +14,16 @@
 //! arms, the payloads read, the `inout` arguments and the `Drop` of an
 //! overwrite (the facts of the tags, W8-04 U6-1).
 
-use super::{R, Rule, SampleLoop, V};
+use super::{R, Rule, SampleLoop, V, build, normal};
 use crate::bounds::{Base, Unbounded, Var};
 use crate::ir::*;
 use crate::paths::Path;
 use crate::walk::{
-    Child, Eval, Of, Part, PlaceRole, Role, Scope, block_children, expr_children, expr_written, place_children,
+    Child, Eval, Of, Part, PlaceRole, Role, Scope, Stand, block_children, expr_children, expr_written, place_children,
     stmt_children, stmt_written,
 };
+use onsa_diag::Span;
+use std::rc::Rc;
 
 /// What the walk meets of the flow of control (R-554), in its order: of the
 /// children of a node, the arms, a loop, an `Exits`; past a node, a way out.
@@ -149,7 +151,127 @@ impl Reach {
     }
 }
 
+/// Each list from walk.rs is pushed in reverse so the next part is on top.
+/// A frame belongs to one list of children, across all its Child/After pairs.
+#[derive(Default)]
+struct Stack<'a> {
+    steps: Vec<Step<'a>>,
+    frames: Vec<Frame<'a>>,
+}
+
+struct Frame<'a> {
+    finish: Finish<'a>,
+    of: Of<'a>,
+    dest: bool,
+    var: Option<Var>,
+    env: crate::bounds::Frame,
+    exits: bool,
+    arms: bool,
+    looped: bool,
+    k: usize,
+}
+
+enum Step<'a> {
+    Stmt(&'a Stmt, bool, bool),
+    Value(&'a Expr, Role, bool),
+    Stood(normal::Saved),
+    CloseBlock,
+    Child(Child<'a>),
+    LeaveBlock(u32, Option<crate::bounds::Saved>),
+    After(Child<'a>, Context),
+    Close,
+}
+
+/// Keep the node's saved state once per open frame, out of the list
+/// of its (possibly many) children.
+enum Finish<'a> {
+    Stmt(&'a Stmt, Statement),
+    Expr(&'a Expr, Expression),
+    Place(&'a Place, PlaceRole),
+}
+
+struct Context {
+    mark: usize,
+    outer: (Option<SampleLoop>, bool),
+    stood: normal::Saved,
+    taking: bool,
+}
+
+struct Statement {
+    outer: Option<Span>,
+    begun: normal::Begun,
+    out: Option<LocalId>,
+    outer_pair: bool,
+    init: bool,
+}
+
+struct Expression {
+    outer: Option<Span>,
+    mark: usize,
+    here: (Stand, bool),
+    form: Option<normal::Mark>,
+    elem: (Option<LocalId>, Option<Rc<(usize, Path)>>),
+    built: build::Entered,
+    init: bool,
+    calling: usize,
+}
+
 impl<'a> V<'a> {
+    pub(super) fn block(&mut self, b: &'a Block, dest: bool) -> R<()> {
+        let mut stack = Stack::default();
+        self.start_block(&mut stack, b, dest);
+        self.run(stack)
+    }
+
+    pub(super) fn expr(&mut self, e: &'a Expr) -> R<()> {
+        let mut stack = Stack::default();
+        self.start_expr(&mut stack, e)?;
+        self.run(stack)
+    }
+
+    /// On the first error the walk ends with the error at the current node.
+    fn run(&mut self, mut stack: Stack<'a>) -> R<()> {
+        while let Some(step) = stack.steps.pop() {
+            match step {
+                Step::Stmt(s, pair, end) => {
+                    self.end = end;
+                    self.stmt(&mut stack, s, pair)?;
+                }
+                Step::Value(v, role, dest) => {
+                    let saved = self.stand(Of::Block, dest, &Child::Expr(v, Eval::Always, role))?;
+                    stack.steps.push(Step::Stood(saved));
+                    self.start_expr(&mut stack, v)?;
+                }
+                Step::Stood(saved) => self.stood(saved),
+                Step::CloseBlock => {
+                    if self.homes.blocks.pop().is_some_and(|b| b.windows > 0) {
+                        return Err(self.err(Rule::V38, "block exit with open home window"));
+                    }
+                }
+                Step::Child(c) => self.child(&mut stack, c)?,
+                Step::LeaveBlock(opens, saved) => {
+                    self.opens -= opens;
+                    self.env.leave(saved);
+                    let f = stack.frames.last().unwrap();
+                    if f.var.is_some() {
+                        self.ends(f.of, false)?;
+                    }
+                }
+                Step::After(c, ctx) => self.after(stack.frames.last_mut().unwrap(), c, ctx)?,
+                Step::Close => self.close(stack.frames.pop().unwrap())?,
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, finish: Finish<'a>) -> R<()> {
+        match finish {
+            Finish::Stmt(s, state) => self.end_stmt(s, state),
+            Finish::Expr(e, state) => self.end_expr(e, state),
+            Finish::Place(p, role) => self.end_place(p, role),
+        }
+    }
+
     /// What the walk meets of the flow of control, to the rules that keep a
     /// state of it, past the loops around kept ([`V::target`]). [`Reach`]
     /// steps first, then the readers run: of `Armed` and `Jump`, they read
@@ -197,8 +319,8 @@ impl<'a> V<'a> {
     /// goes where the value of `b` goes when `dest`. A block is no `inout`
     /// argument (V-05), so its value is read. Its last statement is at the
     /// end of an arm of an `Exits` when it is (`V::end`) and has no value.
-    pub(super) fn block(&mut self, b: &'a Block, dest: bool) -> R<()> {
-        let (mut r, end, mut n) = (Ok(()), std::mem::take(&mut self.end), b.stmts.len());
+    fn start_block(&mut self, stack: &mut Stack<'a>, b: &'a Block, dest: bool) {
+        let end = std::mem::take(&mut self.end) && b.value.is_none();
         if self.homes.on() {
             self.homes.blocks.push(super::homes::HomeBlock {
                 loops: self.reach.depth(),
@@ -207,33 +329,21 @@ impl<'a> V<'a> {
                 block: b,
             });
         }
+        stack.steps.push(Step::CloseBlock);
+        let base = stack.steps.len();
         block_children(b, Role::Read, &mut |p| {
-            if r.is_ok() {
-                r = match p {
-                    Part::Stmt(s) => {
-                        n -= 1;
-                        self.end = end && n == 0 && b.value.is_none();
-                        self.stmt(s, crate::walk::overwritten(&b.stmts, b.stmts.len() - 1 - n))
-                    }
-                    Part::Value(v, role) => {
-                        self.stand(Of::Block, dest, &Child::Expr(v, Eval::Always, role)).and_then(|t| {
-                            let r = self.expr(v);
-                            self.stood(t);
-                            r
-                        })
-                    }
-                }
-            }
+            let i = stack.steps.len() - base;
+            stack.steps.push(match p {
+                Part::Stmt(s) => Step::Stmt(s, crate::walk::overwritten(&b.stmts, i), end && i + 1 == b.stmts.len()),
+                Part::Value(v, role) => Step::Value(v, role, dest),
+            });
         });
-        if self.homes.blocks.pop().is_some_and(|b| b.windows > 0) && r.is_ok() {
-            return Err(self.err(Rule::V38, "block exit with open home window"));
-        }
-        r
+        stack.steps[base..].reverse();
     }
 
     /// A statement or an expression is the position of the errors in it
     /// but in its parts. `pair`: `s` is the `Drop` of an overwrite (V-11).
-    pub(super) fn stmt(&mut self, s: &'a Stmt, pair: bool) -> R<()> {
+    fn stmt(&mut self, stack: &mut Stack<'a>, s: &'a Stmt, pair: bool) -> R<()> {
         let outer = self.at.replace(s.span);
         self.home_stmt(s)?;
         let (var, begun) = (self.env.variable(Of::Stmt(s)), self.stmt_begin(s));
@@ -248,11 +358,15 @@ impl<'a> V<'a> {
         out.iter().for_each(|l| self.visible[l.0 as usize] = true);
         let outer_pair = self.owned_pair(pair);
         let init = std::mem::replace(&mut self.init, matches!(s.kind, StmtKind::Let(..)));
-        let walked = self.children(Of::Stmt(s), false, |each| stmt_children(s, each), var);
+        let finish = Finish::Stmt(s, Statement { outer, begun, out, outer_pair, init });
+        self.children(stack, Of::Stmt(s), false, |each| stmt_children(s, each), var, finish)
+    }
+
+    fn end_stmt(&mut self, s: &'a Stmt, state: Statement) -> R<()> {
+        let Statement { outer, begun, out, outer_pair, init } = state;
         self.init = init;
         self.owned_pair(outer_pair);
         out.iter().for_each(|l| self.visible[l.0 as usize] = false);
-        walked?;
         self.stmt_here(s)?;
         s.kind.way().map_or(Ok(()), |w| self.build_way(w))?;
         let way = match s.kind.way() {
@@ -302,7 +416,7 @@ impl<'a> V<'a> {
 
     /// The `inout` arguments of `e` and its `move` arguments that are
     /// `Move`s write their places once all its children are evaluated (V-21).
-    pub(super) fn expr(&mut self, e: &'a Expr) -> R<()> {
+    fn start_expr(&mut self, stack: &mut Stack<'a>, e: &'a Expr) -> R<()> {
         let (outer, mark, here, form) =
             (self.at.replace(e.span), self.aliased.mark(), self.normal.here, self.expr_begin(e));
         // A link of a step (`paths::link`): a view's adds none.
@@ -311,7 +425,12 @@ impl<'a> V<'a> {
         }
         let (elem, built, init) = (self.owned_elem(e), self.build_enter(e)?, std::mem::take(&mut self.init));
         let calling = self.alias_calling(e);
-        self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;
+        let finish = Finish::Expr(e, Expression { outer, mark, here, form, elem, built, init, calling });
+        self.children(stack, Of::Expr(e), here.1, |each| expr_children(e, each), None, finish)
+    }
+
+    fn end_expr(&mut self, e: &'a Expr, state: Expression) -> R<()> {
+        let Expression { outer, mark, here, form, elem, built, init, calling } = state;
         self.alias_uncalled(calling);
         self.build_leave(built);
         self.owned_unelem(elem);
@@ -345,11 +464,15 @@ impl<'a> V<'a> {
         Ok(())
     }
 
-    fn place(&mut self, p: &'a Place, role: PlaceRole) -> R<()> {
+    fn place(&mut self, stack: &mut Stack<'a>, p: &'a Place, role: PlaceRole) -> R<()> {
         if let Place::Field(..) | Place::Index(..) | Place::Payload(..) = p {
             self.alias_chain(|t| Some(Path::of_place(t, p)));
         }
-        self.children(Of::Place, false, |each| place_children(p, role, each), None)?;
+        let finish = Finish::Place(p, role);
+        self.children(stack, Of::Place, false, |each| place_children(p, role, each), None, finish)
+    }
+
+    fn end_place(&mut self, p: &'a Place, role: PlaceRole) -> R<()> {
         self.place_here(p, role)?;
         self.place_end(p)?;
         match p {
@@ -366,52 +489,33 @@ impl<'a> V<'a> {
     /// `of`, whose value goes where its parent's does when `dest`.
     fn children(
         &mut self,
+        stack: &mut Stack<'a>,
         of: Of<'a>,
         dest: bool,
         list: impl FnOnce(&mut dyn FnMut(Child<'a>)),
         var: Option<Var>,
+        finish: Finish<'a>,
     ) -> R<()> {
         let exits = matches!(of, Of::Expr(Expr { kind: ExprKind::Exits { .. }, .. }));
-        let literal = matches!(of, Of::Stmt(Stmt { kind: StmtKind::While(c, _), .. }) if matches!(c.kind, ExprKind::Lit(Lit::Bool(true))));
-        let skip = matches!(of, Of::Expr(Expr { kind: ExprKind::Logic { .. }, .. }));
-        let (mut r, mut arms, mut looped, mut k) = (Ok(()), false, false, 0);
         if exits {
             self.event(Event::Exits)?;
         }
-        let mut fr = self.env.open(of);
-        let mut each = |c: Child<'a>| -> R<()> {
-            let eval = c.eval();
-            let arm = eval == Eval::Conditional && !exits;
-            if arm && !std::mem::replace(&mut arms, true) {
-                self.event(Event::Arms { skip })?;
-            }
-            if !arm && std::mem::take(&mut arms) {
-                self.event(Event::Joined)?;
-            }
-            if eval == Eval::Loop && !std::mem::replace(&mut looped, true) {
-                let at = crate::walk::loop_at(of);
-                self.event(Event::Loop { literal, var: var.map(|v| v.local), at })?;
-            }
-            match (arm, eval, c) {
-                (true, ..) => {
-                    self.event(Event::Arm)?;
-                    self.owned_arm(of, k);
-                    k += 1;
-                }
-                (_, Eval::Loop, Child::Block(..)) => self.event(Event::Body)?,
-                _ => {}
-            }
-            self.env.child(&mut fr, &c);
-            self.child(of, dest, c, var)?;
-            self.env.child_done(&mut fr, &c);
-            if arm { self.event(Event::Armed) } else { Ok(()) }
-        };
-        list(&mut |c| {
-            if r.is_ok() {
-                r = each(c);
-            }
-        });
-        r?;
+        let env = self.env.open(of);
+        let base = stack.steps.len();
+        list(&mut |c| stack.steps.push(Step::Child(c)));
+        // No frame for a leaf. Even an empty Exits has its own events and V-34.
+        if stack.steps.len() == base && !exits {
+            self.env.close(env, of);
+            return self.finish(finish);
+        }
+        stack.frames.push(Frame { finish, of, dest, var, env, exits, arms: false, looped: false, k: 0 });
+        stack.steps.push(Step::Close);
+        stack.steps[base..].reverse();
+        Ok(())
+    }
+
+    fn close(&mut self, frame: Frame<'a>) -> R<()> {
+        let Frame { finish, of, env: fr, exits, arms, looped, .. } = frame;
         self.env.close(fr, of);
         // V-34: of an `Exits` of a value, no path reaches the end of its last arm.
         if exits && !self.reach.dead && matches!(of, Of::Expr(x) if x.ty != Types::UNIT) {
@@ -422,7 +526,7 @@ impl<'a> V<'a> {
                 self.event(e)?;
             }
         }
-        Ok(())
+        self.finish(finish)
     }
 
     /// A child in its context. The names defined in a block a backend opens
@@ -433,18 +537,39 @@ impl<'a> V<'a> {
     /// around it if any, as its source is for a `for` (§7, V-07). `var`, the
     /// variable of a `ForRange`, is defined in its body, with its interval,
     /// the sample loop of a `process` (V-25).
-    fn child(&mut self, of: Of<'a>, dest: bool, c: Child<'a>, var: Option<Var>) -> R<()> {
+    fn child(&mut self, stack: &mut Stack<'a>, c: Child<'a>) -> R<()> {
+        let f = stack.frames.last_mut().unwrap();
+        let (of, dest, var) = (f.of, f.dest, f.var);
+        let eval = c.eval();
+        let arm = eval == Eval::Conditional && !f.exits;
+        if arm && !std::mem::replace(&mut f.arms, true) {
+            let skip = matches!(of, Of::Expr(Expr { kind: ExprKind::Logic { .. }, .. }));
+            self.event(Event::Arms { skip })?;
+        }
+        if !arm && std::mem::take(&mut f.arms) {
+            self.event(Event::Joined)?;
+        }
+        if eval == Eval::Loop && !std::mem::replace(&mut f.looped, true) {
+            let literal = matches!(of, Of::Stmt(Stmt { kind: StmtKind::While(c, _), .. }) if matches!(c.kind, ExprKind::Lit(Lit::Bool(true))));
+            let at = crate::walk::loop_at(of);
+            self.event(Event::Loop { literal, var: var.map(|v| v.local), at })?;
+        }
+        match (arm, eval, c) {
+            (true, ..) => {
+                self.event(Event::Arm)?;
+                self.owned_arm(of, f.k);
+                f.k += 1;
+            }
+            (_, Eval::Loop, Child::Block(..)) => self.event(Event::Body)?,
+            _ => {}
+        }
+        self.env.child(&mut f.env, &c);
         let (mark, outer, stood) = (self.undo.len(), (self.known, self.end), self.stand(of, dest, &c)?);
         let taking = self.owned_taking(of, &c);
-        let closes = match c {
-            Child::Expr(x, eval, role) => {
-                self.expr(x)?;
-                if role == Role::Inout {
-                    self.inout(x)?;
-                }
-                eval != Eval::Always
-            }
-            Child::Block(b, scope, eval) => {
+        stack.steps.push(Step::After(c, Context { mark, outer, stood, taking }));
+        match c {
+            Child::Expr(x, ..) => self.start_expr(stack, x)?,
+            Child::Block(b, scope, _) => {
                 // V-07: at the end of an arm of an `Exits`, an arm, and a block of an `If` that is.
                 self.end = match of {
                     Of::Expr(x) => matches!(x.kind, ExprKind::Exits { .. }),
@@ -473,17 +598,29 @@ impl<'a> V<'a> {
                 // V-32: the depth `lower::storage` counts a `let` at.
                 let opens = u32::from(scope == Scope::Opens);
                 self.opens += opens;
-                self.block(b, self.normal.here.1)?;
-                self.opens -= opens;
-                self.env.leave(saved);
-                if var.is_some() {
-                    self.ends(of, false)?;
-                }
-                scope == Scope::Opens || eval != Eval::Always
+                stack.steps.push(Step::LeaveBlock(opens, saved));
+                self.start_block(stack, b, self.normal.here.1);
             }
             Child::Place(p, role) => {
                 self.pick_place(of, p, role)?;
-                self.place(p, role)?;
+                self.place(stack, p, role)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn after(&mut self, f: &mut Frame<'a>, c: Child<'a>, ctx: Context) -> R<()> {
+        let Context { mark, outer, stood, taking } = ctx;
+        let of = f.of;
+        let closes = match c {
+            Child::Expr(x, eval, role) => {
+                if role == Role::Inout {
+                    self.inout(x)?;
+                }
+                eval != Eval::Always
+            }
+            Child::Block(_, scope, eval) => scope == Scope::Opens || eval != Eval::Always,
+            Child::Place(p, role) => {
                 // An index needs its root now too. A field alone may be
                 // written through a root restored by the value.
                 if !matches!(of, Of::Place) && (role != PlaceRole::Write || p.indexed()) {
@@ -505,7 +642,8 @@ impl<'a> V<'a> {
         }
         (self.known, self.end, self.owned.taking) = (outer.0, outer.1, taking);
         self.stood(stood);
-        Ok(())
+        self.env.child_done(&mut f.env, &c);
+        if f.arms { self.event(Event::Armed) } else { Ok(()) }
     }
 
     /// A local `how` (read, written) is seen where it is (V-04).
