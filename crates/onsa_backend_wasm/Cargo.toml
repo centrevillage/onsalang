@@ -13,5 +13,8 @@ onsa_core.workspace = true
 onsa_diag.workspace = true
 wasm-encoder.workspace = true
 
+[dev-dependencies]
+onsa_sema.workspace = true
+
 [lints]
 workspace = true

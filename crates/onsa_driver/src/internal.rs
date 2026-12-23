@@ -133,6 +133,17 @@ thread_local! {
 
 static HOOK: Once = Once::new();
 
+/// After a Wasm trap, the hook's strings live until the instance is discarded.
+#[cfg(target_arch = "wasm32")]
+pub fn caught_text(location: bool) -> (*const u8, usize) {
+    CAUGHT.with(|slot| {
+        let Ok(saved) = slot.try_borrow() else { return (std::ptr::null(), 0) };
+        let Some(c) = saved.as_ref() else { return (std::ptr::null(), 0) };
+        let text = if location { c.location.as_deref().unwrap_or_default() } else { &c.message };
+        (text.as_ptr(), text.len())
+    })
+}
+
 /// Install the panic hook once per process: inside a guard it records the
 /// panic instead of printing it; elsewhere the previous hook runs.
 fn install_hook() {

@@ -97,7 +97,8 @@ const answersWell = (expect, when) => {
 };
 const falls = (expect) => {
   const a = ask({ cmd: 'bug' });
-  expect(a.exit === 101 && typeof a.error === 'string' && a.error !== '' && !('diagnostics' in a), 'bug ' + show(a));
+  expect(a.exit === 101 && typeof a.error === 'string' && a.error.includes('requested compiler failure') &&
+    !('diagnostics' in a), 'bug ' + show(a));
 };
 
 step('request with a BigInt', (expect) => {
@@ -159,6 +160,20 @@ step('deep sources', (expect) => {
     expect(b.exit === 1 && same(places(b).map((p) => p[0]), ['E0006']), n + ' blocks ' + show(b));
     answersWell(expect, 'after ' + n + ' blocks');
   }
+});
+
+step('long flow chain', (expect) => {
+  const n = 700;
+  const lines = ['flow g0(x: F32 at sample) -> F32 at sample { x }'];
+  for (let i = 1; i <= n; i++) {
+    lines.push(`flow g${i}(x: F32 at sample) -> F32 at sample { g${i - 1}~(x) }`);
+  }
+  lines.push('@export', `pub flow f(x: F32 at sample) -> F32 at sample { g${n}~(x) }`, '');
+  const files = { 'onsa.toml': table.trees.flow_err['onsa.toml'], 'main.onsa': lines.join('\n') };
+  const build = ask({ cmd: 'build', files, target: 'web' });
+  expect(build.exit === 0, 'build ' + show(build));
+  const audition = ask({ cmd: 'audition', files, flow: 'f' });
+  expect(audition.exit === 0, 'audition ' + show(audition));
 });
 
 // §14.2, §14.4: the `.wasm` of `audition` played as the table of its section says.

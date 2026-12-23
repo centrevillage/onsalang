@@ -7,6 +7,8 @@ use std::collections::HashSet;
 const SMALL: usize = 100;
 // WebKit can leave large functions unoptimized.
 const BUDGET: usize = 2_000;
+// Even tiny flows can exhaust the engine stack when emitting a long chain.
+const MAX_INLINE_DEPTH: usize = 64;
 
 pub(super) struct Plan {
     pub pairs: HashSet<(FnId, FnId)>,
@@ -16,6 +18,7 @@ pub(super) struct Plan {
 #[derive(Default)]
 struct Node {
     size: usize,
+    depth: usize, // longest path of inlined calls below this function
     calls: Vec<(FnId, usize)>,
     sites: usize,
     seen: bool,
@@ -67,10 +70,12 @@ pub(super) fn plan(m: &Module, reached: &Reach, roots: &[FnId], values: &functio
                 continue;
             }
             let mut size = nodes[i].size;
+            let mut depth = 0;
             for &(g, count) in &nodes[i].calls {
                 let f = m.fn_(g);
                 let child = &nodes[g.0 as usize];
                 if child.done
+                    && child.depth < MAX_INLINE_DEPTH
                     && f.rt
                     && f.env == 0
                     && f.body.is_some()
@@ -79,12 +84,14 @@ pub(super) fn plan(m: &Module, reached: &Reach, roots: &[FnId], values: &functio
                     && size + count * child.size <= BUDGET
                 {
                     size += count * child.size;
+                    depth = depth.max(1 + child.depth);
                     pairs.insert((id, g));
                 } else {
                     keep.insert(g);
                 }
             }
             nodes[i].size = size;
+            nodes[i].depth = depth;
             nodes[i].done = true;
         }
     }
@@ -139,5 +146,37 @@ impl Body<'_> {
             self.load(r);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write;
+
+    #[test]
+    fn flow_inline_depth() {
+        onsa_diag::stack::run(|| {
+            let mut src = String::from("flow g0(x: F32 at sample) -> F32 at sample { x }\n");
+            for i in 1..=65 {
+                writeln!(src, "flow g{i}(x: F32 at sample) -> F32 at sample {{ g{}~(x) }}", i - 1).unwrap();
+            }
+            let file = onsa_diag::FileId(0);
+            let parsed = onsa_sema::parse_file(file, &src);
+            let module = onsa_sema::Module::new(vec!["main".into()], file, src, parsed);
+            let pkg = onsa_sema::Package::new("kit", vec![module], vec![]);
+            let a = onsa_sema::analyze(&pkg);
+            assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+            let m = lower(&pkg, &a).unwrap();
+            let tick = |i| m.flows.iter().find(|f| f.name == format!("main.g{i}")).unwrap().fns.tick;
+            for depth in [64, 65] {
+                let roots = [tick(depth)];
+                let p = plan(&m, &reach(&m, &roots), &roots, &function::Values::default());
+                for i in 1..=depth {
+                    assert_eq!(p.pairs.contains(&(tick(i), tick(i - 1))), i <= 64, "g{i}");
+                    assert_eq!(p.keep.contains(&tick(i - 1)), i == 65, "g{i}");
+                }
+            }
+        });
     }
 }

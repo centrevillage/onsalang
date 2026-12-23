@@ -37,3 +37,14 @@ pub extern "C" fn length(i: usize) -> usize {
 pub extern "C" fn release() {
     SLOTS.with_borrow_mut(Vec::clear);
 }
+
+// A trap can leave SLOTS borrowed. Read only what the driver already saved.
+#[unsafe(no_mangle)]
+pub extern "C" fn panic_pointer(location: bool) -> *const u8 {
+    onsa_driver::internal::caught_text(location).0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn panic_length(location: bool) -> usize {
+    onsa_driver::internal::caught_text(location).1
+}

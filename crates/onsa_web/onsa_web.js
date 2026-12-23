@@ -29,7 +29,20 @@ export class Compiler {
       w.release();
       return answer;
     } catch (e) {
+      const w = this.#exports;
       this.#exports = undefined;
+      if (w && e instanceof WebAssembly.RuntimeError) {
+        try {
+          const decoder = new TextDecoder('utf-8', { fatal: true });
+          const read = (location) => decoder.decode(
+            new Uint8Array(w.memory.buffer, w.panic_pointer(location) >>> 0, w.panic_length(location)));
+          const message = read(false);
+          const at = read(true);
+          if (message) return { exit: 101, error: at ? `${message} at ${at}` : message };
+        } catch {
+          // The trapped instance may no longer be readable. Keep the original exception.
+        }
+      }
       return { exit: 101, error: String(e) };
     }
   }
