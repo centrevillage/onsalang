@@ -3,7 +3,7 @@
 //! It returns a promise of the answer; requests run one at a time, in the order made.
 //! Nesting to the limit of §2.5 is promised in Chrome only (S-1504): Safari may give exit 101 from about 100 levels.
 //! Each query is a fresh JSON object with a string `cmd` and exactly these fields.
-//! Except for version and bug, supply `files` (relative slash paths to text, including
+//! Except for version, map and bug, supply `files` (relative slash paths to text, including
 //! onsa.toml if present) and, except for lsp, optionally `path` (§15.1, default tree root).
 //! Write `path` like a path in `files`, without `./`, `..` or a trailing slash.
 //! For `build` and `interface`, only `source` and `wasm-worklet` targets with platform other than `"host"` are available.
@@ -16,7 +16,9 @@
 //! - `graph` requires `flow` and returns DOT in `text`.
 //! - `build` requires `target`, accepts boolean `html`
 //!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
-//! - `audition` requires `flow` and returns one .wasm in `files` (§14.4).
+//! - `audition` requires `flow` and returns one .wasm in `files` (§14.4) and a `plan`.
+//! - `map` takes `old` and `new`, the two opaque `plan` values passed back unchanged.
+//!   It returns `map` ([driver::StateMap]) or null to replace without copying.
 //! - `lsp` takes one JSON-RPC `message` object and returns exit 0 and a `messages` array (possibly empty).
 //!   Use `file:///<tree path>` for documents and `onsa:///std/…` for std.
 //!   Formatting and code actions use the local server's request handlers. didOpen, didChange and didSave
@@ -32,6 +34,7 @@
 use std::collections::BTreeMap;
 
 use onsa_diag::{Diagnostic, SourceMap};
+use onsa_driver::flow_plan::FlowPlan;
 use onsa_driver::{self as driver, BuildError, Formatted, Loaded, Outcome, Takes};
 use serde::{Deserialize, Serialize};
 
@@ -94,6 +97,10 @@ enum Request {
         path: Optional,
         flow: String,
     },
+    Map {
+        old: FlowPlan,
+        new: FlowPlan,
+    },
     Bug {},
 }
 
@@ -108,6 +115,8 @@ struct Fields {
     exit: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan: Option<FlowPlan>,
     #[serde(flatten)]
     output: Option<Output>,
 }
@@ -119,26 +128,27 @@ enum Output {
     Messages(Vec<serde_json::Value>),
     Error(String),
     Files(BTreeMap<String, usize>),
+    Map(Option<driver::StateMap>),
 }
 
 fn plain(outcome: Outcome, result: Output) -> Answer {
-    let fields = Fields { exit: outcome.code(), note: None, output: Some(result) };
+    let fields = Fields { exit: outcome.code(), note: None, plan: None, output: Some(result) };
     Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs: vec![] }
 }
 
 fn diagnostics(s: &SourceMap, d: &[Diagnostic], outcome: Outcome, note: Option<String>) -> Answer {
-    let fields = Fields { exit: outcome.code(), note, output: None };
+    let fields = Fields { exit: outcome.code(), note, plan: None, output: None };
     Answer { json: onsa_diag::to_json_document(s, d, &fields), blobs: vec![] }
 }
 
-fn artifacts(files: Vec<(String, Vec<u8>)>, note: Option<String>) -> Answer {
+fn artifacts(files: Vec<(String, Vec<u8>)>, note: Option<String>, plan: Option<FlowPlan>) -> Answer {
     let mut names = BTreeMap::new();
     let mut blobs = Vec::new();
     for (name, bytes) in files {
         names.insert(name, blobs.len());
         blobs.push(bytes);
     }
-    let fields = Fields { exit: Outcome::Ok.code(), note, output: Some(Output::Files(names)) };
+    let fields = Fields { exit: Outcome::Ok.code(), note, plan, output: Some(Output::Files(names)) };
     Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs }
 }
 
@@ -209,13 +219,21 @@ fn run(request: &str) -> Result<Answer, BuildError> {
         Build { files, path, target, html } => {
             let mut loaded = load(files, path, Takes::Package)?;
             let (_, files, note) = driver::build::web(&mut loaded, target, html)?;
-            artifacts(files, note.map(|n| driver::build::notes(Some(&n)).collect::<Vec<_>>().join("\n")))
+            artifacts(files, note.map(|n| driver::build::notes(Some(&n)).collect::<Vec<_>>().join("\n")), None)
         }
         Audition { files, path, flow } => {
             let mut loaded = package(files, path)?;
             let analyzed = driver::graph::analyze_clean(&mut loaded)?;
             let a = driver::audition(&loaded, &analyzed, &flow, driver::AuditionForm::Wasm)?;
-            artifacts(a.files, None)
+            let root = a.module.exports.flows[0].1;
+            let plan = driver::flow_plan(&analyzed, &a.module, root).map_err(|e| internal(&loaded.sources, e))?;
+            artifacts(a.files, None, Some(plan))
+        }
+        Map { old, new } => {
+            for plan in [&old, &new] {
+                plan.check_indices().map_err(|e| BuildError::Usage(e.into()))?;
+            }
+            plain(Outcome::Ok, Output::Map(driver::state_map(&old, &new)))
         }
     })
 }

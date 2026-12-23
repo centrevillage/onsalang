@@ -150,6 +150,60 @@ await step('a fallen compiler is made anew', async (expect) => {
 // is the first level; the initializer of a `const` counts its own forms.
 const pkg = table.trees.ok['onsa.toml'];
 const source = (text) => ({ 'onsa.toml': pkg, 'main.onsa': text });
+await step('audition plans and map', async (expect) => {
+  const plan = async (text) => {
+    const a = await ask({ cmd: 'audition', files: source(text), flow: 'f' });
+    expect(a.exit === 0 && typeof a.plan?.id === 'string', show(a));
+    return a.plan;
+  };
+  const map = (old, next) => ask({ cmd: 'map', old, new: next });
+  const src = `flow g(x: F32 at sample) -> F32 at sample { prev~(x) }
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = g~(x)
+  let b = delay~(x, 3)
+  a + b
+}`;
+  const old = await plan(src);
+  const again = await plan(src);
+  const keep = await map(old, again);
+  expect(old.id === again.id && keep.exit === 0 && same(keep.map.init, []), show(keep));
+  const copies = keep.map.copies;
+  expect(copies.every(c => !c.old_bulk && !c.new_bulk && c.old === c.new) &&
+    same(copies.map(c => [c.old, c.size, c.below]).sort((a, b) => a[0] - b[0]),
+      [[0, 4, null], [8, 12, null], [20, 4, 3]]), show(keep));
+  const next = await plan(src.replaceAll(/\ba\b/g, 'c'));
+  const edit = await map(old, next);
+  expect(edit.exit === 0 && next.id !== old.id && edit.map.from === old.id && edit.map.to === next.id &&
+    same(edit.map.init, ['c']) && edit.map.copies.length === 2, show(edit));
+  const slow = (n) => plan(`flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) { x }
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow f(x: F32 at sample) -> F32 at sample { slow~().down~(${n}) at sample }`);
+  const reset = await map(await slow(4), await slow(2));
+  expect(reset.exit === 0 && reset.map === null, show(reset));
+  const bad = async (query) => {
+    const a = await ask(query);
+    expect(a.exit === 2 && typeof a.error === 'string' && a.error.length > 0, show(a));
+  };
+  await bad({ cmd: 'map', old, new: next, files: {} });
+  for (const breakPlan of [
+    p => delete p.id,
+    p => delete p.bodies[0].rows[0].text,
+    p => p.bodies[0].rows[0].kind.Node[0].Child = p.bodies.length,
+    p => p.bodies[0].rows[0].kind.Node[0].Child = 0,
+    p => p.bodies[0].rows[0].text = [1, 0xffffffff],
+    p => p.bodies[0].rows.at(-1).kind.Piece[0] = 999,
+  ]) {
+    const broken = structuredClone(old);
+    breakPlan(broken);
+    await bad({ cmd: 'map', old: broken, new: next });
+    await bad({ cmd: 'map', old, new: broken });
+  }
+});
+
 const head = 'pub const A: I32 = ';
 const parens = (n) => source(head + '('.repeat(n) + '1' + ')'.repeat(n) + '\n');
 const blocks = (n) => source('pub fn f() -> I32 ' + '{ '.repeat(n) + '1' + ' }'.repeat(n) + '\n');

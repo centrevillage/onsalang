@@ -342,3 +342,34 @@ flow f(x: F32 at sample) -> F32 at sample {
     );
     sites(p.bodies.iter().find(|b| b.flow.is_none()).unwrap(), &[(Key::Output, vec![Step::Par], "prev~(x)")]);
 }
+
+#[test]
+fn plan_id() {
+    let src = "flow f(x: F32 at sample) -> F32 at sample { prev~(x * 2.0) + delay~(x, 3) }";
+    let id = |s: &str| plan(s, false).id;
+    let first = id(src);
+    assert_eq!(first.len(), 16);
+    assert!(first.bytes().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(first, id(&src.replace(" * ", "*")));
+    assert_ne!(first, id(&src.replace("2.0", "3.0")));
+    for seed in [0, 967] {
+        assert_eq!(first, onsa_diag::hash::with_seed(seed, || id(src)));
+    }
+}
+
+#[test]
+fn broken_plan_indices() {
+    let src = "flow f(x: F32 at sample) -> F32 at sample { delay~(x, 3) }";
+    let mut p = plan(src, false);
+    p.check_indices().unwrap();
+    let text = p.bodies[0].rows[0].text.take();
+    p.bodies[0].rows[0].text = Some((usize::MAX, 1));
+    assert!(p.check_indices().is_err());
+    p.bodies[0].rows[0].text = text;
+    p.bodies[0].rows[1].kind = Kind::Piece(2, Part::W);
+    assert!(p.check_indices().is_err());
+    p.bodies[0].rows[1].kind = Kind::Node(Head::Par { body: 0, count: 2, state: true }, vec![]);
+    assert!(p.check_indices().is_err());
+    p.bodies[0].rows[1].kind = Kind::Node(Head::Child(1), vec![]);
+    assert!(p.check_indices().is_err());
+}

@@ -5,12 +5,23 @@ use onsa_sema::flow_names::Modifier;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
-#[derive(Debug)]
+/// Apply only if the playing plan has id `from` and the replacement has id `to`.
+/// Run the new state's `_init`, then process `copies` in sequence, reading
+/// `size` bytes from the old region and writing them to the new one. With
+/// `below`, copy only if those old bytes as an unsigned little-endian integer
+/// are strictly less than the bound. Equal delay types have equal lengths,
+/// so the write index stays in range and travels with the buffer.
+/// Destinations are disjoint and row order carries no meaning.
+#[derive(Debug, serde::Serialize)]
 pub struct StateMap {
+    pub from: String,
+    pub to: String,
     pub copies: Vec<StateCopy>,
+    /// Outermost unmatched parts in source order (§11.6), for display only.
+    pub init: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct StateCopy {
     pub old_bulk: bool,
     pub old: u32,
@@ -208,6 +219,8 @@ struct Visit<'a> {
 struct Matches<'a> {
     values: Vec<(&'a Row, &'a Row)>,
     children: Vec<Visit<'a>>,
+    // A fresh component, or a matched child to inspect for fresh parts.
+    display: Vec<(&'a Row, Option<&'a Row>)>,
 }
 
 // No old body still requires a walk for counters of newly added children.
@@ -221,6 +234,8 @@ fn compare<'a>(old: &'a FlowPlan, a: Option<&'a Body>, new: &'a FlowPlan, b: &'a
                 && same(&a.rows[i], y)
             {
                 out.values.push((&a.rows[i], y));
+            } else if matches!(y.kind, Kind::Let(_, true)) {
+                out.display.push((y, None));
             }
             continue;
         };
@@ -260,11 +275,50 @@ fn compare<'a>(old: &'a FlowPlan, a: Option<&'a Body>, new: &'a FlowPlan, b: &'a
                 }
             }
         }
+        if component(y) && (visit.old.is_none() || child(y).is_some()) {
+            out.display.push((y, visit.old));
+        }
         if child(y).is_some() {
             out.children.push(visit);
         }
     }
     out
+}
+
+fn component(r: &Row) -> bool {
+    matches!(r.kind, Kind::Node(..)) && !matches!(r.kind, Kind::Node(Head::Par { state: false, .. }, _))
+}
+
+// Follow matched children once per name, independent of the walk for clocks.
+// One extra replica makes every stateful head in its body fresh at least once.
+fn fresh_names(new: &FlowPlan, cache: &HashMap<(Option<usize>, usize), Matches<'_>>) -> Vec<String> {
+    let mut names = vec![];
+    let mut stack = vec![(String::new(), cache[&(Some(0), 0)].display.iter())];
+    while let Some((prefix, rows)) = stack.last_mut() {
+        let Some(&(y, old)) = rows.next() else {
+            stack.pop();
+            continue;
+        };
+        let name = format!("{prefix}{}", y.name);
+        if let Some((i, m)) = old.and_then(child) {
+            let (j, n) = child(y).unwrap();
+            if m < n {
+                for r in &new.bodies[j].rows {
+                    if component(r) {
+                        names.push(format!("{name}.{}", r.name));
+                    }
+                }
+            } else if n > 0 {
+                stack.push((format!("{name}."), cache[&(Some(i), j)].display.iter()));
+            }
+        } else {
+            names.push(name);
+        }
+    }
+    // A stored let precedes the nodes in its initializer (§12.4).
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|n| !n.match_indices('.').any(|(i, _)| seen.contains(&n[..i])) && seen.insert(n.clone()));
+    names
 }
 
 type Base = [u32; 2];
@@ -307,7 +361,7 @@ impl StateMap {
 /// Absolute byte copies to apply over a freshly initialized state.
 /// None means the entire new state must start fresh (S-1522).
 pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
-    let mut map = StateMap { copies: vec![] };
+    let mut map = StateMap { from: old.id.clone(), to: new.id.clone(), copies: vec![], init: vec![] };
     let mut cache = HashMap::new();
     let root = Run { old: Some(0), new: 0, src: [0; 2], dst: [0; 2], count: 1, clock: None };
     let mut work = vec![(root, None)];
@@ -384,5 +438,6 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
             }
         }
     }
+    map.init = fresh_names(new, &cache);
     Some(map)
 }

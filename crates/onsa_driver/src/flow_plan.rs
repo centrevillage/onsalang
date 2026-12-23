@@ -4,7 +4,7 @@ use crate::interface::StateTypes;
 use crate::{Analyzed, InternalError};
 use onsa_core::{CTy, Module, TyKind, size_align, target::bulk_size_align};
 use onsa_sema::clock::Ratio;
-use onsa_sema::flow::{Counter, Field, FieldOf, Part};
+use onsa_sema::flow::{Counter, Field, FieldOf, Part, Port};
 use onsa_sema::flow_names::Modifier;
 use onsa_sema::{ClockStage, FlowId, PlanKind, PlanNode};
 use serde::{Deserialize, Serialize};
@@ -14,13 +14,92 @@ use std::collections::HashMap;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct FlowPlan {
+    pub id: String,
     /// Body zero is the selected flow. All body references index this array.
     pub bodies: Vec<Body>,
+}
+
+impl FlowPlan {
+    /// Check references on the way back from the browser, including disconnected bodies.
+    pub fn check_indices(&self) -> Result<(), &'static str> {
+        let mut marks = vec![0; self.bodies.len()];
+        if marks.is_empty() {
+            return Err("missing root body");
+        }
+        // A second visit closes a body after all its children (iterative DFS).
+        let mut stack: Vec<_> = (0..marks.len()).map(|i| (i, false)).collect();
+        while let Some((i, done)) = stack.pop() {
+            let mark = marks.get_mut(i).ok_or("body index out of range")?;
+            if done {
+                *mark = 2;
+                continue;
+            }
+            match *mark {
+                2 => continue,
+                1 => return Err("cyclic plan"),
+                _ => *mark = 1,
+            }
+            stack.push((i, true));
+            let body = &self.bodies[i];
+            let mut counts = vec![(0, 0); body.rows.len()];
+            for (j, row) in body.rows.iter().enumerate() {
+                if let Some((s, n)) = row.text
+                    && s.checked_add(n).is_none_or(|end| end > body.tokens.len())
+                {
+                    return Err("token range out of bounds");
+                }
+                if let Kind::Node(head, links) = &row.kind {
+                    if let Head::Child(k) | Head::Par { body: k, .. } = head {
+                        stack.push((*k, false));
+                    }
+                    let guards = links.iter().filter(|l| matches!(l, Link::When(_))).count();
+                    let bounds = links.iter().filter(|l| matches!(l, Link::Boundary { .. })).count();
+                    counts[j] = (guards, bounds);
+                    for link in links {
+                        match link {
+                            Link::When(k) if *k as usize >= guards => return Err("guard index out of range"),
+                            Link::Boundary { bound, .. } if *bound as usize >= bounds => {
+                                return Err("boundary index out of range");
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            for row in &body.rows {
+                let Kind::Piece(j, part) = row.kind else { continue };
+                let Some(Kind::Node(head, links)) = body.rows.get(j).map(|r| &r.kind) else {
+                    return Err("invalid head index");
+                };
+                let (guards, bounds) = counts[j];
+                let valid = match part {
+                    Part::On(k) | Part::Count(k) | Part::Held(k) => (k as usize) < guards,
+                    Part::Back(k) => (k as usize) < links.len(),
+                    Part::Deal(k) => (k as usize) < bounds,
+                    Part::Gather { bound, port } => {
+                        let width = match (port, head) {
+                            (Port::Cond(_), _) => links.len(),
+                            (Port::Input(_), Head::Child(k)) => self.bodies.get(*k).map_or(0, |b| b.inputs.len()),
+                            _ => 0,
+                        };
+                        let (Port::Cond(k) | Port::Input(k)) = port;
+                        (bound as usize) < bounds && (k as usize) < width
+                    }
+                    _ => true,
+                };
+                if !valid {
+                    return Err("piece index out of range");
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Body {
     /// Qualified declaration and input stages. A replica has neither.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub flow: Option<String>,
     pub inputs: Vec<Stage>,
     pub counter: Counter,
@@ -34,21 +113,28 @@ pub struct Body {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Row {
+    /// Generated name local to this body (§11.6), for display only.
+    pub name: String,
     pub kind: Kind,
     /// Pieces take their position from their head.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub key: Option<Key>,
     pub path: Vec<Step>,
     /// First token and length, in this body.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub text: Option<(usize, usize)>,
     /// Canonical type definition of a value. Children and replicas refer to bodies.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub shape: Option<String>,
     pub ty: String,
     pub bulk: bool,
     pub offset: u32,
     pub size: u32,
     /// The second region of a split child or replica array.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub bulk_offset: Option<u32>,
     /// Exclusive upper bound. The width of the unsigned value is `size`.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub below: Option<u32>,
 }
 
@@ -190,6 +276,10 @@ pub fn flow_plan(analyzed: &Analyzed, module: &Module, root: usize) -> Result<Fl
                     _ => Some(shapes.entry(slot.ty).or_insert_with(|| definition(a, module, slot.ty)).clone()),
                 };
                 let mut row = Row {
+                    name: match of {
+                        FieldOf::Node(n, Part::Buf) => info.node(n).field_name().into(),
+                        _ => field.name.clone(),
+                    },
                     key: None,
                     path: vec![],
                     text: None,
@@ -210,8 +300,32 @@ pub fn flow_plan(analyzed: &Analyzed, module: &Module, root: usize) -> Result<Fl
             let bulk = bulk_size_align(module, ty).0;
             bodies.push(Body { flow, inputs, counter, fast, bulk, tokens, rows });
         }
-        FlowPlan { bodies }
+        FlowPlan { id: plan_id(&bodies), bodies }
     })
+}
+
+// Hash the plan in field order by name, referring to heads by name too.
+// DefaultHasher::new uses fixed keys, independent of the analysis tables.
+fn plan_id(bodies: &[Body]) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    for Body { flow, inputs, counter, fast, bulk, tokens, rows } in bodies {
+        let mut fields: Vec<_> = rows
+            .iter()
+            .map(|r| {
+                let Row { name, kind, key, path, text, shape, ty, bulk, offset, size, bulk_offset, below } = r;
+                let head = match kind {
+                    Kind::Piece(i, p) => (None, Some((&rows[*i].name, p))),
+                    _ => (Some(kind), None),
+                };
+                (name, head, key, path, text, shape, ty, bulk, offset, size, bulk_offset, below)
+            })
+            .collect();
+        fields.sort_unstable_by_key(|f| f.0);
+        let body = (flow, inputs, counter, fast, bulk, tokens, fields);
+        serde_json::to_vec(&body).expect("plan serializes").hash(&mut hash);
+    }
+    format!("{:016x}", hash.finish())
 }
 
 /// Number state types on first use, without expanding the call tree.
@@ -294,4 +408,23 @@ fn definition(a: &onsa_sema::Analysis, m: &Module, root: CTy) -> String {
         out.push('|');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn id_ignores_row_order() {
+        let src = "flow f(x: F32 at sample) -> F32 at sample { prev~(x) + delay~(x, 3) }";
+        let mut loaded = crate::Loaded::from_input(crate::PackageInput::single_file("m.onsa", src)).unwrap();
+        let a = crate::analyze_loaded(&mut loaded).unwrap();
+        let m = crate::audition(&loaded, &a, "f", crate::AuditionForm::Wasm).unwrap().module;
+        let mut p = flow_plan(&a, &m, m.exports.flows[0].1).unwrap();
+        let rows = &mut p.bodies[0].rows;
+        rows.rotate_left(1);
+        let Kind::Piece(head, Part::W) = &mut rows[1].kind else { panic!() };
+        *head = 0;
+        assert_eq!(p.id, plan_id(&p.bodies));
+    }
 }

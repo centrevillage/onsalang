@@ -67,6 +67,7 @@ fn plan(common: &str, src: &str) -> (FlowPlan, Leaves) {
     let m = onsa_driver::audition(&loaded, &a, "f", AuditionForm::Wasm).unwrap().module;
     let [(_, root)] = m.exports.flows[..] else { panic!() };
     let p = onsa_driver::flow_plan(&a, &m, root).unwrap();
+    p.check_indices().unwrap();
     let names = leaves(&m, &p, m.fn_(m.flows[root].fns.init).ret);
     (p, names)
 }
@@ -82,8 +83,10 @@ fn check(common: &str, case: &Table) {
         assert!(table.is_none(), "{table:?}");
         return;
     }
+    let table = table.expect("expected a state map");
+    assert_eq!((&table.from, &table.to), (&old.id, &new.id));
     let mut sources = BTreeMap::new();
-    for copy in table.expect("expected a state map").copies {
+    for copy in table.copies {
         let a = src.get(&(copy.old_bulk, copy.old)).unwrap_or_else(|| panic!("missing source {copy:?}"));
         let addr = (copy.new_bulk, copy.new);
         let b = dst.get(&addr).unwrap_or_else(|| panic!("missing destination {copy:?}"));
@@ -106,6 +109,32 @@ fn check(common: &str, case: &Table) {
             None => init.push(to.clone()),
         }
     }
+    // §11.6 display paths omit replica indices. A name covers a whole
+    // component, never a second entry below another displayed name.
+    let covers =
+        |name: &str, leaf: &str| leaf.strip_prefix(name).is_some_and(|s| s.is_empty() || s.starts_with(['.', '[']));
+    for (i, name) in table.init.iter().enumerate() {
+        assert!(
+            init.iter().any(|leaf| {
+                let mut path = leaf.clone();
+                while let Some(start) = path.find('[') {
+                    path.replace_range(start..=path.find(']').unwrap(), "");
+                }
+                covers(name, &path)
+            }),
+            "{name} outside {init:?}"
+        );
+        assert!(!table.init.iter().enumerate().any(|(j, other)| i != j && covers(other, name)));
+    }
+    match get("name") {
+        "key_let_renamed" => assert_eq!(table.init, ["c"]),
+        "type_child_delay_length" => assert_eq!(table.init, ["c.d"]),
+        "par_part_added_inside" => assert_eq!(table.init, ["v.prev_0"]),
+        "value_param_becomes_event" => assert_eq!(table.init, ["v"]),
+        "count_added_in_body_under_when" => assert_eq!(table.init, ["a.q"]),
+        "upstream_constant_edited" | "mod_when_added" => assert!(table.init.is_empty()),
+        _ => {}
+    }
     for (key, mut actual) in [("moves", moves), ("init", init)] {
         let mut expected: Vec<_> = case[key].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
         actual.sort();
@@ -123,4 +152,23 @@ fn statemap() {
     for case in cases {
         check(common, case);
     }
+}
+
+#[test]
+fn outermost_in_source_order() {
+    let (old, _) = plan("", "flow f(x: F32 at sample) -> F32 at sample { x }");
+    let (new, _) = plan(
+        "",
+        r#"
+flow g(x: F32 at sample) -> F32 at sample { prev~(x) + delay~(x, 3) }
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = g~(x)
+  let b = g~(x) + g~(x)
+  let v = par~ i in 0..<2 { g~(x) }
+  z + b + v[0]
+}
+"#,
+    );
+    let table = onsa_driver::state_map(&old, &new).unwrap();
+    assert_eq!(table.init, ["z", "b.g_0", "b.g_1", "v"]);
 }
