@@ -443,7 +443,7 @@ pub enum Words {
 
 /// Where the counter of the phase of a flow advances ([`FlowInfo::counter`]):
 /// nowhere (it has none), in its `tick` or in its `process`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Counter {
     None,
     Tick,

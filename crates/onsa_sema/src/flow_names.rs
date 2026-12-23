@@ -115,7 +115,7 @@ pub(crate) fn is_builtin(name: &str) -> bool {
 /// A modifier of an instance (§11.9, §11.10): the closed list of their
 /// names, which the names stage looks up only after the call of an instance
 /// (S-556). The one table of them (D-15).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Modifier {
     Down,
     Up,
@@ -153,7 +153,7 @@ impl Modifier {
 }
 
 /// A built-in delay (§11.4): the one table of their names and arguments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Delay {
     /// `prev~`
     Prev,

@@ -10,6 +10,7 @@ mod audition;
 pub mod backends;
 pub mod build;
 mod file_commands;
+pub mod flow_plan;
 pub mod graph;
 mod input;
 pub mod interface;
@@ -19,6 +20,7 @@ mod platform;
 mod plugin;
 pub mod reduce;
 mod rounds;
+mod statemap;
 mod testing;
 pub mod verify;
 mod wasm;
@@ -29,6 +31,7 @@ pub use build::{
     build_resolved, resolve_target,
 };
 pub use file_commands::{AstDiff, Formatted, cst_dump, diff_ast, format_file, levels_dump, parse_only};
+pub use flow_plan::flow_plan;
 pub use graph::{GraphError, graph};
 pub use input::{
     Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, Takes, load, module_path, overlay_path, read_input,
@@ -38,6 +41,7 @@ pub use interface::{Interface, checked_interface, render_json, render_text};
 pub use internal::{InternalError, Origin, command_error, guard, guard_on_stack};
 pub use manifest::{Manifest, ManifestExport, ManifestMemory, ManifestPackage, ManifestRead, ManifestTarget, Spanned};
 pub use platform::{FpArch, Platform, host_triple, platform};
+pub use statemap::{StateCopy, StateMap, state_map};
 pub use testing::against::{self, AgainstOptions, AgainstReport, AgainstRun, run_against};
 pub use testing::{FlowOutcome, TestFailure, TestOptions, TestOutcome, TestReport, TestRun, TestStatus, run_tests};
 pub use verify::{CoreStage, LowerError, VerifyFailure, verify_core};

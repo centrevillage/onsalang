@@ -613,26 +613,8 @@ impl Layouts {
         }
         let (size, align) = size_align(m, t);
         let state = is_state.then(|| {
-            use crate::bulk::Slot;
-            let fast = self.field_layouts(m, id, false);
-            let Some(b) = m.bulk_of(t) else { return fast };
-            let bulk = self.field_layouts(m, b.id, true);
-            let mut fs = Vec::with_capacity(1 + b.slots.len());
-            fs.push(fast[0].clone());
-            for slot in &b.slots {
-                fs.push(match *slot {
-                    Slot::Moved(i, ..) => bulk[i as usize].clone(),
-                    Slot::Fast(i) => {
-                        let mut field = fast[i as usize].clone();
-                        field.peer = b.peer[i as usize].map(|k| {
-                            let other = &bulk[k as usize];
-                            (other.offset, other.size, other.align)
-                        });
-                        field
-                    }
-                });
-            }
-            fs
+            let (pointer, fields) = self.state_fields(m, t);
+            pointer.into_iter().chain(fields.into_iter().map(|f| f.layout)).collect()
         });
         let (bulk_size, bulk_align) = bulk_size_align(m, t);
         Ok(NamedLayout {
@@ -752,7 +734,47 @@ pub struct FieldLayout {
     pub align: u32,
 }
 
+/// A state field with its module-local type and physical slot (V-26).
+pub struct PlacedField {
+    pub layout: FieldLayout,
+    pub ty: CTy,
+    pub slot: (TypeId, u32),
+}
+
 impl Layouts {
+    /// A flow or replica in plan order. Only a flow has a leading bulk pointer.
+    pub fn state_fields(&self, m: &Module, t: CTy) -> (Option<FieldLayout>, Vec<PlacedField>) {
+        use crate::bulk::Slot;
+        let TyKind::Struct(id) = *m.tys.kind(t) else { unreachable!("state record") };
+        let placed =
+            |id, i: u32, layout| PlacedField { layout, ty: fields(m, id).unwrap()[i as usize].1, slot: (id, i) };
+        let fast = self.field_layouts(m, id, false);
+        let Some(b) = m.bulk_of(t) else {
+            return (None, (0..).zip(fast).map(|(i, f)| placed(id, i, f)).collect());
+        };
+        let bulk = self.field_layouts(m, b.id, true);
+        let pointer = fields(m, id)
+            .unwrap()
+            .first()
+            .filter(|(_, ty)| matches!(m.tys.kind(*ty), TyKind::Ref(_)))
+            .map(|_| fast[0].clone());
+        let mut out = Vec::with_capacity(b.slots.len());
+        for slot in &b.slots {
+            out.push(match *slot {
+                Slot::Moved(i, ..) => placed(b.id, i, bulk[i as usize].clone()),
+                Slot::Fast(i) => {
+                    let mut field = fast[i as usize].clone();
+                    field.peer = b.peer[i as usize].map(|k| {
+                        let other = &bulk[k as usize];
+                        (other.offset, other.size, other.align)
+                    });
+                    placed(id, i, field)
+                }
+            });
+        }
+        (pointer, out)
+    }
+
     pub(crate) fn field_layouts(&self, m: &Module, id: TypeId, bulk: bool) -> Vec<FieldLayout> {
         let offsets = &self.offsets[id.0 as usize];
         fields(m, id)

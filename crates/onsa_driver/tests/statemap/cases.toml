@@ -1,0 +1,1964 @@
+# ホットリロードの照合の事例（M7-05 U1/t）。期待値は spec/tools.md §2 と S-1507・S-1522 の字から手で書いた。
+# 形は target/notes/288/m705/u1_contract.md。
+common = '''
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = prev~(^y) + x
+  y
+}
+flow res(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  let s = prev~(^s) * k + x
+  s
+}
+'''
+
+[[case]]
+name = "key_let_renamed"
+from = "tools §2 鍵: 名前を変えた let は別のもの"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  let b = prev~(x)
+  a + b
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let c = acc~(x)
+  let b = prev~(x)
+  c + b
+}
+'''
+moves = ["b"]
+init = ["c.y.prev_0"]
+
+[[case]]
+name = "key_lets_reordered"
+from = "tools §2 鍵: let の名前が鍵"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  let b = acc~(x * 2.0)
+  a + b
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let b = acc~(x * 2.0)
+  let a = acc~(x)
+  a + b
+}
+'''
+moves = ["a.y.prev_0", "b.y.prev_0"]
+init = []
+
+[[case]]
+name = "key_input_renamed_value"
+from = "tools §2 鍵: flow の入力の名前が鍵。入力そのものの値の欄は鍵だけ"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let a = acc~(x)
+  let y = x + n
+  y + a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, m: F32 at event) -> F32 at sample {
+  let a = acc~(x)
+  let y = x + m
+  y + a
+}
+'''
+moves = ["a.y.prev_0"]
+init = ["m"]
+
+[[case]]
+name = "key_destructure_second_name_renamed"
+from = "tools §2 鍵: 分解する let は最初に束縛する名前"
+old = '''
+struct P {
+  l: F32,
+  r: F32,
+}
+flow two(x: F32 at sample) -> P at sample {
+  P { l: prev~(x), r: x }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let P { l: p, r: q } = two~(x)
+  p + q
+}
+'''
+new = '''
+struct P {
+  l: F32,
+  r: F32,
+}
+flow two(x: F32 at sample) -> P at sample {
+  P { l: prev~(x), r: x }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let P { l: p, r: w } = two~(x)
+  p + w
+}
+'''
+moves = ["p.two_0._out.prev_0"]
+init = []
+
+[[case]]
+name = "key_destructure_first_name_renamed"
+from = "tools §2 鍵: 分解する let は最初に束縛する名前"
+old = '''
+struct P {
+  l: F32,
+  r: F32,
+}
+flow two(x: F32 at sample) -> P at sample {
+  P { l: prev~(x), r: x }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let P { l: p, r: q } = two~(x)
+  p + q
+}
+'''
+new = '''
+struct P {
+  l: F32,
+  r: F32,
+}
+flow two(x: F32 at sample) -> P at sample {
+  P { l: prev~(x), r: x }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let P { l: w, r: q } = two~(x)
+  w + q
+}
+'''
+moves = []
+init = ["w.two_0._out.prev_0"]
+
+[[case]]
+name = "key_nameless_lets_swapped"
+from = "tools §2 鍵と本文: 名前を束縛しない let は本体ごとに一つの鍵（生成する番号は使わない）"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let _ = acc~(x)
+  let _ = acc~(x * 2.0)
+  x
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let _ = acc~(x * 2.0)
+  let _ = acc~(x)
+  x
+}
+'''
+moves = ["_1.acc_0.y.prev_0 -> _0.acc_0.y.prev_0", "_0.acc_0.y.prev_0 -> _1.acc_0.y.prev_0"]
+init = []
+
+[[case]]
+name = "key_output_expression"
+from = "tools §2 鍵: 出力の式は一つの鍵"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  acc~(x)
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  acc~(x) * 0.5
+}
+'''
+moves = ["_out.acc_0.y.prev_0"]
+init = []
+
+[[case]]
+name = "text_wrap_same_kind"
+from = "tools §2 本文: 本文の同じものは位置によらない"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(res~(x, 0.1), 0.9)
+  a
+}
+'''
+moves = ["a.s.prev_0 -> a.res_0.s.prev_0"]
+init = ["a.s.prev_0", "a.k", "a.res_0.k"]
+
+[[case]]
+name = "text_same_inside_and_outside"
+from = "tools §2 本文: その中のものも一緒に対応付く"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(acc~(x), 0.5) + acc~(x)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x) + res~(acc~(x), 0.5)
+  a
+}
+'''
+moves = ["a.res_0.s.prev_0", "a.acc_0.y.prev_0 -> a.acc_1.y.prev_0", "a.acc_1.y.prev_0 -> a.acc_0.y.prev_0"]
+init = ["a.res_0.k"]
+
+[[case]]
+name = "text_constant_edit_crosses"
+from = "tools §2 本文が位置より先（左の 0.1 を 0.9 に直すと左右が入れ替わる）"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1) + res~(x, 0.9)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.9) + res~(x, 0.9)
+  a
+}
+'''
+moves = ["a.res_1.s.prev_0 -> a.res_0.s.prev_0", "a.res_0.s.prev_0 -> a.res_1.s.prev_0"]
+init = ["a.res_0.k", "a.res_1.k"]
+
+[[case]]
+name = "text_swap_with_spacing_and_comment"
+from = "tools §2 本文: 字句の並び（空白とコメントは入らない）"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1) + res~(x, 0.9)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(
+      x, // the input
+      0.9
+  ) + res~( x,0.1 )
+  a
+}
+'''
+moves = ["a.res_1.s.prev_0 -> a.res_0.s.prev_0", "a.res_0.s.prev_0 -> a.res_1.s.prev_0"]
+init = ["a.res_0.k", "a.res_1.k"]
+
+[[case]]
+name = "text_parentheses_differ"
+from = "tools §2 本文: 括弧は字句なので本文が違う。残りは位置で字面の順"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1) + res~(x, 0.9)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~((x), 0.9) + res~((x), 0.1)
+  a
+}
+'''
+moves = ["a.res_0.s.prev_0", "a.res_1.s.prev_0"]
+init = ["a.res_0.k", "a.res_1.k"]
+
+[[case]]
+name = "text_only_within_the_same_key"
+from = "tools §2 本文: 同じ鍵の中で"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  let b = res~(x, 0.9)
+  a + b
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.9)
+  let b = res~(x, 0.1)
+  a + b
+}
+'''
+moves = ["a.s.prev_0", "b.s.prev_0"]
+init = ["a.k", "b.k"]
+
+[[case]]
+name = "pos_constant_only"
+from = "tools §2 位置。param の値は計算し直す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.2)
+  a
+}
+'''
+moves = ["a.s.prev_0"]
+init = ["a.k"]
+
+[[case]]
+name = "pos_ordinary_call_and_operator_not_counted"
+from = "tools §2 位置: 経路は状態を持つ呼び出しだけ"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  a
+}
+'''
+new = '''
+rt fn twice(v: F32) -> F32 {
+  v * 2.0
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = twice(res~(x, 0.2)) * 0.5
+  a
+}
+'''
+moves = ["a.s.prev_0 -> a.res_0.s.prev_0"]
+init = ["a.res_0.k"]
+
+[[case]]
+name = "pos_wrapped_in_stateful_and_edited"
+from = "tools §2 位置: 経路が変わり本文も違う"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(res~(x, 0.2))
+  a
+}
+'''
+moves = []
+init = ["a.y.prev_0", "a.res_0.s.prev_0", "a.res_0.k"]
+
+[[case]]
+name = "pos_argument_index"
+from = "tools §2 位置: 何番目の引数か"
+old = '''
+flow mix(p: F32 at sample, q: F32 at sample) -> F32 at sample {
+  let m = prev~(p + q)
+  m
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = mix~(res~(x, 0.1), x)
+  a
+}
+'''
+new = '''
+flow mix(p: F32 at sample, q: F32 at sample) -> F32 at sample {
+  let m = prev~(p + q)
+  m
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = mix~(x, res~(x, 0.2))
+  a
+}
+'''
+moves = ["a.m"]
+init = ["a.res_0.s.prev_0", "a.res_0.k"]
+
+[[case]]
+name = "pos_counts_differ"
+from = "tools §2 位置: 新旧の数が同じときに"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.2) + res~(x, 0.3)
+  a
+}
+'''
+moves = []
+init = ["a.res_0.s.prev_0", "a.res_0.k", "a.res_1.s.prev_0", "a.res_1.k"]
+
+[[case]]
+name = "pos_counts_of_the_rest_differ"
+from = "tools §2 本文の後、残りの数が違う"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1) + res~(x, 0.5)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1) + res~(x, 0.6) + res~(x, 0.7)
+  a
+}
+'''
+moves = ["a.res_0.s.prev_0"]
+init = ["a.res_0.k", "a.res_1.s.prev_0", "a.res_1.k", "a.res_2.s.prev_0", "a.res_2.k"]
+
+[[case]]
+name = "type_array_length"
+from = "tools §2 型"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x; 4])
+  let b = acc~(x)
+  a[0] + b
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x; 8])
+  let b = acc~(x)
+  a[0] + b
+}
+'''
+moves = ["b.y.prev_0"]
+init = ["a"]
+
+[[case]]
+name = "type_enum_variants_reordered"
+from = "tools §2 型: 定義の形"
+old = '''
+enum E {
+  A,
+  B,
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let e = prev~(if x > 0.0 { E.A } else { E.B }, E.A)
+  let b = acc~(x)
+  let y = match e {
+    E.A => 1.0,
+    E.B => 0.0,
+  }
+  y + b
+}
+'''
+new = '''
+enum E {
+  B,
+  A,
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let e = prev~(if x > 0.0 { E.A } else { E.B }, E.A)
+  let b = acc~(x)
+  let y = match e {
+    E.A => 1.0,
+    E.B => 0.0,
+  }
+  y + b
+}
+'''
+moves = ["b.y.prev_0"]
+init = ["e"]
+
+[[case]]
+name = "type_struct_field_added"
+from = "tools §2 型: 定義の形"
+old = '''
+struct S {
+  a: F32,
+}
+rt fn mk(v: F32) -> S {
+  S { a: v }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let s = prev~(mk(x), mk(0.0))
+  let b = acc~(x)
+  s.a + b
+}
+'''
+new = '''
+struct S {
+  a: F32,
+  b: F32,
+}
+rt fn mk(v: F32) -> S {
+  S { a: v, b: v }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let s = prev~(mk(x), mk(0.0))
+  let b = acc~(x)
+  s.a + b
+}
+'''
+moves = ["b.y.prev_0"]
+init = ["s"]
+
+[[case]]
+name = "type_delay_length"
+from = "tools §2 型: 疑似型 delay[T, N]"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let d = delay~(x, 100)
+  let e = delay~(x, 100)
+  d + e
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let d = delay~(x, 200)
+  let e = delay~(x * 0.5, 100)
+  d + e
+}
+'''
+moves = ["e"]
+init = ["d"]
+
+[[case]]
+name = "type_child_delay_length"
+from = "tools §2 型: サブインスタンスはその計画の中まで辿る"
+old = '''
+flow cmb(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  let d = delay~(a, 10)
+  d
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let c = cmb~(x)
+  c
+}
+'''
+new = '''
+flow cmb(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  let d = delay~(a, 20)
+  d
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let c = cmb~(x)
+  c
+}
+'''
+moves = ["c.a.y.prev_0"]
+init = ["c.d"]
+
+[[case]]
+name = "type_child_input_stage_set"
+from = "tools §2 型: 入力の段の組が違っても辿る（§11.3）"
+old = '''
+@export
+pub flow f(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample {
+  let a = res~(x, k)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample {
+  let a = res~(x, 0.5)
+  a
+}
+'''
+moves = ["a.s.prev_0"]
+init = ["a.k"]
+
+[[case]]
+name = "mod_when_added"
+from = "S-1507 (1) の細部: 修飾子を足しても部品の状態は続ける"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x > 0.0)
+  a
+}
+'''
+moves = ["a.y.prev_0"]
+init = ["a.held"]
+
+[[case]]
+name = "mod_when_condition_edited"
+from = "S-1507 (1) の細部: 同じ種類の修飾子の欄は、数が同じとき連鎖の順"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x > 0.0)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x > 0.25)
+  a
+}
+'''
+moves = ["a.y.prev_0", "a.held"]
+init = []
+
+[[case]]
+name = "mod_second_when_added"
+from = "S-1507 (1) の細部: 数が違えば修飾子の欄は対にしない"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x > 0.0)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x > 0.0).when~(x < 0.5)
+  a
+}
+'''
+moves = ["a.y.prev_0"]
+init = ["a._held_0", "a.held"]
+
+[[case]]
+name = "mod_reset_if_added"
+from = "S-1507 (1) の細部: 修飾子は種類ごとに数える"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x > 0.0)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x > 0.0).reset_if~(x > 0.5)
+  a
+}
+'''
+moves = ["a.y.prev_0", "a.held"]
+init = []
+
+[[case]]
+name = "mod_part_in_condition_edited"
+from = "S-1522 の 5: 修飾子の条件の中の部品の位置は、修飾子の種類と同じ種類の中の順"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(prev~(x) > 0.0)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(prev~(x * 2.0) > 0.0)
+  a
+}
+'''
+moves = ["a.y.prev_0", "a.held", "a.prev_0"]
+init = []
+
+[[case]]
+name = "mod_part_to_another_modifier_kind"
+from = "S-1522 の 5: 修飾子の種類が違えば位置が違う"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(prev~(x) > 0.0)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).reset_if~(prev~(x * 2.0) > 0.0)
+  a
+}
+'''
+moves = ["a.y.prev_0"]
+init = ["a.prev_0"]
+
+[[case]]
+name = "count_slow_sibling_added"
+from = "tools §2 照合できなかった部分・S-1522 の 1: 足した部品の数えは動かす側から"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  let b = slow~()
+  a + b
+}
+'''
+moves = ["_tick", "_tick -> a._tick", "_tick -> b._tick", "a.n.prev_0", "a.b._gather_0_0", "a.b._deal_0"]
+init = ["b.n.prev_0", "b.b._gather_0_0", "b.b._deal_0"]
+
+[[case]]
+name = "count_slow_part_wrapped"
+from = "tools §2 本文。S-1522 の 1: 包みと中の子も親と同じ元"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow wrap(x: F32 at sample) -> F32 at sample {
+  let v = slow~()
+  x + v
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow wrap(x: F32 at sample) -> F32 at sample {
+  let v = slow~()
+  x + v
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = wrap~(slow~())
+  a
+}
+'''
+moves = ["_tick", "_tick -> a._tick", "_tick -> a.v._tick", "_tick -> a.slow_0._tick", "a.n.prev_0 -> a.slow_0.n.prev_0", "a.b._gather_0_0 -> a.slow_0.b._gather_0_0", "a.b._deal_0 -> a.slow_0.b._deal_0"]
+init = ["a.v.n.prev_0", "a.v.b._gather_0_0", "a.v.b._deal_0"]
+
+[[case]]
+name = "count_when_added"
+from = "S-1522 の 1 の補い: when~ を足すと数えは 0、子も 0"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~()
+  k + a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.0)
+  k + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "k.n.prev_0", "k.b._gather_0_0", "k.b._deal_0", "a.n.prev_0", "a.b._gather_0_0", "a.b._deal_0"]
+init = ["a._tick", "a._tick_0", "a.held"]
+
+[[case]]
+name = "count_when_removed"
+from = "S-1522 の 1: 修飾子が無ければ親と同じ元"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.0)
+  k + a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~()
+  k + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "k.n.prev_0", "k.b._gather_0_0", "k.b._deal_0", "_tick -> a._tick", "a.n.prev_0", "a.b._gather_0_0", "a.b._deal_0"]
+init = []
+
+[[case]]
+name = "count_when_condition_edited"
+from = "S-1522 の 1: when~ の中ならその when~ の数え"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.0)
+  k + a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.25)
+  k + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "k.n.prev_0", "k.b._gather_0_0", "k.b._deal_0", "a._tick_0", "a._tick_0 -> a._tick", "a.held", "a.n.prev_0", "a.b._gather_0_0", "a.b._deal_0"]
+init = []
+
+[[case]]
+name = "count_added_in_body_under_when"
+from = "S-1522 の 1: when~ の中ならその when~ の数え"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = part~().when~(x > 0.0)
+  k + a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow part() -> F32 at sample {
+  let p = slow~()
+  let q = slow~()
+  p + q
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = part~().when~(x > 0.0)
+  k + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "k.n.prev_0", "k.b._gather_0_0", "k.b._deal_0", "a._tick_0", "a._tick_0 -> a._tick", "a._tick_0 -> a.p._tick", "a._tick_0 -> a.q._tick", "a.held", "a.p.n.prev_0", "a.p.b._gather_0_0", "a.p.b._deal_0"]
+init = ["a.q.n.prev_0", "a.q.b._gather_0_0", "a.q.b._deal_0"]
+
+[[case]]
+name = "count_boundary_added_no_counts"
+from = "S-1522 の 1 の補い: 旧い版に数えが無ければ境があっても 0 で揃う"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cnt~()
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cnt~().down~(4) at sample
+  a
+}
+'''
+moves = ["a.n.prev_0 -> a.cnt_0.n.prev_0"]
+init = ["_tick", "a._hoist_0"]
+
+[[case]]
+name = "count_ratio_changed_no_counts"
+from = "S-1507 (2) の細部: 刻む段が変わっても型が同じなら写す。中に数えが無い"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cnt~().down~(4) at sample
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cnt~().down~(2) at sample
+  a
+}
+'''
+moves = ["_tick", "a.cnt_0.n.prev_0", "a._hoist_0"]
+init = []
+
+[[case]]
+name = "count_boundary_removed"
+from = "tools §2: 数えは動かす側（境が無くなり親）から作れる"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  a
+}
+'''
+moves = ["_tick", "_tick -> a._tick", "a.slow_0.n.prev_0 -> a.n.prev_0", "a.slow_0.b._gather_0_0 -> a.b._gather_0_0", "a.slow_0.b._deal_0 -> a.b._deal_0"]
+init = []
+
+[[case]]
+name = "count_ratio_changed_with_counts"
+from = "S-1522 の 1: 境の比を変えると中の数えが作れない"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().down~(2) at sample
+  a
+}
+'''
+none = true
+
+[[case]]
+name = "count_boundary_added_with_counts"
+from = "S-1522 の 1: 対になる境が無く、動かす側は 0 でない"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+'''
+none = true
+
+[[case]]
+name = "count_first_slow_part_inside_boundary"
+from = "S-1522 の 1: 境が直に動かす部品に数えが初めて要る"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow part() -> F32 at sample {
+  let p = cnt~()
+  p
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow part() -> F32 at sample {
+  let p = cnt~()
+  let q = slow~()
+  p + q
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a
+}
+'''
+none = true
+
+[[case]]
+name = "count_new_slow_part_under_new_boundary"
+from = "S-1522 の 1: 境の中に足した部品"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cnt~().down~(4) at sample
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cnt~().down~(4) at sample
+  let b = slow~().down~(4) at sample
+  a + b
+}
+'''
+none = true
+
+[[case]]
+name = "count_added_in_body_under_down"
+from = "S-1522 の 1 の補い: 部品の本体に足した部品は、その部品の数えを写す"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow part() -> F32 at sample {
+  let p = slow~()
+  let q = slow~()
+  p + q
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a
+}
+'''
+moves = ["_tick", "a.part_0._tick", "a.part_0._tick -> a.part_0.p._tick", "a.part_0._tick -> a.part_0.q._tick", "a._hoist_0", "a.part_0.p.n.prev_0", "a.part_0.p.b._gather_0_0", "a.part_0.p.b._deal_0"]
+init = ["a.part_0.q.n.prev_0", "a.part_0.q.b._gather_0_0", "a.part_0.q.b._deal_0"]
+
+[[case]]
+name = "count_added_in_body_under_up"
+from = "S-1522 の 1 の補い: .up~ の中でも同じ"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow cut(x: F32 at (sample * 2)) -> F32 at sample {
+  x[0]
+}
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cut~(part~().up~(2))
+  a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow cut(x: F32 at (sample * 2)) -> F32 at sample {
+  x[0]
+}
+flow part() -> F32 at sample {
+  let p = slow~()
+  let q = slow~()
+  p + q
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cut~(part~().up~(2))
+  a
+}
+'''
+moves = ["_tick", "a.part_0._tick", "a.part_0._tick -> a.part_0.p._tick", "a.part_0._tick -> a.part_0.q._tick", "a.part_0.p.n.prev_0", "a.part_0.p.b._gather_0_0", "a.part_0.p.b._deal_0"]
+init = ["a.part_0.q.n.prev_0", "a.part_0.q.b._gather_0_0", "a.part_0.q.b._deal_0"]
+
+[[case]]
+name = "par_count_grows"
+from = "tools §2 複製: 両方にある番号だけ"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<2 {
+    acc~(x * F32.from(i))
+  }
+  v[0] + v[1]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<3 {
+    acc~(x * F32.from(i))
+  }
+  v[0] + v[1] + v[2]
+}
+'''
+moves = ["v[0].acc_0.y.prev_0", "v[1].acc_0.y.prev_0"]
+init = ["v[2].acc_0.y.prev_0", "v[0]._hoist_0", "v[1]._hoist_0", "v[2]._hoist_0"]
+
+[[case]]
+name = "par_count_shrinks"
+from = "tools §2 複製: 両方にある番号だけ"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<3 {
+    acc~(x)
+  }
+  v[0] + v[1] + v[2]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<2 {
+    acc~(x)
+  }
+  v[0] + v[1]
+}
+'''
+moves = ["v[0].acc_0.y.prev_0", "v[1].acc_0.y.prev_0"]
+init = []
+
+[[case]]
+name = "par_range_start_changes"
+from = "tools §2 複製: 番号は範囲の始めからの順（i の値でない）"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<3 {
+    acc~(x * F32.from(i))
+  }
+  v[0] + v[1] + v[2]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 1..<4 {
+    acc~(x * F32.from(i))
+  }
+  v[0] + v[1] + v[2]
+}
+'''
+moves = ["v[0].acc_0.y.prev_0", "v[1].acc_0.y.prev_0", "v[2].acc_0.y.prev_0"]
+init = ["v[0]._hoist_0", "v[1]._hoist_0", "v[2]._hoist_0"]
+
+[[case]]
+name = "par_part_added_inside"
+from = "tools §2 複製: 本体を同じ規則で辿る"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<2 {
+    acc~(x)
+  }
+  v[0] + v[1]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<2 {
+    acc~(x) + prev~(x)
+  }
+  v[0] + v[1]
+}
+'''
+moves = ["v[0].acc_0.y.prev_0", "v[1].acc_0.y.prev_0"]
+init = ["v[0].prev_0", "v[1].prev_0"]
+
+[[case]]
+name = "par_type_per_row"
+from = "tools §2 型と複製: 型は複製の中で比べる"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<2 {
+    acc~(x) + delay~(x, 10)
+  }
+  v[0] + v[1]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<3 {
+    acc~(x) + delay~(x, 20)
+  }
+  v[0] + v[1] + v[2]
+}
+'''
+moves = ["v[0].acc_0.y.prev_0", "v[1].acc_0.y.prev_0"]
+init = ["v[2].acc_0.y.prev_0", "v[0].delay_0", "v[1].delay_0", "v[2].delay_0"]
+
+[[case]]
+name = "par_nested_inner_grows"
+from = "tools §2 複製: 入れ子も番号ごと"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<2 {
+    (par~ j in 0..<2 { acc~(x) })[0]
+  }
+  v[0] + v[1]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<2 {
+    (par~ j in 0..<3 { acc~(x) })[0]
+  }
+  v[0] + v[1]
+}
+'''
+moves = ["v[0].par_0[0].acc_0.y.prev_0", "v[0].par_0[1].acc_0.y.prev_0", "v[1].par_0[0].acc_0.y.prev_0", "v[1].par_0[1].acc_0.y.prev_0"]
+init = ["v[0].par_0[2].acc_0.y.prev_0", "v[1].par_0[2].acc_0.y.prev_0"]
+
+[[case]]
+name = "par_without_tilde_event_values"
+from = "tools §2 複製と遅い値の欄（S-1507 (2) の細部: par の本体の欄も番号ごと）"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let g = par i in 0..<2 {
+    x * (n * F32.from(i))
+  }
+  g[0] + g[1]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let g = par i in 0..<3 {
+    x * (n * F32.from(i))
+  }
+  g[0] + g[1] + g[2]
+}
+'''
+moves = ["g.par_0[0]._hoist_0", "g.par_0[1]._hoist_0"]
+init = ["g.par_0[0]._hoist_1", "g.par_0[1]._hoist_1", "g.par_0[2]._hoist_0", "g.par_0[2]._hoist_1"]
+
+[[case]]
+name = "value_param_recomputed"
+from = "tools §2: init と param の値は新しい版で計算し直す"
+old = '''
+@export
+pub flow f(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample {
+  let y = acc~(x) * (k * 2.0)
+  let z = y + k
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample {
+  let y = acc~(x) * (k * 2.0)
+  let z = y + k
+  z
+}
+'''
+moves = ["y.acc_0.y.prev_0"]
+init = ["k", "y._hoist_0"]
+
+[[case]]
+name = "value_event_hoist_constant_edited"
+from = "tools §2: 速い段が読むイベントの値の欄を対応付ける（位置）"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let y = x * ((n * 2.0) at sample)
+  y
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let y = x * ((n * 2.02) at sample)
+  y
+}
+'''
+moves = ["y._hoist_0"]
+init = []
+
+[[case]]
+name = "value_event_hoist_added_in_front"
+from = "tools §2 本文: 欄も本文が先（生成する番号は使わない）"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let y = x * ((n * 2.0) at sample)
+  y
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let y = x * ((n * 0.5) at sample) * ((n * 2.0) at sample)
+  y
+}
+'''
+moves = ["y._hoist_0 -> y._hoist_1"]
+init = ["y._hoist_0"]
+
+[[case]]
+name = "value_event_let_by_key"
+from = "tools §2 鍵: let そのものの値の欄は鍵だけ"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let v = n * 2.0
+  let y = x + v
+  y
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let v = n * 3.0 + 1.0
+  let y = x + v
+  y
+}
+'''
+moves = ["v"]
+init = []
+
+[[case]]
+name = "value_param_becomes_event"
+from = "tools §2: param の値は計算し直す（S-1507 (2) の細部: 写すのは新旧とも刻む段の欄）"
+old = '''
+@export
+pub flow f(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample {
+  let v = k * 2.0
+  let y = x + v
+  y
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, k: F32 at event) -> F32 at sample {
+  let v = k * 2.0
+  let y = x + v
+  y
+}
+'''
+moves = []
+init = ["v"]
+
+[[case]]
+name = "upstream_constant_edited"
+from = "tools §2 定数の変更: 下流の対応は変わらない"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  let b = res~(a, 0.5)
+  let c = acc~(b)
+  c
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.2)
+  let b = res~(a, 0.5)
+  let c = acc~(b)
+  c
+}
+'''
+moves = ["a.s.prev_0", "b.s.prev_0", "c.y.prev_0"]
+init = ["a.k", "b.k"]
+
+[[case]]
+name = "bound_narrowed_stays_in_moves"
+from = "S-1522 の 5: 上限の守りは写す直前の値（表は写す）"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let i: U32 = (prev~(^i) + 1) % 64
+  let y = x + F32.from(i)
+  y
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let i: U32 = (prev~(^i) + 1) % 8
+  let y = x + F32.from(i)
+  y
+}
+'''
+moves = ["i.prev_0"]
+init = []
+
+[[case]]
+name = "type_vdelay_distance_stage"
+from = "tools §2 型: 組込みの flow の状態は疑似型（[d: param] が付けば違う型）"
+old = '''
+@export
+pub flow f(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample {
+  let d = vdelay~(x, 4.0, 16)
+  let b = acc~(x)
+  d + b
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample {
+  let d = vdelay~(x, k * 8.0, 16)
+  let b = acc~(x)
+  d + b
+}
+'''
+moves = ["b.y.prev_0"]
+init = ["d"]
+
+[[case]]
+name = "text_excludes_modifier_chain"
+from = "tools §2 本文: 部品の呼び出しの本文は後ろの修飾子を含まない"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x > 0.0) + acc~(x).when~(x < 0.5)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x < 0.5) + acc~(x).when~(x > 0.0)
+  a
+}
+'''
+moves = ["a.acc_0.y.prev_0", "a.acc_0.held", "a.acc_1.y.prev_0", "a.acc_1.held"]
+init = []
+
+[[case]]
+name = "count_child_tick_that_never_advances"
+from = "tools §2 照合できなかった部分: いつも 0 の数えの欄には写さない"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow clocked() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  if sample_tick() == 0 { 0.0 } else { n }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = clocked~()
+  k + a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow clocked() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  if sample_tick() == 0 { 0.0 } else { n }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = clocked~()
+  k + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "k.n.prev_0", "k.b._gather_0_0", "k.b._deal_0", "a.n.prev_0"]
+init = ["a._tick"]
+
+[[case]]
+name = "mod_ran_mark_not_copied"
+from = "tools §2: _ran はその刻みの中だけの印。held は写す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let t = prev~(x).when~(x > 0.0)
+  t
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let t = prev~(x).when~(x > 0.0)
+  t
+}
+'''
+moves = ["t", "t.held"]
+init = ["t._ran"]
+
+[[case]]
+name = "value_delay_init_recomputed"
+from = "tools §2: init と param の値は新しい版で計算し直す"
+old = '''
+@export
+pub flow f(x: F32 at sample, s: F32 at init) -> F32 at sample {
+  let a = prev~(x, s)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, s: F32 at init) -> F32 at sample {
+  let a = prev~(x, s)
+  a
+}
+'''
+moves = ["a"]
+init = ["a.init"]
+
+[[case]]
+name = "count_second_when_added"
+from = "S-1507 (1) の細部と S-1522 の 1: when~ の数が違えば欄と数えは init、子の _tick も 0"
+old = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.0)
+  k + a
+}
+'''
+new = '''
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.0).when~(x < 0.5)
+  k + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "k.n.prev_0", "k.b._gather_0_0", "k.b._deal_0", "a.n.prev_0", "a.b._gather_0_0", "a.b._deal_0"]
+init = ["a._tick", "a._tick_0", "a._held_0", "a.held"]
+
+[[case]]
+name = "same_spelling_other_flow"
+from = "S-1522 5"
+old = """use std.dsp.smooth
+@export
+pub flow f(x: F32 at sample) -> F32 at sample { let a = smooth~(x, 0.1)
+ a }"""
+new = """flow smooth(x: F32 at sample, time: F32 at param) -> F32 at sample {
+ let y = prev~(^y) + x
+ y
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample { let a = smooth~(x, 0.1)
+ a }"""
+moves = []
+init = ["a.y.prev_0"]

@@ -100,7 +100,7 @@ pub(crate) use no_fill::VISITS;
 pub(crate) use no_fill::{collect_no_fill, no_fill};
 pub use states::Unbounded;
 use tables::Atom;
-pub use tables::{Tables, const_int, tables};
+pub use tables::{Tables, below as state_bounds, const_int, tables};
 
 /// What the interval rules read of the constants, by `ConstId`.
 pub fn const_intervals(m: &Module) -> Vec<Option<Val>> {

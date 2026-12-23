@@ -342,6 +342,58 @@ struct Builder<'a> {
     layouts: &'a HashMap<DefId, Result<NamedLayout, onsa_diag::Diagnostic>>,
 }
 
+/// Keep the flow in a generated name (`voice.State`, §11.6) after any module path.
+fn display_name(a: &Analysis, module: ModId, d: DefId) -> String {
+    let def = a.def(d);
+    let name = a.shown_name(d);
+    // S-1418: qualify every nonlocal name except the prelude, even after a use (§18.2).
+    if def.module == module || a.is_prelude(d) {
+        return name;
+    }
+    let mut path = a.modules.abs_path(module, def.module);
+    path.push(name);
+    path.join(".")
+}
+
+pub(crate) struct StateTypes<'a> {
+    pub a: &'a Analysis,
+    pub module: ModId,
+}
+
+impl StateTypes<'_> {
+    pub fn ty(&self, t: TyId) -> String {
+        self.a.types.display(t, &|d| display_name(self.a, self.module, d), &Analysis::param_names(&[]))
+    }
+
+    pub fn field(&self, info: &FlowInfo, of: Option<FieldOf>, placed: Option<&FieldLayout>) -> String {
+        match of.map(|o| info.field_ty(self.a, o).expect("lowered state field")) {
+            None => "pointer".into(),
+            Some(FieldTy::F32) => FloatKind::F32.name().into(),
+            Some(FieldTy::U32) => IntKind::U32.name().into(),
+            Some(FieldTy::Bool) => BOOL_NAME.into(),
+            Some(FieldTy::Value(t)) => {
+                let value = self.ty(t);
+                if matches!(of, Some(FieldOf::Node(_, Part::Own))) {
+                    format!("{}[{value}]", Delay::Prev.name())
+                } else {
+                    value
+                }
+            }
+            Some(FieldTy::Array(n, part, ty)) => {
+                let elem = self.ty(ty);
+                let len = match placed {
+                    Some(f) => f.array_len.expect("placed array"),
+                    None => onsa_core::lower::flow::replica_array_len(n, part),
+                };
+                format!("[{elem}; {len}]")
+            }
+            Some(FieldTy::State(d)) => self.a.state_name(d, &display_name(self.a, self.module, d.flow)),
+            // S-1382: use the same replica type for a plain par holding only hoists (§11.5).
+            Some(FieldTy::Replicas(_, _, count)) => format!("[{PAR}~; {count}]"),
+        }
+    }
+}
+
 impl Builder<'_> {
     /// Keep each line as written, including the `///` or `//!` (§2.1).
     fn doc(&self, node: NodeId) -> Vec<String> {
@@ -368,17 +420,8 @@ impl Builder<'_> {
         self.a.types.display(t, &|d| self.display_name(d), &Analysis::param_names(generics))
     }
 
-    /// Keep the flow in a generated name (`voice.State`, §11.6) after any module path.
     fn display_name(&self, d: DefId) -> String {
-        let def = self.a.def(d);
-        let name = self.a.shown_name(d);
-        // S-1418: qualify every nonlocal name except the prelude, even after a use (§18.2).
-        if def.module == self.module || self.a.is_prelude(d) {
-            return name;
-        }
-        let mut path = self.a.modules.abs_path(self.module, def.module);
-        path.push(name);
-        path.join(".")
+        display_name(self.a, self.module, d)
     }
 
     fn generics(&self, gs: &[onsa_sema::def::GenericDef]) -> Vec<String> {
@@ -621,31 +664,7 @@ impl Builder<'_> {
         of: Option<FieldOf>,
         placed: Option<&FieldLayout>,
     ) -> FieldIface {
-        let ty = match of.map(|o| info.field_ty(self.a, o).expect("lowered state field")) {
-            None => "pointer".into(),
-            Some(FieldTy::F32) => FloatKind::F32.name().into(),
-            Some(FieldTy::U32) => IntKind::U32.name().into(),
-            Some(FieldTy::Bool) => BOOL_NAME.into(),
-            Some(FieldTy::Value(t)) => {
-                let value = self.ty(t, &[]);
-                if matches!(of, Some(FieldOf::Node(_, Part::Own))) {
-                    format!("{}[{value}]", Delay::Prev.name())
-                } else {
-                    value
-                }
-            }
-            Some(FieldTy::Array(n, part, ty)) => {
-                let elem = self.ty(ty, &[]);
-                let len = match placed {
-                    Some(f) => f.array_len.expect("placed array"),
-                    None => onsa_core::lower::flow::replica_array_len(n, part),
-                };
-                format!("[{elem}; {len}]")
-            }
-            Some(FieldTy::State(d)) => self.a.state_name(d, &self.display_name(d.flow)),
-            // S-1382: use the same replica type for a plain par holding only hoists (§11.5).
-            Some(FieldTy::Replicas(_, _, count)) => format!("[{PAR}~; {count}]"),
-        };
+        let ty = StateTypes { a: self.a, module: self.module }.field(info, of, placed);
         FieldIface {
             name: name.into(),
             ty,

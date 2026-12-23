@@ -145,7 +145,7 @@ fn consts(m: &Module, t: &mut Tables, roots: impl IntoIterator<Item = usize>) {
 /// every write (V-26).
 pub type Below = HashMap<(TypeId, u32), u32>;
 
-fn below(m: &Module) -> Below {
+pub fn below(m: &Module) -> Below {
     let fields = m.flows.iter().flat_map(|f| &f.states).flat_map(|(t, fs)| (0..).zip(fs).map(move |(i, f)| (*t, i, f)));
     fields.filter_map(|(t, i, f)| Some(((t, i), f.below.or(f.inferred)?))).collect()
 }
