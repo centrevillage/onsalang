@@ -2,23 +2,30 @@
 export class Compiler {
   #module;
   #exports;
+  #last = Promise.resolve();
 
   constructor(module) {
     this.#module = module;
   }
 
-  request(query) {
+  async request(query) {
     let input;
     try {
       input = new TextEncoder().encode(JSON.stringify(query));
     } catch (e) {
       return { exit: 2, error: String(e) };
     }
+    // An instance holds one request and one answer at a time.
+    return this.#last = this.#last.then(() => this.#run(input));
+  }
+
+  async #run(input) {
     try {
       const w = this.#exports ??= new WebAssembly.Instance(this.#module).exports;
       const ptr = w.input(input.length);
       new Uint8Array(w.memory.buffer, ptr >>> 0, input.length).set(input);
-      w.request();
+      // The stack of a Worker can be too small for §2.5; JSPI runs the call on another one.
+      await (WebAssembly.promising?.(w.request) ?? w.request)();
       const bytes = (i) => new Uint8Array(w.memory.buffer, w.pointer(i) >>> 0, w.length(i));
       const answer = JSON.parse(new TextDecoder().decode(bytes(0)));
       if (answer.files) {

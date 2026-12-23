@@ -34,9 +34,9 @@ function expect(ok, what) {
   if (!ok) wrong.push(what);
 }
 // A step that throws is one failure; the others still run.
-function step(name, run) {
+async function step(name, run) {
   try {
-    run((ok, what) => expect(ok, name + ': ' + what));
+    await run((ok, what) => expect(ok, name + ': ' + what));
   } catch (e) {
     expect(false, name + ': threw ' + String(e).slice(0, 300));
   }
@@ -81,55 +81,70 @@ function differences(c, a, expect) {
 // `raw` cases are text that is not a request object: `request` takes the object.
 const rows = table.cases.filter((c) => c.raw === undefined);
 for (const c of rows) {
-  step(c.name, (expect) => {
-    const a = ask(c.request);
-    expect(!(a instanceof Promise), 'request is not synchronous');
-    differences(c, a, expect);
-  });
+  await step(c.name, async (expect) => differences(c, await ask(c.request), expect));
 }
 
 // ---- the part --------------------------------------------------------------------------------------
 
 const good = { cmd: 'check', files: '@ok' };
-const answersWell = (expect, when) => {
-  const a = ask(good);
+const answersWell = async (expect, when) => {
+  const a = await ask(good);
   expect(a.exit === 0 && same(a.diagnostics, []) && !('error' in a), when + ': ' + show(a));
 };
-const falls = (expect) => {
-  const a = ask({ cmd: 'bug' });
+const falls = async (expect) => {
+  const a = await ask({ cmd: 'bug' });
   expect(a.exit === 101 && typeof a.error === 'string' && a.error.includes('requested compiler failure') &&
     !('diagnostics' in a), 'bug ' + show(a));
 };
 
-step('request with a BigInt', (expect) => {
-  const a = ask({ cmd: 'check', files: { 'main.onsa': 1n } });
+await step('request with a BigInt', async (expect) => {
+  const a = await ask({ cmd: 'check', files: { 'main.onsa': 1n } });
   expect(a.exit === 2 && typeof a.error === 'string' && a.error !== '' && !('diagnostics' in a), show(a));
 });
 
-step('the bytes of an answer stay', (expect) => {
-  const first = ask({ cmd: 'build', files: '@exported', target: 'web' });
+await step('requests made at once', async (expect) => {
+  await Promise.all([falls(expect), answersWell(expect, 'after bug'), falls(expect), answersWell(expect, 'last')]);
+});
+
+await step('with and without JSPI', async (expect) => {
+  const { promising } = WebAssembly;
+  let used = 0;
+  try {
+    WebAssembly.promising = (f) => (used++, promising(f));
+    await answersWell(expect, 'with');
+    expect(used === 1, 'a stack of its own');
+    WebAssembly.promising = undefined;
+    await falls(expect);
+    await answersWell(expect, 'after bug');
+  } finally {
+    WebAssembly.promising = promising;
+  }
+});
+
+await step('the bytes of an answer stay', async (expect) => {
+  const first = await ask({ cmd: 'build', files: '@exported', target: 'web' });
   const held = Object.entries(first.files);
   const copies = held.map(([, bytes]) => Buffer.from(bytes).toString('base64'));
   const unchanged = (when) =>
     held.forEach(([name, bytes], i) => expect(Buffer.from(bytes).toString('base64') === copies[i], name + ' ' + when));
   expect(held.length === 2, 'two files ' + show(first));
-  ask({ cmd: 'build', files: '@exported', target: 'c' });
-  ask({ cmd: 'audition', files: '@flow_bare', flow: 'gain' });
+  await ask({ cmd: 'build', files: '@exported', target: 'c' });
+  await ask({ cmd: 'audition', files: '@flow_bare', flow: 'gain' });
   unchanged('after other builds');
-  falls(expect);
-  answersWell(expect, 'after bug');
+  await falls(expect);
+  await answersWell(expect, 'after bug');
   unchanged('after a fall');
 });
 
-step('a fallen compiler is made anew', (expect) => {
-  const before = ask({ cmd: 'build', files: '@exported', target: 'web' });
-  for (let i = 0; i < 60; i++) falls(expect);
-  answersWell(expect, 'after 60 falls');
+await step('a fallen compiler is made anew', async (expect) => {
+  const before = await ask({ cmd: 'build', files: '@exported', target: 'web' });
+  for (let i = 0; i < 60; i++) await falls(expect);
+  await answersWell(expect, 'after 60 falls');
   for (let i = 0; i < 60; i++) {
-    falls(expect);
-    answersWell(expect, 'fall ' + i);
+    await falls(expect);
+    await answersWell(expect, 'fall ' + i);
   }
-  const after = ask({ cmd: 'build', files: '@exported', target: 'web' });
+  const after = await ask({ cmd: 'build', files: '@exported', target: 'web' });
   expect(after.exit === 0 && same(Object.keys(after.files).sort(), Object.keys(before.files).sort()) &&
     Object.keys(before.files).every((n) => Buffer.from(before.files[n]).equals(Buffer.from(after.files[n]))),
   'the same build after the falls ' + show(after));
@@ -142,27 +157,30 @@ const source = (text) => ({ 'onsa.toml': pkg, 'main.onsa': text });
 const head = 'pub const A: I32 = ';
 const parens = (n) => source(head + '('.repeat(n) + '1' + ')'.repeat(n) + '\n');
 const blocks = (n) => source('pub fn f() -> I32 ' + '{ '.repeat(n) + '1' + ' }'.repeat(n) + '\n');
+const guards = (n) =>
+  source('pub fn f(x: I32) -> I32 { ' + 'match x { 1 if x > 0 => '.repeat(n) + 'x' + ', _ => 0 }'.repeat(n) + ' }\n');
 const e0006 = [['E0006', 'main.onsa', 1, head.length + 257]];
 
-step('deep sources', (expect) => {
-  for (const [what, tree] of [['256 parentheses', parens(256)], ['256 blocks', blocks(256)]]) {
-    const a = ask({ cmd: 'check', files: tree });
+await step('deep sources', async (expect) => {
+  const deepest = [['256 parentheses', parens(256)], ['256 blocks', blocks(256)], ['254 guards', guards(254)]];
+  for (const [what, tree] of deepest) {
+    const a = await ask({ cmd: 'check', files: tree });
     expect(a.exit === 0 && same(a.diagnostics, []), what + ' ' + show(a));
   }
   for (const n of [257, 5000]) {
-    const a = ask({ cmd: 'check', files: parens(n) });
+    const a = await ask({ cmd: 'check', files: parens(n) });
     expect(a.exit === 1 && same(places(a), e0006), n + ' parentheses ' + show(a));
-    answersWell(expect, 'after ' + n);
-    const f = ask({ cmd: 'fmt', files: parens(n), path: 'main.onsa' });
+    await answersWell(expect, 'after ' + n);
+    const f = await ask({ cmd: 'fmt', files: parens(n), path: 'main.onsa' });
     expect(f.exit === 2 && same(places(f), e0006) && !('text' in f), 'fmt ' + n + ' ' + show(f));
-    falls(expect);
-    const b = ask({ cmd: 'check', files: blocks(n) });
+    await falls(expect);
+    const b = await ask({ cmd: 'check', files: blocks(n) });
     expect(b.exit === 1 && same(places(b).map((p) => p[0]), ['E0006']), n + ' blocks ' + show(b));
-    answersWell(expect, 'after ' + n + ' blocks');
+    await answersWell(expect, 'after ' + n + ' blocks');
   }
 });
 
-step('long flow chain', (expect) => {
+await step('long flow chain', async (expect) => {
   const n = 700;
   const lines = ['flow g0(x: F32 at sample) -> F32 at sample { x }'];
   for (let i = 1; i <= n; i++) {
@@ -170,17 +188,17 @@ step('long flow chain', (expect) => {
   }
   lines.push('@export', `pub flow f(x: F32 at sample) -> F32 at sample { g${n}~(x) }`, '');
   const files = { 'onsa.toml': table.trees.flow_err['onsa.toml'], 'main.onsa': lines.join('\n') };
-  const build = ask({ cmd: 'build', files, target: 'web' });
+  const build = await ask({ cmd: 'build', files, target: 'web' });
   expect(build.exit === 0, 'build ' + show(build));
-  const audition = ask({ cmd: 'audition', files, flow: 'f' });
+  const audition = await ask({ cmd: 'audition', files, flow: 'f' });
   expect(audition.exit === 0, 'audition ' + show(audition));
 });
 
 // §14.2, §14.4: the `.wasm` of `audition` played as the table of its section says.
 // y = x * g + 0.5 * prev(y), from 0: with g = 2 and x = 1, 0, 0, 1 it gives 2, 1, 0.5, 2.25; then, with
 // no params (the values stay) and x = 0, 1.125.
-step('a flow built to be played', (expect) => {
-  const a = ask({ cmd: 'audition', files: '@flow_bare', flow: 'gain' });
+await step('a flow built to be played', async (expect) => {
+  const a = await ask({ cmd: 'audition', files: '@flow_bare', flow: 'gain' });
   expect(a.exit === 0, show(a));
   const module = new WebAssembly.Module(Object.values(a.files)[0]);
   const sections = WebAssembly.Module.customSections(module, 'onsa');

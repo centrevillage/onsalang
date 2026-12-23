@@ -18,7 +18,9 @@ def main():
         print("web: cannot find the target directory (cargo metadata)", file=sys.stderr)
         return 1
     wasm = target / "wasm32-unknown-unknown/web/onsa_web.wasm"
-    if subprocess.run(["node", scripts / "web.mjs", wasm], cwd=root).returncode:
+    # Below the 984 KiB that an engine gives a request, so that the watch on deep sources comes first (M7-01 U3).
+    small = ["--no-liftoff", "--stack-size=900"]
+    if subprocess.run(["node", *small, scripts / "web.mjs", wasm], cwd=root).returncode:
         return 1
     if not fuzz.build(root):
         return 1

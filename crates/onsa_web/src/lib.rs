@@ -1,5 +1,7 @@
 //! In a Worker, use `new Compiler(module)` from onsa_web.js with the WebAssembly.Module
-//! from `cargo web`. Only its synchronous `request(query)` is public (S-1504).
+//! from `cargo web`. Only its `request(query)` is public (S-1504).
+//! It returns a promise of the answer; requests run one at a time, in the order made.
+//! Without JSPI (`WebAssembly.promising`), sources nested near the limits of §2.5 may give exit 101.
 //! Each query is a fresh JSON object with a string `cmd` and exactly these fields.
 //! Except for version and bug, supply `files` (relative slash paths to text, including
 //! onsa.toml if present) and optionally `path` (§15.1, default tree root).

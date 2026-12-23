@@ -47,9 +47,7 @@ async function compare(kind, paths) {
         const link = join(cwd, name);
         if (single) linkSync(p, link);
         try {
-          const pending = local(cwd, single ? name : resolve(dir));
-          const web = compiler.request(query);
-          const cli = await pending;
+          const [web, cli] = await Promise.all([compiler.request(query), local(cwd, single ? name : resolve(dir))]);
           total++;
           if (web.exit !== cli.exit || !isDeepStrictEqual(web.diagnostics, cli.diagnostics)) {
             if (++bad <= 5) console.error('FAIL', p, 'onsa', show(cli), 'web', show(web));
