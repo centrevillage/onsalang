@@ -629,8 +629,7 @@ impl Walk<'_> {
             | ExprKind::Closure { .. }
             | ExprKind::Handle { .. } => Some(Clock::Const),
             ExprKind::Path(_) | ExprKind::Feedback(_) => self.name(e),
-            ExprKind::Field { base, .. } if !self.body.targets.contains_key(&e) => self.expr(*base),
-            ExprKind::Field { .. } => self.name(e),
+            ExprKind::Field { .. } if self.body.targets.contains_key(&e) => self.name(e),
             ExprKind::Move(x)
             | ExprKind::Try(x)
             | ExprKind::Unsafe(x)
@@ -639,10 +638,12 @@ impl Walk<'_> {
             | ExprKind::Repeat { elem: x, .. } => self.expr(*x),
             // S-1083: an operation of a value of the `sample * N` of the caller is
             // E0815, as of the operands of a join.
-            ExprKind::Cast { expr: x, .. } | ExprKind::Unary { expr: x, .. } => match self.expr(*x) {
-                Some(c) => self.join(e, &[(Some(*x), Some(c)), (None, Some(Clock::Const))]),
-                None => None,
-            },
+            ExprKind::Field { base: x, .. } | ExprKind::Cast { expr: x, .. } | ExprKind::Unary { expr: x, .. } => {
+                match self.expr(*x) {
+                    Some(c) => self.join(e, &[(Some(*x), Some(c)), (None, Some(Clock::Const))]),
+                    None => None,
+                }
+            }
             ExprKind::At { expr, .. } => {
                 let c = self.cut(*expr);
                 let Some(&k) = self.cx.at_clocks.get(&e) else {

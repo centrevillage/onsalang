@@ -1,0 +1,13 @@
+// onsa.toml
+// [test]
+// spec = ["§11.9", "§18.1"]
+
+// R-654: reading a field at the call site is an operation on the upsampled value.
+// Report it together with the independent type error in b.onsa.
+pub struct Out: Default { x: F32, y: F32 }
+flow part() -> Out at sample { Out { x: 1.0, y: 2.0 } }
+flow take(v: F32 at (sample * 2)) -> F32 at sample { v[0] }
+pub flow half() -> F32 at sample {
+  let o = part~().up~(2)
+  take~(o.x) //~ E0815 @9
+}

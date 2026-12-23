@@ -1,8 +1,0 @@
-// onsa check が落ちる（internal lowering error: field `x` of a non-struct）
-pub struct Out: Default { x: F32, y: F32 }
-flow part() -> Out at sample { Out { x: 1.0, y: 2.0 } }
-flow take(v: F32 at (sample * 2)) -> F32 at sample { v[0] }
-pub flow half() -> F32 at sample {
-  let o = part~().up~(2)
-  take~(o.x)
-}
