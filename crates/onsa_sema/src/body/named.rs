@@ -418,8 +418,9 @@ impl<'a> Checker<'a> {
     pub(crate) fn field_type(&mut self, base: TyId, name: &Ident) -> R<TyId> {
         match self.ty(base) {
             Ty::Named(d, args) => {
-                if let Some(f) = self.a.named_field(d, &name.name).map(|(_, f)| f.clone()) {
-                    self.a.note_use(f.span, name.span);
+                if let Some((i, f)) = self.a.named_field(d, &name.name) {
+                    let f = f.clone();
+                    self.a.note_field(d, i, name.span);
                     self.field_reach(d, &f, name.span)?;
                     return Ok(self.a.types.subst(f.ty, &args));
                 }

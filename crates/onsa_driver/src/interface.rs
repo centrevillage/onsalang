@@ -409,11 +409,14 @@ impl Builder<'_> {
         def.item.map_or_else(Vec::new, |id| self.doc(self.tree.map.items[id.index()]))
     }
 
-    fn element_doc(&self, span: Span, kind: NodeKind) -> Vec<String> {
-        let node = self.tree.cst.covering_node_of(span, kind).unwrap_or_else(|| {
+    fn element_node(&self, span: Span, kind: NodeKind) -> NodeId {
+        self.tree.cst.covering_node_of(span, kind).unwrap_or_else(|| {
             onsa_diag::internal::bug(Some(span), format!("missing {} in the interface source", kind.name()))
-        });
-        self.doc(node)
+        })
+    }
+
+    fn element_doc(&self, span: Span, kind: NodeKind) -> Vec<String> {
+        self.doc(self.element_node(span, kind))
     }
 
     fn ty(&self, t: onsa_sema::TyId, generics: &[onsa_sema::def::GenericDef]) -> String {
@@ -482,7 +485,7 @@ impl Builder<'_> {
         let of_trait = def.owner.and_then(|o| self.a.def(o).as_impl()).is_some_and(|i| i.of.is_some());
         let vis = if of_trait { Vis::Default } else { def.vis };
         let mut sig = String::new();
-        if vis == Vis::Pub {
+        if vis != Vis::Default {
             sig.push_str(vis_str(vis));
             sig.push(' ');
         }
@@ -525,9 +528,9 @@ impl Builder<'_> {
         }
     }
 
-    fn type_item(&self, d: DefId, display: &str) -> Item {
+    fn type_heading(&self, d: DefId, display: &str) -> (TypeIface, Option<&NamedLayout>) {
         let def = self.a.def(d);
-        let generics = def.generics().to_vec();
+        let generics = def.generics();
         let kind = generics.is_empty().then(|| onsa_sema::kind::kind_of_named(self.a, d, &[])).flatten();
         // S-1380: only a successful, width-independent layout has
         // numbers without a target. Generic declarations have no result.
@@ -553,7 +556,7 @@ impl Builder<'_> {
             doc: self.item_doc(def),
             name: display.to_string(),
             vis: vis_str(def.vis).into(),
-            generics: self.generics(&generics),
+            generics: self.generics(generics),
             value_kind: kind.map(|k| k.name().to_string()),
             size: layout.map(|l| l.size),
             align: layout.map(|l| l.align),
@@ -561,43 +564,60 @@ impl Builder<'_> {
             bulk_align: None,
             size_depends_on,
             no_size,
-            derives: Vec::new(),
+            derives: def.derives().into_iter().flatten().map(|x| format!("{x:?}")).collect(),
             fields: Vec::new(),
             variants: Vec::new(),
             flow_ty: None,
         };
+        if let Some(l) = layout
+            && l.state.is_some()
+        {
+            iface.bulk_size = Some(l.bulk_size);
+            iface.bulk_align = Some(l.bulk_align);
+        }
+        (iface, layout)
+    }
+
+    fn field_item(&self, d: DefId, f: &onsa_sema::def::FieldDef, offset: Option<u32>) -> FieldIface {
+        let def = self.a.def(d);
+        let node = self.a.generating_flow(d).is_none().then(|| self.element_node(f.span, NodeKind::Field));
+        // A source field can inherit priv from its struct (§15.1). Print only an explicit word.
+        let cst = &self.tree.cst;
+        let explicit = |n| cst.child_nodes(n).any(|c| cst.kind(c) == NodeKind::Vis);
+        let vis = if f.vis == Vis::Priv && node.is_none_or(explicit) { vis_str(f.vis) } else { "" };
+        FieldIface {
+            doc: node.map_or_else(Vec::new, |n| self.doc(n)),
+            name: f.name.clone(),
+            vis: Some(vis.into()),
+            ty: self.ty(f.ty, def.generics()),
+            offset,
+            default: f.default.and_then(|d| self.const_text(d)),
+            ..Default::default()
+        }
+    }
+
+    fn variant_item(&self, d: DefId, v: &onsa_sema::def::VariantDef) -> VariantIface {
+        VariantIface {
+            doc: self.element_doc(v.span, NodeKind::Variant),
+            name: v.name.clone(),
+            fields: v.fields.iter().map(|&t| self.ty(t, self.a.def(d).generics())).collect(),
+        }
+    }
+
+    fn type_item(&self, d: DefId, display: &str) -> Item {
+        let def = self.a.def(d);
+        let (mut iface, layout) = self.type_heading(d, display);
         match &def.kind {
             DefKind::Struct(s) => {
-                iface.derives = s.derives.iter().flatten().map(|x| format!("{x:?}")).collect();
                 iface.flow_ty = s.flow_ty;
-                match &s.fields {
-                    Fields::Named(fs) => {
-                        for (i, f) in fs.iter().enumerate() {
-                            let offset = layout.map(|l| l.offsets[i]);
-                            // The word written: `priv` alone (§15.1, S-660).
-                            let vis = if f.vis == Vis::Priv { vis_str(Vis::Priv) } else { "" };
-                            iface.fields.push(FieldIface {
-                                doc: if s.flow_ty.is_none() {
-                                    self.element_doc(f.span, NodeKind::Field)
-                                } else {
-                                    vec![]
-                                },
-                                name: f.name.clone(),
-                                vis: Some(vis.into()),
-                                ty: self.ty(f.ty, &generics),
-                                offset,
-                                default: f.default.and_then(|d| self.const_text(d)),
-                                ..Default::default()
-                            });
-                        }
+                if let Fields::Named(fs) = &s.fields {
+                    for (i, f) in fs.iter().enumerate() {
+                        iface.fields.push(self.field_item(d, f, layout.map(|l| l.offsets[i])));
                     }
-                    Fields::Opaque => {}
                 }
                 if let Some(l) = layout
                     && let Some(fields) = &l.state
                 {
-                    iface.bulk_size = Some(l.bulk_size);
-                    iface.bulk_align = Some(l.bulk_align);
                     let info = self
                         .a
                         .plan(onsa_sema::FlowId::decl(def.owner.expect("owner of State")))
@@ -611,16 +631,7 @@ impl Builder<'_> {
                 Item::Struct(iface)
             }
             DefKind::Enum(e) => {
-                iface.derives = e.derives.iter().flatten().map(|x| format!("{x:?}")).collect();
-                iface.variants = e
-                    .variants
-                    .iter()
-                    .map(|v| VariantIface {
-                        doc: self.element_doc(v.span, NodeKind::Variant),
-                        name: v.name.clone(),
-                        fields: v.fields.iter().map(|&t| self.ty(t, &generics)).collect(),
-                    })
-                    .collect();
+                iface.variants = e.variants.iter().map(|v| self.variant_item(d, v)).collect();
                 Item::Enum(iface)
             }
             _ => unreachable!("type_item on a non-type"),
@@ -745,7 +756,7 @@ impl Builder<'_> {
         })
     }
 
-    fn flow_item(&self, d: DefId) -> Item {
+    fn flow_signature(&self, d: DefId) -> FlowIface {
         let def = self.a.def(d);
         let f = def.as_flow().expect("flow def");
         let mut inputs: Vec<_> = f
@@ -758,15 +769,37 @@ impl Builder<'_> {
                 clock: i.caller_clock().written(i.span),
                 ty: self.ty(i.ty, &[]),
                 parens: self.a.types.parens_before_uses(i.ty, true),
-                param: self.param_meta(i),
-                host: match &i.meta {
-                    Some(InputMeta::Host(k)) => Some(k.name()),
-                    _ => None,
-                },
+                param: None,
+                host: None,
             })
             .collect();
         for (k, number, _) in f.event_inputs() {
             inputs[k].event = Some(number);
+        }
+        FlowIface {
+            latency: None,
+            doc: self.item_doc(def),
+            export: false,
+            name: def.name.clone(),
+            vis: vis_str(def.vis).into(),
+            inputs,
+            out: self.ty(f.out, &[]),
+            out_clock: f.out_clock.written(def.name_span),
+            boundary_note: None,
+            members: Vec::new(),
+        }
+    }
+
+    fn flow_item(&self, d: DefId) -> Item {
+        let def = self.a.def(d);
+        let f = def.as_flow().expect("flow def");
+        let mut signature = self.flow_signature(d);
+        let inputs = &mut signature.inputs;
+        for (input, i) in inputs.iter_mut().zip(&f.inputs) {
+            input.param = self.param_meta(i);
+            if let Some(InputMeta::Host(k)) = &i.meta {
+                input.host = Some(k.name());
+            }
         }
         let mut members = Vec::new();
         for (name, m) in &f.members {
@@ -798,17 +831,12 @@ impl Builder<'_> {
         });
         Item::Flow(FlowIface {
             latency,
-            doc: self.item_doc(def),
             export: def.export.is_some(),
-            name: def.name.clone(),
-            vis: vis_str(def.vis).into(),
-            inputs,
-            out: self.ty(f.out, &[]),
-            out_clock: f.out_clock.written(def.name_span),
             boundary_note: f.omitted_boundary().split_last().map(|(last, names)| {
                 format!("no {} or {last}: an input or output at another rate (§11.9)", names.join(", "))
             }),
             members,
+            ..signature
         })
     }
 
@@ -821,6 +849,22 @@ impl Builder<'_> {
         }
     }
 
+    fn declared_item(&self, id: DefId) -> Option<Item> {
+        let def = self.a.def(id);
+        let display = if self.a.generating_flow(id).is_some() { self.a.shown_name(id) } else { def.name.clone() };
+        Some(match &def.kind {
+            DefKind::Fn(_) => Item::Fn(self.fn_item(id, &display)),
+            DefKind::Alias(t) => Item::Alias {
+                doc: self.item_doc(def),
+                name: display,
+                vis: vis_str(def.vis).into(),
+                ty: self.ty(*t, &[]),
+            },
+            DefKind::Const(_) => self.const_item(id, &display),
+            _ => return None,
+        })
+    }
+
     fn module_items(&self) -> Vec<Item> {
         let mut defs: Vec<(DefId, &onsa_sema::Def)> =
             self.a.defs_of_module(self.module).filter(|(_, d)| d.owner.is_none()).collect();
@@ -829,16 +873,9 @@ impl Builder<'_> {
         for (id, def) in defs {
             let public = shown(def.vis);
             match &def.kind {
-                DefKind::Fn(f) if public && f.flow_fn.is_none() => items.push(Item::Fn(self.fn_item(id, &def.name))),
-                DefKind::Struct(s) if public && s.flow_ty.is_none() => items.push(self.type_item(id, &def.name)),
-                DefKind::Enum(_) if public => items.push(self.type_item(id, &def.name)),
-                DefKind::Alias(t) if public => items.push(Item::Alias {
-                    doc: self.item_doc(def),
-                    name: def.name.clone(),
-                    vis: vis_str(def.vis).into(),
-                    ty: self.ty(*t, &[]),
-                }),
-                DefKind::Const(_) if public => items.push(self.const_item(id, &def.name)),
+                DefKind::Fn(f) if f.flow_fn.is_some() => continue,
+                DefKind::Struct(s) if s.flow_ty.is_some() => continue,
+                DefKind::Struct(_) | DefKind::Enum(_) if public => items.push(self.type_item(id, &def.name)),
                 DefKind::Flow(_) if public => items.push(self.flow_item(id)),
                 // The `impl` of a type not shown is not shown (R-265).
                 DefKind::Impl(i) if self.shown_type(i.self_ty) => {
@@ -861,6 +898,7 @@ impl Builder<'_> {
                         items.push(Item::Impl { doc, of, generics, ty: self.ty(i.self_ty, &i.generics), fns, consts });
                     }
                 }
+                _ if public => items.extend(self.declared_item(id)),
                 _ => {}
             }
         }
@@ -963,6 +1001,8 @@ pub fn render_json(iface: &Interface) -> String {
     onsa_diag::to_json_document(&onsa_diag::SourceMap::default(), &[], iface)
 }
 
+mod hover;
+pub use hover::hover;
 mod text;
 pub use text::render_text;
 

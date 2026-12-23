@@ -97,6 +97,26 @@ for (const c of rows) {
 
 // ---- the part --------------------------------------------------------------------------------------
 
+await step('definition in std and its text', async (expect) => {
+  const files = { 'main.onsa': 'use std.math.sin\npub fn f(x: F32) -> F32 { sin(x) }\n' };
+  const params = { textDocument: { uri: 'file:///main.onsa' }, position: { line: 0, character: 14 } };
+  const definition = await ask({ cmd: 'lsp', files,
+    message: { jsonrpc: '2.0', id: 1, method: 'textDocument/definition', params } });
+  const uri = 'onsa:///std/math.onsa';
+  const text = readFileSync(beside('../../../../std/math.onsa'), 'utf8');
+  const lines = text.split('\n');
+  const line = lines.findIndex(s => s.includes('fn sin['));
+  const character = lines[line].indexOf('sin[');
+  const range = { start: { line, character }, end: { line, character: character + 3 } };
+  expect(definition.exit === 0 && messages([{ id: 1, result: { uri, range } }], definition.messages), show(definition));
+  const content = uri => ask({ cmd: 'lsp', files: {},
+    message: { jsonrpc: '2.0', id: 2, method: 'workspace/textDocumentContent', params: { uri } } });
+  const std = await content(uri);
+  expect(std.exit === 0 && messages([{ id: 2, result: { text } }], std.messages), show(std));
+  const missing = await content('onsa:///std/../main.onsa');
+  expect(missing.exit === 0 && messages([{ id: 2, error: { code: -32602 } }], missing.messages), show(missing));
+});
+
 const good = { cmd: 'check', files: '@ok' };
 const answersWell = async (expect, when) => {
   const a = await ask(good);

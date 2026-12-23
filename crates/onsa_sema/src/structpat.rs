@@ -101,7 +101,7 @@ impl<'a> Checker<'a> {
                 return Err(self.err(Code::E0410, field.span, msg));
             }
             seen.push(&field.name);
-            self.a.note_use(defs[i].span, field.span);
+            self.a.note_field(d, i, field.span);
             let ft = self.a.types.subst(defs[i].ty, &args);
             sub(self, *fp, ft, Some(i))?;
         }

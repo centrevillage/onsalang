@@ -23,9 +23,11 @@
 //!   It returns `map` ([driver::StateMap]) or null to replace without copying.
 //! - `lsp` takes one JSON-RPC `message` object and returns exit 0 and a `messages` array (possibly empty).
 //!   Use `file:///<tree path>` for documents and `onsa:///std/…` for std.
-//!   Formatting and code actions use the local server's request handlers. didOpen, didChange and didSave
+//!   Formatting, code actions, hover, definition and workspace/textDocumentContent use the local
+//!   server's request handlers. For the embedded std text, pass an empty `files` object.
+//!   didOpen, didChange and didSave
 //!   check the package immediately and return publishDiagnostics or window/showMessage on failure.
-//!   Only `files` supplies text. Nothing is retained. The IDE handles delays, clearing old diagnostics
+//!   Only `files` supplies user text. Nothing is retained. The IDE handles delays, clearing old diagnostics
 //!   and document versions (edits use null).
 //! - `bug` simulates a compiler failure.
 //!

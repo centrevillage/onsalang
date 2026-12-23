@@ -137,6 +137,7 @@ mod lexical_syntax;
 mod lift_candidates;
 mod linked_packages_and_reset;
 mod lsp;
+mod lsp_nav;
 mod manifest_diagnostics;
 mod manifest_host;
 mod manifest_platform;

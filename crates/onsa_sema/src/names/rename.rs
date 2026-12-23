@@ -14,26 +14,6 @@ use crate::def::{DefId, DefKind, Fields, ModId};
 use crate::resolve::Entity;
 use crate::{Analysis, Package, flatten};
 
-impl Analysis {
-    /// Note the name at `at` that names what is declared at `decl`.
-    pub(crate) fn note_use(&self, decl: Span, at: Span) {
-        self.uses.borrow_mut().push((decl, at));
-    }
-
-    /// Note the name at `at` that names `e`: an item, a member or a variant
-    /// (a module and a builtin name have no declaration a candidate edits).
-    pub(crate) fn note_entity(&self, e: Entity, at: Span) {
-        let decl = match e {
-            Entity::Def(d) | Entity::Member(d) => Some(self.def(d).name_span),
-            Entity::Variant(d, i) => self.def(d).as_enum().and_then(|en| en.variants.get(i as usize)).map(|v| v.span),
-            Entity::Module(_) | Entity::Builtin(_) => None,
-        };
-        if let Some(decl) = decl {
-            self.note_use(decl, at);
-        }
-    }
-}
-
 /// What a declared name is, and the span the uses of it are noted with.
 enum Target {
     Item(DefId),
@@ -60,8 +40,10 @@ pub fn rename_fixes(pkg: &Package, a: &Analysis, diagnostics: &mut [Diagnostic])
     let mut tokens = HashMap::default();
     let texts: HashMap<_, &str> = flat.iter().flat_map(|p| &p.modules).map(|m| (m.file, m.text.as_str())).collect();
     let mut uses: HashMap<Span, Vec<Span>> = HashMap::default();
-    for &(decl, at) in a.uses.borrow().iter() {
-        uses.entry(decl).or_default().push(at);
+    for &(reference, at) in a.uses.borrow().iter() {
+        if let Some(decl) = reference.rename_span(a) {
+            uses.entry(decl).or_default().push(at);
+        }
     }
     // Built once for all the E0320 (R-305).
     let (mut targets, spaces) = (targets(a, diagnostics), Spaces::new(a));

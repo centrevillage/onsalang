@@ -572,7 +572,7 @@ impl<'a> Checker<'a> {
                 return Err(self.err(Code::E0410, name.span, format!("`{shown}` has no field `{}`", name.name)));
             };
             let f = &defs[k];
-            self.a.note_use(f.span, name.span);
+            self.a.note_field(d, k, name.span);
             let ft = self.a.types.subst(f.ty, &args);
             let why = format!("the field `{}`", name.name);
             match self.view_param(ft).filter(|_| views) {

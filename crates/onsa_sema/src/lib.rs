@@ -131,8 +131,10 @@ pub use flow::{ClockInfo, FlowId, FlowInfo, FlowLet, InitArg, NodeId, Owner, Pla
 pub use kind::Kind;
 pub use lazy_ast::LazyAst;
 pub use names::body::{named, receiver};
+mod position;
 pub use names::rename::rename_fixes;
 pub use names::{CONST_CYCLE, cycle_diagnostic, cyclic, file_key};
+pub use position::Name;
 pub use resolve::{Builtin, Entity, ModInfo, Modules, ResolveError};
 pub use rt::{CycleCall, RtCall, cycle_calls};
 pub use tables::DefTable;
@@ -350,12 +352,11 @@ pub struct Analysis {
     /// meet these at one place, `onsa_driver::analyze`: two paths, as they
     /// are made at two stages (the files read, the table of the heads).
     pub path_diagnostics: Vec<Diagnostic>,
-    /// The names the stages resolved, each as the name of its declaration
-    /// and the name that names it (§2.3, S-82): what the candidate of an
+    /// The names the stages resolved, each with the position of its use (§2.3, S-82): what the candidate of an
     /// E0320 renames ([`rename_fixes`]). A cell, as the one resolution of a
     /// path ([`Analysis::typed_members`]) reads the analysis. A base holds
     /// none of std's ([`Base::new`]): no E0320 of a package renames them.
-    pub(crate) uses: std::cell::RefCell<Vec<(onsa_diag::Span, onsa_diag::Span)>>,
+    pub(crate) uses: std::cell::RefCell<Vec<(position::Reference, Span)>>,
     /// The earliest stage that failed in the unit of each def, as of the
     /// last stage of the bodies that read it (`stages::check_bodies`).
     pub(crate) failures: stages::Failures,

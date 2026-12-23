@@ -41,7 +41,7 @@ fn type_header(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
     out.push('\n');
 }
 
-fn render_doc(doc: &[String], out: &mut String, indent: &str) {
+pub(super) fn render_doc(doc: &[String], out: &mut String, indent: &str) {
     for line in doc {
         let _ = writeln!(out, "{indent}{line}");
     }
@@ -62,32 +62,45 @@ fn render_fn(f: &FnIface, out: &mut String, indent: &str) {
 fn render_fields(fields: &[FieldIface], out: &mut String, indent: &str) {
     let inner = format!("{indent}  ");
     for f in fields {
-        render_doc(&f.doc, out, &inner);
-        let v = f.vis.as_deref().filter(|v| !v.is_empty()).map_or(String::new(), |v| format!("{v} "));
-        let d = f.default.as_ref().map_or(String::new(), |d| format!(" = {d}"));
-        let _ = write!(out, "{indent}  {v}{}: {}{d}", f.name, f.ty);
-        if let Some(o) = f.offset {
-            out.push_str("  // ");
-            if f.implicit {
-                out.push_str("implicit; ");
-            }
-            if let Some(region) = f.region {
-                let _ = write!(out, "{region}, ");
-            }
-            let _ = write!(out, "offset {o}");
-            if let Some(size) = f.size {
-                let _ = write!(out, ", size {size}");
-            }
-            if let (Some(offset), Some(size)) = (f.bulk_offset, f.bulk_size) {
-                let _ = write!(out, "; bulk offset {offset}, size {size}");
-            }
-        } else if f.implicit {
-            out.push_str("  // implicit");
-        }
-        out.push('\n');
+        render_field(f, out, &inner);
         if !f.parts.is_empty() {
             render_fields(&f.parts, out, &inner);
         }
+    }
+}
+
+pub(super) fn render_field(f: &FieldIface, out: &mut String, indent: &str) {
+    render_doc(&f.doc, out, indent);
+    let v = f.vis.as_deref().filter(|v| !v.is_empty()).map_or(String::new(), |v| format!("{v} "));
+    let d = f.default.as_ref().map_or(String::new(), |d| format!(" = {d}"));
+    let _ = write!(out, "{indent}{v}{}: {}{d}", f.name, f.ty);
+    if let Some(o) = f.offset {
+        out.push_str("  // ");
+        if f.implicit {
+            out.push_str("implicit; ");
+        }
+        if let Some(region) = f.region {
+            let _ = write!(out, "{region}, ");
+        }
+        let _ = write!(out, "offset {o}");
+        if let Some(size) = f.size {
+            let _ = write!(out, ", size {size}");
+        }
+        if let (Some(offset), Some(size)) = (f.bulk_offset, f.bulk_size) {
+            let _ = write!(out, "; bulk offset {offset}, size {size}");
+        }
+    } else if f.implicit {
+        out.push_str("  // implicit");
+    }
+    out.push('\n');
+}
+
+pub(super) fn render_variant(v: &super::VariantIface, out: &mut String, indent: &str) {
+    render_doc(&v.doc, out, indent);
+    if v.fields.is_empty() {
+        let _ = writeln!(out, "{indent}{}", v.name);
+    } else {
+        let _ = writeln!(out, "{indent}{}({})", v.name, v.fields.join(", "));
     }
 }
 
@@ -96,16 +109,11 @@ fn render_type(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
     type_header(t, keyword, out, indent);
     render_fields(&t.fields, out, indent);
     for v in &t.variants {
-        render_doc(&v.doc, out, &format!("{indent}  "));
-        if v.fields.is_empty() {
-            let _ = writeln!(out, "{indent}  {}", v.name);
-        } else {
-            let _ = writeln!(out, "{indent}  {}({})", v.name, v.fields.join(", "));
-        }
+        render_variant(v, out, &format!("{indent}  "));
     }
 }
 
-fn render_item(item: &Item, out: &mut String, indent: &str) {
+pub(super) fn render_item(item: &Item, out: &mut String, indent: &str) {
     match item {
         Item::Fn(f) => render_fn(f, out, indent),
         Item::Struct(t) => render_type(t, "struct", out, indent),

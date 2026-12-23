@@ -106,6 +106,18 @@ fn overlay(open: &[(Uri, &str)], document: &Uri, path: &Path) -> Input {
     Ok((loaded, uris))
 }
 
+const EMBEDDED_URI: &str = "onsa:///";
+
+fn source_uri(loaded: &Loaded, uris: &BTreeMap<PathBuf, Uri>, document: &Uri, id: FileId) -> Uri {
+    let name = loaded.sources.file(id).name();
+    if id.is_shared() {
+        return format!("{EMBEDDED_URI}{name}").parse().expect("embedded std URI");
+    }
+    let Some(root) = &loaded.root else { return document.clone() };
+    let file = root.join(name);
+    uris.get(&file).cloned().unwrap_or_else(|| to_uri(&file))
+}
+
 fn check_file(
     input: Input,
     document: &Uri,
@@ -118,15 +130,7 @@ fn check_file(
         Err(_) => unreachable!("select without a target only checks the manifest"),
     };
     let sources = &loaded.sources;
-    let uri = |id: FileId| {
-        let name = sources.file(id).name();
-        if id.is_shared() {
-            return format!("onsa:///{name}").parse().expect("embedded std URI");
-        }
-        let Some(root) = &loaded.root else { return document.clone() };
-        let file = root.join(name);
-        uris.get(&file).cloned().unwrap_or_else(|| to_uri(&file))
-    };
+    let uri = |id| source_uri(&loaded, &uris, document, id);
     let mut result = Check::default();
     let ids = loaded.modules.iter().map(|m| m.0).chain(loaded.root_tests.iter().copied()).chain(loaded.toml_file());
     for file in ids {

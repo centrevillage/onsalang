@@ -314,6 +314,7 @@
 
 [same_spelling."crates/onsa_lsp/src/request.rs"]
 "params" = { count = 3, note = "the field of a JSON-RPC message (LSP)" }
+"text" = { count = 1, note = "the source text in a workspace/textDocumentContent result (LSP)" }
 
 [same_spelling."crates/onsa_sema/src/def.rs"]
 "default" = { count = 1, note = "@param のキー（`default` のメンバと同じ綴り）" }

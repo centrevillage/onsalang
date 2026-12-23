@@ -278,7 +278,7 @@ impl<'a> Checker<'a> {
                 }
                 self.check_args(args, (&params, Decl::Item(&f.params)), e)?;
                 let inst = self.instance(md, targs, span, None, (element, None))?;
-                self.a.note_use(self.a.def(md).name_span, name.span);
+                self.a.note_method(md, of, name.span);
                 self.info.targets.insert(e, Target::Method { def: md, of, inst });
                 return Ok(ret);
             }

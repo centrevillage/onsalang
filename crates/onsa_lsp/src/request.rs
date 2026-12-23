@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use lsp_types::{CodeActionKind, CodeActionParams, DocumentFormattingParams, Range, TextEdit, Uri};
+use lsp_types::{
+    CodeActionKind, CodeActionParams, DocumentFormattingParams, Range, TextDocumentPositionParams, TextEdit, Uri,
+};
 use onsa_diag::{FileId, SourceMap, Span};
 use onsa_driver::{DocumentTree, command_error};
 use serde_json::{Value, json};
@@ -77,16 +79,78 @@ fn respond(mut request: Value, open: &Workspace) -> Value {
     let params = request.get_mut("params").map(Value::take).unwrap_or_default();
     let id = &request["id"];
     let error = |code: i32, message: &str| json!({"jsonrpc":"2.0", "id":id, "error":{"code":code, "message":message}});
+    let invalid = || error(-32602, "Invalid params");
     let result = match request["method"].as_str() {
+        Some("textDocument/hover") => serde_json::from_value(params).map(|p| navigate(open, p, Navigation::Hover)),
+        Some("textDocument/definition") => {
+            serde_json::from_value(params).map(|p| navigate(open, p, Navigation::Definition))
+        }
+        Some("workspace/textDocumentContent") => {
+            let Some(text) = params["uri"].as_str().and_then(std_text) else { return invalid() };
+            Ok(Ok(json!({"text":text})))
+        }
         Some("textDocument/formatting") => serde_json::from_value(params).map(|p| format(open, p)),
         Some("textDocument/codeAction") => serde_json::from_value(params).map(|p| actions(open, p)),
         _ => return error(-32601, "Method not found"),
     };
     match result {
-        Err(_) => error(-32602, "Invalid params"),
+        Err(_) => invalid(),
         Ok(Err(message)) => error(-32603, &message),
         Ok(Ok(result)) => json!({"jsonrpc":"2.0","id":id,"result":result}),
     }
+}
+
+fn std_text(uri: &str) -> Option<&'static str> {
+    let name = uri.strip_prefix(crate::EMBEDDED_URI)?.strip_prefix(onsa_driver::STD_PACKAGE)?.strip_prefix('/')?;
+    onsa_driver::std_modules().iter().find(|m| m.file == name).map(|m| m.text)
+}
+
+enum Navigation {
+    Hover,
+    Definition,
+}
+
+fn navigate(open: &Workspace, params: TextDocumentPositionParams, request: Navigation) -> Result<Value, String> {
+    let doc = params.text_document.uri;
+    // The diagnostic check reports unreadable packages (S-1505).
+    let Some(Ok((mut loaded, uris))) = open.load(&doc) else { return Ok(Value::Null) };
+    let id = if let Some(root) = &loaded.root {
+        // The package input publishes all files, so it normally has no focus.
+        let path = to_path(&doc).expect("loaded file URI");
+        let path = match open {
+            Workspace::Local(_) => {
+                let Ok(real) = onsa_driver::overlay_path(&path) else { return Ok(Value::Null) };
+                real
+            }
+            Workspace::Memory(_) => path,
+        };
+        loaded.modules.iter().find(|(id, _)| root.join(loaded.sources.file(*id).name()) == path)
+    } else {
+        loaded.modules.first()
+    };
+    let Some(&(file, _)) = id else { return Ok(Value::Null) };
+    let pos = params.position;
+    let Some(offset) = loaded.sources.file(file).utf16_offset(pos.line, pos.character) else {
+        return Ok(Value::Null);
+    };
+    if loaded.select(None).is_err() {
+        return Ok(Value::Null);
+    }
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).map_err(|e| command_error(e.render(&loaded.sources)))?;
+    let sources = &loaded.sources;
+    let hit = onsa_driver::guard(|| match request {
+        Navigation::Definition => {
+            let span = analyzed.analysis.definition_at(&analyzed.pkg, file, offset)?;
+            let uri = crate::source_uri(&loaded, &uris, &doc, span.file);
+            Some(json!({"uri":uri,"range":range(sources, span)}))
+        }
+        Navigation::Hover => {
+            let (span, value) = onsa_driver::interface::hover(sources, &analyzed, file, offset)?;
+            Some(json!({"contents":{"kind":"plaintext","value":value},"range":range(sources, span)}))
+        }
+    })
+    .map_err(|e| command_error(e.render(sources)))?;
+    Ok(hit.unwrap_or(Value::Null))
 }
 
 fn format(open: &Workspace, params: DocumentFormattingParams) -> Result<Value, String> {

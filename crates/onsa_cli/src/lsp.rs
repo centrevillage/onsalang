@@ -35,6 +35,9 @@ fn serve(c: Connection) -> Result<()> {
         "positionEncoding":"utf-16",
         "textDocumentSync":{"openClose":true,"change":1,"save":true},
         "documentFormattingProvider":true,
+        "hoverProvider":true,
+        "definitionProvider":true,
+        "workspace":{"textDocumentContent":{"schemes":["onsa"]}},
         "codeActionProvider":{"codeActionKinds":["quickfix"]}
     }))?;
     let delay = Duration::from_millis(params["initializationOptions"]["diagnosticsDelayMs"].as_u64().unwrap_or(2000));
@@ -57,7 +60,12 @@ fn serve(c: Connection) -> Result<()> {
                 if c.handle_shutdown(&req)? {
                     return Ok(());
                 }
-                let response: Response = serde_json::from_value(onsa_lsp::handle(json!(req), &state.open))?;
+                let mut reply = onsa_lsp::handle(json!(req), &state.open);
+                // Deserializing null as Option<Value> loses the required result field.
+                let response: Response = match reply.get_mut("result") {
+                    Some(value) => Response::new_ok(req.id, value.take()),
+                    None => serde_json::from_value(reply)?,
+                };
                 c.sender.send(response.into())?;
             }
             Message::Notification(n) if n.method == "exit" => return Err("exit without shutdown".into()),
