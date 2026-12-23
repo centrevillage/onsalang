@@ -1,3 +1,5 @@
+// Copyright (c) 2026 centrevillage
+// SPDX-License-Identifier: MIT-0
 // One module, evaluated on both threads.
 const excluded = new Map(TABLE.wasm_only);
 const processorName = name => import.meta.url.split("#", 1)[0] + "#" + name;

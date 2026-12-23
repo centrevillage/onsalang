@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 centrevillage
+ * SPDX-License-Identifier: MIT-0 */
 /* onsa_harness_pc.c: the port of onsa_harness.h for a computer. */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L

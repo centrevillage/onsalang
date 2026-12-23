@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 centrevillage
+ * SPDX-License-Identifier: MIT-0 */
 /* onsa_harness.c: the loop of onsa_harness.h, the same for every package.
  *
  * A message is COBS(type u8, seq u8, payload, crc32 u32) and a zero byte, all

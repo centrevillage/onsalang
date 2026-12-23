@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 centrevillage
+ * SPDX-License-Identifier: MIT-0 */
 /* onsa__runtime.h — the internal runtime of the code `onsa build` generates
  * (spec §13.4, §14.2, S-53, S-54).
  *

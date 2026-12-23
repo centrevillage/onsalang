@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 centrevillage
+ * SPDX-License-Identifier: MIT-0 */
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>

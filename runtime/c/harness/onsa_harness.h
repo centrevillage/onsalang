@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 centrevillage
+ * SPDX-License-Identifier: MIT-0 */
 /* onsa_harness.h: the board side of `onsa test --against`.
  *
  * `onsa build --harness` writes this file with a table of the exported flows.

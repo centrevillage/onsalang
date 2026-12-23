@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 centrevillage
+ * SPDX-License-Identifier: MIT-0 */
 /* onsa.h — the public definitions of the Onsa runtime (spec §14.2, S-53).
  *
  * A host reads this header through the header of a package (`<prefix><package>.h`):

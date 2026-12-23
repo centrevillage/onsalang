@@ -19,3 +19,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Output of the Onsa compiler
+
+The parts of the Software that "onsa build" puts in the files it writes (the
+runtime headers, the wrappers, the harness and the translated standard library)
+are also available, as they appear in those files and in anything built from
+them, under the MIT No Attribution license (SPDX: MIT-0,
+https://opensource.org/license/mit-0). You may distribute them without the
+copyright notice and the permission notice above.
+
+This does not cover code of third parties in the output, which keeps its own
+notices: the CLAP headers, and the math functions that a .wasm takes from musl,
+the Arm Optimized Routines and fdlibm.

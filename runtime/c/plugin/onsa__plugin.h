@@ -1,3 +1,5 @@
+/* Copyright (c) 2026 centrevillage
+ * SPDX-License-Identifier: MIT-0 */
 #ifndef ONSA__PLUGIN_H
 #define ONSA__PLUGIN_H
 #include <math.h>
