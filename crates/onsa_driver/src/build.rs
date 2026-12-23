@@ -403,18 +403,22 @@ pub fn notes(note: Option<&str>) -> impl Iterator<Item = String> {
 }
 
 /// The browser has neither a host triple nor a C toolchain (S-1504).
-pub fn web(loaded: &mut Loaded, target: String, html: bool) -> Result<Artifacts, BuildError> {
-    if loaded.manifest_diagnostics().is_empty()
-        && let Some(t) = loaded.manifest().and_then(|m| m.targets.get(&target))
-    {
-        if matches!(t.value.kind.value.as_str(), crate::manifest::table::STATICLIB | CLAP) {
-            return Err(BuildError::Usage(format!("target `{target}` requires a C compiler")));
+pub fn web_target(loaded: &Loaded, target: &str) -> Result<ResolvedTarget, BuildError> {
+    use crate::manifest::table::SOURCE;
+    loaded.select(None)?;
+    if let Some(t) = loaded.manifest().and_then(|m| m.targets.get(target)) {
+        if !matches!(t.value.kind.value.as_str(), SOURCE | WASM) {
+            return Err(BuildError::Usage(format!("target `{target}` is unavailable in the browser")));
         }
         if text(&t.value.platform) == Some(crate::platform::HOST) {
             return Err(BuildError::Usage("write a target triple instead of `host` in the browser".into()));
         }
     }
-    let resolved = resolve_target(loaded, &target)?;
+    resolve_target(loaded, target)
+}
+
+pub fn web(loaded: &mut Loaded, target: String, html: bool) -> Result<Artifacts, BuildError> {
+    let resolved = web_target(loaded, &target)?;
     artifacts(loaded, &resolved, &BuildOptions { target, html, ..Default::default() })
 }
 

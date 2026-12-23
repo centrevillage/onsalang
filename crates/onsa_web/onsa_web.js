@@ -8,7 +8,12 @@ export class Compiler {
   }
 
   request(query) {
-    const input = new TextEncoder().encode(JSON.stringify(query));
+    let input;
+    try {
+      input = new TextEncoder().encode(JSON.stringify(query));
+    } catch (e) {
+      return { exit: 2, error: String(e) };
+    }
     try {
       const w = this.#exports ??= new WebAssembly.Instance(this.#module).exports;
       const ptr = w.input(input.length);

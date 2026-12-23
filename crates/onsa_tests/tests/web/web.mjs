@@ -100,6 +100,11 @@ const falls = (expect) => {
   expect(a.exit === 101 && typeof a.error === 'string' && a.error !== '' && !('diagnostics' in a), 'bug ' + show(a));
 };
 
+step('request with a BigInt', (expect) => {
+  const a = ask({ cmd: 'check', files: { 'main.onsa': 1n } });
+  expect(a.exit === 2 && typeof a.error === 'string' && a.error !== '' && !('diagnostics' in a), show(a));
+});
+
 step('the bytes of an answer stay', (expect) => {
   const first = ask({ cmd: 'build', files: '@exported', target: 'web' });
   const held = Object.entries(first.files);

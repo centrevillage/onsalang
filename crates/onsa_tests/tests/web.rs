@@ -105,9 +105,9 @@ fn differences(case: &Value, a: &Answer) -> Vec<String> {
     match case.get("interface") {
         None => expect(!got.contains_key("interface"), "interface where none belongs"),
         Some(want) => {
-            let i = got.get("interface").cloned().unwrap_or_default();
-            expect(i.is_object(), "interface is not an object");
-            let i = i.to_string();
+            expect(got.get("interface").is_some_and(Value::is_object), "interface is not an object");
+            // Check the original text: parsing and printing a JSON number can round an F64.
+            let i = &a.json;
             for has in want["has"].as_array().unwrap() {
                 expect(i.contains(has.as_str().unwrap()), &format!("interface has no {has}"));
             }

@@ -3,6 +3,8 @@
 //! Each query is a fresh JSON object with a string `cmd` and exactly these fields.
 //! Except for version and bug, supply `files` (relative slash paths to text, including
 //! onsa.toml if present) and optionally `path` (§15.1, default tree root).
+//! Write `path` like a path in `files`, without `./`, `..` or a trailing slash.
+//! For `build` and `interface`, only `source` and `wasm-worklet` targets with platform other than `"host"` are available.
 //! All names and paths are strings. Unknown fields, wrong types and invalid paths give exit 2.
 //!
 //! - `version` returns `text` as in onsa --version.
@@ -10,7 +12,7 @@
 //! - `fmt` requires `path` and returns the formatted `text`.
 //! - `interface` accepts optional `target` and returns the --json object in `interface`.
 //! - `graph` requires `flow` and returns DOT in `text`.
-//! - `build` requires `target` (source or wasm-worklet, no host), accepts boolean `html`
+//! - `build` requires `target`, accepts boolean `html`
 //!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
 //! - `audition` requires `flow` and returns one .wasm in `files` (§14.4).
 //! - `bug` simulates a compiler failure.
@@ -103,7 +105,6 @@ struct Fields {
 enum Output {
     Text(String),
     Error(String),
-    Interface(serde_json::Value),
     Files(BTreeMap<String, usize>),
 }
 
@@ -154,6 +155,9 @@ fn package(files: Files, path: Optional) -> Result<Loaded, BuildError> {
 
 fn run(request: &str) -> Result<Answer, BuildError> {
     use Request::*;
+    if !request.trim_start().starts_with('{') {
+        return Err(BuildError::Usage("expected a JSON object".into()));
+    }
     let query = serde_json::from_str(request).map_err(|e| BuildError::Usage(e.to_string()))?;
     let text = |t: String| plain(Outcome::Ok, Output::Text(t));
     let internal = |s: &SourceMap, e| BuildError::Internal { sources: s.clone(), error: Box::new(e) };
@@ -176,10 +180,13 @@ fn run(request: &str) -> Result<Answer, BuildError> {
         }
         Interface { files, path, target } => {
             let mut loaded = load(files, path, Takes::AnyPath)?;
-            let selected = loaded.select(target.0.as_deref())?;
+            let selected = match target.0 {
+                Some(name) => Some(driver::build::web_target(&loaded, &name)?.settings),
+                None => loaded.select(None)?,
+            };
             let iface = driver::interface::interface_loaded(&mut loaded, selected.as_ref())?;
-            let value = serde_json::from_str(&driver::render_json(&iface)).expect("interface JSON");
-            plain(Outcome::Ok, Output::Interface(value))
+            let json = format!(r#"{{"exit":{},"interface":{}}}"#, Outcome::Ok.code(), driver::render_json(&iface));
+            Answer { json, blobs: vec![] }
         }
         Graph { files, path, flow } => text(driver::graph::graph_loaded(&mut package(files, path)?, &flow)?),
         Build { files, path, target, html } => {
