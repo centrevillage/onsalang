@@ -38,12 +38,12 @@ impl[T: Copy] Span[T] {
   pub rt fn get(self, i: U32) -> Option[T] { if i < self.len() { Some(self[i]) } else { None } }
   /// Every element set to `v`.
   pub target rt fn fill(inout self, v: T)
-  /// Each element set to the one of `other` at its index.
+  /// Each element set to the one of `other` at its index (a panic if the lengths differ).
   pub target rt fn copy_from(inout self, other: Span[T])
 }
 
 impl[T: AnyNum] Span[T] {
-  /// The element of `other` at its index added to each element.
+  /// The element of `other` at its index added to each element (a panic if the lengths differ).
   pub target rt fn add_from(inout self, other: Span[T])
 }
 
