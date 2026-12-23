@@ -11,13 +11,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 use onsa_diag::{Code, SourceMap};
-use onsa_driver::{Checked, Outcome, Purpose};
-
-/// What `onsa --version` shows after `onsa `: the compiler's version and, on
-/// its own line, the embedded std's: two lines, `onsa <version>` and
-/// `std <version>` (spec §15.3, §18.2, S-160, S-626).
-static VERSION: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| format!("{}\nstd {}", env!("CARGO_PKG_VERSION"), onsa_driver::STD_VERSION));
+use onsa_driver::{Outcome, Purpose, VERSION};
 
 #[derive(Parser)]
 #[command(name = "onsa", version = VERSION.as_str(), about = "Onsa compiler")]
@@ -549,20 +543,15 @@ fn read_package(io: &mut Io<'_>, paths: &[PathBuf]) -> Result<onsa_driver::Loade
 /// (§18.1): printed in `form`, exit 2.
 fn load(io: &mut Io<'_>, form: Form, paths: &[PathBuf]) -> Result<onsa_driver::Loaded, Outcome> {
     let loaded = read_package(io, paths)?;
-    let diagnostics = loaded.manifest_diagnostics();
-    if !diagnostics.is_empty() {
-        return Err(print_diagnostics(io, form, &loaded.sources, diagnostics, Outcome::of(diagnostics)));
-    }
+    loaded.select(None).map_err(|e| build_error(io, form, e))?;
     Ok(loaded)
 }
 
 fn check(io: &mut Io<'_>, json: bool, paths: &[PathBuf]) -> Done {
     let mut loaded = load(io, Form::json(json), paths)?;
     let result = onsa_driver::check_loaded(&mut loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let n = result.omitted_errors;
-    if n > 0 {
-        let errors = if n == 1 { "error" } else { "errors" };
-        errln!(io, "onsa: omitted {n} {errors} in other files. Run `onsa check` on the package directory for details.");
+    if let Some(note) = result.note() {
+        errln!(io, "onsa: {note}");
     }
     Ok(print_diagnostics(io, Form::json(json), &loaded.sources, &result.diagnostics, Outcome::of(&result.diagnostics)))
 }
@@ -625,42 +614,7 @@ fn diff(io: &mut Io<'_>, ast: bool, old_path: &PathBuf, new_path: &PathBuf) -> O
     if diffs.is_empty() { Outcome::Ok } else { Outcome::Problems }
 }
 
-/// Load and analyze one package, not lowering it (`graph`); print the
-/// diagnostics and return the outcome when it does not check.
-fn analyzed(
-    io: &mut Io<'_>,
-    form: Form,
-    paths: &[PathBuf],
-) -> Result<(onsa_driver::Loaded, onsa_driver::Analyzed), Outcome> {
-    let mut loaded = load(io, form, paths)?;
-    let analyzed = match onsa_driver::analyze_loaded(&mut loaded) {
-        Ok(a) => a,
-        Err(e) => return Err(internal(io, &loaded.sources, &e)),
-    };
-    if !analyzed.diagnostics.is_empty() {
-        return Err(print_diagnostics(io, form, &loaded.sources, &analyzed.diagnostics, Outcome::Problems));
-    }
-    let late = onsa_driver::build::after_sources(loaded.manifest(), &analyzed, false);
-    if !late.is_empty() {
-        return Err(print_diagnostics(io, form, &loaded.sources, &late, Outcome::of(&late)));
-    }
-    Ok((loaded, analyzed))
-}
-
-/// Check a loaded package as `check` does. The caller handles the combined
-/// diagnostics (including the exception for `interface`, S-1338).
-fn checked(
-    io: &mut Io<'_>,
-    loaded: &mut onsa_driver::Loaded,
-    purpose: Purpose<'_>,
-) -> Result<(onsa_driver::Analyzed, Checked), Outcome> {
-    let analyzed = onsa_driver::analyze_loaded(loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let checked = onsa_driver::check_analyzed_with(loaded, &analyzed, |a| onsa_driver::lower_for_check(a, purpose))
-        .map_err(|e| internal(io, &loaded.sources, &e))?;
-    Ok((analyzed, checked))
-}
-
-/// [`checked`] to its Core; print the diagnostics of lowering and return the
+/// Check and lower to Core; print the diagnostics of lowering and return the
 /// outcome when it does not lower.
 fn lowered(
     io: &mut Io<'_>,
@@ -668,7 +622,7 @@ fn lowered(
     loaded: &mut onsa_driver::Loaded,
     purpose: Purpose<'_>,
 ) -> Result<onsa_core::Module, Outcome> {
-    let (_, check) = checked(io, loaded, purpose)?;
+    let (_, check) = onsa_driver::checked_loaded(loaded, purpose).map_err(|e| internal(io, &loaded.sources, &e))?;
     check.into_core().map_err(|d| print_diagnostics(io, form, &loaded.sources, &d, Outcome::of(&d)))
 }
 
@@ -722,12 +676,9 @@ fn load_target(
     target: Option<&str>,
     paths: &[PathBuf],
 ) -> Result<(onsa_driver::Loaded, Option<onsa_driver::TargetSettings>), Outcome> {
-    let Some(name) = target else {
-        return Ok((load(io, form, paths)?, None));
-    };
     let loaded = read_package(io, paths)?;
-    let resolved = onsa_driver::resolve_target(&loaded, name).map_err(|e| build_error(io, form, e))?;
-    Ok((loaded, Some(resolved.settings)))
+    let selected = loaded.select(target).map_err(|e| build_error(io, form, e))?;
+    Ok((loaded, selected))
 }
 
 /// `onsa interface [--json] [--target <name>] [<path>]`. With `--json`, diagnostics
@@ -737,24 +688,8 @@ fn load_target(
 fn interface(io: &mut Io<'_>, json: bool, target: Option<&str>, paths: &[PathBuf]) -> Done {
     let form = Form::json(json);
     let (mut loaded, selected) = load_target(io, form, target, paths)?;
-    let (analyzed, checked) = checked(io, &mut loaded, Purpose::Interface)?;
-    let result = onsa_driver::interface::checked_interface_for(&loaded.sources, &analyzed, &checked, selected.as_ref());
-    let narrowed = result.and_then(|mut iface| {
-        let narrowed = onsa_driver::guard(|| {
-            if let Some(module) = loaded.focus_module() {
-                iface.narrow(&module);
-            }
-            iface
-        });
-        Ok(narrowed?)
-    });
-    let iface = match narrowed {
-        Ok(iface) => iface,
-        Err(onsa_driver::LowerError::Diagnostics(d)) => {
-            return Ok(print_diagnostics(io, form, &loaded.sources, &d, Outcome::of(&d)));
-        }
-        Err(onsa_driver::LowerError::Internal(e)) => return Err(internal(io, &loaded.sources, &e)),
-    };
+    let iface = onsa_driver::interface::interface_loaded(&mut loaded, selected.as_ref())
+        .map_err(|e| build_error(io, form, e))?;
     if json {
         outln!(io, "{}", onsa_driver::render_json(&iface));
     } else {
@@ -767,12 +702,8 @@ fn interface(io: &mut Io<'_>, json: bool, target: Option<&str>, paths: &[PathBuf
 /// the module of a file passed inside a package, else in the package.
 /// As for `interface`, all stopping diagnostics are shown (§15.1).
 fn graph(io: &mut Io<'_>, svg: bool, flow: &str, paths: &[PathBuf]) -> Done {
-    let (loaded, analyzed) = analyzed(io, Form::Text, paths)?;
-    let scope = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let dot = onsa_driver::graph(&analyzed, flow, scope.as_deref()).map_err(|e| match e {
-        onsa_driver::GraphError::Usage(e) => cannot_work(io, e),
-        onsa_driver::GraphError::Internal(e) => internal(io, &loaded.sources, &e),
-    })?;
+    let mut loaded = load(io, Form::Text, paths)?;
+    let dot = onsa_driver::graph::graph_loaded(&mut loaded, flow).map_err(|e| build_error(io, Form::Text, e))?;
     if svg {
         let svg = onsa_driver::graph::to_svg(&dot).map_err(|e| cannot_work(io, e))?;
         out!(io, "{svg}");
@@ -890,8 +821,8 @@ fn build(io: &mut Io<'_>, opts: onsa_driver::BuildOptions, paths: &[PathBuf]) ->
             for f in &r.files {
                 outln!(io, "  {f}");
             }
-            for n in r.note.iter().flat_map(|note| note.lines()) {
-                outln!(io, "note: {}", onsa_driver::manifest::shown(n));
+            for n in onsa_driver::build::notes(r.note.as_deref()) {
+                outln!(io, "note: {n}");
             }
             Outcome::Ok
         }

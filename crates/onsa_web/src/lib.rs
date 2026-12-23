@@ -1,3 +1,197 @@
-//! wasm-bindgen API for the browser IDE (M7).
+//! In a Worker, use `new Compiler(module)` from onsa_web.js with the WebAssembly.Module
+//! from `cargo web`. Only its synchronous `request(query)` is public (S-1504).
+//! Each query is a fresh JSON object with a string `cmd` and exactly these fields.
+//! Except for version and bug, supply `files` (relative slash paths to text, including
+//! onsa.toml if present) and optionally `path` (§15.1, default tree root).
+//! All names and paths are strings. Unknown fields, wrong types and invalid paths give exit 2.
 //!
-//! Placeholder created in M0; see `history/implementation-tasks.md`.
+//! - `version` returns `text` as in onsa --version.
+//! - `check` returns `diagnostics`, even on success.
+//! - `fmt` requires `path` and returns the formatted `text`.
+//! - `interface` accepts optional `target` and returns the --json object in `interface`.
+//! - `graph` requires `flow` and returns DOT in `text`.
+//! - `build` requires `target` (source or wasm-worklet, no host), accepts boolean `html`
+//!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
+//! - `audition` requires `flow` and returns one .wasm in `files` (§14.4).
+//! - `bug` simulates a compiler failure.
+//!
+//! Answers always have `exit` (§18.2). Failures carry `diagnostics` (§18.1) or `error`
+//! (2 for usage errors, 101 for compiler failures). After a trap the next call starts fresh.
+//! `note` is optional. Wording of notes and errors may change. Ignore unknown answer fields.
+
+use std::collections::BTreeMap;
+
+use onsa_diag::{Diagnostic, SourceMap};
+use onsa_driver::{self as driver, BuildError, Formatted, Loaded, Outcome, Takes};
+use serde::{Deserialize, Serialize};
+
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+
+type Files = BTreeMap<String, String>;
+
+// Optional strings may be omitted, but JSON null is not a string.
+#[derive(Default)]
+struct Optional(Option<String>);
+
+impl<'de> Deserialize<'de> for Optional {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d).map(|s| Self(Some(s)))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "cmd", rename_all = "lowercase", deny_unknown_fields)]
+enum Request {
+    Version {},
+    Check {
+        files: Files,
+        #[serde(default)]
+        path: Optional,
+    },
+    Fmt {
+        files: Files,
+        path: String,
+    },
+    Interface {
+        files: Files,
+        #[serde(default)]
+        path: Optional,
+        #[serde(default)]
+        target: Optional,
+    },
+    Graph {
+        files: Files,
+        #[serde(default)]
+        path: Optional,
+        flow: String,
+    },
+    Build {
+        files: Files,
+        #[serde(default)]
+        path: Optional,
+        target: String,
+        #[serde(default)]
+        html: bool,
+    },
+    Audition {
+        files: Files,
+        #[serde(default)]
+        path: Optional,
+        flow: String,
+    },
+    Bug {},
+}
+
+/// File values in `json` index `blobs`.
+pub struct Answer {
+    pub json: String,
+    pub blobs: Vec<Vec<u8>>,
+}
+
+#[derive(Serialize)]
+struct Fields {
+    exit: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+    #[serde(flatten)]
+    output: Option<Output>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Output {
+    Text(String),
+    Error(String),
+    Interface(serde_json::Value),
+    Files(BTreeMap<String, usize>),
+}
+
+fn plain(outcome: Outcome, result: Output) -> Answer {
+    let fields = Fields { exit: outcome.code(), note: None, output: Some(result) };
+    Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs: vec![] }
+}
+
+fn diagnostics(s: &SourceMap, d: &[Diagnostic], outcome: Outcome, note: Option<String>) -> Answer {
+    let fields = Fields { exit: outcome.code(), note, output: None };
+    Answer { json: onsa_diag::to_json_document(s, d, &fields), blobs: vec![] }
+}
+
+fn artifacts(files: Vec<(String, Vec<u8>)>, note: Option<String>) -> Answer {
+    let mut names = BTreeMap::new();
+    let mut blobs = Vec::new();
+    for (name, bytes) in files {
+        names.insert(name, blobs.len());
+        blobs.push(bytes);
+    }
+    let fields = Fields { exit: Outcome::Ok.code(), note, output: Some(Output::Files(names)) };
+    Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs }
+}
+
+pub fn answer(request: &str) -> Answer {
+    match driver::guard_on_stack(|| run(request)) {
+        Ok(Ok(a)) => a,
+        Ok(Err(BuildError::Usage(error))) => plain(Outcome::CannotWork, Output::Error(error)),
+        Ok(Err(
+            BuildError::Diagnostics { sources, diagnostics: d } | BuildError::Manifest { sources, diagnostics: d, .. },
+        )) => diagnostics(&sources, &d, Outcome::of(&d), None),
+        Ok(Err(BuildError::Internal { sources, error })) => {
+            plain(Outcome::Internal, Output::Error(error.render(&sources)))
+        }
+        Err(e) => plain(Outcome::Internal, Output::Error(e.render(&SourceMap::default()))),
+    }
+}
+
+fn load(files: Files, path: Optional, takes: Takes) -> Result<Loaded, BuildError> {
+    driver::read_tree(&files, path.0.as_deref(), takes).and_then(Loaded::from_input).map_err(BuildError::Usage)
+}
+
+fn package(files: Files, path: Optional) -> Result<Loaded, BuildError> {
+    let loaded = load(files, path, Takes::AnyPath)?;
+    loaded.select(None)?;
+    Ok(loaded)
+}
+
+fn run(request: &str) -> Result<Answer, BuildError> {
+    use Request::*;
+    let query = serde_json::from_str(request).map_err(|e| BuildError::Usage(e.to_string()))?;
+    let text = |t: String| plain(Outcome::Ok, Output::Text(t));
+    let internal = |s: &SourceMap, e| BuildError::Internal { sources: s.clone(), error: Box::new(e) };
+    Ok(match query {
+        Version {} => text(format!("onsa {}\n", *driver::VERSION)),
+        Bug {} => onsa_diag::internal::bug(None, "requested compiler failure"),
+        Check { files, path } => {
+            let mut loaded = package(files, path)?;
+            let r = driver::check_loaded(&mut loaded).map_err(|e| internal(&loaded.sources, e))?;
+            diagnostics(&loaded.sources, &r.diagnostics, Outcome::of(&r.diagnostics), r.note())
+        }
+        Fmt { files, path } => {
+            let source = driver::tree_file(&files, &path).map_err(BuildError::Usage)?;
+            let mut s = SourceMap::default();
+            let file = s.add(path, source.to_string());
+            match driver::format_file(&s, file).map_err(|e| internal(&s, e))? {
+                Formatted::Text(t) => text(t),
+                Formatted::Syntax(d) => diagnostics(&s, &d, Outcome::CannotWork, None),
+            }
+        }
+        Interface { files, path, target } => {
+            let mut loaded = load(files, path, Takes::AnyPath)?;
+            let selected = loaded.select(target.0.as_deref())?;
+            let iface = driver::interface::interface_loaded(&mut loaded, selected.as_ref())?;
+            let value = serde_json::from_str(&driver::render_json(&iface)).expect("interface JSON");
+            plain(Outcome::Ok, Output::Interface(value))
+        }
+        Graph { files, path, flow } => text(driver::graph::graph_loaded(&mut package(files, path)?, &flow)?),
+        Build { files, path, target, html } => {
+            let mut loaded = load(files, path, Takes::Package)?;
+            let (_, files, note) = driver::build::web(&mut loaded, target, html)?;
+            artifacts(files, note.map(|n| driver::build::notes(Some(&n)).collect::<Vec<_>>().join("\n")))
+        }
+        Audition { files, path, flow } => {
+            let mut loaded = package(files, path)?;
+            let analyzed = driver::graph::analyze_clean(&mut loaded)?;
+            let a = driver::audition(&loaded, &analyzed, &flow, driver::AuditionForm::Wasm)?;
+            artifacts(a.files, None)
+        }
+    })
+}

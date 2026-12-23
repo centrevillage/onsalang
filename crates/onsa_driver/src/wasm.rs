@@ -1,9 +1,7 @@
 //! The public wasm32 module (§14.4).
-use crate::build::{build_error, prepare};
+use crate::build::{Artifacts, build_error, prepare};
 use crate::{Analyzed, BuildError, Loaded, LowerError, TargetSettings, guard};
 use onsa_core::InterpRoots;
-
-type Artifacts = (Option<String>, Vec<(String, Vec<u8>)>, Option<String>);
 
 pub(crate) fn build(
     loaded: &Loaded,

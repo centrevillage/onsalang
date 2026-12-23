@@ -379,6 +379,74 @@ pub(crate) fn locator(sources: &SourceMap) -> onsa_backend_c::Locator {
     })
 }
 
+impl Loaded {
+    /// Report the manifest and selected target together, before reading sources (§18.1).
+    pub fn select(&self, target: Option<&str>) -> Result<Option<TargetSettings>, BuildError> {
+        if let Some(name) = target {
+            return Ok(Some(resolve_target(self, name)?.settings));
+        }
+        let diagnostics = self.manifest_diagnostics();
+        if !diagnostics.is_empty() {
+            return Err(BuildError::Manifest {
+                sources: self.sources.clone(),
+                diagnostics: diagnostics.to_vec(),
+                after_sources: false,
+            });
+        }
+        Ok(None)
+    }
+}
+
+/// The lines of a build note as shown to the user.
+pub fn notes(note: Option<&str>) -> impl Iterator<Item = String> {
+    note.into_iter().flat_map(str::lines).map(|n| crate::manifest::shown(n).to_string())
+}
+
+/// The browser has neither a host triple nor a C toolchain (S-1504).
+pub fn web(loaded: &mut Loaded, target: String, html: bool) -> Result<Artifacts, BuildError> {
+    if loaded.manifest_diagnostics().is_empty()
+        && let Some(t) = loaded.manifest().and_then(|m| m.targets.get(&target))
+    {
+        if matches!(t.value.kind.value.as_str(), crate::manifest::table::STATICLIB | CLAP) {
+            return Err(BuildError::Usage(format!("target `{target}` requires a C compiler")));
+        }
+        if text(&t.value.platform) == Some(crate::platform::HOST) {
+            return Err(BuildError::Usage("write a target triple instead of `host` in the browser".into()));
+        }
+    }
+    let resolved = resolve_target(loaded, &target)?;
+    artifacts(loaded, &resolved, &BuildOptions { target, html, ..Default::default() })
+}
+
+/// Export prefix, named files and optional build notes.
+pub type Artifacts = (Option<String>, Vec<(String, Vec<u8>)>, Option<String>);
+
+fn artifacts(loaded: &mut Loaded, resolved: &ResolvedTarget, opts: &BuildOptions) -> Result<Artifacts, BuildError> {
+    let analyzed = crate::analyze_loaded(loaded).map_err(|e| build_error(loaded, e.into()))?;
+    let settings = &resolved.settings;
+    if opts.html && settings.kind != WASM {
+        return Err(BuildError::Usage(format!("`--html` needs a target of kind \"{WASM}\"")));
+    }
+    let (prefix, artifacts, mut note) = if settings.kind == WASM && opts.harness.is_none() {
+        crate::wasm::build(loaded, &analyzed, settings, opts.html)?
+    } else {
+        let output = match &opts.harness {
+            None => build_resolved(loaded, &analyzed, resolved)?,
+            Some(harness) => build_comparison(loaded, &analyzed, settings, Some(harness))?,
+        };
+        let files = output.files.into_iter().map(|(name, text)| (name, text.into_bytes())).collect();
+        (output.unit.export_prefix, files, None)
+    };
+
+    if prefix.is_none() {
+        let what = if settings.kind == WASM { ".wasm" } else { "C" };
+        note = Some(format!("no `@export` items in this package, so no {what} was generated"));
+    } else if settings.kind == crate::manifest::table::SOURCE {
+        note = Some("kind = \"source\": C sources only".into());
+    }
+    Ok((prefix, artifacts, note))
+}
+
 /// Build the package at `path` for `target`: a package directory or its
 /// `onsa.toml`; `None` is the package above the working directory (§15.1,
 /// [`read_package_input`]). A `.onsa` file is a usage error: the result of
@@ -395,25 +463,8 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         Ok(root) => root,
         Err(error) => return Err(BuildError::Internal { sources: loaded.sources, error: Box::new(error) }),
     };
-    let analyzed = match crate::analyze_loaded(&mut loaded) {
-        Ok(a) => a,
-        Err(error) => return Err(BuildError::Internal { sources: loaded.sources, error: Box::new(error) }),
-    };
+    let (prefix, artifacts, note) = artifacts(&mut loaded, &resolved, opts)?;
     let settings = &resolved.settings;
-    if opts.html && settings.kind != WASM {
-        return Err(BuildError::Usage(format!("`--html` needs a target of kind \"{WASM}\"")));
-    }
-    let (prefix, artifacts, note) = if settings.kind == WASM && opts.harness.is_none() {
-        crate::wasm::build(&loaded, &analyzed, settings, opts.html)?
-    } else {
-        let output = match &opts.harness {
-            None => build_resolved(&loaded, &analyzed, &resolved)?,
-            Some(harness) => build_comparison(&loaded, &analyzed, settings, Some(harness))?,
-        };
-        let files = output.files.into_iter().map(|(name, text)| (name, text.into_bytes())).collect();
-        (output.unit.export_prefix, files, None)
-    };
-
     // Write.
     let out_dir = opts.out.clone().unwrap_or_else(|| root.join(BUILD_DIR).join(&opts.target));
     std::fs::create_dir_all(&out_dir)
@@ -467,11 +518,6 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         && settings.kind == CLAP
     {
         crate::plugin::bundle(&loaded, settings, prefix, &mut report)?;
-    } else if prefix.is_none() {
-        let what = if settings.kind == WASM { ".wasm" } else { "C" };
-        report.note = Some(format!("no `@export` items in this package, so no {what} was generated"));
-    } else if settings.kind == crate::manifest::table::SOURCE {
-        report.note = Some("kind = \"source\": C sources only".into());
     }
     let json = serde_json::to_string_pretty(&report).expect("report serializes");
     std::fs::write(out_dir.join("onsa_build.json"), json)

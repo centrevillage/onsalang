@@ -288,6 +288,17 @@ pub enum Takes {
 /// Read a tree of slash-separated relative file names (§15.1, S-1504).
 /// Its root is the working directory. Nothing is read from disk.
 pub fn read_tree(tree: &BTreeMap<String, String>, path: Option<&str>, takes: Takes) -> Result<PackageInput, String> {
+    let tree = memory_tree(tree, path)?;
+    read_input_as(&tree, path.map(Path::new), takes)
+}
+
+/// Validate the whole tree even when reading just one file for `fmt`.
+pub fn tree_file<'a>(tree: &'a BTreeMap<String, String>, path: &str) -> Result<&'a str, String> {
+    memory_tree(tree, Some(path))?;
+    tree.get(path).map(String::as_str).ok_or_else(|| format!("cannot read `{path}`"))
+}
+
+fn memory_tree<'a>(tree: &'a BTreeMap<String, String>, path: Option<&str>) -> Result<Tree<'a>, String> {
     let invalid = |name: &str| format!("invalid tree path: `{name}`");
     let validate = |name: &str| {
         if name.contains('\\') || name.split('/').any(|p| matches!(p, "" | "." | "..")) || Path::new(name).has_root() {
@@ -315,7 +326,7 @@ pub fn read_tree(tree: &BTreeMap<String, String>, path: Option<&str>, takes: Tak
         }
     }
     path.map(validate).transpose()?;
-    read_input_as(&Tree::Memory { files, dirs }, path.map(Path::new), takes)
+    Ok(Tree::Memory { files, dirs })
 }
 
 fn read_input_as(tree: &Tree, path: Option<&Path>, takes: Takes) -> Result<PackageInput, String> {

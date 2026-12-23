@@ -43,7 +43,15 @@ use std::thread::{Builder, JoinHandle, Scope, ScopedJoinHandle};
 /// each (asserted there), 136 MiB. The
 /// stack is reserved address space, of which a thread uses what it touches:
 /// spawning a thread of 160 MiB takes about as long as of 64 MiB (R-592).
+#[cfg(not(target_arch = "wasm32"))]
 pub const STACK_SIZE: usize = 160 << 20;
+
+#[cfg(any(test, target_arch = "wasm32"))]
+const WEB_STACK: usize = 16 << 20;
+
+/// The linear-memory stack of `cargo web`. The engine also limits call depth.
+#[cfg(target_arch = "wasm32")]
+pub const STACK_SIZE: usize = WEB_STACK;
 
 thread_local! {
     /// The address the stack of this thread starts at, when it was spawned
@@ -97,6 +105,11 @@ pub fn is_command_thread() -> bool {
 pub fn run<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     if is_command_thread() {
         return f();
+    }
+    if cfg!(target_arch = "wasm32") {
+        let value = body(f);
+        TOP.with(|t| t.set(0));
+        return value;
     }
     std::thread::scope(|s| {
         let handle = spawn_scoped(s, "onsa-stack", f)
@@ -159,6 +172,12 @@ const BAND: usize = 5 * STEP;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_stack_matches_linker() {
+        let config = include_str!("../../../.cargo/config.toml");
+        assert!(config.lines().any(|l| l.starts_with("web = ") && l.ends_with(&format!("-zstack-size={WEB_STACK}\""))));
+    }
 
     /// `n` frames of at least 1 K each, then the stack left.
     #[inline(never)]

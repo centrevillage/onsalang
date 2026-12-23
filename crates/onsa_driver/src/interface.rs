@@ -947,5 +947,23 @@ pub fn render_json(iface: &Interface) -> String {
 mod text;
 pub use text::render_text;
 
+/// Check the whole package, then narrow the result to the requested module (§15.1).
+pub fn interface_loaded(
+    loaded: &mut crate::Loaded,
+    selected: Option<&crate::TargetSettings>,
+) -> Result<Interface, crate::BuildError> {
+    let (analyzed, checked) = crate::checked_loaded(loaded, crate::Purpose::Interface)
+        .map_err(|e| crate::build::build_error(loaded, e.into()))?;
+    let mut iface = checked_interface_for(&loaded.sources, &analyzed, &checked, selected)
+        .map_err(|e| crate::build::build_error(loaded, e))?;
+    crate::guard(|| {
+        if let Some(module) = loaded.focus_module() {
+            iface.narrow(&module);
+        }
+        iface
+    })
+    .map_err(|e| crate::build::build_error(loaded, e.into()))
+}
+
 #[cfg(test)]
 mod tests;

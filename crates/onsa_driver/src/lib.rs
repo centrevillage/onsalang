@@ -32,7 +32,7 @@ pub use file_commands::{AstDiff, Formatted, cst_dump, diff_ast, format_file, lev
 pub use graph::{GraphError, graph};
 pub use input::{
     Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, Takes, load, module_path, read_input,
-    read_package_input, read_sources, read_tree, slash_path,
+    read_package_input, read_sources, read_tree, slash_path, tree_file,
 };
 pub use interface::{Interface, checked_interface, render_json, render_text};
 pub use internal::{InternalError, Origin, guard, guard_on_stack};
@@ -97,6 +97,22 @@ pub struct CheckResult {
     pub diagnostics: Vec<Diagnostic>,
     /// Errors in other files omitted by a file argument (§15.1).
     pub omitted_errors: usize,
+}
+
+/// What `onsa --version` shows after `onsa `: the compiler's version and, on
+/// its own line, the embedded std's: two lines, `onsa <version>` and
+/// `std <version>` (spec §15.3, §18.2, S-160, S-626).
+pub static VERSION: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!("{}\nstd {}", env!("CARGO_PKG_VERSION"), STD_VERSION));
+
+impl CheckResult {
+    pub fn note(&self) -> Option<String> {
+        let n = self.omitted_errors;
+        (n > 0).then(|| {
+            let errors = if n == 1 { "error" } else { "errors" };
+            format!("omitted {n} {errors} in other files. Run `onsa check` on the package directory for details.")
+        })
+    }
 }
 
 /// FNV-1a with 64 bits.
@@ -172,14 +188,19 @@ fn package_graph(name: &str, modules: Vec<Module>, std: &Arc<Package>) -> Packag
 /// (`focus`), the whole package is checked and lowered and only the
 /// diagnostics of that file are kept (§15.1: `check` and the LSP; S-159).
 pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
-    let analyzed = analyze_loaded(loaded)?;
-    let checked = check_analyzed_with(loaded, &analyzed, |a| lower_for_check(a, Purpose::Check))?;
+    let (_, checked) = checked_loaded(loaded, Purpose::Check)?;
     let mut diagnostics = checked.diagnostics;
     let total = diagnostics.len();
     if let Some(focus) = loaded.focus {
         diagnostics.retain(|d| d.span.file == focus);
     }
     Ok(CheckResult { omitted_errors: total - diagnostics.len(), diagnostics })
+}
+
+pub fn checked_loaded(loaded: &mut Loaded, purpose: Purpose<'_>) -> Result<(Analyzed, Checked), InternalError> {
+    let analyzed = analyze_loaded(loaded)?;
+    let checked = check_analyzed_with(loaded, &analyzed, |a| lower_for_check(a, purpose))?;
+    Ok((analyzed, checked))
 }
 
 /// What `onsa check` makes of an analysis (S-224, [`check_analyzed_with`]).

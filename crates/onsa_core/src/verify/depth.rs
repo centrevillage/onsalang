@@ -44,10 +44,13 @@ pub const STACK_PER_NODE: usize = 33 << 10;
 /// The stack of a command that is not for the nodes a stage recurses on:
 /// the frames of the command above the stage and the stage's own frames
 /// that do not grow with the depth.
+#[cfg(not(target_arch = "wasm32"))]
 const STACK_NOT_FOR_NODES: usize = 8 << 20;
 
 // The limit of nodes, each at its most, fits in the stack of a command
 // (4224 × 33 K is 136 MiB of 160 MiB; at the 21 K measured, 87 MiB).
+// The browser has a smaller stack and recovers from traps (S-1504).
+#[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(CORE_DEPTH_LIMIT as usize * STACK_PER_NODE <= onsa_diag::stack::STACK_SIZE - STACK_NOT_FOR_NODES);
 
 #[derive(Clone, Copy)]

@@ -1,0 +1,192 @@
+// M7-01 U1b (S-1504): the requests through `onsa_web.js` and the built `.wasm`, in Node.
+//   node web.mjs <onsa_web.wasm> [<onsa_web.js>]
+// Runs the table of `web_cases.json` (as web.rs does), then what only the part has: the bytes of an
+// answer stay, a fallen compiler is made anew, deep sources, and a flow built to be played.
+// Exit code 0: all hold; 1: something differs; 2: the arguments.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const beside = (p) => fileURLToPath(new URL(p, import.meta.url));
+const [wasmPath, jsPath = beside('../../../onsa_web/onsa_web.js')] = process.argv.slice(2);
+if (!wasmPath) {
+  console.error('usage: node web.mjs <onsa_web.wasm> [<onsa_web.js>]');
+  process.exit(2);
+}
+const { Compiler } = await import(pathToFileURL(resolve(jsPath)).href);
+const compiler = new Compiler(new WebAssembly.Module(readFileSync(wasmPath)));
+const table = JSON.parse(readFileSync(beside('web_cases.json'), 'utf8'));
+
+// `"@name"` stands for the tree of that name.
+function expand(v) {
+  if (typeof v?.files !== 'string' || !v.files.startsWith('@')) return v;
+  const name = v.files.slice(1);
+  if (!Object.hasOwn(table.trees, name)) throw new Error('no tree ' + name);
+  return { ...v, files: table.trees[name] };
+}
+const ask = (request) => compiler.request(expand(request));
+
+const wrong = [];
+let checks = 0;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function expect(ok, what) {
+  checks++;
+  if (!ok) wrong.push(what);
+}
+// A step that throws is one failure; the others still run.
+function step(name, run) {
+  try {
+    run((ok, what) => expect(ok, name + ': ' + what));
+  } catch (e) {
+    expect(false, name + ': threw ' + String(e).slice(0, 300));
+  }
+}
+const places = (a) => (a.diagnostics ?? []).map((d) => [d.code, d.span.file, d.span.line, d.span.col]);
+const show = (a) => JSON.stringify(a, (k, v) => (v instanceof Uint8Array ? `<${v.length} bytes>` : v)).slice(0, 400);
+
+// ---- the table -------------------------------------------------------------------------------------
+
+function differences(c, a, expect) {
+  expect(a.exit === c.exit, 'exit ' + show(a));
+  if (c.diagnostics === undefined) expect(!('diagnostics' in a), 'diagnostics where none belong');
+  else {
+    const found = places(a);
+    expect(Array.isArray(a.diagnostics) && found.length === c.diagnostics.length, 'diagnostics ' + show(a));
+    c.diagnostics.forEach((w, i) =>
+      expect(found[i] && w.every((x, k) => x === null || x === found[i][k]), 'diagnostic ' + i + ' ' + show(a)));
+  }
+  const said = (k) => typeof a[k] === 'string' && a[k] !== '';
+  expect(c.error ? said('error') : !('error' in a), 'error ' + show(a));
+  if (c.note !== undefined) expect(c.note ? said('note') : !('note' in a), 'note ' + show(a));
+  if (c.version) expect(/^onsa (\d+\.\d+\.\d+)\nstd \1\n?$/.test(a.text), 'version ' + show(a));
+  else if (c.text) {
+    const t = a.text ?? '';
+    if (c.text.equals !== undefined) expect(t === c.text.equals, 'text ' + show(a));
+    if (c.text.starts !== undefined) expect(t.startsWith(c.text.starts), 'the start of text');
+    for (const has of c.text.has ?? []) expect(t.includes(has), 'text has no ' + has);
+  } else expect(!('text' in a), 'text where none belongs');
+  if (c.interface) {
+    const i = JSON.stringify(a.interface ?? null);
+    expect(typeof a.interface === 'object' && a.interface !== null, 'interface');
+    for (const has of c.interface.has) expect(i.includes(has), 'interface has no ' + has);
+    for (const lacks of c.interface.lacks) expect(!i.includes(lacks), 'interface has ' + lacks);
+  } else expect(!('interface' in a), 'interface where none belongs');
+  const names = Object.keys(a.files ?? {}).sort();
+  if (c.files) expect('files' in a && same(names, c.files), 'files ' + show(a));
+  else if (c.wasm) expect(names.length === 1 && names[0].endsWith('.wasm'), 'one .wasm ' + show(a));
+  else expect(!('files' in a), 'files where none belong');
+  for (const n of names) expect(a.files[n] instanceof Uint8Array && a.files[n].length > 0, n + ' is not a Uint8Array');
+}
+
+// `raw` cases are text that is not a request object: `request` takes the object.
+const rows = table.cases.filter((c) => c.raw === undefined);
+for (const c of rows) {
+  step(c.name, (expect) => {
+    const a = ask(c.request);
+    expect(!(a instanceof Promise), 'request is not synchronous');
+    differences(c, a, expect);
+  });
+}
+
+// ---- the part --------------------------------------------------------------------------------------
+
+const good = { cmd: 'check', files: '@ok' };
+const answersWell = (expect, when) => {
+  const a = ask(good);
+  expect(a.exit === 0 && same(a.diagnostics, []) && !('error' in a), when + ': ' + show(a));
+};
+const falls = (expect) => {
+  const a = ask({ cmd: 'bug' });
+  expect(a.exit === 101 && typeof a.error === 'string' && a.error !== '' && !('diagnostics' in a), 'bug ' + show(a));
+};
+
+step('the bytes of an answer stay', (expect) => {
+  const first = ask({ cmd: 'build', files: '@exported', target: 'web' });
+  const held = Object.entries(first.files);
+  const copies = held.map(([, bytes]) => Buffer.from(bytes).toString('base64'));
+  const unchanged = (when) =>
+    held.forEach(([name, bytes], i) => expect(Buffer.from(bytes).toString('base64') === copies[i], name + ' ' + when));
+  expect(held.length === 2, 'two files ' + show(first));
+  ask({ cmd: 'build', files: '@exported', target: 'c' });
+  ask({ cmd: 'audition', files: '@flow_bare', flow: 'gain' });
+  unchanged('after other builds');
+  falls(expect);
+  answersWell(expect, 'after bug');
+  unchanged('after a fall');
+});
+
+step('a fallen compiler is made anew', (expect) => {
+  const before = ask({ cmd: 'build', files: '@exported', target: 'web' });
+  for (let i = 0; i < 60; i++) falls(expect);
+  answersWell(expect, 'after 60 falls');
+  for (let i = 0; i < 60; i++) {
+    falls(expect);
+    answersWell(expect, 'fall ' + i);
+  }
+  const after = ask({ cmd: 'build', files: '@exported', target: 'web' });
+  expect(after.exit === 0 && same(Object.keys(after.files).sort(), Object.keys(before.files).sort()) &&
+    Object.keys(before.files).every((n) => Buffer.from(before.files[n]).equals(Buffer.from(after.files[n]))),
+  'the same build after the falls ' + show(after));
+});
+
+// §2.5: 256 levels on every machine, E0006 at the token that makes the 257th. The body of a function
+// is the first level; the initializer of a `const` counts its own forms.
+const pkg = table.trees.ok['onsa.toml'];
+const source = (text) => ({ 'onsa.toml': pkg, 'main.onsa': text });
+const head = 'pub const A: I32 = ';
+const parens = (n) => source(head + '('.repeat(n) + '1' + ')'.repeat(n) + '\n');
+const blocks = (n) => source('pub fn f() -> I32 ' + '{ '.repeat(n) + '1' + ' }'.repeat(n) + '\n');
+const e0006 = [['E0006', 'main.onsa', 1, head.length + 257]];
+
+step('deep sources', (expect) => {
+  for (const [what, tree] of [['256 parentheses', parens(256)], ['256 blocks', blocks(256)]]) {
+    const a = ask({ cmd: 'check', files: tree });
+    expect(a.exit === 0 && same(a.diagnostics, []), what + ' ' + show(a));
+  }
+  for (const n of [257, 5000]) {
+    const a = ask({ cmd: 'check', files: parens(n) });
+    expect(a.exit === 1 && same(places(a), e0006), n + ' parentheses ' + show(a));
+    answersWell(expect, 'after ' + n);
+    const f = ask({ cmd: 'fmt', files: parens(n), path: 'main.onsa' });
+    expect(f.exit === 2 && same(places(f), e0006) && !('text' in f), 'fmt ' + n + ' ' + show(f));
+    falls(expect);
+    const b = ask({ cmd: 'check', files: blocks(n) });
+    expect(b.exit === 1 && same(places(b).map((p) => p[0]), ['E0006']), n + ' blocks ' + show(b));
+    answersWell(expect, 'after ' + n + ' blocks');
+  }
+});
+
+// §14.2, §14.4: the `.wasm` of `audition` played as the table of its section says.
+// y = x * g + 0.5 * prev(y), from 0: with g = 2 and x = 1, 0, 0, 1 it gives 2, 1, 0.5, 2.25; then, with
+// no params (the values stay) and x = 0, 1.125.
+step('a flow built to be played', (expect) => {
+  const a = ask({ cmd: 'audition', files: '@flow_bare', flow: 'gain' });
+  expect(a.exit === 0, show(a));
+  const module = new WebAssembly.Module(Object.values(a.files)[0]);
+  const sections = WebAssembly.Module.customSections(module, 'onsa');
+  expect(sections.length === 1, 'one section onsa');
+  const flows = JSON.parse(new TextDecoder().decode(sections[0])).flows;
+  expect(flows.length === 1, 'one flow');
+  const [flow] = flows;
+  const w = new WebAssembly.Instance(module).exports;
+  expect(flow.size < 32768, 'size ' + flow.size);
+  const page = w.memory.grow(1) * 65536;
+  const [state, params, input, output] = [page, page + 32768, page + 40000, page + 50000];
+  expect(w[flow.name + '_init'](state, 0, 48000) === 0, 'init');
+  const view = () => new DataView(w.memory.buffer);
+  view().setFloat32(params + flow.params.fields[0].offset, 2, true);
+  const play = (p, x) => {
+    x.forEach((v, i) => view().setFloat32(input + 4 * i, v, true));
+    const status = w[flow.name + '_process'](state, p, input, output, x.length);
+    expect(status === 0, 'process ' + status);
+    return x.map((_, i) => view().getFloat32(output + 4 * i, true));
+  };
+  const first = play(params, [1, 0, 0, 1]);
+  expect(same(first, [2, 1, 0.5, 2.25]), 'values ' + first);
+  const next = play(0, [0]);
+  expect(same(next, [1.125]), 'values ' + next);
+});
+
+for (const w of wrong) console.log('FAIL ' + w);
+console.log(`${rows.length} rows, ${checks} checks, ${wrong.length} failed`);
+process.exitCode = wrong.length || checks === 0 ? 1 : 0;

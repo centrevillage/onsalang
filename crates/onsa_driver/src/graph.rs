@@ -552,5 +552,28 @@ pub fn to_svg(dot: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// `graph` and audition require a clean analysis, without targetless lowering.
+pub fn analyze_clean(loaded: &mut crate::Loaded) -> Result<Analyzed, crate::BuildError> {
+    let analyzed = crate::analyze_loaded(loaded).map_err(|e| crate::build::build_error(loaded, e.into()))?;
+    if !analyzed.diagnostics.is_empty() {
+        return Err(crate::build::build_error(loaded, crate::LowerError::Diagnostics(analyzed.diagnostics)));
+    }
+    let diagnostics = crate::build::after_sources(loaded.manifest(), &analyzed, false);
+    if !diagnostics.is_empty() {
+        return Err(crate::BuildError::Manifest { sources: loaded.sources.clone(), diagnostics, after_sources: true });
+    }
+    Ok(analyzed)
+}
+
+pub fn graph_loaded(loaded: &mut crate::Loaded, flow: &str) -> Result<String, crate::BuildError> {
+    let analyzed = analyze_clean(loaded)?;
+    let internal = |e| crate::build::build_error(loaded, crate::LowerError::Internal(e));
+    let scope = crate::guard(|| loaded.focus_module()).map_err(internal)?;
+    graph(&analyzed, flow, scope.as_deref()).map_err(|e| match e {
+        GraphError::Usage(e) => crate::BuildError::Usage(e),
+        GraphError::Internal(e) => internal(e),
+    })
+}
+
 #[cfg(test)]
 mod tests;

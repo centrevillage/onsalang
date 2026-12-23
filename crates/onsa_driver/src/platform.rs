@@ -75,13 +75,15 @@ pub fn platforms_note() -> String {
     )
 }
 
+pub(crate) const HOST: &str = "host";
+
 /// Resolve a target triple (`"host"` is the compiler's own machine).
 pub fn platform(triple: &str) -> Result<Platform, String> {
     platform_on(triple, &host_triple())
 }
 
 pub(crate) fn platform_on(triple: &str, host: &str) -> Result<Platform, String> {
-    let triple = if triple == "host" { host } else { triple }.to_string();
+    let triple = if triple == HOST { host } else { triple }.to_string();
     let parts: Vec<&str> = triple.split('-').collect();
     if parts.len() < 2 {
         return Err(format!("`{triple}` is not a target triple (`<arch>-<vendor>-<os>[-<abi>]`)"));
