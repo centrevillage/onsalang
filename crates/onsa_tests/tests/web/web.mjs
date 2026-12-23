@@ -49,8 +49,16 @@ const show = (a) => JSON.stringify(a, (k, v) => (v instanceof Uint8Array ? `<${v
 
 // ---- the table -------------------------------------------------------------------------------------
 
+// S-1505: compare whole lists, but only the specified fields (wording can change).
+function messages(w, g) {
+  if (Array.isArray(w)) return Array.isArray(g) && w.length === g.length && w.every((v, i) => messages(v, g[i]));
+  if (w && typeof w === 'object') return g && Object.keys(w).every(k => messages(w[k], g[k]));
+  return w === g;
+}
+
 function differences(c, a, expect) {
   expect(a.exit === c.exit, 'exit ' + show(a));
+  if (c.messages !== undefined) expect(messages(c.messages, a.messages), 'messages ' + show(a));
   if (c.diagnostics === undefined) expect(!('diagnostics' in a), 'diagnostics where none belong');
   else {
     const found = places(a);

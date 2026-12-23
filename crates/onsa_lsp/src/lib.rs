@@ -12,7 +12,7 @@ use onsa_driver::{Loaded, command_error, overlay_path, read_overlay};
 
 #[expect(clippy::mutable_key_type, reason = "lsp_types::Uri orders and compares only its immutable string")]
 mod request;
-pub use request::{Documents, handle, texts};
+pub use request::{Documents, handle, messages, texts};
 
 /// A local, absolute file URI. Decode once, without letting escapes create path separators.
 pub fn to_path(uri: &Uri) -> Option<PathBuf> {
@@ -38,7 +38,9 @@ pub fn to_path(uri: &Uri) -> Option<PathBuf> {
         }
     }
     let path = PathBuf::from(String::from_utf8(path).ok()?);
-    path.is_absolute().then_some(path)
+    // wasm32-unknown-unknown has no absolute OS paths. The browser tree is rooted at /.
+    let absolute = if cfg!(target_arch = "wasm32") { path.has_root() } else { path.is_absolute() };
+    absolute.then_some(path)
 }
 
 /// Encode the UTF-8 path of a file without an editor-supplied URI.
@@ -64,19 +66,20 @@ pub struct Check {
 /// Check the package of one document against the current texts, retaining the editor's URI spelling.
 pub fn check(open: &[(Uri, &str)], document: &Uri) -> Check {
     let Some(path) = to_path(document) else { return Check::default() };
-    check_file(open, document, &path, |result, sources, d, uri| {
+    diagnostics(overlay(open, document, &path), document)
+}
+
+type Input = Result<(Loaded, BTreeMap<PathBuf, Uri>), String>;
+
+fn diagnostics(input: Input, document: &Uri) -> Check {
+    check_file(input, document, |result, sources, d, uri| {
         let list = result.files.entry(uri(d.span.file)).or_default();
         list.get_or_insert_with(Vec::new).push(diagnostic(sources, d, uri));
     })
     .unwrap_or_else(|e| Check { failure: Some(command_error(e)), ..Check::default() })
 }
 
-fn check_file(
-    open: &[(Uri, &str)],
-    document: &Uri,
-    path: &Path,
-    mut emit: impl FnMut(&mut Check, &SourceMap, &onsa_diag::Diagnostic, &dyn Fn(FileId) -> Uri),
-) -> Result<Check, String> {
+fn overlay(open: &[(Uri, &str)], document: &Uri, path: &Path) -> Input {
     let mut texts = BTreeMap::new();
     let mut uris = BTreeMap::new();
     for (uri, text) in open {
@@ -87,19 +90,28 @@ fn check_file(
             // An inaccessible document elsewhere reports its failure on its own check.
             Err(_) => continue,
         };
-        uris.insert(real.clone(), uri);
+        uris.insert(real.clone(), uri.clone());
         texts.insert(real, *text);
     }
-    let mut loaded = Loaded::from_input(read_overlay(&texts, path)?)?;
+    let loaded = Loaded::from_input(read_overlay(&texts, path)?)?;
     // The manifest can be a link. It belongs to its directory, even when its text lives elsewhere.
     if let (Some(root), Some(id)) = (&loaded.root, loaded.toml_file()) {
         let manifest = root.join(loaded.sources.file(id).name());
         if manifest.is_symlink() {
-            if let Some(&uri) = uris.get(&overlay_path(&manifest)?) {
-                uris.insert(manifest, uri);
+            if let Some(uri) = uris.get(&overlay_path(&manifest)?) {
+                uris.insert(manifest, uri.clone());
             }
         }
     }
+    Ok((loaded, uris))
+}
+
+fn check_file(
+    input: Input,
+    document: &Uri,
+    mut emit: impl FnMut(&mut Check, &SourceMap, &onsa_diag::Diagnostic, &dyn Fn(FileId) -> Uri),
+) -> Result<Check, String> {
+    let (mut loaded, uris) = input?;
     let checked = if loaded.manifest_diagnostics().is_empty() {
         onsa_driver::check_loaded(&mut loaded).map(|result| result.diagnostics)
     } else {
@@ -113,7 +125,7 @@ fn check_file(
         }
         let Some(root) = &loaded.root else { return document.clone() };
         let file = root.join(name);
-        uris.get(&file).map_or_else(|| to_uri(&file), |uri| (*uri).clone())
+        uris.get(&file).cloned().unwrap_or_else(|| to_uri(&file))
     };
     let mut result = Check::default();
     let ids = loaded.modules.iter().map(|m| m.0).chain(loaded.root_tests.iter().copied()).chain(loaded.toml_file());

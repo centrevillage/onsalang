@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use lsp_types::{CodeActionKind, CodeActionParams, DocumentFormattingParams, Range, TextEdit, Uri};
 use onsa_diag::{FileId, SourceMap, Span};
-use onsa_driver::command_error;
+use onsa_driver::{DocumentTree, command_error};
 use serde_json::{Value, json};
 
-use crate::{check_file, range, to_path};
+use crate::{Input, check_file, diagnostics, overlay, range, to_path};
 
 /// Editor URI, version and full text.
 pub type Documents = BTreeMap<Uri, (i32, String)>;
@@ -14,8 +14,66 @@ pub fn texts(open: &Documents) -> Vec<(Uri, &str)> {
     open.iter().map(|(uri, (_, text))| (uri.clone(), text.as_str())).collect()
 }
 
+fn tree_path(path: &std::path::Path) -> Option<&str> {
+    path.to_str()?.strip_prefix('/')
+}
+
+enum Workspace<'a> {
+    Local(&'a Documents),
+    Memory(DocumentTree<'a>),
+}
+
+impl Workspace<'_> {
+    fn load(&self, uri: &Uri) -> Option<Input> {
+        let path = to_path(uri)?;
+        Some(match self {
+            Self::Local(open) => overlay(&texts(open), uri, &path),
+            Self::Memory(tree) => tree
+                .read(tree_path(&path)?)?
+                .and_then(onsa_driver::Loaded::from_input)
+                .map(|loaded| (loaded, [(path, uri.clone())].into())),
+        })
+    }
+}
+
+/// One JSON-RPC message over a fresh tree (S-1504, S-1505).
+pub fn messages(message: Value, tree: DocumentTree) -> Vec<Value> {
+    let workspace = Workspace::Memory(tree);
+    if message.get("id").is_some() {
+        return vec![respond(message, &workspace)];
+    }
+    if matches!(
+        message["method"].as_str(),
+        Some("textDocument/didOpen" | "textDocument/didChange" | "textDocument/didSave")
+    ) && let Some(name) = message["params"]["textDocument"]["uri"].as_str()
+        && let Ok(uri) = name.parse()
+        && let Some(input) = workspace.load(&uri)
+    {
+        return notifications(diagnostics(input, &uri));
+    }
+    vec![]
+}
+
+fn notifications(check: crate::Check) -> Vec<Value> {
+    let notify = |method: &str, params: Value| json!({"jsonrpc":"2.0","method":method,"params":params});
+    let mut messages = Vec::new();
+    for (uri, diagnostics) in check.files {
+        if let Some(ds) = diagnostics {
+            messages.push(notify("textDocument/publishDiagnostics", json!({"uri":uri,"diagnostics":ds})));
+        }
+    }
+    if let Some(message) = check.failure {
+        messages.push(notify("window/showMessage", json!({"type":1,"message":message})));
+    }
+    messages
+}
+
 /// One JSON-RPC request and its response, without transport or session state.
-pub fn handle(mut request: Value, open: &Documents) -> Value {
+pub fn handle(request: Value, open: &Documents) -> Value {
+    respond(request, &Workspace::Local(open))
+}
+
+fn respond(mut request: Value, open: &Workspace) -> Value {
     let params = request.get_mut("params").map(Value::take).unwrap_or_default();
     let id = &request["id"];
     let error = |code: i32, message: &str| json!({"jsonrpc":"2.0", "id":id, "error":{"code":code, "message":message}});
@@ -31,12 +89,16 @@ pub fn handle(mut request: Value, open: &Documents) -> Value {
     }
 }
 
-fn format(open: &Documents, params: DocumentFormattingParams) -> Result<Value, String> {
+fn format(open: &Workspace, params: DocumentFormattingParams) -> Result<Value, String> {
     let uri = params.text_document.uri;
-    let Some((_, text)) = open.get(&uri) else { return Ok(json!([])) };
     let Some(path) = to_path(&uri).filter(|p| p.as_os_str().as_encoded_bytes().ends_with(b".onsa")) else {
         return Ok(json!([]));
     };
+    let text = match open {
+        Workspace::Local(docs) => docs.get(&uri).map(|doc| doc.1.as_str()),
+        Workspace::Memory(tree) => tree_path(&path).and_then(|name| tree.text(name)),
+    };
+    let Some(text) = text else { return Ok(json!([])) };
     let mut sources = SourceMap::default();
     let id = sources.add(onsa_driver::slash_path(&path), text);
     match onsa_driver::format_file(&sources, id) {
@@ -58,15 +120,15 @@ fn overlaps(a: Range, b: Range) -> bool {
     }
 }
 
-fn actions(open: &Documents, params: CodeActionParams) -> Result<Value, String> {
+fn actions(open: &Workspace, params: CodeActionParams) -> Result<Value, String> {
     let doc = params.text_document.uri;
     let ctx = params.context;
     if ctx.diagnostics.is_empty() || ctx.only.is_some_and(|kinds| !kinds.contains(&CodeActionKind::QUICKFIX)) {
         return Ok(json!([]));
     }
-    let Some(path) = to_path(&doc) else { return Ok(json!([])) };
+    let Some(input) = open.load(&doc) else { return Ok(json!([])) };
     let mut actions = Vec::new();
-    let checked = check_file(&texts(open), &doc, &path, |_, sources, d, uri| {
+    let checked = check_file(input, &doc, |_, sources, d, uri| {
         if uri(d.span.file) == doc && overlaps(params.range, range(sources, d.span)) {
             for fix in &d.fixes {
                 actions.push(quickfix(open, sources, fix, uri));
@@ -80,7 +142,7 @@ fn actions(open: &Documents, params: CodeActionParams) -> Result<Value, String> 
     }
 }
 
-fn quickfix(open: &Documents, sources: &SourceMap, fix: &onsa_diag::Fix, uri: &dyn Fn(FileId) -> Uri) -> Value {
+fn quickfix(open: &Workspace, sources: &SourceMap, fix: &onsa_diag::Fix, uri: &dyn Fn(FileId) -> Uri) -> Value {
     let mut changes = BTreeMap::<_, Vec<TextEdit>>::new();
     for e in fix.edits() {
         changes.entry(uri(e.span.file)).or_default().push(TextEdit::new(range(sources, e.span), e.replace.clone()));
@@ -88,7 +150,10 @@ fn quickfix(open: &Documents, sources: &SourceMap, fix: &onsa_diag::Fix, uri: &d
     let changes: Vec<_> = changes
         .into_iter()
         .map(|(uri, edits)| {
-            let version = open.get(&uri).map(|doc| doc.0);
+            let version = match open {
+                Workspace::Local(docs) => docs.get(&uri).map(|doc| doc.0),
+                Workspace::Memory(_) => None,
+            };
             json!({"textDocument":{"uri":uri,"version":version},"edits":edits})
         })
         .collect();
@@ -99,6 +164,18 @@ fn quickfix(open: &Documents, sources: &SourceMap, fix: &onsa_diag::Fix, uri: &d
 mod tests {
     use super::*;
     use lsp_types::Position;
+
+    #[test]
+    fn internal_error_keeps_previous_diagnostics() {
+        let failed = crate::Check {
+            files: [("file:///x.onsa".parse().unwrap(), None)].into(),
+            failure: Some("internal error".into()),
+        };
+        assert_eq!(
+            notifications(failed),
+            [json!({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":1,"message":"internal error"}})]
+        );
+    }
 
     #[test]
     fn empty_diagnostic_and_cursor() {
@@ -122,7 +199,7 @@ mod tests {
         let open = [(uri(a), (9, "日".into()))].into();
         let fix =
             onsa_diag::Fix::new("both", vec![onsa_diag::Edit::insert(a, 3, "A"), onsa_diag::Edit::insert(b, 0, "B")]);
-        let response = quickfix(&open, &sources, &fix, &uri);
+        let response = quickfix(&Workspace::Local(&open), &sources, &fix, &uri);
         let changes = response["edit"]["documentChanges"].as_array().unwrap();
         assert_eq!(changes.len(), 2);
         assert_eq!(changes[0]["textDocument"], json!({"uri":uri(a),"version":9}));

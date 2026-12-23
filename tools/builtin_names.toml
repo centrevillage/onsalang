@@ -313,7 +313,7 @@
 "default" = { count = 1, note = "onsa test --flows が失敗したときに示すパラメータの既定の点の名前（§18.2）" }
 
 [same_spelling."crates/onsa_lsp/src/request.rs"]
-"params" = { count = 1, note = "the field of a JSON-RPC request (LSP)" }
+"params" = { count = 3, note = "the field of a JSON-RPC message (LSP)" }
 
 [same_spelling."crates/onsa_sema/src/def.rs"]
 "default" = { count = 1, note = "@param のキー（`default` のメンバと同じ綴り）" }

@@ -34,8 +34,8 @@ pub use file_commands::{AstDiff, Formatted, cst_dump, diff_ast, format_file, lev
 pub use flow_plan::flow_plan;
 pub use graph::{GraphError, graph};
 pub use input::{
-    Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, Takes, load, module_path, overlay_path, read_input,
-    read_overlay, read_package_input, read_sources, read_tree, slash_path, tree_file,
+    DocumentTree, Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, Takes, load, module_path,
+    overlay_path, read_input, read_overlay, read_package_input, read_sources, read_tree, slash_path, tree_file,
 };
 pub use interface::{Interface, checked_interface, render_json, render_text};
 pub use internal::{InternalError, Origin, command_error, guard, guard_on_stack};

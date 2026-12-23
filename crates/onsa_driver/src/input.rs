@@ -58,7 +58,7 @@ pub struct PackageInput {
     /// after its stem (spec §15.1).
     pub manifest: Option<ManifestSource>,
     pub files: Vec<SourceFile>,
-    /// The package root on disk, when there is one (the default output directory of `build`).
+    /// The package root on disk or in the LSP URI, when there is one (the default output directory of `build`).
     pub root: Option<PathBuf>,
     /// The file passed inside a package (§15.1), by its path in `files` or
     /// `root_tests`: the commands narrow their results to its module.
@@ -290,7 +290,7 @@ pub fn overlay_path(path: &Path) -> Result<PathBuf, String> {
 
 /// Read the package for LSP (S-1505). The open texts are keyed by [`overlay_path`].
 pub fn read_overlay(open: &BTreeMap<PathBuf, &str>, path: &Path) -> Result<PackageInput, String> {
-    read_input_as(&Tree::Overlay(open), Some(&overlay_entry(path)?), Takes::AnyPath)
+    read_input_as(&Tree::Overlay(open), Some(&overlay_entry(path)?), Takes::Document)
 }
 
 /// The input of a command whose result is the whole package (`build`,
@@ -304,6 +304,8 @@ pub fn read_package_input(path: Option<&Path>) -> Result<PackageInput, String> {
 pub enum Takes {
     /// A `.onsa` file, a package directory or `onsa.toml`.
     AnyPath,
+    /// An LSP document: publish the whole package unless excluded by name.
+    Document,
     /// A package directory or `onsa.toml`: the result is the whole package.
     Package,
 }
@@ -313,6 +315,27 @@ pub enum Takes {
 pub fn read_tree(tree: &BTreeMap<String, String>, path: Option<&str>, takes: Takes) -> Result<PackageInput, String> {
     let tree = memory_tree(tree, path)?;
     read_input_as(&tree, path.map(Path::new), takes)
+}
+
+/// A validated in-memory tree for one LSP message, including those that read no file.
+pub struct DocumentTree<'a> {
+    files: &'a BTreeMap<String, String>,
+    tree: Tree<'a>,
+}
+
+impl<'a> DocumentTree<'a> {
+    pub fn new(files: &'a BTreeMap<String, String>) -> Result<Self, String> {
+        Ok(Self { files, tree: memory_tree(files, None)? })
+    }
+
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.files.get(name).map(String::as_str)
+    }
+
+    pub fn read(&self, name: &str) -> Option<Result<PackageInput, String>> {
+        self.text(name)?;
+        Some(read_input_as(&self.tree, Some(Path::new(name)), Takes::Document))
+    }
 }
 
 /// Validate the whole tree even when reading just one file for `fmt`.
@@ -361,7 +384,7 @@ fn read_input_as(tree: &Tree, path: Option<&Path>, takes: Takes) -> Result<Packa
                 .map_err(|e| format!("cannot read the working directory: {e}"))?,
         };
         let root = find_root(tree, &cwd)?.ok_or("no onsa.toml in the working directory or above it")?;
-        return read_package(tree, &root, None);
+        return read_package(tree, &root, None, takes);
     };
     let kind = tree.kind(path, None)?;
     // §15.1 uses the file name as passed, even for a link.
@@ -374,7 +397,7 @@ fn read_input_as(tree: &Tree, path: Option<&Path>, takes: Takes) -> Result<Packa
         if !package_tree::has_manifest_in(tree, dir)? {
             return Err(format!("{} has no onsa.toml", dir.display()));
         }
-        return read_package(tree, dir, None);
+        return read_package(tree, dir, None, takes);
     }
     if !name.as_encoded_bytes().ends_with(SUFFIX.as_bytes()) {
         return Err(format!("{}: not a `.onsa` file or onsa.toml", path.display()));
@@ -407,7 +430,7 @@ fn read_input_as(tree: &Tree, path: Option<&Path>, takes: Takes) -> Result<Packa
             if root.as_os_str().is_empty() { Path::new(".") } else { &root }.display()
         ));
     }
-    read_package(tree, &root, Some(rel))
+    read_package(tree, &root, Some(rel), takes)
 }
 
 /// The directory of the manifest at `manifest` (`.` for a bare `onsa.toml`, R-178).
@@ -431,7 +454,7 @@ fn find_root(tree: &Tree, start: &Path) -> Result<Option<PathBuf>, String> {
 /// the tree leaves it out by its name, it is read too, for the diagnostics
 /// of its name: under the root's `tests/` as one of those (E0200), else
 /// (under a `.` name) as a module (E0320, §15.1).
-fn read_package(tree: &Tree, root: &Path, focus: Option<&Path>) -> Result<PackageInput, String> {
+fn read_package(tree: &Tree, root: &Path, focus: Option<&Path>, takes: Takes) -> Result<PackageInput, String> {
     let manifest = read_manifest(tree, root)?;
     let mut rels = package_tree::onsa_files_in(tree, root)?;
     let mut tests = package_tree::root_tests_files_in(tree, root)?;
@@ -444,13 +467,17 @@ fn read_package(tree: &Tree, root: &Path, focus: Option<&Path>) -> Result<Packag
                 list.sort();
             }
             // LSP publishes the whole package unless this file was excluded by name.
-            if collected && matches!(tree, Tree::Overlay(_)) { None } else { Some(rel_string(f)?) }
+            if collected && takes == Takes::Document { None } else { Some(rel_string(f)?) }
         }
         None => None,
     };
     let files = read_files(tree, root, &rels)?;
     let root_tests = read_files(tree, root, &tests)?;
-    let root = (!matches!(tree, Tree::Memory { .. })).then(|| root.to_path_buf());
+    let root = match tree {
+        Tree::Memory { .. } if takes == Takes::Document => Some(Path::new("/").join(root)),
+        Tree::Memory { .. } => None,
+        _ => Some(root.to_path_buf()),
+    };
     Ok(PackageInput { manifest: Some(manifest), files, root, focus, root_tests })
 }
 

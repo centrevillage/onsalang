@@ -39,6 +39,15 @@ fn object(a: &Answer) -> Map<String, Value> {
     }
 }
 
+// S-1505: compare whole lists, but only the specified fields (wording can change).
+fn messages(want: &Value, got: &Value) -> bool {
+    match (want, got) {
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(w, g)| messages(w, g)),
+        (Value::Object(a), Value::Object(b)) => a.iter().all(|(k, w)| b.get(k).is_some_and(|g| messages(w, g))),
+        _ => want == got,
+    }
+}
+
 /// What differs between the answer and the case.
 fn differences(case: &Value, a: &Answer) -> Vec<String> {
     let got = object(a);
@@ -49,6 +58,9 @@ fn differences(case: &Value, a: &Answer) -> Vec<String> {
         }
     };
     expect(got.get("exit") == Some(&case["exit"]), "exit");
+    if let Some(want) = case.get("messages") {
+        expect(got.get("messages").is_some_and(|g| messages(want, g)), "messages");
+    }
 
     // §18.1: `[code, file, line, col]`; `null` is a place the text does not fix.
     match case.get("diagnostics") {

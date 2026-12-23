@@ -395,6 +395,7 @@ version = "0.1.0"
 dependencies = [
  "onsa_diag",
  "onsa_driver",
+ "onsa_lsp",
  "onsa_workspace_hack",
  "serde",
  "serde_json",

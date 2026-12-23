@@ -4,7 +4,7 @@
 //! Nesting to the limit of §2.5 is promised in Chrome only (S-1504): Safari may give exit 101 from about 100 levels.
 //! Each query is a fresh JSON object with a string `cmd` and exactly these fields.
 //! Except for version and bug, supply `files` (relative slash paths to text, including
-//! onsa.toml if present) and optionally `path` (§15.1, default tree root).
+//! onsa.toml if present) and, except for lsp, optionally `path` (§15.1, default tree root).
 //! Write `path` like a path in `files`, without `./`, `..` or a trailing slash.
 //! For `build` and `interface`, only `source` and `wasm-worklet` targets with platform other than `"host"` are available.
 //! All names and paths are strings. Unknown fields, wrong types and invalid paths give exit 2.
@@ -17,6 +17,12 @@
 //! - `build` requires `target`, accepts boolean `html`
 //!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
 //! - `audition` requires `flow` and returns one .wasm in `files` (§14.4).
+//! - `lsp` takes one JSON-RPC `message` object and returns exit 0 and a `messages` array (possibly empty).
+//!   Use `file:///<tree path>` for documents and `onsa:///std/…` for std.
+//!   Formatting and code actions use the local server's request handlers. didOpen, didChange and didSave
+//!   check the package immediately and return publishDiagnostics or window/showMessage on failure.
+//!   Only `files` supplies text. Nothing is retained. The IDE handles delays, clearing old diagnostics
+//!   and document versions (edits use null).
 //! - `bug` simulates a compiler failure.
 //!
 //! Answers always have `exit` (§18.2). Failures carry `diagnostics` (§18.1) or `error`
@@ -48,6 +54,10 @@ impl<'de> Deserialize<'de> for Optional {
 #[serde(tag = "cmd", rename_all = "lowercase", deny_unknown_fields)]
 enum Request {
     Version {},
+    Lsp {
+        files: Files,
+        message: serde_json::Map<String, serde_json::Value>,
+    },
     Check {
         files: Files,
         #[serde(default)]
@@ -106,6 +116,7 @@ struct Fields {
 #[serde(rename_all = "lowercase")]
 enum Output {
     Text(String),
+    Messages(Vec<serde_json::Value>),
     Error(String),
     Files(BTreeMap<String, usize>),
 }
@@ -165,6 +176,10 @@ fn run(request: &str) -> Result<Answer, BuildError> {
     let internal = |s: &SourceMap, e| BuildError::Internal { sources: s.clone(), error: Box::new(e) };
     Ok(match query {
         Version {} => text(format!("onsa {}\n", *driver::VERSION)),
+        Lsp { files, message } => {
+            let tree = driver::DocumentTree::new(&files).map_err(BuildError::Usage)?;
+            plain(Outcome::Ok, Output::Messages(onsa_lsp::messages(message.into(), tree)))
+        }
         Bug {} => onsa_diag::internal::bug(None, "requested compiler failure"),
         Check { files, path } => {
             let mut loaded = package(files, path)?;
