@@ -10,13 +10,13 @@
 4. C バックエンドと export。ヒープ無し、静的な大きさ、fast / bulk の二領域。組込みとプラグインの入口が一度に得られる。
 5. IDE の核: `onsa lsp`、`play`、`probe`、`graph`、`@param` からの UI
 6. WASM バックエンド（核のみ。ブラウザでの試聴に要る）と、ビット一致の適合性テスト
-7. JavaScript への変換（WASM が使えない環境と、生成コードを人間が読む用途）
 
 **第 2 期: fn 世界。**
 
-8. 効果と handler、`Alloc`、Shared 型と参照カウント、標準ライブラリ
-9. LLVM バックエンドと、WASM バックエンドの言語全体への拡張
-10. `interface` / `audit`（スタック、メモリ）/ `primer`
+7. 効果と handler、`Alloc`、Shared 型と参照カウント、標準ライブラリ
+8. LLVM バックエンドと、WASM バックエンドの言語全体への拡張
+9. `interface` / `audit`（スタック、メモリ）/ `primer`
+10. JavaScript への変換（生成コードを人間が読む用途）
 
 **第 3 期: 変換先の拡大。**
 
