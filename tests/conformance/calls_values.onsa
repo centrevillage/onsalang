@@ -96,6 +96,17 @@
 // ]
 //
 // [[test.host]]
+// name = "c: a tuple held apart around a call"
+// target = "host"
+// flow = "calls_values.held_apart"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [3, 8, 11, 20], status = 0, output = [237, 465, 693, 1149] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, input = [3, 8, 11, 20], status = 0, output = [237, 465, 693, 1149] },
+// ]
+//
+// [[test.host]]
 // name = "c: an exported function from outside"
 // target = "host"
 // fn = "calls_values.pub_mix"
@@ -550,6 +561,40 @@ test "early returns in and out of loops" {
   let want: [U32; 10] = [79452, 15609, 40624, 77769, 79234, 79222, 41912, 7216, 54660, 98511]
   let o = early_returns.render(x, 48000.0)
   for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// A tuple whose fields live apart: the calls that make one of them stand between the other and its use. An even x gives 57 * x + 9, an odd one 57 * x + 66.
+struct Wide { a: [U32; 12], n: U32 }
+
+rt fn wide(x: U32) -> Wide {
+  Wide { a: [x; 12], n: x }
+}
+
+rt fn apart(x: U32) -> U32 {
+  let big = wide(x)
+  var k: U32 = 0
+  var acc: U32 = 0
+  while k < 3 {
+    let t = if x % 2 == 0 { (big, wide(k)) } else { (big, wide(k + 1)) }
+    let (p, q) = t
+    acc = acc * 7 + p.a[k] + q.n
+    k = k + 1
+  }
+  acc
+}
+
+@export
+pub flow held_apart(x: U32 at sample) -> U32 at sample {
+  apart(x)
+}
+
+test "a tuple held apart around a call" {
+  let x: [U32; 4] = [3, 8, 11, 20]
+  let want: [U32; 4] = [237, 465, 693, 1149]
+  let o = held_apart.render(x, 48000.0)
+  for i in 0 ..< 4 {
     assert o.out[i] == want[i]
   }
 }

@@ -135,7 +135,7 @@ fn run() {
             *steps += k;
         }
     }
-    assert_eq!((flows, flow_steps), (273, 1230));
+    assert_eq!((flows, flow_steps), (274, 1234));
     assert!(sequences > flows, "no WASM function steps");
     assert_eq!(
         skipped,
@@ -693,6 +693,14 @@ fn inline_four_calls() {
         // exceed the budget. At least one private function must remain.
         let (loaded, m, plan) = fixture(&source(500));
         let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+        assert!(bodies(&wasm).len() > 1 + 3 + 5);
+
+        // So do 500 functions of one call each: their sizes add up.
+        let calls = (0..500).map(|i| format!("  let a{} = f{i}(a{i})\n", i + 1)).collect::<String>();
+        let fns = (0..500).map(|i| format!("rt fn f{i}(x: F32) -> F32 {{ x + {i}.0 }}\n")).collect::<String>();
+        let wasm = emit_source(&format!(
+            "{fns}@export\npub flow many() -> F32 at sample {{\n  let a0: F32 = prev~(^a500, 1.0)\n{calls}  a500\n}}\n"
+        ));
         assert!(bodies(&wasm).len() > 1 + 3 + 5);
     });
 }
