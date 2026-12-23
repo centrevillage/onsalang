@@ -1,0 +1,21 @@
+<!doctype html><script>
+const w = new Worker('worker.js'); let n = 0; const wait = {}; w.onmessage = ({ data }) => wait[data.id](data);
+const ask = (v) => new Promise(r => { wait[++n] = r; w.postMessage({ id: n, ...v }); });
+const med = a => a.sort((x, y) => x - y)[a.length >> 1];
+async function bench(packs, deep) {
+  const out = { load: await ask({ load: 'compiler.wasm' }) }; const again = new Worker('worker.js');
+  out.first = (await ask({ cmd: 'check', files: [['a.onsa', 'fn f() -> F32 { 1.0 }\n']] })).ms;
+  for (const [k, p] of Object.entries(packs)) for (const cmd of ['analyze', 'check', 'build']) { const ts = []; for (let i = 0; i < 9; i++) ts.push((await ask({ cmd, ...p })).ms); out[k + ' ' + cmd] = [ts[0].toFixed(0), med(ts.slice(2)).toFixed(1)]; }
+  for (const [k, t] of Object.entries(deep)) out[k] = JSON.stringify((await ask({ cmd: 'check', files: [[k + '.onsa', t]] })).a).slice(0, 80);
+  return out;
+}
+async function hot(old, neu, map) {
+  const build = async (p) => { const t = performance.now(); const r = await ask({ cmd: 'build', ...p }); const b = r.files[Object.keys(r.files).find(f => f.endsWith('.wasm'))]; const module = await WebAssembly.compile(b); return { ms: performance.now() - t, module, meta: JSON.parse(new TextDecoder().decode(WebAssembly.Module.customSections(module, 'onsa')[0])).flows[0] }; };
+  const ctx = new AudioContext({ sampleRate: 48000 }); await ctx.audioWorklet.addModule('proc.js'); await ctx.resume();
+  const node = new AudioWorkletNode(ctx, 'player', { numberOfInputs: 0, outputChannelCount: [1] }); node.connect(ctx.destination);
+  const next = () => new Promise(r => node.port.onmessage = e => r(e.data)), sleep = ms => new Promise(r => setTimeout(r, ms));
+  const a = await build(old); node.port.postMessage({ module: a.module, meta: a.meta }); await next(); await sleep(700);
+  const b = await build(neu); node.port.postMessage({ module: b.module, meta: b.meta, map }); const s = await next(); await sleep(700);
+  node.port.postMessage({ stop: 1 }); const { rec } = await next(); return { state: ctx.state, build: b.ms, swap: s, blocks: rec.length, rec: rec.map(x => [...x]).flat() };
+}
+</script>

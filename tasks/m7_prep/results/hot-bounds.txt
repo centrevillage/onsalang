@@ -1,0 +1,19 @@
+map: 15.7 us
+{"copies":[{"from":0,"to":0,"size":4,"below":4294967295,"name":"n"}],"fresh":[],"waits":[],"slowest":0}
+guard false Error: process 1
+guard true Error: process 1
+---
+map: 19.9 us
+{"copies":[{"from":0,"to":0,"size":4,"below":8,"name":"n"}],"fresh":[],"waits":[],"slowest":0}
+guard false refused [] [
+      0,  0.25, 0.375,
+    0.5, 0.625,  0.75,
+  0.875,     1, 0.125,
+   0.25, 0.375,   0.5
+]
+guard true refused [ 'n' ] [
+  0.125,  0.25, 0.375,
+    0.5, 0.625,  0.75,
+  0.875,     1, 0.125,
+   0.25, 0.375,   0.5
+]

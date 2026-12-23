@@ -1,0 +1,810 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 532e50fe6..bcda9ab85 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -322,9 +322,11 @@ dependencies = [
+ name = "onsa_web"
+ version = "0.1.0"
+ dependencies = [
++ "onsa_core",
+  "onsa_diag",
+  "onsa_driver",
+  "onsa_workspace_hack",
++ "serde_json",
+ ]
+ 
+ [[package]]
+diff --git a/crates/onsa_core/src/lib.rs b/crates/onsa_core/src/lib.rs
+index 6bfb3937b..75526deb0 100644
+--- a/crates/onsa_core/src/lib.rs
++++ b/crates/onsa_core/src/lib.rs
+@@ -24,6 +24,7 @@ pub mod prim;
+ pub mod prims;
+ pub mod reach;
+ mod rt_cycles;
++pub mod taps;
+ pub mod target;
+ pub mod values;
+ pub mod verify;
+diff --git a/crates/onsa_core/src/lower/mod.rs b/crates/onsa_core/src/lower/mod.rs
+index 1494bcf21..a1c4f6892 100644
+--- a/crates/onsa_core/src/lower/mod.rs
++++ b/crates/onsa_core/src/lower/mod.rs
+@@ -457,6 +457,7 @@ fn diagnose(mut lw: Lowerer, opts: &LowerOptions, flat: &[&Package]) -> Result<M
+ /// The passes after the items are lowered, in their one order, and the
+ /// verifier last: it reads what they make (`hoisted`, V-18; `moves`, V-20).
+ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, LowerFailure> {
++    crate::taps::add(&mut module);
+     // No type is made after lowering: what reads the module reads the facts.
+     module.fill_all_facts();
+     // The comparisons the types decide and the assignments of a place to
+diff --git a/crates/onsa_core/src/taps.rs b/crates/onsa_core/src/taps.rs
+new file mode 100644
+index 000000000..1a9c1f19c
+--- /dev/null
++++ b/crates/onsa_core/src/taps.rs
+@@ -0,0 +1,55 @@
++//! Prototype (M7, T7-4): keep every named scalar of the `sample` and `param` stages of the flows in
++//! the state, as fields added at its end. The functions of the flow and their arguments stay as they
++//! are; only the size of the state grows. A host reads a tap after a `process` of one frame.
++use std::cell::Cell;
++
++use crate::ir::*;
++use crate::lower::flow::StateField;
++
++thread_local! {
++    pub static ON: Cell<bool> = const { Cell::new(false) };
++}
++
++pub fn add(m: &mut Module) {
++    if !ON.get() {
++        return;
++    }
++    for i in 0..m.fns.len() {
++        let f = &m.fns[i];
++        if !(f.name.ends_with(".__tick") || f.name.ends_with(".__ctl")) {
++            continue;
++        }
++        let (Some(state), Some(_)) = (f.params.first(), &f.body) else { continue };
++        let s_local = state.local;
++        let TyKind::Struct(id) = *m.tys.kind(state.ty) else { continue };
++        let mut body = m.fns[i].body.take().unwrap();
++        let mut stmts = Vec::with_capacity(body.stmts.len() * 2);
++        let last = |stmts: &[Stmt], at: usize, name: &str| {
++            !stmts[at + 1..].iter().any(|s| matches!(&s.kind, StmtKind::Let(l, _) if m.fns[i].locals[l.0 as usize].name == name))
++        };
++        let mut add = Vec::new();
++        for (k, s) in body.stmts.iter().enumerate() {
++            stmts.push(s.clone());
++            let StmtKind::Let(l, _) = &s.kind else { continue };
++            let local = &m.fns[i].locals[l.0 as usize];
++            let scalar = matches!(m.tys.kind(local.ty), TyKind::Float(_) | TyKind::Int(_) | TyKind::Bool);
++            if !scalar || local.name.starts_with("__") || local.name.contains('.') || !last(&body.stmts, k, &local.name) {
++                continue;
++            }
++            let TypeDefKind::Struct { fields } = &m.types[id.0 as usize].kind else { continue };
++            let at = (fields.len() + add.len()) as u32;
++            add.push((format!("_tap_{}", local.name), local.ty));
++            let value = Expr { ty: local.ty, span: s.span, kind: ExprKind::Local(*l) };
++            let place = Place::Field(Box::new(Place::Local(s_local)), at);
++            stmts.push(Stmt { span: s.span, kind: StmtKind::Assign(place, value) });
++        }
++        body.stmts = stmts;
++        m.fns[i].body = Some(body);
++        let TypeDefKind::Struct { fields } = &mut m.types[id.0 as usize].kind else { continue };
++        let n = add.len();
++        fields.extend(add);
++        for (_, s) in m.flows.iter_mut().flat_map(|f| &mut f.states).filter(|(t, _)| *t == id) {
++            s.extend((0..n).map(|_| StateField { fixed: None, bulk: false, below: None, inferred: None, init: onsa_sema::flow::FieldInit::Later }));
++        }
++    }
++}
+diff --git a/crates/onsa_core/src/target.rs b/crates/onsa_core/src/target.rs
+index 26e394556..cc360a805 100644
+--- a/crates/onsa_core/src/target.rs
++++ b/crates/onsa_core/src/target.rs
+@@ -593,6 +593,11 @@ pub struct NamedLayout {
+ }
+ 
+ impl Layouts {
++    /// Prototype (M7): the offsets of the fields of a struct.
++    pub fn offsets_of(&self, id: TypeId) -> &[u32] {
++        &self.offsets[id.0 as usize]
++    }
++
+     pub(crate) fn named(
+         &self,
+         m: &Module,
+diff --git a/crates/onsa_diag/src/stack.rs b/crates/onsa_diag/src/stack.rs
+index 3dd5d1d54..03f4cfcef 100644
+--- a/crates/onsa_diag/src/stack.rs
++++ b/crates/onsa_diag/src/stack.rs
+@@ -95,7 +95,8 @@ pub fn is_command_thread() -> bool {
+ /// panic, so a guard outside sees no position, and the hook prints the panic
+ /// (P-2).
+ pub fn run<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+-    if is_command_thread() {
++    // wasm32-unknown-unknown has no threads: the stack is the engine's.
++    if is_command_thread() || cfg!(target_arch = "wasm32") {
+         return f();
+     }
+     std::thread::scope(|s| {
+diff --git a/crates/onsa_driver/src/build.rs b/crates/onsa_driver/src/build.rs
+index 2eef72bb6..96c0afa98 100644
+--- a/crates/onsa_driver/src/build.rs
++++ b/crates/onsa_driver/src/build.rs
+@@ -163,7 +163,7 @@ pub(crate) fn build_error(loaded: &Loaded, e: LowerError) -> BuildError {
+ }
+ 
+ /// Check the package and plan its public names once for either backend.
+-pub(crate) fn prepare(
++pub fn prepare(
+     loaded: &Loaded,
+     analyzed: &Analyzed,
+     settings: &TargetSettings,
+diff --git a/crates/onsa_driver/src/lib.rs b/crates/onsa_driver/src/lib.rs
+index fe53c0cb4..f305d9ac2 100644
+--- a/crates/onsa_driver/src/lib.rs
++++ b/crates/onsa_driver/src/lib.rs
+@@ -17,10 +17,11 @@ pub mod manifest;
+ mod platform;
+ mod plugin;
+ pub mod reduce;
++pub mod statemap;
+ mod rounds;
+ mod testing;
+ pub mod verify;
+-mod wasm;
++pub mod wasm;
+ 
+ pub use build::{
+     BuildError, BuildOptions, BuildOutput, BuildReport, Harness, ResolvedTarget, TargetSettings, build, build_analyzed,
+@@ -64,7 +65,7 @@ pub(crate) fn fnv1a(bytes: impl Iterator<Item = u8>) -> u64 {
+ }
+ 
+ /// What the build made of the embedded std (`build.rs`, W5-19).
+-const EMBEDDED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/std_base.bin"));
++pub const EMBEDDED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/std_base.bin"));
+ 
+ /// The embedded std made once in the process (X-20 E (i)): its files are the
+ /// same [`SharedFiles`] in every check, so its modules, made with their ids,
+@@ -79,6 +80,11 @@ struct Std {
+     base: Mutex<onsa_sema::Base>,
+ }
+ 
++/// Prototype (M7): whether the embedded base reads back.
++pub fn std_reads_back() -> bool {
++    onsa_sema::read_std(EMBEDDED).is_some()
++}
++
+ // Shared by the threads of a process (the tests check on many).
+ const _: () = {
+     const fn shared<T: Send + Sync>() {}
+diff --git a/crates/onsa_driver/src/statemap.rs b/crates/onsa_driver/src/statemap.rs
+new file mode 100644
+index 000000000..66a786f9c
+--- /dev/null
++++ b/crates/onsa_driver/src/statemap.rs
+@@ -0,0 +1,349 @@
++//! Prototype (M7, T7-5): which bytes of the state of a flow go to which bytes of the state
++//! of the flow after an edit (`spec/tools.md` §2, spec §18.3), from the two plans alone.
++use std::collections::{BTreeMap, HashMap};
++
++use onsa_core::{CTy, Module, TyKind, TypeDefKind, TypeId};
++use onsa_sema::flow::{Field, FieldOf, FlowInfo, NodeId, Owner, Part, PlanKind};
++use onsa_sema::{Analysis, FlowId};
++use onsa_syntax::ast::{Ast, ExprId, ExprKind};
++
++use crate::Analyzed;
++
++/// Bytes `from..from + size` of the old state to `to` of the new one. `below`: the new code
++/// was compiled knowing that the U32/U16/U8 there is below it, so a greater one must not be copied.
++#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
++pub struct Copy {
++    pub from: u32,
++    pub to: u32,
++    pub size: u32,
++    pub below: Option<u32>,
++    pub name: String,
++}
++
++#[derive(Debug, Default, serde::Serialize)]
++pub struct StateMap {
++    pub copies: Vec<Copy>,
++    /// Nodes of the new flow that start at `init`.
++    pub fresh: Vec<String>,
++    /// Values held for a slower tick with no counterpart: right only from the next slow tick.
++    pub waits: Vec<String>,
++    /// The largest N of the slow ticks (`sample / N`) of the new flow.
++    pub slowest: u32,
++}
++
++pub struct Side<'a> {
++    pub an: &'a Analyzed,
++    pub m: &'a Module,
++}
++
++impl<'a> Side<'a> {
++    fn a(&self) -> &'a Analysis {
++        &self.an.analysis
++    }
++    fn info(&self, f: FlowId) -> &'a FlowInfo {
++        self.a().plan(f).expect("a plan")
++    }
++    fn src(&self, f: FlowId) -> (&'a Ast, &'a str) {
++        let m = self.a().ast(&self.an.pkg, self.a().def(f.flow).module).expect("a module");
++        (&m.parsed.ast, &m.text)
++    }
++    fn fields(&self, id: TypeId) -> (&'a [(String, CTy)], &'a [u32]) {
++        let TypeDefKind::Struct { fields } = &self.m.ty(id).kind else { panic!("a state is a struct") };
++        (fields, self.m.layouts().offsets_of(id))
++    }
++}
++
++/// `path`: the calls around the node, by callee and argument (`spec/tools.md` §2).
++#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
++struct Group {
++    owner: String,
++    path: Vec<(String, u32)>,
++    kind: String,
++}
++
++struct Keyed {
++    group: Group,
++    /// The text of the call, without spaces.
++    text: String,
++    at: u32,
++}
++
++fn text_of(src: &str, ast: &Ast, e: ExprId) -> String {
++    let s = ast.expr(e).span;
++    src[s.start as usize..s.end as usize].chars().filter(|c| !c.is_whitespace()).collect()
++}
++
++/// The path from `root` to `to`, or none. A receiver, an operand and a block are not steps.
++fn path_to(ast: &Ast, src: &str, root: ExprId, to: ExprId, path: &mut Vec<(String, u32)>) -> bool {
++    if root == to {
++        return true;
++    }
++    if let ExprKind::Call { callee, args, .. } = &ast.expr(root).kind {
++        if path_to(ast, src, *callee, to, path) {
++            return true;
++        }
++        for (i, a) in args.iter().enumerate() {
++            path.push((text_of(src, ast, *callee), i as u32));
++            if path_to(ast, src, a.expr, to, path) {
++                return true;
++            }
++            path.pop();
++        }
++        return false;
++    }
++    ast.sub_exprs(root).into_iter().any(|x| path_to(ast, src, x, to, path))
++}
++
++fn keyed(s: &Side, f: FlowId, owned: &[NodeId]) -> Vec<(NodeId, Keyed)> {
++    let (info, (ast, src)) = (s.info(f), s.src(f));
++    let mut unnamed = 0;
++    let lets: Vec<String> = info
++        .lets
++        .iter()
++        .map(|l| match l.locals.is_empty() {
++            true => {
++                unnamed += 1;
++                format!("_{unnamed}")
++            }
++            false => l.locals.iter().map(|&v| info.body.locals[v.0 as usize].name.as_str()).collect::<Vec<_>>().join(","),
++        })
++        .collect();
++    owned
++        .iter()
++        .map(|&id| {
++            let n = info.node(id);
++            let (owner, root) = match n.owner {
++                Owner::Let(k) => (lets[k as usize].clone(), info.lets[k as usize].init),
++                Owner::Output => ("_out".into(), info.output.expect("an output")),
++                Owner::Par(p) => match &info.node(p).kind {
++                    PlanKind::Par { body, .. } => (String::new(), *body),
++                    _ => unreachable!(),
++                },
++            };
++            let kind = match &n.kind {
++                PlanKind::Prev { .. } => "prev".to_string(),
++                PlanKind::Delay { .. } => "delay".into(),
++                PlanKind::Vdelay { .. } => "vdelay".into(),
++                PlanKind::Par { .. } => "par".into(),
++                PlanKind::Instance { callee, .. } => s.a().qualified_name(callee.flow),
++            };
++            let mut path = Vec::new();
++            assert!(path_to(ast, src, root, n.expr, &mut path), "node not in its owner");
++            let at = ast.expr(n.expr).span.start;
++            (id, Keyed { group: Group { owner, path, kind }, text: text_of(src, ast, n.expr), at })
++        })
++        .collect()
++}
++
++/// New node → old node: in a group, first those of the same text, then the rest when as many are left on both sides.
++fn pairs(old: Vec<(NodeId, Keyed)>, new: Vec<(NodeId, Keyed)>) -> HashMap<NodeId, NodeId> {
++    let mut groups: BTreeMap<Group, [Vec<(u32, String, NodeId)>; 2]> = BTreeMap::new();
++    for (i, side) in [old, new].into_iter().enumerate() {
++        for (id, k) in side {
++            groups.entry(k.group).or_default()[i].push((k.at, k.text, id));
++        }
++    }
++    let mut out = HashMap::new();
++    for [mut o, mut n] in groups.into_values() {
++        o.sort_by_key(|x| x.0);
++        n.sort_by_key(|x| x.0);
++        n.retain(|x| match o.iter().position(|y| y.1 == x.1) {
++            Some(i) => {
++                out.insert(x.2, o.remove(i).2);
++                false
++            }
++            None => true,
++        });
++        if o.len() == n.len() {
++            out.extend(n.into_iter().zip(o).map(|(x, y)| (x.2, y.2)));
++        }
++    }
++    out
++}
++
++/// Whether two types of two modules are the same, by names and forms.
++fn same(old: &Module, a: CTy, new: &Module, b: CTy) -> bool {
++    match (old.tys.kind(a), new.tys.kind(b)) {
++        (TyKind::Array(x, n), TyKind::Array(y, m)) => n == m && same(old, *x, new, *y),
++        (TyKind::Tuple(x), TyKind::Tuple(y)) => {
++            x.len() == y.len() && x.iter().zip(y.iter()).all(|(&x, &y)| same(old, x, new, y))
++        }
++        (TyKind::Struct(x), TyKind::Struct(y)) | (TyKind::Enum(x), TyKind::Enum(y)) => {
++            let (x, y) = (old.ty(*x), new.ty(*y));
++            let all = |x: &[(String, CTy)], y: &[(String, CTy)]| {
++                x.len() == y.len() && x.iter().zip(y).all(|(x, y)| x.0 == y.0 && same(old, x.1, new, y.1))
++            };
++            x.name == y.name
++                && match (&x.kind, &y.kind) {
++                    (TypeDefKind::Struct { fields: x }, TypeDefKind::Struct { fields: y }) => all(x, y),
++                    (TypeDefKind::Enum { variants: x }, TypeDefKind::Enum { variants: y }) => {
++                        x.len() == y.len()
++                            && x.iter().zip(y).all(|(x, y)| {
++                                x.0 == y.0
++                                    && x.1.len() == y.1.len()
++                                    && x.1.iter().zip(&y.1).all(|(&x, &y)| same(old, x, new, y))
++                            })
++                    }
++                    _ => false,
++                }
++        }
++        (x, y) => x == y && matches!(x, TyKind::Int(_) | TyKind::Float(_) | TyKind::Bool | TyKind::Char | TyKind::Unit),
++    }
++}
++
++struct Walk<'a> {
++    old: Side<'a>,
++    new: Side<'a>,
++    out: StateMap,
++}
++
++struct Place<'a> {
++    f: FlowId,
++    fields: &'a [Field],
++    ty: TypeId,
++    base: u32,
++}
++
++impl Walk<'_> {
++    fn structs(&mut self, old: Place, new: Place, scope: &str) {
++        let (oi, ni) = (self.old.info(old.f), self.new.info(new.f));
++        let ids = |fs: &[Field]| -> Vec<NodeId> {
++            let mut v: Vec<NodeId> =
++                fs.iter().filter_map(|f| if let FieldOf::Node(id, _) = f.of { Some(id) } else { None }).collect();
++            v.sort_by_key(|x| x.0);
++            v.dedup();
++            v
++        };
++        let mut paired = pairs(
++            keyed(&self.old, old.f, &ids(old.fields)),
++            keyed(&self.new, new.f, &ids(new.fields)),
++        );
++        let ((of, oo), (nf, no)) = (self.old.fields(old.ty), self.new.fields(new.ty));
++        // The parts of a delay go together: a write position without its ring is one of another length.
++        for (i, f) in new.fields.iter().enumerate() {
++            if let FieldOf::Node(id, part) = f.of
++                && part != Part::Own
++                && let Some(&o) = paired.get(&id)
++            {
++                let was = old.fields.iter().position(|x| x.of == FieldOf::Node(o, part));
++                if !was.is_some_and(|j| same(self.old.m, of[j].1, self.new.m, nf[i].1)) {
++                    paired.remove(&id);
++                }
++            }
++        }
++        assert_eq!((of.len(), nf.len()), (old.fields.len(), new.fields.len()), "no bulk");
++        let local = |i: &FlowInfo, f: FieldOf| match f {
++            FieldOf::Let(l) | FieldOf::Input(l) => Some(i.body.locals[l.0 as usize].name.clone()),
++            _ => None,
++        };
++        let bounds = self.new.m.flows.iter().flat_map(|f| &f.states).find(|(t, _)| *t == new.ty).map(|(_, s)| s);
++        for (i, f) in new.fields.iter().enumerate() {
++            let name = format!("{scope}{}", f.name);
++            let held = ni.starts_default(f.of);
++            let was = match f.of {
++                FieldOf::Tick | FieldOf::TickHi => old.fields.iter().position(|o| o.of == f.of),
++                // The values of `init` and `param` are computed again.
++                FieldOf::Let(_) | FieldOf::Input(_) if held => {
++                    let n = local(ni, f.of);
++                    old.fields.iter().position(|o| local(oi, o.of) == n && oi.starts_default(o.of))
++                }
++                FieldOf::Node(_, Part::Init) => continue,
++                FieldOf::Node(id, part) => paired.get(&id).and_then(|&o| {
++                    old.fields.iter().position(|x| x.of == FieldOf::Node(o, part))
++                }),
++                // The name of a held value taken out of a `let` holds the `let`; its type is checked below.
++                FieldOf::Hoist(_) if held => old.fields.iter().position(|o| o.name == f.name && oi.starts_default(o.of)),
++                _ => continue,
++            };
++            let (nt, to) = (nf[i].1, new.base + no[i]);
++            let Some(j) = was else {
++                if held { self.out.waits.push(name) } else { self.out.fresh.push(name) }
++                continue;
++            };
++            let (ot, from) = (of[j].1, old.base + oo[j]);
++            if let (FieldOf::Node(x, Part::Own), FieldOf::Node(y, Part::Own)) = (old.fields[j].of, f.of) {
++                match (&oi.node(x).kind, &ni.node(y).kind) {
++                    (PlanKind::Instance { callee: a, .. }, PlanKind::Instance { callee: b, .. }) => {
++                        let (TyKind::Struct(ta), TyKind::Struct(tb)) = (self.old.m.tys.kind(ot), self.new.m.tys.kind(nt))
++                        else {
++                            panic!("an instance is a struct")
++                        };
++                        let (a, b) = (*a, *b);
++                        let (ofs, nfs) = (&self.old.info(a).fields, &self.new.info(b).fields);
++                        let o = Place { f: a, fields: ofs, ty: *ta, base: from };
++                        let n = Place { f: b, fields: nfs, ty: *tb, base: to };
++                        self.structs(o, n, &format!("{name}."));
++                        continue;
++                    }
++                    (
++                        PlanKind::Par { fields: a, count: ca, .. },
++                        PlanKind::Par { fields: b, count: cb, .. },
++                    ) => {
++                        let (TyKind::Array(ea, _), TyKind::Array(eb, _)) = (self.old.m.tys.kind(ot), self.new.m.tys.kind(nt))
++                        else {
++                            panic!("replicas are an array")
++                        };
++                        let (TyKind::Struct(ta), TyKind::Struct(tb)) =
++                            (self.old.m.tys.kind(*ea), self.new.m.tys.kind(*eb))
++                        else {
++                            panic!("a replica is a struct")
++                        };
++                        if ca != cb {
++                            self.out.fresh.push(name);
++                            continue;
++                        }
++                        let (sa, sb) =
++                            (onsa_core::size_align(self.old.m, *ea).0, onsa_core::size_align(self.new.m, *eb).0);
++                        for k in 0..*ca {
++                            let o = Place { f: old.f, fields: a, ty: *ta, base: from + k * sa };
++                            let n = Place { f: new.f, fields: b, ty: *tb, base: to + k * sb };
++                            self.structs(o, n, &format!("{name}[{k}]."));
++                        }
++                        continue;
++                    }
++                    _ => {}
++                }
++            }
++            if !same(self.old.m, ot, self.new.m, nt) {
++                if held { self.out.waits.push(name) } else { self.out.fresh.push(name) }
++                continue;
++            }
++            let below = bounds.and_then(|s| s[i].below.or(s[i].inferred));
++            self.out.copies.push(Copy { from, to, size: onsa_core::size_align(self.new.m, nt).0, below, name });
++        }
++        for s in &ni.stages {
++            if let onsa_sema::clock::ClockStage::Tick(r) = s && r.slower_than_body() {
++
++                self.out.slowest = self.out.slowest.max(r.n().unwrap_or(1) as u32);
++            }
++        }
++    }
++}
++
++/// The map of the state of the exported or named flow `flow` (`dsp.voice`).
++pub fn state_map(old: Side<'_>, new: Side<'_>, flow: &str) -> Option<StateMap> {
++    let of = |s: &Side| {
++        let meta = s.m.flows.iter().find(|f| f.name == flow)?;
++        let id = s.a().exports.iter().copied().find(|&d| s.a().def(d).as_flow().is_some() && s.a().qualified_name(d) == flow)?;
++        Some((FlowId::decl(id), meta.states.first()?.0))
++    };
++    let (o, n) = (of(&old)?, of(&new)?);
++    // `State` is the entry whose fields are the flow's own: the last made is the State in this Core.
++    let state = |s: &Side, id: FlowId| {
++        let want: Vec<&str> = s.info(id).fields.iter().map(|f| f.name.as_str()).collect();
++        let meta = s.m.flows.iter().find(|f| f.name == flow).unwrap();
++        meta.states.iter().map(|(t, _)| *t).find(|&t| {
++            let (fs, _) = s.fields(t);
++            fs.len() == want.len() && s.m.ty(t).name.ends_with(".State") && fs.iter().zip(&want).all(|(a, b)| a.0 == *b)
++        })
++    };
++    let (ot, nt) = (state(&old, o.0)?, state(&new, n.0)?);
++    let mut w = Walk { old, new, out: StateMap::default() };
++    let (ofs, nfs) = (&w.old.info(o.0).fields, &w.new.info(n.0).fields);
++    w.structs(
++        Place { f: o.0, fields: ofs, ty: ot, base: 0 },
++        Place { f: n.0, fields: nfs, ty: nt, base: 0 },
++        "",
++    );
++    Some(w.out)
++}
+diff --git a/crates/onsa_driver/src/wasm.rs b/crates/onsa_driver/src/wasm.rs
+index a40f61eef..f5d46dfa3 100644
+--- a/crates/onsa_driver/src/wasm.rs
++++ b/crates/onsa_driver/src/wasm.rs
+@@ -5,7 +5,7 @@ use onsa_core::InterpRoots;
+ 
+ type Artifacts = (Option<String>, Vec<(String, Vec<u8>)>, Option<String>);
+ 
+-pub(crate) fn build(
++pub fn build(
+     loaded: &Loaded,
+     analyzed: &Analyzed,
+     settings: &TargetSettings,
+diff --git a/crates/onsa_web/Cargo.toml b/crates/onsa_web/Cargo.toml
+index 8750f7e45..02647b0ee 100644
+--- a/crates/onsa_web/Cargo.toml
++++ b/crates/onsa_web/Cargo.toml
+@@ -5,10 +5,15 @@ edition.workspace = true
+ license.workspace = true
+ rust-version.workspace = true
+ 
++[lib]
++crate-type = ["cdylib", "rlib"]
++
+ [dependencies]
+ onsa_workspace_hack.workspace = true
+ onsa_driver.workspace = true
+ onsa_diag.workspace = true
++onsa_core.workspace = true
++serde_json.workspace = true
+ 
+ [lints]
+ workspace = true
+diff --git a/crates/onsa_web/src/bin/lines.rs b/crates/onsa_web/src/bin/lines.rs
+new file mode 100644
+index 000000000..88debc905
+--- /dev/null
++++ b/crates/onsa_web/src/bin/lines.rs
+@@ -0,0 +1,10 @@
++//! Answers a request a line from the standard input, as the WASM build does (to compare the two).
++use std::io::{BufRead, Write};
++fn main() {
++    onsa_diag::stack::run(|| {
++        let mut out = std::io::BufWriter::new(std::io::stdout());
++        for l in std::io::stdin().lock().lines() {
++            writeln!(out, "{}", onsa_web::request(&serde_json::from_str(&l.unwrap()).unwrap())).unwrap();
++        }
++    })
++}
+diff --git a/crates/onsa_web/src/bin/statemap.rs b/crates/onsa_web/src/bin/statemap.rs
+new file mode 100644
+index 000000000..745e718cf
+--- /dev/null
++++ b/crates/onsa_web/src/bin/statemap.rs
+@@ -0,0 +1,20 @@
++//! statemap <old package> <new package> <target> <flow>: the map as JSON.
++use onsa_driver::statemap::{Side, state_map};
++fn main() {
++    let a: Vec<String> = std::env::args().collect();
++    onsa_diag::stack::run(|| {
++        let one = |p: &str| {
++            let mut l = onsa_driver::load(Some(std::path::Path::new(p))).unwrap();
++            let an = onsa_driver::analyze_loaded(&mut l).unwrap();
++            let s = onsa_driver::resolve_target(&l, &a[3]).unwrap().settings;
++            let m = onsa_driver::build::prepare(&l, &an, &s, onsa_core::InterpRoots::Consts);
++            let m = match m { Ok(m) => m.0, Err(onsa_driver::BuildError::Diagnostics { sources, diagnostics }) => panic!("{}", onsa_diag::to_text(&sources, &diagnostics)), Err(e) => panic!("{e:?}") };
++            (an, m)
++        };
++        let (o, n) = (one(&a[1]), one(&a[2]));
++        let t = std::time::Instant::now();
++        let map = state_map(Side { an: &o.0, m: &o.1 }, Side { an: &n.0, m: &n.1 }, &a[4]).expect("the flow is in both");
++        eprintln!("map: {:.1} us", t.elapsed().as_secs_f64() * 1e6);
++        println!("{}", serde_json::to_string(&map).unwrap());
++    });
++}
+diff --git a/crates/onsa_web/src/bin/tapbuild.rs b/crates/onsa_web/src/bin/tapbuild.rs
+new file mode 100644
+index 000000000..751ca7207
+--- /dev/null
++++ b/crates/onsa_web/src/bin/tapbuild.rs
+@@ -0,0 +1,33 @@
++//! tapbuild <package> <target> <flow> <out dir>: builds with the named signals kept, and prints where each is.
++use onsa_core::{Module, TyKind, TypeDefKind, TypeId};
++fn walk(m: &Module, id: TypeId, base: u32, at: &str, out: &mut Vec<(String, u32)>) {
++    let TypeDefKind::Struct { fields } = &m.ty(id).kind else { return };
++    for ((n, t), o) in fields.iter().zip(m.layouts().offsets_of(id)) {
++        match (n.strip_prefix("_tap_"), m.tys.kind(*t)) {
++            (Some(n), _) => out.push((format!("{at}{n}"), base + o)),
++            (None, TyKind::Struct(c)) if m.ty(*c).name.ends_with(".State") => walk(m, *c, base + o, &format!("{at}{n}."), out),
++            _ => {}
++        }
++    }
++}
++fn main() {
++    let a: Vec<String> = std::env::args().collect();
++    onsa_diag::stack::run(|| {
++        onsa_core::taps::ON.set(true);
++        let mut l = onsa_driver::load(Some(std::path::Path::new(&a[1]))).unwrap();
++        let an = onsa_driver::analyze_loaded(&mut l).unwrap();
++        let s = onsa_driver::resolve_target(&l, &a[2]).unwrap().settings;
++        let roots = onsa_core::InterpRoots::ConstsAndExports;
++        let m = match onsa_driver::build::prepare(&l, &an, &s, roots) { Ok(m) => m.0, Err(e) => panic!("{e:?}") };
++        let files: Vec<(String, Vec<u8>)> = if s.kind == "source" {
++            match onsa_driver::build_analyzed(&l, &an, &a[2]) { Ok(o) => o.files.into_iter().map(|(n, t)| (n, t.into_bytes())).collect(), Err(e) => panic!("{e:?}") }
++        } else {
++            match onsa_driver::wasm::build(&l, &an, &s, false) { Ok(f) => f.1, Err(e) => panic!("{e:?}") }
++        };
++        std::fs::create_dir_all(&a[4]).unwrap();
++        for (n, b) in files { std::fs::write(format!("{}/{n}", a[4]), b).unwrap(); }
++        let mut out = Vec::new();
++        walk(&m, m.flows.iter().find(|f| f.name == a[3]).unwrap().fns.state, 0, "", &mut out);
++        println!("{}", serde_json::to_string(&out).unwrap());
++    });
++}
+diff --git a/crates/onsa_web/src/lib.rs b/crates/onsa_web/src/lib.rs
+index b0e4c3930..bb063b84f 100644
+--- a/crates/onsa_web/src/lib.rs
++++ b/crates/onsa_web/src/lib.rs
+@@ -1,3 +1,151 @@
+-//! wasm-bindgen API for the browser IDE (M7).
+-//!
+-//! Placeholder created in M0; see `history/implementation-tasks.md`.
++//! Prototype of the browser entry of the compiler (M7): three exports with no wasm-bindgen.
++//! The request is JSON, the answer is JSON, and bytes (the `.wasm` of a build) are kept
++//! in a side table read by number.
++use std::cell::RefCell;
++
++use onsa_driver::{Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile};
++use serde_json::{Value, json};
++
++thread_local! {
++    static BLOBS: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
++}
++
++/// The input of a request: `{ "manifest": text | null, "files": [[path, text]], "focus": path | null }`.
++fn input(v: &Value) -> PackageInput {
++    PackageInput {
++        manifest: v["manifest"].as_str().map(|t| ManifestSource {
++            path: "onsa.toml".into(),
++            text: t.into(),
++            form: ManifestForm::File,
++        }),
++        files: v["files"]
++            .as_array()
++            .into_iter()
++            .flatten()
++            .map(|f| SourceFile { path: f[0].as_str().unwrap().into(), text: f[1].as_str().unwrap().into() })
++            .collect(),
++        focus: v["focus"].as_str().map(Into::into),
++        ..Default::default()
++    }
++}
++
++pub fn request(v: &Value) -> Value {
++    match answer(v) {
++        Ok(v) | Err(v) => v,
++    }
++}
++
++fn answer(v: &Value) -> Result<Value, Value> {
++    let failed = |kind: &str, text: String| json!({ "error": kind, "text": text });
++    let cmd = v["cmd"].as_str().unwrap_or("");
++    let diags = |s: &onsa_diag::SourceMap, d: &[onsa_diag::Diagnostic]| {
++        serde_json::from_str::<Value>(&onsa_diag::to_json(s, d)).unwrap()
++    };
++    if cmd == "panic" {
++        return match onsa_driver::guard(|| -> u32 { onsa_diag::internal::bug(None, "asked for") }) {
++            Ok(_) => Ok(json!({})),
++            Err(e) => Err(failed("internal", e.message)),
++        };
++    }
++    if cmd == "std" {
++        // Whether the base of std that a 64-bit host embedded reads back here.
++        return Ok(json!({ "embedded": onsa_driver::std_reads_back(), "bytes": onsa_driver::EMBEDDED.len() }));
++    }
++    if cmd == "fmt" {
++        let mut s = onsa_diag::SourceMap::default();
++        let f = s.add("a.onsa".to_string(), v["text"].as_str().unwrap().to_string());
++        return match onsa_driver::format_file(&s, f) {
++            Ok(onsa_driver::Formatted::Text(t)) => Ok(json!({ "text": t })),
++            Ok(onsa_driver::Formatted::Syntax(d)) => Err(diags(&s, &d)),
++            Err(e) => Err(failed("internal", e.render(&s))),
++        };
++    }
++    let mut loaded = Loaded::from_input(input(v)).map_err(|e| failed("usage", e))?;
++    if !loaded.manifest_diagnostics().is_empty() {
++        return Err(diags(&loaded.sources, loaded.manifest_diagnostics()));
++    }
++    if cmd == "check" {
++        let r = onsa_driver::check_loaded(&mut loaded);
++        return match r {
++            Ok(r) => Ok(diags(&loaded.sources, &r.diagnostics)),
++            Err(e) => Err(failed("internal", e.render(&loaded.sources))),
++        };
++    }
++    let analyzed =
++        onsa_driver::analyze_loaded(&mut loaded).map_err(|e| failed("internal", e.render(&loaded.sources)))?;
++    if cmd == "analyze" {
++        return Ok(diags(&loaded.sources, &analyzed.diagnostics));
++    }
++    if !analyzed.diagnostics.is_empty() {
++        return Err(diags(&loaded.sources, &analyzed.diagnostics));
++    }
++    match cmd {
++        "build" | "build_c" => {
++            let build = |e| match e {
++                onsa_driver::BuildError::Usage(t) => failed("usage", t),
++                onsa_driver::BuildError::Diagnostics { sources, diagnostics }
++                | onsa_driver::BuildError::Manifest { sources, diagnostics, .. } => diags(&sources, &diagnostics),
++                onsa_driver::BuildError::Internal { sources, error } => failed("internal", error.render(&sources)),
++            };
++            let target = v["target"].as_str().unwrap_or("web");
++            if cmd == "build_c" {
++                let out = onsa_driver::build_analyzed(&loaded, &analyzed, target).map_err(build)?;
++                let files: Vec<Value> = out.files.iter().map(|(n, t)| json!([n, t.len()])).collect();
++                return Ok(json!({ "files": files }));
++            }
++            let r = onsa_driver::resolve_target(&loaded, target).map_err(build)?;
++            let (_, files, note) = onsa_driver::wasm::build(&loaded, &analyzed, &r.settings, false).map_err(build)?;
++            let files: Vec<Value> = BLOBS.with(|b| {
++                let mut b = b.borrow_mut();
++                b.clear();
++                files
++                    .into_iter()
++                    .map(|(name, bytes)| {
++                        b.push(bytes);
++                        json!([name, b.len() - 1])
++                    })
++                    .collect()
++            });
++            Ok(json!({ "files": files, "note": note }))
++        }
++        "graph" => match onsa_driver::graph(&analyzed, v["flow"].as_str().unwrap(), None) {
++            Ok(dot) => Ok(json!({ "dot": dot })),
++            Err(_) => Err(failed("usage", "graph".into())),
++        },
++        _ => Err(failed("usage", format!("unknown command {cmd}"))),
++    }
++}
++
++/// Memory for a request of `len` bytes.
++#[unsafe(no_mangle)]
++pub extern "C" fn onsa_alloc(len: usize) -> *mut u8 {
++    Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
++}
++
++/// Answer the request at `ptr` (it is freed). The answer is blob 0's place: its length, its address after it.
++///
++/// # Safety
++/// `ptr` and `len` are those of one `onsa_alloc`.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn onsa_request(ptr: *mut u8, len: usize) -> *const u32 {
++    thread_local!(static ANSWER: RefCell<(Vec<u8>, [u32; 2])> = const { RefCell::new((Vec::new(), [0; 2])) });
++    let text = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
++    let out = request(&serde_json::from_slice(&text).unwrap()).to_string().into_bytes();
++    ANSWER.with(|a| {
++        let mut a = a.borrow_mut();
++        a.0 = out;
++        a.1 = [a.0.as_ptr() as usize as u32, a.0.len() as u32];
++        a.1.as_ptr()
++    })
++}
++
++/// The address and the length of the blob `n` of the last build.
++#[unsafe(no_mangle)]
++pub extern "C" fn onsa_blob(n: usize) -> *const u8 {
++    BLOBS.with(|b| b.borrow()[n].as_ptr())
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn onsa_blob_len(n: usize) -> usize {
++    BLOBS.with(|b| b.borrow()[n].len())
++}

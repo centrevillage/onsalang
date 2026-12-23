@@ -1,0 +1,11 @@
+変更なし | diff 0.00e+00 jump 0.0493 refused 0 | dlopen+init 49 us, copy 0.5 us | fresh - | SIZE 4152
+コメントと空白だけ | diff 0.00e+00 jump 0.0493 refused 0 | dlopen+init 47 us, copy 1.1 us | fresh - | SIZE 4152
+let の順を入れ替え（値は同じ） | diff 0.00e+00 jump 0.0493 refused 0 | dlopen+init 47 us, copy 0.5 us | fresh - | SIZE 4152
+0 を掛けた新しい部品を間に足す | diff 0.00e+00 jump 0.0493 refused 0 | dlopen+init 43 us, copy 0.5 us | fresh z | SIZE 4168
+同じ let の前に同じ種類の部品を足す（0 倍） | diff 0.00e+00 jump 0.0493 refused 0 | dlopen+init 51 us, copy 0.6 us | fresh b.lp_0 | SIZE 4168
+同じ let の中の二つを入れ替え | diff 0.00e+00 jump 0.0493 refused 0 | dlopen+init 49 us, copy 0.5 us | fresh - | SIZE 4152
+上流の定数を変える | diff 5.18e-01 jump 0.0493 refused 0 | dlopen+init 54 us, copy 0.5 us | fresh - | SIZE 4152
+let の名前を変える | diff 3.77e+00 jump 0.0474 refused 0 | dlopen+init 42 us, copy 0.3 us | fresh tail.buf tail.w | SIZE 4152
+遅延の長さを変える | diff 4.96e+00 jump 0.0474 refused 0 | dlopen+init 50 us, copy 0.3 us | fresh e.buf e.w | SIZE 4952
+別の呼び出しで包む | diff 2.42e-01 jump 0.2027 refused 0 | dlopen+init 53 us, copy 0.5 us | fresh b.lp_1 | SIZE 4168
+par~ の数を変える | diff 5.74e-01 jump 0.6230 refused 0 | dlopen+init 52 us, copy 0.5 us | fresh v | SIZE 4216

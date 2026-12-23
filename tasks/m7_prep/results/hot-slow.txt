@@ -1,0 +1,35 @@
+同じ意味の挿入（先頭に部品、0 倍） {
+  phase: 128,
+  copied: 6,
+  fresh: [ 'z' ],
+  waits: [],
+  slowest: 256,
+  'first sample unlike the old flow': -1,
+  'unlike the new flow run from the start': -1,
+  'max after 256': '0.0e+0',
+  'max before': '0.000'
+}
+遅い部品を新しく足す {
+  phase: 128,
+  copied: 6,
+  fresh: [ 'q.lp_0' ],
+  waits: [ 'q._hoist_0' ],
+  slowest: 256,
+  'first sample unlike the old flow': 128,
+  'unlike the new flow run from the start': 0,
+  'max after 256': '5.0e-2',
+  'max before': '0.500'
+}
+--- with the tick moved to a whole slow tick when a part waits
+同じ意味の挿入（先頭に部品、0 倍） {
+  waits: [],
+  'unlike the new flow run from the start': -1,
+  'max before': '0.000',
+  'max after 256': '0.0e+0'
+}
+遅い部品を新しく足す {
+  waits: [ 'q._hoist_0' ],
+  'unlike the new flow run from the start': 0,
+  'max before': '0.050',
+  'max after 256': '4.9e-3'
+}
