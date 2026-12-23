@@ -1,0 +1,807 @@
+# M7-05 U4/t: 続けて動かす器の事例。期待値は spec/tools.md §2 と S-1507・S-1522・S-1525 の字から手で書いた。
+# 形は target/notes/289/m705/u4_contract.md。
+common = '''
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = prev~(^y) + x
+  y
+}
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+flow pass2(x: F32 at (sample * 2)) -> F32 at (sample * 2) {
+  x
+}
+flow pass4(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  x
+}
+flow dup2(x: F32 at sample) -> F32 at (sample * 2) {
+  [x, x]
+}
+flow cut2(x: F32 at (sample * 2)) -> F32 at sample {
+  x[0] + 2.0 * x[1]
+}
+flow cut4(x: F32 at (sample * 4)) -> F32 at sample {
+  x[0] + 2.0 * x[1] + 4.0 * x[2] + 8.0 * x[3]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = pass4~(n).down~(4)
+  n + 100.0 * b
+}
+flow res(x: F32 at sample, k: F32 at sample) -> F32 at sample {
+  let s = prev~(^s) * k + x
+  s
+}
+rt fn keep(d: F32, v: F32) -> F32 {
+  v
+}
+rt fn id(v: F32) -> F32 {
+  v
+}
+'''
+
+[[case]]
+name = "same_down_window_gather_and_deal"
+from = "tools §2 鍵・欄。§11.9 の集める輪と配る配列を境の窓の途中で同じ版へ写す"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  let b = pass4~(acc~(x)).down~(4)
+  let c = (cnt~().down~(8)) at sample
+  a + b + c
+}
+'''
+expect = "same"
+
+[[case]]
+name = "same_up_with_inner_down"
+from = "tools §2 型: サブインスタンスは中まで辿る。§11.9 の .up~ の中の .down~"
+old = '''
+flow part(x: F32 at sample) -> F32 at sample {
+  let s = slow~()
+  let a = acc~(x)
+  s + a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  cut2~(part~(dup2~(x)).up~(2))
+}
+'''
+expect = "same"
+
+[[case]]
+name = "same_when_and_reset_if"
+from = "tools §2 修飾子の持つ値と数え。§11.10 の保持した出力と、止まる部品の中の遅い刻み"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().when~(x > 0.0)
+  let b = acc~(x).reset_if~(x < 0.0)
+  let c = acc~(x).when~(x > 2.0)
+  let d = slow~().when~(x > 0.0).reset_if~(x > 2.0)
+  a + b + c + d
+}
+'''
+expect = "same"
+
+[[case]]
+name = "same_when_prev_ran_flag"
+from = "S-1507 の補い: ._ran は写さない"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let d = prev~(x).when~(x > 0.0)
+  d
+}
+'''
+expect = "same"
+
+[[case]]
+name = "same_par_nested_replicas"
+from = "tools §2 複製: 番号ごと。par~ の中の delay~、遅い部品、入れ子の par~"
+old = '''
+flow voice(x: F32 at sample, k: F32 at sample) -> F32 at sample {
+  let d = delay~(x, 3)
+  let s = slow~()
+  let a = acc~(x)
+  d * k + s + a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    voice~(x, F32.from(i + 1))
+  }
+  let zs = par~ i in 0 ..< 2 {
+    par~ j in 0 ..< 2 {
+      acc~(x * F32.from(i * 2 + j + 1))
+    }
+  }
+  ys[0] + 10.0 * ys[1] + 100.0 * ys[2] + zs[0][0] + 10.0 * zs[0][1] + 100.0 * zs[1][0] + 1000.0 * zs[1][1]
+}
+'''
+expect = "same"
+
+[[case]]
+name = "same_delay_and_vdelay"
+from = "tools §2 型が同じ delay~ と vdelay~ は中身と書き位置を写す。init の値が 0 でない prev~ も"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = delay~(x, 7)
+  let b = vdelay~(acc~(x), 2.5, 8)
+  let c: F32 = prev~(^c, 1.0) * 0.5 + x
+  a + 10.0 * b + 100.0 * c
+}
+'''
+expect = "same"
+
+[[case]]
+name = "same_input_stage_sets"
+from = "tools §2 型: 入力の段の組が違う呼び出し（§11.3）も中まで辿る。定数の引数の呼び出しと sample の引数の呼び出し"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.5)
+  let b = res~(x, x * 0.0625)
+  a + 10.0 * b
+}
+'''
+expect = "same"
+
+[[case]]
+name = "same_event_values_read_later"
+from = "tools §2: 速い段が読むイベントの値の欄を対応付ける。§11.11 のイベントの段の状態"
+old = '''
+flow det(v: F32 at sample, g: F32 at sample) -> F32 at event {
+  if g < 0.0 { Some(v) } else { None }
+}
+flow hold(m: F32 at event) -> F32 at sample {
+  let p = prev~(m)
+  (m at sample) + 100.0 * (p at sample)
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let e = det~(acc~(x), x)
+  hold~(e)
+}
+'''
+expect = "same"
+
+[[case]]
+name = "same_slow_value_held_for_sample"
+from = "tools §2: 速い段が読む遅い刻みの値の欄を対応付ける（§11.3 の計算した部分式の隠れた欄と、遅い let の値）"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let lf = cnt~().down~(8)
+  let a = x + ((lf * 3.0) at sample)
+  let b = x * (((cnt~().down~(4)) * 5.0) at sample)
+  a + 10.0 * b + 100.0 * (lf at sample)
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_reorder_independent_lets"
+from = "tools §2 鍵: let の名前が鍵（並べ替えても続く）"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  let b = pass4~(acc~(x)).down~(4)
+  a + b
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let b = pass4~(acc~(x)).down~(4)
+  let a = slow~()
+  a + b
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_spacing_comments_and_trailing_comma"
+from = "tools §2 本文: 空白とコメントは入らず、閉じ括弧の直前のカンマは除く。同じ種類の二つを入れ替えても本文の段で続く"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.5) + res~(x, 0.25)
+  a
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  // the two resonators, written the other way round
+  let a = res~(
+    x,   // input
+    0.25,
+  ) + res~(
+    x,
+    0.5,
+  )
+  a
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_unused_part_added_to_version_without_counters"
+from = "tools §2 照合できなかった部分: 足した部品は init から。旧に数えが無いので、新しい数えは 0 から始まる（出力に届かない）"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  let d = delay~(x, 3)
+  a + 10.0 * d
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let _ = slow~()
+  let a = acc~(x)
+  let d = delay~(x, 3)
+  a + 10.0 * d
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_unused_part_added_in_front_of_slow_parts"
+from = "tools §2 照合できなかった部分・S-1522 の 1: 足した部品の数えは動かす側から。旧の部品は layout が後ろへ動く"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  let b = acc~(x)
+  a + b
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let _ = slow~()
+  let _ = acc~(x * 7.0)
+  let a = slow~()
+  let b = acc~(x)
+  a + b
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_part_added_first_in_body_under_down"
+from = "S-1522 の 1 の補い: 境が直に動かす部品の本体に足した部品は、その部品の数えを写せる"
+old = '''
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a + x
+}
+'''
+new = '''
+flow part() -> F32 at sample {
+  let _ = slow~()
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a + x
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_part_added_first_in_body_under_when"
+from = "S-1522 の 1: when~ の中の部品の本体に足した部品は、その when~ の数え"
+old = '''
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = part~().when~(x > 0.0)
+  k + a
+}
+'''
+new = '''
+flow part() -> F32 at sample {
+  let _ = slow~()
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = part~().when~(x > 0.0)
+  k + a
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_part_added_first_inside_replicas"
+from = "tools §2 複製: 番号ごとに本体を辿る。普通の関数の第 1 引数に足した部品は出力に届かない"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    acc~(x * F32.from(i + 1))
+  }
+  ys[0] + 10.0 * ys[1] + 100.0 * ys[2]
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    keep(slow~(), acc~(x * F32.from(i + 1)))
+  }
+  ys[0] + 10.0 * ys[1] + 100.0 * ys[2]
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_wrap_in_ordinary_and_generic_calls"
+from = "tools §2 位置: 経路は状態を持つ呼び出しだけ（普通の関数と総称の関数は数えない）。本文が変わった二つは字面の順"
+old = '''
+rt fn gid[T: Copy](v: T) -> T {
+  v
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x) + 10.0 * acc~(x * 2.0)
+  let b = pass4~(x).down~(4)
+  a + 100.0 * b
+}
+'''
+new = '''
+rt fn gid[T: Copy](v: T) -> T {
+  v
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = id(acc~(id(x))) + 10.0 * gid(acc~(gid(x * 2.0)))
+  let b = gid(pass4~(id(x)).down~(4))
+  a + 100.0 * b
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_par_count_grows_unread_replicas"
+from = "tools §2 複製: 数が違えば両方にある番号だけ。読むのは前からの番号だけ"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 {
+    acc~(x * F32.from(i + 1))
+  }
+  ys[0] + 10.0 * ys[1]
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 4 {
+    acc~(x * F32.from(i + 1))
+  }
+  ys[0] + 10.0 * ys[1]
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_par_count_shrinks_unread_replicas"
+from = "tools §2 複製: 共通の番号は続く（中の遅い刻みの数えも写る）"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 4 {
+    slow~() * F32.from(i + 1)
+  }
+  ys[0] + 10.0 * ys[1]
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 {
+    slow~() * F32.from(i + 1)
+  }
+  ys[0] + 10.0 * ys[1]
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_add_always_true_when_to_parts_without_slow_stage"
+from = "tools §2 修飾子: 足しても部品の状態は続く。条件が常に真なら旧と同じに動く"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  let d = delay~(x, 3)
+  a + 10.0 * d
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x).when~(x < 100.0)
+  let d = delay~(x, 3).when~(x < 100.0)
+  a + 10.0 * d
+}
+'''
+expect = "same"
+
+[[case]]
+name = "move_add_never_true_reset_if_over_inner_boundary"
+from = "tools §2 修飾子: 足しても部品の状態は続く。§11.10: reset_if~ は位相のカウンタに触れない"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  let b = acc~(x)
+  a + b
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().reset_if~(x > 100.0)
+  let b = acc~(x).reset_if~(x > 100.0)
+  a + b
+}
+'''
+expect = "same"
+
+[[case]]
+name = "counts_when_added_over_inner_boundary"
+from = "S-1522 の 1 の補い: when~ を足すと数えは 0 から、子の数えも 0 で揃う"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~()
+  k + 10.0 * a
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.0)
+  k + 10.0 * a
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_when_removed_over_inner_boundary"
+from = "S-1522 の 1: 修飾子が無ければ親と同じ元"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.0)
+  k + 10.0 * a
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~()
+  k + 10.0 * a
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_when_condition_edited"
+from = "S-1522 の 1: when~ の中ならその when~ の数え"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 0.0)
+  k + 10.0 * a
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = slow~()
+  let a = slow~().when~(x > 2.0)
+  k + 10.0 * a
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_part_added_in_body_under_down"
+from = "S-1522 の 1 の補い: 旧に数えを持つ部品の本体に足した部品は、その数えから（境の中でも表を作る）"
+old = '''
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a + x
+}
+'''
+new = '''
+flow part() -> F32 at sample {
+  let q = slow~()
+  let p = slow~()
+  p + q
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a + x
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_boundary_removed"
+from = "tools §2 照合できなかった部分: 境を外すと、子の数えは親から作れる"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a + x
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  a + x
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_ratio_changed_without_inner_counters"
+from = "S-1522 の 1: 比を変えても中に数えが無ければ計算が要らず表を作る"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = cnt~().down~(4) at sample
+  let b = slow~()
+  a + b
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = cnt~().down~(2) at sample
+  let b = slow~()
+  a + b
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_boundary_added_to_version_without_counters"
+from = "S-1522 の 1 の補い: 旧に数えが無ければ、足した境の内側の数えは 0 で揃う"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  a
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(x)
+  let b = slow~().down~(4) at sample
+  a + b
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_par_count_grows_with_slow_stages"
+from = "tools §2 複製と S-1522 の 1: 足した複製の数えは動かす側から"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 {
+    slow~() * F32.from(i + 1)
+  }
+  ys[0] + 10.0 * ys[1]
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    slow~() * F32.from(i + 1)
+  }
+  ys[0] + 10.0 * ys[1] + 100.0 * ys[2]
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_constant_edited_under_up"
+from = "tools §2 定数の変更: 対応は変わらない（.up~ の中の定数を直す）"
+old = '''
+flow bank(x: F32 at sample) -> F32 at sample {
+  let s = slow~()
+  let r = res~(x, 0.5)
+  r + s
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  cut2~(bank~(dup2~(x)).up~(2))
+}
+'''
+new = '''
+flow bank(x: F32 at sample) -> F32 at sample {
+  let s = slow~()
+  let r = res~(x, 0.25)
+  r + s
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  cut2~(bank~(dup2~(x)).up~(2))
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "counts_when_added_over_nested_boundaries"
+from = "S-1522 の 1 の補い: 外に when~ を足すと、境の内の子の数えは 0 から"
+old = '''
+flow wd() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = wd~()
+  let a = wd~()
+  10.0 * k + a
+}
+'''
+new = '''
+flow wd() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let k = wd~()
+  let a = wd~().when~(x > 0.5)
+  10.0 * k + a
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "none_ratio_changed_with_inner_counters"
+from = "S-1522 の 1: 境の比を変えると中の数えを作れず、表を作らない"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a + x
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().down~(2) at sample
+  a + x
+}
+'''
+expect = "none"
+
+[[case]]
+name = "none_boundary_added_over_counters"
+from = "S-1522 の 1: 数えを持つ部品を境で包むと、対になる境が無く、動かす側は 0 でない"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~()
+  a + x
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a + x
+}
+'''
+expect = "none"
+
+[[case]]
+name = "none_first_slow_part_inside_boundary"
+from = "S-1522 の 1: 境が直に動かす部品に数えが初めて要り、動かす側は 0 でない"
+old = '''
+flow part() -> F32 at sample {
+  let p = cnt~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a + x
+}
+'''
+new = '''
+flow part() -> F32 at sample {
+  let p = cnt~()
+  let q = slow~()
+  p + q
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = part~().down~(4) at sample
+  a + x
+}
+'''
+expect = "none"
+
+[[case]]
+name = "none_outer_boundary_removed_above_inner"
+from = "S-1522 の 1: 境を動かす数えの元が変わり、内側の数えを作れない"
+old = '''
+flow wd() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = wd~().down~(4) at sample
+  a + x
+}
+'''
+new = '''
+flow wd() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = wd~()
+  a + x
+}
+'''
+expect = "none"
+
+[[case]]
+name = "counts_up_ratio_changed_root_without_count"
+from = "S-1522 の補い: 一番外に数えが無く、子の数えを 0 から始めれば窓が揃う（289 回目、親）"
+old = '''
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = cut2~(part~().up~(2))
+  a + x
+}
+'''
+new = '''
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = cut4~(part~().up~(4))
+  a + x
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "none_up_ratio_changed_with_inner_counters"
+from = "S-1522 の 1: .up~ の比を変えると中の数えを作れない"
+old = '''
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = cut2~(part~().up~(2))
+  a + x + slow~()
+}
+'''
+new = '''
+flow part() -> F32 at sample {
+  let p = slow~()
+  p
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = cut4~(part~().up~(4))
+  a + x + slow~()
+}
+'''
+expect = "none"
+
+[[case]]
+name = "same_two_counting_whens"
+from = "tools §2 修飾子: 連鎖の順"
+old = '''
+flow blk4(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[1], x[0], x[3], x[2]]
+}
+flow s4(c: F32 at sample) -> F32 at sample {
+  let n = prev~(^n) + c
+  let b = blk4~(n).down~(4)
+  n + b
+}
+flow t4(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  let n = prev~(^n) + 1.0
+  let b = (blk4~(n).down~(4) at sample)
+  [x[0] + b, x[1] + b, x[2], x[3]]
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  (t4~(x).when~(true).down~(4).when~(x > -0.5) at sample)
+}
+'''
+expect = "same"

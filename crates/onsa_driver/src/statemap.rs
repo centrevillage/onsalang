@@ -6,12 +6,19 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
 /// Apply only if the playing plan has id `from` and the replacement has id `to`.
-/// Run the new state's `_init`, then process `copies` in sequence, reading
+/// Run the new state's `_init`. If the playing state is poisoned or uninitialized
+/// (`_process` returned 1, §14.2), skip the map and start from that initial state.
+///
+/// Otherwise process `copies` in sequence, reading
 /// `size` bytes from the old region and writing them to the new one. With
 /// `below`, copy only if those old bytes as an unsigned little-endian integer
 /// are strictly less than the bound. Equal delay types have equal lengths,
 /// so the write index stays in range and travels with the buffer.
 /// Destinations are disjoint and row order carries no meaning.
+/// `old_bulk` and `new_bulk` select the source and destination regions (false for fast,
+/// true for bulk). `old` and `new` are byte offsets from the start of each region.
+/// If both plans are unchanged from `audition`, each copy fits in both regions
+/// and the caller need not check the bounds.
 #[derive(Debug, serde::Serialize)]
 pub struct StateMap {
     pub from: String,

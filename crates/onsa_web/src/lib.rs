@@ -7,7 +7,7 @@
 //! onsa.toml if present) and, except for lsp, optionally `path` (§15.1, default tree root).
 //! Write `path` like a path in `files`, without `./`, `..` or a trailing slash.
 //! For `build` and `interface`, only `source` and `wasm-worklet` targets with platform other than `"host"` are available.
-//! All names and paths are strings. Unknown fields, wrong types and invalid paths give exit 2.
+//! All names and paths are strings. Unknown request fields, wrong types and invalid paths give exit 2.
 //!
 //! - `version` returns `text` as in onsa --version.
 //! - `check` returns `diagnostics`, even on success.
@@ -17,7 +17,9 @@
 //! - `build` requires `target`, accepts boolean `html`
 //!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
 //! - `audition` requires `flow` and returns one .wasm in `files` (§14.4) and a `plan`.
-//! - `map` takes `old` and `new`, the two opaque `plan` values passed back unchanged.
+//! - `map` takes `old` and `new`, the two opaque `plan` values from `audition` passed back unchanged.
+//!   Within each plan, `map` checks only shape (fields and types), indices and cycles,
+//!   and makes no guarantees for altered offsets, sizes, row order, unknown fields or other edits.
 //!   It returns `map` ([driver::StateMap]) or null to replace without copying.
 //! - `lsp` takes one JSON-RPC `message` object and returns exit 0 and a `messages` array (possibly empty).
 //!   Use `file:///<tree path>` for documents and `onsa:///std/…` for std.

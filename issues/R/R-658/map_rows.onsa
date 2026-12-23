@@ -1,0 +1,11 @@
+flow s4(c: F32 at sample) -> F32 at sample {
+  let n = prev~(^n) + c
+  let b = blk4~(n).down~(4)
+  n + b
+}
+flow blk4(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[1], x[0], x[3], x[2]]
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  s4~(x)
+}

@@ -1,0 +1,11 @@
+flow lp(x: F32 at sample, k: F32 at sample) -> F32 at sample {
+  let y = prev~(^y) * k + x
+  y
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0..<3 {
+    lp~(x * F32.from(i + 1), 0.5)
+  }
+  let d = delay~(x, 4)
+  v[0] + v[1] + v[2] + d
+}
