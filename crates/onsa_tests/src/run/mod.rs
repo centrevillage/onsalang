@@ -61,6 +61,7 @@ use crate::{Expected, PanicMark, parse_markers};
 
 mod all;
 mod build;
+mod flow_reads;
 pub mod graph_props;
 mod markers;
 mod report;
@@ -819,6 +820,8 @@ fn outputs(
     match onsa_driver::graph::check_graphs(analyzed) {
         Ok(check) => {
             run.graph_flows = check.flows;
+            let problems = flow_reads::check(loaded, analyzed, check.flows);
+            run.problems.extend(problems.into_iter().map(Problem::Failed));
             run.problems.extend(check.problems.into_iter().map(|p| Problem::Failed(format!("graph: {p}"))));
             // The properties of the text (spec/tools.md §1.1, §1.3), and the flows complete against those drawn.
             let found = graph_props::check(analyzed, check.flows);

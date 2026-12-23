@@ -59,6 +59,14 @@ pub(super) fn check(w: &mut Walk) {
     }
     let mixed = Mix::new(w, None).mixed();
     let span = |m: &Mixed| w.ast.expr(m.root).span;
+    // These checks run after the walk, outside the current statement.
+    for m in &mixed {
+        let at = span(m).start;
+        let k = w.cx.pending.partition_point(|p| p.span.end <= at);
+        if let Some(p) = w.cx.pending.get(k) {
+            w.bad_clocks.insert(p.init);
+        }
+    }
     let first =
         mixed.into_iter().reduce(|x, y| if Diagnostic::place_before(span(&y), span(&x), w.ast.bare()) { y } else { x });
     if let Some(d) = first.map(|m| m.diagnostic(w)) {

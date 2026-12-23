@@ -89,6 +89,9 @@ pub(crate) struct BodyNames {
     pub bindings: Vec<Binding>,
     /// A `Path`, `Field` or `Feedback` (`^y`) node of a name chain.
     pub paths: HashMap<ExprId, PathRes>,
+    /// The bindings that hide a name (E0304, §5.1), which is read above
+    /// them, to the local they hide (none: a name of the module).
+    pub clashes: HashMap<BindingId, Option<BindingId>>,
     /// A pattern that binds a name or names a constructor.
     pub pats: HashMap<PatId, PatRes>,
     /// A struct literal (`P { … }`, `Self { … }`, through an alias).

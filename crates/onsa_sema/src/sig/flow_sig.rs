@@ -86,6 +86,7 @@ impl<'p> Sema<'p> {
             let input =
                 |clock, ty| FlowInput { name, clock, written, clock_span, ty, meta: None, span: p.span, name_span };
             let Some(clock) = clock else {
+                self.a.bad_clock_types.insert(name_span, lowered);
                 inputs.push(input(Clock::Error, self.a.types.error()));
                 continue;
             };
@@ -125,7 +126,10 @@ impl<'p> Sema<'p> {
                 out_lowered
             }
             None if out_error => out_lowered,
-            None => self.a.types.error(),
+            None => {
+                self.a.bad_clock_types.insert(f.name.span, out_lowered);
+                self.a.types.error()
+            }
         };
         let clock = clock.unwrap_or(Clock::Error);
         if let DefKind::Flow(fd) = &mut self.a.defs[id.0 as usize].kind {

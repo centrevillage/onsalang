@@ -317,6 +317,30 @@ await step('deep sources', async (expect) => {
   }
 });
 
+// The body takes one level of §2.5. S-1530 keeps the boxes flat at the limit.
+await step('deep flow values', async (expect) => {
+  const flow = (name, expr) => `pub flow ${name}(x: F32 at sample) -> F32 at sample { ${expr} }\n`;
+  const n = 255;
+  for (const [what, expr, exit] of [
+    ['sum', 'x + '.repeat(n) + 'x', 0],
+    ['calls', 'g~('.repeat(n) + 'x' + ')'.repeat(n), 0],
+    ['fields', 'x' + '.u'.repeat(n), 1],
+  ]) {
+    const files = source(flow('g', 'x') + flow('f', expr));
+    const plain = await ask({ cmd: 'check', files });
+    const a = await ask({ cmd: 'check', files, flows: true });
+    expect(plain.exit === exit && a.exit === exit && same(plain.diagnostics, a.diagnostics), what + ' ' + show(a));
+    const boxes = a.flows?.find(f => f.name === 'f')?.output;
+    if (what === 'calls') {
+      expect(boxes?.length === n && boxes.every(b => b.kind === 'flow' && b.name === 'g'), what);
+    } else if (what === 'fields') {
+      expect(boxes?.[0]?.reads?.[0]?.fields?.length === n, what);
+    } else {
+      expect(boxes?.[0]?.reads?.length === n + 1, what);
+    }
+  }
+});
+
 // As in the Worker of a browser: its stack is too small for §2.5, the one of JSPI is not.
 const inWorker = (jspi, request) => new Promise((done, fail) => {
   const code = `const { parentPort, workerData: d } = require('node:worker_threads');

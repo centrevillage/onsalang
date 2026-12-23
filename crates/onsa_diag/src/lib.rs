@@ -749,8 +749,16 @@ pub fn to_json(sources: &SourceMap, diagnostics: &[Diagnostic]) -> String {
 /// the `diagnostics` array of [`to_json`]. The one place of the document's
 /// shape for every command.
 pub fn to_json_document<T: Serialize>(sources: &SourceMap, diagnostics: &[Diagnostic], rest: &T) -> String {
-    let document = JsonDocument { diagnostics: json_diagnostics(sources, diagnostics), rest };
-    serde_json::to_string_pretty(&document).expect("diagnostics serialize")
+    serde_json::to_string_pretty(&json_document(sources, diagnostics, rest)).expect("diagnostics serialize")
+}
+
+/// The same document as [`to_json_document`], for callers that choose their own JSON formatting.
+pub fn json_document<'a, T: Serialize>(
+    sources: &'a SourceMap,
+    diagnostics: &'a [Diagnostic],
+    rest: &'a T,
+) -> impl Serialize + 'a {
+    JsonDocument { diagnostics: json_diagnostics(sources, diagnostics), rest }
 }
 
 fn json_diagnostics<'a>(sources: &'a SourceMap, diagnostics: &'a [Diagnostic]) -> Vec<JsonDiagnostic<'a>> {

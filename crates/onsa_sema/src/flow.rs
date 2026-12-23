@@ -144,6 +144,11 @@ pub use plan::{Counter, FieldInit, FieldTy, Words};
 
 pub(crate) use clocks::finish_flow;
 pub(crate) use special::walk_entries;
+
+/// Whether the graph of let reads contains a cycle, including a self-read.
+pub fn has_read_cycle(deps: &[Vec<usize>]) -> bool {
+    loops::components(deps).iter().any(|c| c.looped)
+}
 pub use special::{INSTANCE_LIMIT, instance_limit_diagnostic};
 
 /// The places of `@mem` (§12.4). Only a flow needs the call of the initializer.

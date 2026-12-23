@@ -10,7 +10,9 @@
 //! All names and paths are strings. Unknown request fields, wrong types and invalid paths give exit 2.
 //!
 //! - `version` returns `text` as in onsa --version.
-//! - `check` returns `diagnostics`, even on success.
+//! - `check` returns `diagnostics`, even on success. Optional boolean `flows` defaults to false.
+//!   When true, exits 0 and 1 also return the `flows` array described below, possibly empty.
+//!   This does not change `exit`, `diagnostics` or `note`.
 //! - `fmt` requires `path` and returns the formatted `text`.
 //! - `interface` accepts optional `target` and returns the --json object in `interface`.
 //! - `graph` requires `flow` and returns DOT in `text`.
@@ -37,6 +39,49 @@
 //! Answers always have `exit` (§18.2). Failures carry `diagnostics` (§18.1) or `error`
 //! (2 for usage errors, 101 for compiler failures). After a trap the next call starts fresh.
 //! `note` is optional. Wording of notes and errors may change. Ignore unknown answer fields.
+//!
+//! # Flow declarations (S-1530)
+//! A source file selects just its declarations. A directory, onsa.toml or no path selects
+//! the whole package. Order is by module path, then source order, including private and
+//! unexported flows, excluding std. Missing values are omitted, never null.
+//! All spans are `[line, column, end line, end column]` (§18.1, one-based Unicode scalar
+//! positions, exclusive end), including parentheses around a pattern.
+//!
+//! Each flow has a qualified `path`, source `file`, `name`, boolean `export` (has `@export`),
+//! declaration `span` (including attributes, excluding doc comments), `name_span`, `inputs`,
+//! `out` and `lets`. Boolean `read` says whether the body was parsed. Only then is
+//! `body_span` present, including the braces. Otherwise `lets` is empty.
+//! Each input has a `name` and its `span`. Inputs and `out` give `ty` and `clock` as strings
+//! when known from the signature, even on body errors. For a non-generic named struct,
+//! `fields` lists visible direct fields as `[name, type]` in declaration order.
+//!
+//! `lets` lists all direct let statements in source order, even without a plan.
+//! Each has its `span`, the pattern's `name_span` and the bound `names` in source order
+//! (empty for `_`). `ty` and `clock` appear independently as far as analysis reached.
+//! Types and clocks use the spelling of `interface`. An annotation can supply a type
+//! even after an error. Constants and lets with E0815 omit the clock.
+//!
+//! Each let's `value` and the body's final expression (`output`, if present) are flat
+//! arrays of boxes. The first covers the whole expression. Nested calls follow in
+//! order of call depth, then source order. Every box has a `span` (including grouping
+//! parentheses and modifiers) and a `kind`. Treat unknown kinds as `expr`.
+//!
+//! - `flow` is a call with ~, even if unresolved. A resolved call gives the qualified
+//!   `flow` and the declared `out` before modifiers.
+//! - `delay` is a built-in delay. Both call kinds give the written `name`, `args`
+//!   and `modifiers` in order from the receiver. Each modifier has its `name` without
+//!   ~, the name's `span` and its own `args`. Each argument has a `span` and `reads`.
+//!   Only an argument matching a flow input gives a `port` (that input without its span).
+//! - `expr` covers everything else, including par~, match~ and modifiers on values without a call box.
+//!
+//! `reads` lists occurrences of input and direct let names in source order, including
+//! repeats. Each belongs only to the innermost box. A read has a `name`, its `fields`
+//! (including tuple indices as strings) and a `span` through the last field. Array
+//! indexing reads the base and index separately. `whole` marks a read that alone
+//! makes up the value or argument. `back` marks a read in the saved argument of a
+//! delay, at least a tick later. A par body inherits this delay. A nested call reads its own arguments at its own time.
+//! Modifier arguments read at the time of the enclosing expression.
+//! False `whole` and `back` and empty `fields`, `reads`, `args` and `modifiers` are omitted.
 
 use std::collections::BTreeMap;
 
@@ -72,6 +117,8 @@ enum Request {
         files: Files,
         #[serde(default)]
         path: Optional,
+        #[serde(default)]
+        flows: bool,
     },
     Fmt {
         files: Files,
@@ -131,6 +178,7 @@ struct Fields {
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Output {
+    Flows(Vec<driver::flows::Flow>),
     Text(String),
     Messages(Vec<serde_json::Value>),
     Error(String),
@@ -143,9 +191,19 @@ fn plain(outcome: Outcome, result: Output) -> Answer {
     Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs: vec![] }
 }
 
-fn diagnostics(s: &SourceMap, d: &[Diagnostic], outcome: Outcome, note: Option<String>) -> Answer {
-    let fields = Fields { exit: outcome.code(), note, plan: None, output: None };
-    Answer { json: onsa_diag::to_json_document(s, d, &fields), blobs: vec![] }
+fn document(s: &SourceMap, d: &[Diagnostic], fields: &impl Serialize) -> String {
+    serde_json::to_string(&onsa_diag::json_document(s, d, fields)).expect("diagnostics serialize")
+}
+
+fn diagnostics(
+    s: &SourceMap,
+    d: &[Diagnostic],
+    outcome: Outcome,
+    note: Option<String>,
+    output: Option<Output>,
+) -> Answer {
+    let fields = Fields { exit: outcome.code(), note, plan: None, output };
+    Answer { json: document(s, d, &fields), blobs: vec![] }
 }
 
 fn artifacts(files: Vec<(String, Vec<u8>)>, note: Option<String>, plan: Option<FlowPlan>) -> Answer {
@@ -165,7 +223,7 @@ pub fn answer(request: &str) -> Answer {
         Ok(Err(BuildError::Usage(error))) => plain(Outcome::CannotWork, Output::Error(error)),
         Ok(Err(
             BuildError::Diagnostics { sources, diagnostics: d } | BuildError::Manifest { sources, diagnostics: d, .. },
-        )) => diagnostics(&sources, &d, Outcome::of(&d), None),
+        )) => diagnostics(&sources, &d, Outcome::of(&d), None, None),
         Ok(Err(BuildError::Internal { sources, error })) => {
             plain(Outcome::Internal, Output::Error(error.render(&sources)))
         }
@@ -198,10 +256,13 @@ fn run(request: &str) -> Result<Answer, BuildError> {
             plain(Outcome::Ok, Output::Messages(onsa_lsp::messages(message.into(), tree)))
         }
         Bug {} => onsa_diag::internal::bug(None, "requested compiler failure"),
-        Check { files, path } => {
+        Check { files, path, flows } => {
             let mut loaded = package(files, path)?;
-            let r = driver::check_loaded(&mut loaded).map_err(|e| internal(&loaded.sources, e))?;
-            diagnostics(&loaded.sources, &r.diagnostics, Outcome::of(&r.diagnostics), r.note())
+            let (analyzed, r) = driver::check_with_analysis(&mut loaded).map_err(|e| internal(&loaded.sources, e))?;
+            let outcome = Outcome::of(&r.diagnostics);
+            let output = (flows && matches!(outcome, Outcome::Ok | Outcome::Problems))
+                .then(|| Output::Flows(driver::flows::declarations(&loaded, &analyzed)));
+            diagnostics(&loaded.sources, &r.diagnostics, outcome, r.note(), output)
         }
         Fmt { files, path } => {
             let source = driver::tree_file(&files, &path).map_err(BuildError::Usage)?;
@@ -209,7 +270,7 @@ fn run(request: &str) -> Result<Answer, BuildError> {
             let file = s.add(path, source.to_string());
             match driver::format_file(&s, file).map_err(|e| internal(&s, e))? {
                 Formatted::Text(t) => text(t),
-                Formatted::Syntax(d) => diagnostics(&s, &d, Outcome::CannotWork, None),
+                Formatted::Syntax(d) => diagnostics(&s, &d, Outcome::CannotWork, None, None),
             }
         }
         Interface { files, path, target } => {
@@ -219,7 +280,8 @@ fn run(request: &str) -> Result<Answer, BuildError> {
                 None => loaded.select(None)?,
             };
             let iface = driver::interface::interface_loaded(&mut loaded, selected.as_ref())?;
-            let json = format!(r#"{{"exit":{},"interface":{}}}"#, Outcome::Ok.code(), driver::render_json(&iface));
+            let json =
+                format!(r#"{{"exit":{},"interface":{}}}"#, Outcome::Ok.code(), document(&loaded.sources, &[], &iface));
             Answer { json, blobs: vec![] }
         }
         Graph { files, path, flow } => text(driver::graph::graph_loaded(&mut package(files, path)?, &flow)?),

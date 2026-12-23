@@ -46,9 +46,6 @@ pub(super) struct Order {
     /// The end of the bindings of each `let`.
     ends: HashMap<StmtId, u32>,
     pub(super) reach: Reach,
-    /// The bindings that hide a name (E0304, §5.1), which is read above
-    /// them, to the local they hide (none: a name of the module).
-    pub(super) clashes: HashMap<BindingId, Option<BindingId>>,
     /// The callee the walk is in (the head of an indexed one, `b` of
     /// `b[0](x)`), and whether its whole chain is the callee (called with a
     /// mark `~`, `!`, `.(`, or indexed), for [`Walker::candidate_reach`].
@@ -77,7 +74,7 @@ impl Walker<'_> {
     /// The `let` of the flow body defined below that `b` reads: `b`, or the
     /// one it hides (E0304), which a use above it reads (§5.1).
     fn below(&self, b: BindingId) -> Option<BindingId> {
-        if let Some(&hidden) = self.order.clashes.get(&b) {
+        if let Some(&hidden) = self.out.clashes.get(&b) {
             return hidden.and_then(|h| self.below(h));
         }
         let kind = self.out.bindings[b.0 as usize].kind;
@@ -392,7 +389,7 @@ impl Walker<'_> {
         self.out.bindings.truncate(bindings);
         self.out.scopes.truncate(scopes);
         self.out.paths.retain(|_, r| !matches!(r, PathRes::Local(b) if b.0 as usize >= bindings));
-        self.order.clashes.retain(|b, _| (b.0 as usize) < bindings);
+        self.out.clashes.retain(|b, _| (b.0 as usize) < bindings);
         self.out.past.retain(|b| (b.0 as usize) < bindings);
         (self.order.callee, self.out.clocks, self.out.modifiers) = (callee, clocks, modifiers);
         clean

@@ -549,7 +549,7 @@ impl FlowInfo {
 
     /// The `let` (the output by `lets.len()`) that holds each node, through
     /// the `par~`s around it.
-    pub(super) fn outer(&self) -> Vec<usize> {
+    pub fn outer(&self) -> Vec<usize> {
         let out = self.lets.len();
         let mut outer: Vec<usize> = Vec::with_capacity(self.nodes.len());
         for n in &self.nodes {

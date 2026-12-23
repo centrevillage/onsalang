@@ -140,6 +140,12 @@ pub(crate) fn finish_flow(
         let unused = super::reads::unused(a, id, ast, &info, &fcx);
         a.diagnostics.extend(unused);
     } else {
+        // Keep the clocks used during checking until the last reader is done.
+        for l in &mut info.lets {
+            if w.bad_clocks.contains(&l.init) {
+                l.clock = Clock::Error;
+            }
+        }
         info.out_stage = None;
         info.nodes.clear();
         info.node_of.clear();
@@ -175,6 +181,7 @@ pub(super) struct Walked {
     pub(super) lets: Vec<Clock>,
     /// Stage 2: the clock of each `let`.
     pub(super) checked: Vec<Clock>,
+    bad_clocks: HashSet<ExprId>,
     /// Stage 2: the clock the body writes the output at
     /// ([`crate::def::FlowDef::body_out_clock`]).
     pub(super) output: Clock,
@@ -253,6 +260,7 @@ pub(super) struct Walk<'a> {
     /// The clocks of the bindings of a `match` arm and of a `par~` index.
     scoped: HashMap<LocalId, Option<Clock>>,
     checked: Vec<Option<Clock>>,
+    bad_clocks: HashSet<ExprId>,
     out: ClockInfo,
     node_clocks: Vec<NodeClock>,
     node_of: HashMap<ExprId, usize>,
@@ -354,6 +362,7 @@ pub(super) fn walk(
         deps: Vec::new(),
         scoped: HashMap::default(),
         checked: vec![None; n],
+        bad_clocks: HashSet::default(),
         out: ClockInfo::default(),
         node_clocks: Vec::new(),
         node_of: HashMap::default(),
@@ -388,11 +397,13 @@ pub(super) fn walk(
         }
     }
     w.check();
+    w.stmt = None;
     mix::check(&mut w);
     let solved = |c: Option<Clock>| c.unwrap_or_else(|| onsa_diag::internal::bug(span, "a `let` left unsolved"));
     let (recorded, edges) = w.recorder.finish();
     Walked {
         lets: w.lets.into_iter().map(solved).collect(),
+        bad_clocks: w.bad_clocks,
         checked: w.checked.into_iter().map(solved).collect(),
         output: w.output,
         info: w.out,

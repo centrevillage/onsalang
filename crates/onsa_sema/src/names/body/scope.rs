@@ -69,7 +69,7 @@ impl Walker<'_> {
         if let Some(d) = self.hidden(name, kind) {
             // A use above it reads the name it hides (`flow_order.rs`).
             let hidden = self.scopes.visible.get(&name.name).copied();
-            self.order.clashes.insert(id, hidden);
+            self.out.clashes.insert(id, hidden);
             self.fail_at_let(Fail::Report(d))?;
         }
         let (scope, hidden) = self.scopes.open.last_mut().expect("an open scope");

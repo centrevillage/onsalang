@@ -273,6 +273,9 @@ pub struct Analysis {
     /// module, of their declarations.
     #[serde(skip)]
     pub exports: Vec<DefId>,
+    /// Types of ports invalidated by a clock error, by input or flow name (S-1530).
+    #[serde(skip)]
+    pub bad_clock_types: HashMap<Span, TyId>,
     /// Boundary errors of flows without `@export`, for audition only (S-1509).
     #[serde(skip)]
     pub export_errors: HashMap<DefId, Vec<Diagnostic>>,
@@ -412,6 +415,20 @@ impl Analysis {
             names::body::PathRes::FlowBuiltin(b) => Some(*b),
             _ => None,
         }
+    }
+
+    /// A predeclared flow binding that hides a visible name (E0304).
+    pub fn clashing_binding(&self, body: DefId, pat: onsa_syntax::ast::PatId) -> bool {
+        self.names.get(&body).is_some_and(
+            |n| matches!(n.pats.get(&pat), Some(names::body::PatRes::Bind(b)) if n.clashes.contains_key(b)),
+        )
+    }
+
+    /// A type annotation already lowered by the names stage, even when a
+    /// name error kept the types stage from checking the body (S-1530).
+    pub fn body_annotation(&self, body: DefId, annotation: onsa_syntax::ast::TypeId) -> Option<TyId> {
+        let (ty, diagnostic) = self.names.get(&body)?.types.get(&annotation)?;
+        diagnostic.is_none().then_some(*ty)
     }
 
     /// The effect `Alloc` of `std.core`, a lang item (D-08, [`lang::LangItems`]).

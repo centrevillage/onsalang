@@ -96,6 +96,11 @@ impl Walk<'_> {
 
     /// A diagnostic of the walk, kept if it is the first (§18.1).
     pub(super) fn report(&mut self, d: Diagnostic) {
+        if d.code == Code::E0815
+            && let Some(s) = self.stmt
+        {
+            self.bad_clocks.insert(s.root);
+        }
         Diagnostic::keep_first(&mut self.diag, d, self.ast.bare());
     }
 

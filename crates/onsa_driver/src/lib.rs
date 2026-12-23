@@ -11,6 +11,7 @@ pub mod backends;
 pub mod build;
 mod file_commands;
 pub mod flow_plan;
+pub mod flows;
 pub mod graph;
 mod input;
 pub mod interface;
@@ -192,13 +193,18 @@ fn package_graph(name: &str, modules: Vec<Module>, std: &Arc<Package>) -> Packag
 /// (`focus`), the whole package is checked and lowered and only the
 /// diagnostics of that file are kept (§15.1: `check` and the LSP; S-159).
 pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
-    let (_, checked) = checked_loaded(loaded, Purpose::Check)?;
+    Ok(check_with_analysis(loaded)?.1)
+}
+
+/// The same file selection and omitted count as [`check_loaded`], keeping the analysis for the IDE.
+pub fn check_with_analysis(loaded: &mut Loaded) -> Result<(Analyzed, CheckResult), InternalError> {
+    let (analyzed, checked) = checked_loaded(loaded, Purpose::Check)?;
     let mut diagnostics = checked.diagnostics;
     let total = diagnostics.len();
     if let Some(focus) = loaded.focus {
         diagnostics.retain(|d| d.span.file == focus);
     }
-    Ok(CheckResult { omitted_errors: total - diagnostics.len(), diagnostics })
+    Ok((analyzed, CheckResult { omitted_errors: total - diagnostics.len(), diagnostics }))
 }
 
 pub fn checked_loaded(loaded: &mut Loaded, purpose: Purpose<'_>) -> Result<(Analyzed, Checked), InternalError> {
