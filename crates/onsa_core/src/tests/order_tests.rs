@@ -6,7 +6,7 @@
 
 use super::core_opts;
 use crate::ir::*;
-use crate::order::{Halt, Left, Pending, Rest, Slot, Term, Walk};
+use crate::order::{Halt, Left, Part, Pending, Rest, Slot, Term, Walk};
 use crate::walk::Role;
 use crate::{LowerOptions, dump_item};
 use std::time::Duration;
@@ -445,10 +445,9 @@ fn rule(put: bool, shown: usize, made: impl FnOnce(&mut Walk<'_>) -> (Vec<Rest>,
     let mut w = Walk::new(&m, g, crate::alias::with_views(g, &m.tys, &|t| m.facts(t).views));
     let (list, r) = made(&mut w);
     let unit = Expr::new(Types::UNIT, onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0), ExprKind::Lit(Lit::Unit));
-    let mut xs = vec![unit.clone(); list.len()];
     let mut pending = Pending::default();
-    for (k, (x, p)) in xs.iter_mut().zip(list).enumerate() {
-        pending.push(Left::One(Slot::Expr(x)), (Role::Read, k >= shown), p, &w.seen);
+    for (k, p) in list.into_iter().enumerate() {
+        pending.push(Left::One(Slot::Expr(k)), (Role::Read, k >= shown), p, &w.seen);
     }
     let at = w.mark();
     w.out.extend(put.then_some(Stmt { span: unit.span, kind: StmtKind::Break(0) }));
@@ -736,8 +735,8 @@ fn what_the_walk_cannot_hold_is_an_internal_error() {
     let mut w = Walk::new(&m, g, crate::alias::with_views(g, &m.tys, &|t| m.facts(t).views));
     let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
     let value = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Unit));
-    let mut x = Expr::new(Types::U32, span, ExprKind::Block(Block { stmts: Vec::new(), value: Some(Box::new(value)) }));
-    let h = w.node(&mut x, Role::Read, false, false).err().expect("no node");
+    let x = Expr::new(Types::U32, span, ExprKind::Block(Block { stmts: Vec::new(), value: Some(Box::new(value)) }));
+    let h = w.unflattened(x).expect_err("no node");
     assert!(internal(&h, "a block not flattened at a child"), "{h:?}");
 }
 
@@ -779,13 +778,15 @@ fn parts_moved_up_are_folded_again() {
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
     let mut w = Walk::new(&m, g, crate::alias::with_views(g, &m.tys, &|t| m.facts(t).views));
     let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
-    let mut xs = vec![Expr::new(Types::UNIT, span, ExprKind::Lit(Lit::Unit)); 2];
+    let mut xs = [(); 2].map(|_| {
+        Part::Expr(Expr::new(Types::UNIT, span, ExprKind::Lit(Lit::Unit)), crate::walk::Eval::Always, Role::Read)
+    });
     let path = |l| Some(crate::paths::Path { root: LocalId(l), steps: Vec::new() });
     w.reads.extend([(path(1), true), (path(1), true)]);
     let (mut inner, mut outer) = (Pending::default(), Pending::default());
-    for (k, x) in xs.iter_mut().enumerate() {
+    for k in 0..xs.len() {
         let rest = Rest { reads: k..k + 1, ..Rest::default() };
-        inner.push(Left::One(Slot::Expr(x)), (Role::Read, true), rest, &w.seen);
+        inner.push(Left::One(Slot::Expr(k)), (Role::Read, true), rest, &w.seen);
     }
     // Folded in the literal: a child writes `j`, which neither reads.
     let at = w.mark();
@@ -793,7 +794,7 @@ fn parts_moved_up_are_folded_again() {
     assert_eq!(w.before(&mut inner, at, &Rest::default(), true), vec![]);
     outer.push(Left::Parts(inner), (Role::Read, true), Rest::default(), &w.seen);
     let at = w.mark();
-    w.settle(&mut outer, &[(0, Term::Count, false)], at).expect("taken");
+    w.settle(&mut xs, &mut outer, &[(0, Term::Count, false)], at).expect("taken");
     // A child writes `i`, which the part left reads.
     let at = w.mark();
     w.seen.write(path(1));
@@ -809,12 +810,10 @@ fn a_value_a_panic_shows_is_taken_before_a_write_of_what_it_reads() {
     let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
     let mut w = Walk::new(&m, g, crate::alias::with_views(g, &m.tys, &|t| m.facts(t).views));
-    let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
-    let mut x = Expr::new(Types::UNIT, span, ExprKind::Lit(Lit::Unit));
     let path = Some(crate::paths::Path { root: LocalId(1), steps: Vec::new() });
     w.reads.push((path.clone(), true));
     let (mut pending, shown) = (Pending::default(), Rest { reads: 0..1, ..Rest::default() });
-    pending.push(Left::One(Slot::Expr(&mut x)), (Role::Read, false), shown, &w.seen);
+    pending.push(Left::One(Slot::Expr(0)), (Role::Read, false), shown, &w.seen);
     let at = w.mark();
     w.seen.write(path);
     assert_eq!(w.before(&mut pending, at, &Rest::default(), true), vec![(0, Term::Reads, false)]);

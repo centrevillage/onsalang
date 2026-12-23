@@ -8,7 +8,7 @@ use std::ops::Range;
 use onsa_diag::Span;
 
 use super::index::Index;
-use super::{Mark, R, Rest, Term, Walk, internal};
+use super::{Mark, Part, R, Rest, Term, Walk, internal};
 use crate::effects;
 use crate::ir::{
     BinOp, Bounds, CTy, Expr, ExprKind, Lit, Local, LocalId, LocalKind, Overflow, Place, Stmt, StmtKind, TyKind, Types,
@@ -17,24 +17,24 @@ use crate::paths::Path;
 use crate::walk::Role;
 use crate::writes::Seen;
 
-/// An earlier child (B-M4): an expression, or the prefix of a step of a
+/// An index in the stack of detached children (B-M4): an expression, or the prefix of a step of a
 /// place, named written through when true, at the span.
-pub(crate) enum Slot<'e> {
-    Expr(&'e mut Expr),
-    Place(&'e mut Place, bool, Span),
+pub(crate) enum Slot {
+    Expr(usize),
+    Place(usize, bool, Span),
 }
 
 /// What a child walked leaves to the earlier ones of its node: itself, or,
 /// of a literal at a destination, its parts, each an earlier child of its
 /// own; the literal has none (memo 2.2, q1).
-pub(crate) enum Left<'e> {
-    One(Slot<'e>),
-    Parts(Pending<'e>),
+pub(crate) enum Left {
+    One(Slot),
+    Parts(Pending),
 }
 
 /// An earlier child still in a tree.
-pub(crate) struct Pend<'e> {
-    x: Slot<'e>,
+pub(crate) struct Pend {
+    x: Slot,
     role: Role,
     pub(super) rest: Rest,
     /// Counted with the other children, as a value a panic shows
@@ -44,7 +44,7 @@ pub(crate) struct Pend<'e> {
     wrote: bool,
 }
 
-impl Pend<'_> {
+impl Pend {
     /// Whether it leaves effects, an element made apart or a write seen
     /// out: a term but (b) may hold of it.
     pub(super) fn live(&self) -> bool {
@@ -67,8 +67,8 @@ impl Pend<'_> {
 /// [`Index`] once a child writes (memo 2.1, 5), are taken out by the
 /// writes they meet.
 #[derive(Default)]
-pub(crate) struct Pending<'e> {
-    pub(crate) list: Vec<Pend<'e>>,
+pub(crate) struct Pending {
+    pub(crate) list: Vec<Pend>,
     pub(super) eff: u32,
     pub(super) own: u32,
     wrote: u32,
@@ -80,17 +80,17 @@ pub(crate) struct Pending<'e> {
 
 type Reads = [(Option<Path>, bool)];
 
-impl<'e> Pending<'e> {
+impl Pending {
     /// What child `x` walked to `rest` leaves, of `role`, counted when
     /// `counted`, as earlier ones, unless nothing is left of them.
-    pub(crate) fn push(&mut self, x: Left<'e>, (role, counted): (Role, bool), rest: Rest, seen: &Seen) {
+    pub(crate) fn push(&mut self, x: Left, (role, counted): (Role, bool), rest: Rest, seen: &Seen) {
         match x {
             Left::One(x) => self.add(Pend { wrote: rest.writes(seen), x, role, rest, counted }),
             Left::Parts(parts) => parts.list.into_iter().for_each(|p| self.add(p)),
         }
     }
 
-    fn add(&mut self, p: Pend<'e>) {
+    fn add(&mut self, p: Pend) {
         if p.left() {
             (self.eff, self.own) = (self.eff + u32::from(p.rest.eff), self.own + u32::from(p.rest.own));
             self.wrote += u32::from(p.wrote);
@@ -188,7 +188,13 @@ impl Walk<'_> {
     /// resolves it) that reads nothing: it is a reference of a place and
     /// bounds fixed, what it views read in the callee after every argument
     /// (§3.5), and a later child writes that in no source (E0702).
-    pub(crate) fn settle(&mut self, pending: &mut Pending<'_>, taken: &[(usize, Term, bool)], m: Mark) -> R<()> {
+    pub(crate) fn settle(
+        &mut self,
+        parts: &mut [Part],
+        pending: &mut Pending,
+        taken: &[(usize, Term, bool)],
+        m: Mark,
+    ) -> R<()> {
         if taken.is_empty() {
             return Ok(());
         }
@@ -196,8 +202,9 @@ impl Walk<'_> {
         for &(j, _, since) in taken.iter().rev() {
             let p = &mut pending.list[j];
             let (s, keep) = match &mut p.x {
-                Slot::Place(b, write, at) => (self.name(b, *write, *at)?, 0..0),
-                Slot::Expr(x) => {
+                Slot::Place(b, write, at) => (self.name(parts[*b].place(), *write, *at)?, 0..0),
+                Slot::Expr(i) => {
+                    let x = parts[*i].expr();
                     let named = matches!(x.kind, ExprKind::Local(l) if self.made(l));
                     match (x.as_place(), p.role) {
                         (Some(place), Role::Inout | Role::Base) => (self.alias(x, place, p.role == Role::Inout), 0..0),

@@ -3,10 +3,10 @@
 //! at a position of a tree they go out to a `let __t` before, read once
 //! they are walked; a block is flattened at both.
 
-use super::{Left, Mark, R, Rest, Slot, Walk};
+use super::{Mark, Position, Rest, Stack, Step, Walk};
 use crate::effects;
 use crate::ir::{Expr, ExprKind, Lit, Local, LocalKind, Stmt, StmtKind};
-use crate::walk::{Role, Shape, chain, shape};
+use crate::walk::{Role, chain};
 
 impl Walk<'_> {
     /// `x`, of `role`, read as a place when `place` (N6), its value stored
@@ -16,73 +16,49 @@ impl Walk<'_> {
     /// parts. A form at a position of a tree goes to a `let`, so the values
     /// of its arms are stored where they go; so does one read as a place
     /// that is no chain (`walk::chain`).
-    pub(super) fn expr<'e>(
-        &mut self,
-        x: &'e mut Expr,
-        (role, place): (Role, bool),
-        dest: bool,
-        base: bool,
-        tree: bool,
-    ) -> R<(Rest, Left<'e>)> {
-        let m = self.mark();
-        while let ExprKind::Block(_) = x.kind {
-            if !self.flatten(x)? {
-                return Ok((Rest::default(), Left::One(Slot::Expr(x))));
+    pub(super) fn expr(&mut self, stack: &mut Stack, pos: Position) {
+        // Flatten the base chain before reading its outermost place. Only
+        // move values here: their heads are read after the statements. If
+        // one leaves, the rest of the chain is unreachable too.
+        let mut x = stack.parts[pos.i].expr();
+        let mut stmts = Vec::new();
+        let valid = 'bases: loop {
+            while let ExprKind::Block(b) = &mut x.kind {
+                if stmts.is_empty() {
+                    stmts = std::mem::take(&mut b.stmts);
+                } else {
+                    stmts.append(&mut b.stmts);
+                }
+                let Some(v) = b.value.take() else {
+                    x.kind = ExprKind::Lit(Lit::Unit);
+                    break 'bases false;
+                };
+                *x = *v;
+            }
+            if pos.base {
+                break true;
+            }
+            let Some(base) = crate::paths::base_mut(x) else { break true };
+            x = base;
+        };
+        if valid && stmts.is_empty() {
+            self.node(stack, pos);
+        } else {
+            stack.todo.push(Step::Node(pos, valid));
+            if !stmts.is_empty() {
+                stack.todo.push(Step::Stmts(stmts.into_iter()));
             }
         }
-        if !base && !self.spine(x)? {
-            return Ok((Rest::default(), Left::One(Slot::Expr(x))));
-        }
-        if dest && shape(x) == Shape::Literal {
-            let (rest, parts, _) = self.node(x, role, dest, base)?;
-            return Ok((rest, Left::Parts(parts)));
-        }
-        // At its head, where the values of the arms of a form go (C3a2 から (1)).
-        let form = effects::form(x);
-        let (rest, _, arm) = self.node(&mut *x, role, dest || form && tree, base)?;
-        if let Some(arm) = arm {
-            super::cond::logic(x, arm)?;
-        }
+    }
+
+    pub(super) fn end_expr(&mut self, x: &mut Expr, pos: Position, rest: Rest) -> Rest {
+        let Position { tree, place, role, m, .. } = pos;
         // Once it is walked, as V-09 and V-31 read it: a `Logic` made a form (R4) too.
         if tree && !self.dead && self.observed == 0 && (effects::rooted(x, &self.m.tys) || place && !chain(x)) {
             self.extract(x, role, &rest, m);
-            return Ok((Rest::default(), Left::One(Slot::Expr(x))));
+            return Rest::default();
         }
-        Ok((rest, Left::One(Slot::Expr(x))))
-    }
-
-    /// Block `x` flattened (`Scope::Inline`: it closes neither names nor
-    /// lives): its statements put out, and `x` its value. False when it has
-    /// none or leaves, `x` then `()`.
-    fn flatten(&mut self, x: &mut Expr) -> R<bool> {
-        let ExprKind::Block(b) = &mut x.kind else { return Ok(true) };
-        let (stmts, value) = (std::mem::take(&mut b.stmts), b.value.take());
-        x.kind = ExprKind::Lit(Lit::Unit);
-        self.stmts(stmts)?;
-        match value {
-            Some(v) if !self.dead => *x = *v,
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    /// The blocks of the chain of bases of `x` (of its links,
-    /// `paths::base_mut`, as `Path::of_expr`) flattened in their order, before its
-    /// head is read (C4b2, S1): the one outermost node of a place holds its
-    /// read (`Walk::node`), its bases walked as bases. They are evaluated
-    /// first in `x`, so the order is the same. The blocks of its indices
-    /// and of the range of a slice stay, after the bases. False when one leaves, as [`Walk::flatten`].
-    fn spine(&mut self, x: &mut Expr) -> R<bool> {
-        let mut x = x;
-        while let Some(base) = crate::paths::base_mut(x) {
-            while let ExprKind::Block(_) = base.kind {
-                if !self.flatten(base)? {
-                    return Ok(false);
-                }
-            }
-            x = base;
-        }
-        Ok(true)
+        rest
     }
 
     /// `x` of `role` evaluated into a new `__t` before, and replaced by it

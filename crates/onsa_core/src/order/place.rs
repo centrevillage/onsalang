@@ -3,30 +3,25 @@
 
 use onsa_diag::Span;
 
-use super::{Pending, R, Rest, Walk, internal};
+use super::{Finish, R, Stack, Walk, internal};
 use crate::effects::{self, Own};
 use crate::ir::{LocalId, Parts, Place, Stmt};
-use crate::walk::{Of, PlaceRole, place_children, place_children_mut};
+use crate::walk::{Of, PlaceRole, place_children};
 
 impl Walk<'_> {
     /// Place `p`, used as `role`, its prefixes named written through when
     /// `write`, at `at` but of a step `Index`, at its own: a step is the
     /// node of its prefix and its index, whose check is an effect of it
     /// (E1), a step `Field` of its prefix alone, a local a leaf.
-    pub(super) fn place(&mut self, p: &mut Place, role: PlaceRole, write: bool, at: Span) -> R<Rest> {
+    pub(super) fn place(&mut self, stack: &mut Stack, i: usize, role: PlaceRole, write: bool, at: Span) {
+        let p = stack.parts[i].place();
         let own = effects::place(p) != Own::Pure;
+        let outer = at;
         let at = if let Place::Index(_, _, at, _) = p { *at } else { at };
-        let mut stands = Vec::new();
-        place_children(p, role, &mut |c| stands.push(super::node::standing(Of::Place, &c, false, &self.m.tys)));
-        let mut kids = Vec::new();
-        place_children_mut(p, role, &mut |c| kids.push(c));
+        let stands = stack.stands.len();
+        place_children(p, role, &mut |c| stack.stands.push(super::node::standing(Of::Place, &c, false, &self.m.tys)));
         let head = super::Head { own, write, ..super::Head::at(at) };
-        let kids = self.kids(kids, &stands, head, &mut Pending::default())?;
-        // Never reached (`cond::Opened`): a place has no condition.
-        if kids.opened.is_some() {
-            return internal(at, "a condition in a place");
-        }
-        Ok(kids.rest)
+        stack.start(i, head, stands, Finish::Place(write, outer), self.reads.len());
     }
 
     /// The statement that names the prefix `b` of a step by a new `__r`,

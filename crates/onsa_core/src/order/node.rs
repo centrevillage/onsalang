@@ -11,13 +11,12 @@ use onsa_diag::Span;
 
 use super::cond::{Arm, Opened};
 use super::index::Index;
-use super::{Left, Pending, R, Slot, Term, Walk, internal};
+use super::{Finish, Left, Part, Pending, Position, R, Slot, Stack, Step, Term, Walk, internal};
 use crate::effects::{self, Own};
-use crate::ir::{Expr, Types};
+use crate::ir::Types;
 use crate::paths::{self, Path};
 use crate::walk::{
-    Child, ChildMut, Eval, Of, Role, Scope, Shape, Stand, built_apart, expr_children, expr_children_mut, made_apart,
-    read_as_place, shape, stand,
+    Child, Eval, Of, Role, Scope, Shape, Stand, built_apart, expr_children, made_apart, read_as_place, shape, stand,
 };
 use crate::writes::{Seen, SeenMark};
 
@@ -79,17 +78,6 @@ pub(crate) struct Head {
     pub(super) at: Span,
 }
 
-/// What the walk of the children of a node, a statement or a step of a
-/// place tells its head ([`Walk::kids`]).
-pub(super) struct Kids {
-    /// What is left of them.
-    pub(super) rest: Rest,
-    /// Of a `Logic`, its right operand walked at the root of an arm to make
-    /// the `IfExpr` of (R4, `cond::logic`); of a `while`, its condition
-    /// walked in a head to make the `while true` of (`cond::looped`).
-    pub(super) opened: Option<Opened>,
-}
-
 impl Head {
     /// Of nothing but `at`.
     pub(super) fn at(at: Span) -> Head {
@@ -101,15 +89,12 @@ impl Walk<'_> {
     /// Node `x`, no block, as in [`Walk::expr`]. At its head, on a shared
     /// borrow before its children change: how each stands, what it writes,
     /// and its place read when it is an outermost one. What is left of it,
-    /// and of its children; of a `Logic`, the arm its right operand makes
-    /// an `IfExpr` of, which the caller does (its children are borrowed).
-    pub(crate) fn node<'e>(
-        &mut self,
-        x: &'e mut Expr,
-        role: Role,
-        dest: bool,
-        base: bool,
-    ) -> R<(Rest, Pending<'e>, Option<Arm>)> {
+    /// and of its children, are combined once the children are walked.
+    pub(super) fn node(&mut self, stack: &mut Stack, pos: Position) {
+        let Position { i, role, dest, base, tree, .. } = pos;
+        let x = stack.parts[i].expr();
+        let form = effects::form(x);
+        let dest = dest || form && tree;
         let (m, tys) = (self.m, &self.m.tys);
         let own = effects::own(x, tys);
         let (start, reads, known) = (self.reads.len(), &mut self.reads, &self.known);
@@ -128,21 +113,27 @@ impl Walk<'_> {
         if own == Own::Writes && !m.writes.call(x, &self.alias, &mut |_, p| writes.push(self.known.path(p))) {
             writes.push(None);
         }
-        let mut stands = Vec::new();
-        expr_children(x, &mut |c| stands.push(standing(Of::Expr(x), &c, dest, tys)));
+        let stands = stack.stands.len();
+        expr_children(x, &mut |c| stack.stands.push(standing(Of::Expr(x), &c, dest, tys)));
         let thru = if role == Role::Inout { crate::walk::written_kids(x) } else { 0 };
-        let form = effects::form(x);
         let literal = dest && shape(x) == Shape::Literal;
         let head = Head { literal, place, thru, own: own != Own::Pure && !form, ..Head::at(x.span) };
-        let (mut kids, mut pending, at) = (Vec::new(), Pending::default(), x.span);
-        expr_children_mut(x, &mut |c| kids.push(c));
-        let Kids { mut rest, opened, .. } = self.kids(kids, &stands, head, &mut pending)?;
-        let arm = match opened {
-            Some(Opened::Right(arm)) => Some(arm),
-            // Never reached (`Opened`): a condition of a `while` is of a statement.
-            Some(Opened::Head(..)) => return internal(at, "the head of a `while` at an expression"),
-            None => None,
-        };
+        // No earlier child to take or suspend for a leaf.
+        if stands == stack.stands.len() && !literal {
+            let rest = self.end_node(Rest { eff: head.own, ..Rest::default() }, read, taken, writes);
+            stack.result = Some((self.end_expr(x, pos, rest), Left::One(Slot::Expr(i))));
+        } else {
+            stack.start(i, head, stands, Finish::Expr(pos, read, taken, writes), self.reads.len());
+        }
+    }
+
+    fn end_node(
+        &mut self,
+        mut rest: Rest,
+        read: Range<usize>,
+        taken: Option<(Vec<Path>, bool)>,
+        writes: Vec<Option<Path>>,
+    ) -> Rest {
         if !writes.is_empty() && !self.dead {
             let at = self.seen.mark();
             writes.into_iter().for_each(|w| self.seen.write(w));
@@ -151,7 +142,7 @@ impl Walk<'_> {
         if let Some(p) = taken.filter(|t| t.1 && !self.dead).and_then(|t| t.0.into_iter().next()) {
             self.gone.push(self.known(Path { root: p.root, steps: Vec::new() }));
         }
-        Ok((Rest { reads: start..self.reads.len(), place: read, ..rest }, pending, arm))
+        Rest { reads: read.start..self.reads.len(), place: read, ..rest }
     }
 
     /// The children `kids` of a node, a statement or a step of a place,
@@ -166,85 +157,119 @@ impl Walk<'_> {
     /// in a head of its own through the same mouth (`cond.rs`). What is left
     /// of them; of a form, its arms that act are an effect of it, as the
     /// effects left of its condition or its scrutinee are (B-M1). A block not flattened is an internal error.
-    pub(super) fn kids<'e>(
-        &mut self,
-        kids: Vec<ChildMut<'e>>,
-        stands: &[(Stand, bool, bool)],
-        head: Head,
-        pending: &mut Pending<'e>,
-    ) -> R<Kids> {
-        let (start, mut arms, mut opened) = (self.reads.len(), None::<Mark>, None);
-        for (k, (c, &(stand, dest, place))) in kids.into_iter().zip(stands).enumerate() {
-            if self.dead {
-                break;
-            }
-            let m = self.mark();
-            let (r, left, role, counted) = match c {
-                // The base of a link, before an `inout` writes through it (as `paths::reads`).
-                ChildMut::Expr(x, eval, role) => {
+    pub(super) fn kids(&mut self, stack: &mut Stack) -> R<()> {
+        let f = stack.frames.last_mut().expect("node");
+        let k = f.next;
+        if !self.dead
+            && let Some(&(stand, dest, place)) = stack.stands.get(f.stands + k)
+        {
+            f.next += 1;
+            stack.todo.push(Step::Kids);
+            let (i, m, head) = (f.first + k, self.mark(), &f.head);
+            match &stack.parts[i] {
+                Part::Expr(x, eval, role) => {
+                    let (eval, role) = (*eval, *role);
                     let base = head.place && paths::is_base(k, &Child::Expr(x, eval, role));
                     let role = if k < head.thru { Role::Inout } else { role };
-                    // A right operand at the root of an arm, a condition of a `while` in a head (`cond.rs`).
                     let open = self.open(eval);
                     let built = built_apart(x, (stand, dest));
                     let tree = stand != Stand::Root && eval != Eval::Conditional && !built;
-                    // Under a value a panic shows nothing is taken out (`Walk::observed`).
-                    let observed = u32::from(eval == Eval::Observed);
-                    self.observed += observed;
-                    let (mut r, left) = self.expr(x, (role, place), dest, base, tree)?;
-                    self.observed -= observed;
-                    if let Some(open) = open {
-                        let root = matches!(&left, Left::One(Slot::Expr(x)) if effects::rooted(x, &self.m.tys));
-                        if let Some(o) = self.shut(open, &r, m, root) {
-                            // The body of a head that leaves is not walked (`cond::looped`); no
-                            // source makes one (E0503), so no case sees it (W8-03 C4d).
-                            let leaves = matches!(&o, Opened::Head(Arm { dead: true, .. }));
-                            (opened, _) = (Some(o), arms.get_or_insert(m));
-                            if leaves {
-                                break;
-                            }
-                            continue;
-                        }
-                    }
-                    // Read once it is walked, a block flattened to one too (B-L1).
-                    if let Left::One(Slot::Expr(x)) = &left
-                        && head.literal
-                        && made_apart(x, &self.m.tys)
-                    {
-                        r.own |= std::mem::take(&mut r.eff) | built;
-                    }
-                    // A value a panic shows is not counted (memo 2.1).
-                    (r, left, role, eval != Eval::Observed)
+                    self.observed += u32::from(eval == Eval::Observed);
+                    stack.todo.push(Step::After(m, role, eval, built, open));
+                    self.expr(stack, Position { i, m: self.mark(), role, dest, place, base, tree });
                 }
-                ChildMut::Block(_, Scope::Inline, _) => return internal(head.at, "a block not flattened at a child"),
-                ChildMut::Block(b, _, eval) => {
-                    arms.get_or_insert(self.mark());
-                    // The body of a loop, of the heads open in it (`Walk::jump`).
-                    let body = eval == Eval::Loop;
-                    self.heads.extend(body.then_some(0));
-                    self.block(b, Role::Read, dest)?;
-                    if body {
-                        self.heads.pop();
-                    }
-                    continue;
+                Part::Block(_, Scope::Inline, _) => return internal(head.at, "a block not flattened at a child"),
+                Part::Block(..) => {
+                    f.arms.get_or_insert(m);
+                    self.block(stack, i, Role::Read, dest);
                 }
-                ChildMut::Place(p, use_) => {
-                    let r = self.place(&mut *p, use_, head.write, head.at)?;
-                    (r, Left::One(Slot::Place(p, head.write, head.at)), Role::Base, true)
+                Part::Place(_, role) => {
+                    stack.todo.push(Step::After(m, Role::Base, Eval::Always, false, None));
+                    let (write, at) = (head.write, head.at);
+                    self.place(stack, i, *role, write, at);
                 }
-            };
-            self.take(pending, m, &r, counted)?;
-            pending.push(left, (role, counted), r, &self.seen);
+                Part::Stmt(_) => unreachable!(),
+            }
+            return Ok(());
         }
+        let super::Frame { i, first, head, mut pending, arms, opened, finish, start, stands, .. } =
+            stack.frames.pop().expect("node");
+        stack.stands.truncate(stands);
         // The effect of the node itself, after its children (E1).
         if head.own && !self.dead {
             let (m, only) = (self.mark(), Rest { eff: true, ..Rest::default() });
-            self.take(pending, m, &only, true)?;
+            self.take(&mut stack.parts, &mut pending, m, &only, true)?;
         }
         let eff = head.own || pending.eff > 0 || arms.is_some_and(|m| self.acts(m));
         let seen = arms.map_or_else(Default::default, |m| (m.seen, self.seen.written()));
         let rest = Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), place: 0..0, seen };
-        Ok(Kids { rest, opened })
+        if !head.literal && first < stack.parts.len() {
+            stack.join_literals(first);
+            stack.join(i, first);
+        }
+        match finish {
+            Finish::Stmt(m, block, to) => {
+                let Some(Part::Stmt(s)) = stack.parts.pop() else { unreachable!() };
+                self.end_stmt(s, m, block, to, rest, opened)?;
+            }
+            Finish::Place(write, at) => {
+                if opened.is_some() {
+                    return internal(head.at, "a condition in a place");
+                }
+                stack.result = Some((rest, Left::One(Slot::Place(i, write, at))));
+            }
+            Finish::Expr(pos, read, taken, writes) => {
+                let rest = self.end_node(rest, read, taken, writes);
+                if head.literal {
+                    stack.result = Some((rest, Left::Parts(pending)));
+                    return Ok(());
+                }
+                let x = stack.parts[i].expr();
+                match opened {
+                    Some(Opened::Right(arm)) => super::cond::logic(x, arm)?,
+                    Some(Opened::Head(..)) => return internal(head.at, "the head of a `while` at an expression"),
+                    None => {}
+                }
+                stack.result = Some((self.end_expr(x, pos, rest), Left::One(Slot::Expr(i))));
+            }
+        }
+        Ok(())
+    }
+
+    /// Back at the parent, before the next child or the effect of the head.
+    pub(super) fn after(
+        &mut self,
+        stack: &mut Stack,
+        m: Mark,
+        (role, eval, built): (Role, Eval, bool),
+        open: Option<super::cond::Open>,
+    ) -> R<()> {
+        let (mut r, left) = stack.result.take().expect("walked child");
+        let f = stack.frames.last_mut().expect("parent");
+        self.observed -= u32::from(eval == Eval::Observed);
+        if let Some(open) = open {
+            let root =
+                matches!(&left, Left::One(Slot::Expr(i)) if effects::rooted(stack.parts[*i].expr(), &self.m.tys));
+            if let Some(o) = self.shut(open, &r, m, root) {
+                // The body of a head that leaves is not walked (cond::looped).
+                if matches!(&o, Opened::Head(Arm { dead: true, .. })) {
+                    f.next = stack.stands.len() - f.stands;
+                }
+                f.opened = Some(o);
+                f.arms.get_or_insert(m);
+                return Ok(());
+            }
+        }
+        if let Left::One(Slot::Expr(i)) = &left
+            && f.head.literal
+            && made_apart(stack.parts[*i].expr(), &self.m.tys)
+        {
+            r.own |= std::mem::take(&mut r.eff) | built;
+        }
+        let counted = eval != Eval::Observed;
+        self.take(&mut stack.parts, &mut f.pending, m, &r, counted)?;
+        f.pending.push(left, (role, counted), r, &self.seen);
+        Ok(())
     }
 
     /// The earlier children of `pending` taken before child `r`, walked
@@ -266,13 +291,7 @@ impl Walk<'_> {
     /// are taken out of `pending`, so what it gives is to be given to
     /// [`Walk::settle`] with `pending`, as [`Walk::take`] does (apart, a test
     /// alone): each child taken with its term, and whether a read met is its place.
-    pub(crate) fn before(
-        &self,
-        pending: &mut Pending<'_>,
-        m: Mark,
-        r: &Rest,
-        counted: bool,
-    ) -> Vec<(usize, Term, bool)> {
+    pub(crate) fn before(&self, pending: &mut Pending, m: Mark, r: &Rest, counted: bool) -> Vec<(usize, Term, bool)> {
         let (put, mut acting, mut taken) = (self.out.len() > m.out, self.acts(m), Vec::new());
         let end = self.seen.written();
         // Of (b), a root a `Move` took since `m` is written too (`Walk::gone`).
@@ -303,12 +322,12 @@ impl Walk<'_> {
     /// The earlier children of `pending` taken before child `r`, walked
     /// since `m` ([`Walk::before`], then [`Walk::settle`]): the one way the
     /// walk takes them.
-    fn take(&mut self, pending: &mut Pending<'_>, m: Mark, r: &Rest, counted: bool) -> R<()> {
-        if self.observed > 0 {
+    fn take(&mut self, parts: &mut [Part], pending: &mut Pending, m: Mark, r: &Rest, counted: bool) -> R<()> {
+        if self.observed > 0 || pending.list.is_empty() {
             return Ok(());
         }
         let taken = self.before(pending, m, r, counted);
-        self.settle(pending, &taken, m)
+        self.settle(parts, pending, &taken, m)
     }
 
     /// Whether what was put out since `m` acts: a node of effects left in
