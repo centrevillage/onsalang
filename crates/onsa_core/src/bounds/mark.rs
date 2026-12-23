@@ -10,9 +10,8 @@ use super::{Base, Env, Frame, Val, Var};
 use crate::effects::pure;
 use crate::ir::*;
 use crate::walk::{
-    Child, ChildMut, Eval, Of, Part, PartMut, PlaceRole, Role, Scope, block_children, block_children_mut,
-    expr_children, expr_children_mut, place_children, place_children_mut, stmt_children, stmt_children_mut,
-    written_places,
+    Child, ChildMut, Eval, Of, Part, PlaceRole, Role, Scope, Shape, block_children, expr_children, expr_children_mut,
+    place_children, place_children_mut, shape, stmt_children, stmt_children_mut, written_places,
 };
 
 /// By `LocalId` of `locals`: whether nothing in the body `b` writes the
@@ -170,24 +169,177 @@ struct Mark<'m, 'w> {
     written: Option<&'w mut Written>,
 }
 
-impl Mark<'_, '_> {
-    fn block(&mut self, b: &mut Block) {
-        let mut dropped = Vec::new();
-        block_children_mut(b, Role::Read, &mut |p| match p {
-            PartMut::Stmt(s) => dropped.push(self.stmt(s)),
-            PartMut::Value(v, _) => self.expr(v),
-        });
-        let mut drop = dropped.into_iter();
-        b.stmts.retain(|_| !drop.next().unwrap_or(false));
+/// A block suspended at a statement or its final value. Moving a Block
+/// moves neither the statements nor the boxed value (loop_at uses their
+/// addresses). Compact the statements only at the end, as before.
+#[derive(Default)]
+struct Cursor {
+    block: Block,
+    dropped: Vec<bool>,
+    stmt: Option<(Frame, Option<Var>)>,
+    next: usize,
+}
+
+/// The blocks of one statement child or of the final value. A form
+/// ends with its blocks (possibly many arms). Take them together and
+/// put them back together, so a wide match takes two linear scans.
+struct Branches {
+    expr: Option<Frame>,
+    var: Option<Var>,
+    arms: Vec<(Block, Scope, Eval)>,
+    index: usize,
+}
+
+impl Branches {
+    fn frame<'a>(&'a mut self, cur: &'a mut Cursor) -> &'a mut Frame {
+        match &mut self.expr {
+            Some(fr) => fr,
+            None => &mut cur.stmt.as_mut().expect("block of a statement").0,
+        }
     }
 
-    /// A `let` or an `Alias` names past `s`.
-    /// Whether `s` is to be dropped: an expression an index marked made pure
-    /// (a checked index is not pure, so it was not).
-    fn stmt(&mut self, s: &mut Stmt) -> bool {
-        self.marked = false;
-        let (var, mut fr) = (self.env.variable(Of::Stmt(s)), self.env.open(Of::Stmt(s)));
-        stmt_children_mut(s, &mut |c| self.child(&mut fr, var, c));
+    fn restore(self, c: &mut ChildMut<'_>, mark: &mut Mark<'_, '_>) {
+        let mut arms = self.arms.into_iter();
+        match (c, self.expr) {
+            (ChildMut::Block(b, ..), None) => **b = arms.next().unwrap().0,
+            (ChildMut::Expr(x, ..), Some(fr)) => {
+                expr_children_mut(x, &mut |child| {
+                    if let ChildMut::Block(b, ..) = child {
+                        *b = arms.next().unwrap().0;
+                    }
+                });
+                mark.finish_expr(x, fr);
+            }
+            _ => unreachable!("the child whose blocks were taken"),
+        }
+    }
+}
+
+impl Mark<'_, '_> {
+    /// Follow the blocks of statements and their direct forms on a
+    /// stack. In particular each match adds an Exits and Ifs (also for
+    /// its guards). Ordinary operands still use the expression walk.
+    fn block(&mut self, b: &mut Block) {
+        let mut stack: Vec<(Cursor, Branches, Option<super::Saved>)> = Vec::new();
+        let mut cur = Cursor { block: std::mem::take(b), ..Cursor::default() };
+        loop {
+            let mut branches = match self.advance(&mut cur) {
+                Some(branches) => branches,
+                None => {
+                    let mut dropped = cur.dropped.into_iter();
+                    cur.block.stmts.retain(|_| !dropped.next().unwrap());
+                    let Some((mut parent, mut branches, saved)) = stack.pop() else {
+                        *b = cur.block;
+                        return;
+                    };
+                    self.env.leave(saved);
+                    let (_, scope, eval) = branches.arms[branches.index];
+                    self.env.child_done(branches.frame(&mut parent), &Child::Block(&cur.block, scope, eval));
+                    branches.arms[branches.index].0 = cur.block;
+                    branches.index += 1;
+                    cur = parent;
+                    branches
+                }
+            };
+            if let Some((b, scope, eval)) = branches.arms.get_mut(branches.index) {
+                let (block, scope, eval) = (std::mem::take(b), *scope, *eval);
+                self.env.child(branches.frame(&mut cur), &Child::Block(&block, scope, eval));
+                let saved = branches.var.and_then(|v| self.env.enter(v));
+                stack.push((cur, branches, saved));
+                cur = Cursor { block, ..Cursor::default() };
+            } else {
+                self.resume(&mut cur, branches);
+            }
+        }
+    }
+
+    /// Run to the next block or form. A statement has at most three
+    /// children, so resuming it by child number takes constant time.
+    fn advance(&mut self, cur: &mut Cursor) -> Option<Branches> {
+        while let Some(s) = cur.block.stmts.get_mut(cur.dropped.len()) {
+            let (mut fr, var) = cur.stmt.take().unwrap_or_else(|| {
+                self.marked = false;
+                (self.env.open(Of::Stmt(s)), self.env.variable(Of::Stmt(s)))
+            });
+            let mut pending = None;
+            let mut i = 0;
+            stmt_children_mut(s, &mut |c| {
+                i += 1;
+                if i <= cur.next || pending.is_some() {
+                    return;
+                }
+                pending = match c {
+                    ChildMut::Block(b, scope, eval) => {
+                        let arms = vec![(std::mem::take(b), scope, eval)];
+                        Some(Branches { expr: None, var, arms, index: 0 })
+                    }
+                    ChildMut::Expr(x, eval, role) if shape(x) == Shape::Form => {
+                        self.env.child(&mut fr, &Child::Expr(x, eval, role));
+                        if role == Role::Inout {
+                            self.unbounded(Unbounded::Arg(x));
+                        }
+                        Some(self.form(x))
+                    }
+                    _ => {
+                        self.child(&mut fr, var, c);
+                        None
+                    }
+                };
+                cur.next = i;
+            });
+            if pending.is_some() {
+                cur.stmt = Some((fr, var));
+                return pending;
+            }
+            cur.dropped.push(self.finish_stmt(s, fr));
+            cur.next = 0;
+        }
+        if cur.next == 0
+            && let Some(x) = &mut cur.block.value
+        {
+            cur.next = 1;
+            if shape(x) == Shape::Form {
+                return Some(self.form(x));
+            }
+            self.expr(x);
+        }
+        None
+    }
+
+    fn form(&mut self, x: &mut Expr) -> Branches {
+        let var = self.env.variable(Of::Expr(x));
+        let mut fr = self.env.open(Of::Expr(x));
+        let mut arms = Vec::new();
+        expr_children_mut(x, &mut |child| match child {
+            ChildMut::Block(b, scope, eval) => arms.push((std::mem::take(b), scope, eval)),
+            other => self.child(&mut fr, var, other),
+        });
+        Branches { expr: Some(fr), var, arms, index: 0 }
+    }
+
+    fn resume(&mut self, cur: &mut Cursor, branches: Branches) {
+        if let Some((fr, _)) = &mut cur.stmt {
+            let mut child = None;
+            let mut i = 0;
+            stmt_children_mut(&mut cur.block.stmts[cur.dropped.len()], &mut |c| {
+                i += 1;
+                if i == cur.next {
+                    child = Some(c);
+                }
+            });
+            let mut c = child.unwrap();
+            branches.restore(&mut c, self);
+            if matches!(c, ChildMut::Expr(..)) {
+                self.env.child_done(fr, &c.shared());
+            }
+        } else {
+            let x = cur.block.value.as_mut().unwrap();
+            branches.restore(&mut ChildMut::Expr(x, Eval::Always, Role::Read), self);
+        }
+    }
+
+    /// A statement made pure by a mark is dropped.
+    fn finish_stmt(&mut self, s: &Stmt, fr: Frame) -> bool {
         self.env.close(fr, Of::Stmt(s));
         match &s.kind {
             StmtKind::Assign(Place::Field(b, i), e) => self.write(self.env.parts.place(self.locals, b), *i, e),
@@ -223,6 +375,10 @@ impl Mark<'_, '_> {
     fn expr(&mut self, e: &mut Expr) {
         let (var, mut fr) = (self.env.variable(Of::Expr(e)), self.env.open(Of::Expr(e)));
         expr_children_mut(e, &mut |c| self.child(&mut fr, var, c));
+        self.finish_expr(e, fr);
+    }
+
+    fn finish_expr(&mut self, e: &mut Expr, fr: Frame) {
         self.env.close(fr, Of::Expr(e));
         let ty = e.ty;
         if self.marks == (Marks::Sums { read: true })
