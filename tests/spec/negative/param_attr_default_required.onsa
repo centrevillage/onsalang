@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.7", "§14.2", "§18.1"]
 
-// W7-13 U4a/t, S-87 (4), R-99 (spec §11.7: "`default` は必須（E0809）"): a `@param` that has no `default` is E0809, at the
+// W7-13 U4a/t, S-87 (4), R-99 (spec §11.7: "`default` は必須で、数値では `min` と `max` も必須である（E0809）"): a `@param` that has no `default` is E0809, at the
 // attribute (the line of its `@`). It is so for every other key it has, for the empty argument list, and for an integer input; the
 // need is the attribute's, so a flow that is not exported has it too, and an exported flow (`@export`, §14.2) as well. The
 // missing `default` is the last of the checks of an attribute: when the attribute has another E0809 (a key that is not in

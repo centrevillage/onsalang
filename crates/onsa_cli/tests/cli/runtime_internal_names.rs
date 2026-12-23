@@ -1,4 +1,4 @@
-//! The names the runtime keeps for itself in the files `onsa build` writes (spec §14.2 "ランタイムは `onsa_` と `ONSA_` で始まる名前を全て持つ（公開の名前は `onsa.h` の型と列挙子、`ONSA_ABI_VERSION`、下の表。
+//! The names the runtime keeps for itself in the files `onsa build` writes (spec §14.2 "ランタイムは `onsa_` と `ONSA_` で始まる名前を全て持つ（公開の名前は `onsa.h` の型と列挙子、`ONSA_ABI_VERSION`、下の表、§14.4 の panic の記録。
 //! 内部の記号は `onsa__` / `ONSA__` で始まる）" and its table of what the host defines; S-95, S-1398; W10-04 U1/t). By hand from the text: the public set is written below from §14.2, not copied from a build.
 //! A word is a maximal run of letters, digits and `_` (code, comments, strings alike); one with a single `_` after `onsa` / `ONSA` (the sixth character is not `_`; a bare `onsa_` of a token paste counts) must be public.
 //! Not written, because the spec does not fix it: which internal symbols there are and their spelling after `onsa__` / `ONSA__`; `onsa_build.json` (an internal output, S-168).

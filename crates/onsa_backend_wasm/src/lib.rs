@@ -225,7 +225,7 @@ fn scalar_types(m: &Module, ty: CTy) -> Option<&'static [w::ValType]> {
     }
 }
 
-// SPEC-GAP(S-1492): reject signatures and bodies beyond engine limits.
+// Reject signatures and bodies beyond engine limits (S-1492).
 const MAX_PARAMS: usize = 1_000;
 
 fn limit(at: Span, what: &str, n: usize, max: usize) {

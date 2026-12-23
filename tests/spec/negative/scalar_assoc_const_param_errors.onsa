@@ -5,7 +5,7 @@
 // W5-02 U4a: the associated constants of the scalar types as the values of `@param` (spec §11.7: the numeric
 // keys are "入力の値型 `T` の値 ... `const` の初期化式と同じ規則で書き、コンパイル時に評価する（... 関連定数 ...
 // を書ける。評価の panic は E0419）"; "型の合わない値は E0401（暗黙の変換は無い、§3.3）"; "数値は有限（NaN と
-// 無限大は不可）。両方あれば `min < max`。`default` は範囲の中" は E0809).
+// 無限大は不可）。`min < max`。`default` は範囲の中" は E0809).
 //  - `F32.INFINITY` and `F32.NAN` are not finite: E0809. `F32.PI` for both `min` and `max` is not `min < max`, and a
 //    `default` above `F32.PI` is out of the range.
 //  - `U8.MAX` is a `U8`, so it is the value of an input of type `U8` only: for an `I8` or an `F32` input it is
