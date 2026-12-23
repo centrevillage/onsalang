@@ -48,7 +48,7 @@ class RealSteps(unittest.TestCase):
         self.assertTrue(by_name["ignores"].stage_args and not by_name["ignores"].pendable)
         self.assertFalse(by_name["fmt-props"].pendable)
         # `--quick` leaves out the fuzzing, the self-test, the C and the fmt properties (2026-10-08)
-        slow = ["save-base", "heavy", "fuzz", "fuzz-deep", "fix-loop", "gate-selftest"] + self.c_items() + ["vectors-c", "fmt-props", "fmt-cst"]
+        slow = ["save-base", "heavy", "web", "fuzz", "fuzz-deep", "fix-loop", "gate-selftest"] + self.c_items() + ["vectors-c", "fmt-props", "fmt-cst"]
         self.assertEqual([s.name for s in gate_steps.STEPS if s.slow], slow)
         # the deep fuzzing runs only at a stage end (W3-03)
         self.assertEqual([s.name for s in gate_steps.STEPS if s.stage_end_only], ["fuzz-deep"])
@@ -109,10 +109,25 @@ class RealSteps(unittest.TestCase):
                                                + [c for c in self.c_items() if c != "c-clang"] + ["vectors-c"]
                                                + gate_steps.static_names()))  # fmt: skip
         for form in (gate.Form(), gate.Form(works=("W3-07",)), gate.Form(stage_end="W3"), gate.Form(quick=True)):
-            self.assertEqual([s.name for s in steps if not gate._in_form(s, form, None)], ["save-base"])
+            left = ["save-base"] if form.stage_end else ["save-base", "web"]
+            self.assertEqual([s.name for s in steps if not gate._in_form(s, form, None)], left)
         # the narrowed runs keep the cap of the tools: the gate holds no copy of it
         self.assertFalse(hasattr(gate_steps, "CODE_CAP"))
         self.assertEqual(gate_steps.PARENT, 3)
+
+    def test_stage_and_sweeps(self):
+        for numbers in ((1,), ()):
+            step = gate_steps.Step("a", (), stage_and_sweeps=numbers)
+
+            def runs(form):
+                named = form.names([step])
+                return gate._in_form(step, form, named) and gate._skipped(step, None, form, named) is None
+
+            self.assertEqual([i for i in range(4) if runs(gate.Form(sweep=(i, 4)))], list(numbers))
+            self.assertTrue(runs(gate.Form(stage_end="M7")))
+            self.assertTrue(runs(gate.Form(only=("a",))))
+            self.assertFalse(runs(gate.Form(works=("M7-01",))))
+            self.assertFalse(runs(gate.Form()))
 
 
 if __name__ == "__main__":

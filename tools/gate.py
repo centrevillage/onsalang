@@ -239,6 +239,8 @@ def _in_form(step, form, named):
     """`step` is in this run (listed in the summary, run or skipped)."""
     if named is not None:
         return step.name in named
+    if step.stage_and_sweeps is not None:
+        return form.stage_end is not None or (form.sweep is not None and form.sweep[0] in step.stage_and_sweeps)
     if form.sweep is not None:
         return step.sweep or step.static or bool(step.narrows)
     return not step.sweep_only
