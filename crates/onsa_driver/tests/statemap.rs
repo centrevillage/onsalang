@@ -172,3 +172,45 @@ flow f(x: F32 at sample) -> F32 at sample {
     let table = onsa_driver::state_map(&old, &new).unwrap();
     assert_eq!(table.init, ["z", "b.g_0", "b.g_1", "v"]);
 }
+
+#[test]
+fn one_over_copy_limit() {
+    // One prev per replica and no other state.
+    let (p, _) =
+        plan("", "flow f(x: F32 at sample) -> F32 at sample {\n  let v = par~ i in 0..<100001 { prev~(x) }\n  v[0]\n}");
+    assert!(onsa_driver::state_map(&p, &p).is_none());
+}
+
+#[test]
+fn when_inside_down_drives_child() {
+    let (p, _) = plan(
+        "",
+        r#"
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let c = true
+  let a = (slow~().when~(c).down~(4) at sample)
+  a + x
+}
+"#,
+    );
+    let table = onsa_driver::state_map(&p, &p).unwrap();
+    let rows = &p.bodies[0].rows;
+    let guard = rows.iter().find(|r| matches!(r.kind, Kind::Piece(_, Part::Count(0)))).unwrap();
+    let (child, base) = rows
+        .iter()
+        .find_map(|r| match r.kind {
+            Kind::Node(Head::Child(i), _) => Some((i, r.offset)),
+            _ => None,
+        })
+        .unwrap();
+    let tick = p.bodies[child].rows.iter().find(|r| r.kind == Kind::Tick).unwrap();
+    assert!(table.copies.iter().any(|c| c.old == guard.offset && c.new == base + tick.offset));
+}

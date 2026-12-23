@@ -1962,3 +1962,244 @@ pub flow f(x: F32 at sample) -> F32 at sample { let a = smooth~(x, 0.1)
  a }"""
 moves = []
 init = ["a.y.prev_0"]
+
+[[case]]
+name = "brk_reset_added_after_down"
+from = "tools §2 修飾子: 足しても部品の状態は続く"
+old = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample, @param(default: false) q: Bool at param) -> F32 at sample {
+  let a = (slow~().down~(4) at sample)
+  a + x
+}
+'''
+new = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample, @param(default: false) q: Bool at param) -> F32 at sample {
+  let a = (slow~().down~(4).reset_if~(q) at sample)
+  a + x
+}
+'''
+moves = ["_tick", "a._hoist_0", "a.slow_0._tick", "a.slow_0.b._deal_0", "a.slow_0.b._gather_0_0", "a.slow_0.n.prev_0"]
+init = ["q"]
+
+[[case]]
+name = "brk_tick_hi"
+from = "tools §2: 時刻は前の版にあれば続く"
+old = '''
+flow tm() -> F32 at sample {
+  let t = prev~(sample_tick())
+  if t == 0 { 0.0 } else { 1.0 }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = (tm~().down~(4) at sample)
+  a + x
+}
+'''
+new = '''
+flow tm() -> F32 at sample {
+  let t = prev~(sample_tick())
+  if t == 0 { 0.0 } else { 1.0 }
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = (tm~().down~(4) at sample)
+  a * x
+}
+'''
+moves = ["_tick", "_tick_hi", "a._hoist_0", "a.tm_0.t"]
+init = ["a.tm_0._tick"]
+
+[[case]]
+name = "brk_hoist_other_argument"
+from = "tools §2 位置: 何番目の引数か（遅い値の欄も）"
+old = '''
+flow mix(p: F32 at sample, q: F32 at sample) -> F32 at sample {
+  let m = prev~(p + q)
+  m
+}
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let a = mix~((n * 2.0) at sample, x)
+  a
+}
+'''
+new = '''
+flow mix(p: F32 at sample, q: F32 at sample) -> F32 at sample {
+  let m = prev~(p + q)
+  m
+}
+@export
+pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  let a = mix~(x, (n * 3.0) at sample)
+  a
+}
+'''
+moves = ["a.m"]
+init = ["a._hoist_0"]
+
+[[case]]
+name = "brk_outer_down_removed"
+from = "tools §2・S-1522 の 1: 境の中の数えは動かす側から作れなければ表を作らない"
+old = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slo() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b * 100.0
+}
+flow wd() -> F32 at sample {
+  let a = (slo~().down~(4) at sample)
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  (wd~().down~(4) at sample)
+}
+'''
+new = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slo() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b * 100.0
+}
+flow wd() -> F32 at sample {
+  let a = (slo~().down~(4) at sample)
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  wd~()
+}
+'''
+none = true
+
+[[case]]
+name = "brk_outer_when_added"
+from = "S-1522 の 1 (ii): 動かす側が 0 から始まるとき、境の内の子の数えも 0"
+old = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slo() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b * 100.0
+}
+flow wd() -> F32 at sample {
+  let a = (slo~().down~(4) at sample)
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = wd~()
+  let a = wd~()
+  k * 0.0 + a
+}
+'''
+new = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slo() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b * 100.0
+}
+flow wd() -> F32 at sample {
+  let a = (slo~().down~(4) at sample)
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = wd~()
+  let a = wd~().when~(x > 0.5)
+  k * 0.0 + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "a.a._hoist_0", "a.a.slo_0.b._deal_0", "a.a.slo_0.b._gather_0_0", "a.a.slo_0.n.prev_0", "k.a._hoist_0", "k.a.slo_0._tick", "k.a.slo_0.b._deal_0", "k.a.slo_0.b._gather_0_0", "k.a.slo_0.n.prev_0"]
+init = ["a.a.slo_0._tick", "a._tick", "a._tick_0", "a.held"]
+
+[[case]]
+name = "brk_outer_when_removed"
+from = "S-1522 の 1 の補い (i)・(ii): 旧版は when~ が数え、初めて数える外側と境の中は 0 から"
+old = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[3], x[3], x[3], x[3]]
+}
+flow slo() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b * 100.0
+}
+flow wd() -> F32 at sample {
+  let a = (slo~().down~(4) at sample)
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  wd~().when~(x > 0.5)
+}
+'''
+new = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[3], x[3], x[3], x[3]]
+}
+flow slo() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b * 100.0
+}
+flow wd() -> F32 at sample {
+  let a = (slo~().down~(4) at sample)
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  wd~()
+}
+'''
+moves = ["_out.wd_0.a._hoist_0", "_out.wd_0.a.slo_0.b._deal_0", "_out.wd_0.a.slo_0.b._gather_0_0", "_out.wd_0.a.slo_0.n.prev_0"]
+init = ["_tick", "_out.wd_0._tick", "_out.wd_0.a.slo_0._tick"]
+
+[[case]]
+name = "text_trailing_comma"
+from = "tools §2 本文・S-1525　包んで引数の位置が変わっても末尾のカンマは数えない"
+old = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x * 2.0, 0.5)
+  a
+}
+'''
+new = '''
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = acc~(res~(
+    x * 2.0, 0.5,
+  ))
+  a
+}
+'''
+moves = ["a.s.prev_0 -> a.res_0.s.prev_0"]
+init = ["a.res_0.k", "a.y.prev_0"]

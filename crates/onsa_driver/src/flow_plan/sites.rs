@@ -3,7 +3,7 @@ use super::*;
 use onsa_diag::internal::bug;
 use onsa_sema::{FlowInfo, InitArg, NodeId, Owner, flow_names::Delay};
 use onsa_syntax::{
-    Token,
+    Token, TokenKind,
     ast::{Ast, ExprId, ExprKind},
 };
 
@@ -44,7 +44,19 @@ impl<'a> Source<'a> {
                 &lexed.tokens
             }
         };
-        let code = tokens.iter().filter(|t| t.kind.is_code()).copied().collect();
+        // Ignore trailing commas before computing any text ranges (tools §2, S-1525).
+        let mut tokens = tokens.iter().filter(|t| t.kind.is_code()).peekable();
+        let mut code = Vec::new();
+        while let Some(t) = tokens.next() {
+            if t.kind == TokenKind::Comma
+                && tokens
+                    .peek()
+                    .is_some_and(|n| matches!(n.kind, TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace))
+            {
+                continue;
+            }
+            code.push(*t);
+        }
         Self { ast: &m.parsed.ast, text: &m.text, code }
     }
 
