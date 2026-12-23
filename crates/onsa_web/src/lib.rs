@@ -20,7 +20,8 @@
 //! - `map` takes `old` and `new`, the two opaque `plan` values from `audition` passed back unchanged.
 //!   Within each plan, `map` checks only shape (fields and types), indices and cycles,
 //!   and makes no guarantees for altered offsets, sizes, row order, unknown fields or other edits.
-//!   It returns `map` ([driver::StateMap]) or null to replace without copying.
+//!   Pass the returned `map` ([driver::StateMap]) or null unchanged to `moveState(from, to, map)`
+//!   in onsa_state.js. Only `plan.id` and the map's `from`, `to` and `init` are public.
 //! - `lsp` takes one JSON-RPC `message` object and returns exit 0 and a `messages` array (possibly empty).
 //!   Use `file:///<tree path>` for documents and `onsa:///std/…` for std.
 //!   Formatting, code actions, hover, definition and workspace/textDocumentContent use the local

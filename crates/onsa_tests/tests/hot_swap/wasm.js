@@ -1,25 +1,24 @@
 // Same trace as driver.c. Copy the snapshots before the next process call.
-const assert = require('node:assert/strict');
-const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+// hot_swap.rs runs node -e in crates/onsa_tests.
+import { moveState } from '../onsa_web/onsa_state.js';
+const cases = JSON.parse(readFileSync(0, 'utf8'));
 const out = [];
 
-function apply(a, b, map) {
-  if (!map || map.from !== a.id || map.to !== b.id) return;
-  for (const c of map.copies) {
-    const bytes = a.state.subarray(c.old, c.old + c.size);
-    if (c.below !== null && bytes.reduceRight((v, x) => v * 256 + x, 0) >= c.below) continue;
-    b.state.set(bytes, c.new);
-  }
-}
-
 function guards() {
-  const a = {id: 'A', state: Uint8Array.of(7, 8)}, b = {id: 'B', state: Uint8Array.of(1, 2)};
-  const map = {from: 'stale', to: 'B', copies: [0, 1].map(i => ({old: i, new: i, size: 1, below: 8}))};
-  apply(a, b, map);
-  assert.deepEqual([...b.state], [1, 2]);
+  const make = id => ({id, memory: new WebAssembly.Memory({initial: 1}), state: 4, bulk: 0});
+  const a = make('A'), b = make('B');
+  const bytes = v => new Uint8Array(v.memory.buffer, v.state, 2);
+  bytes(a).set([7, 8]);
+  bytes(b).set([1, 2]);
+  const map = {from: 'stale', to: 'B', copies: [0, 1].map(i =>
+    ({old_bulk: false, new_bulk: false, old: i, new: i, size: 1, below: 8}))};
+  assert.equal(moveState(a, b, map), false);
+  assert.deepEqual([...bytes(b)], [1, 2]);
   map.from = 'A';
-  apply(a, b, map);
-  assert.deepEqual([...b.state], [7, 2]);
+  assert.equal(moveState(a, b, map), true);
+  assert.deepEqual([...bytes(b)], [7, 2]);
 }
 
 function open({id, wasm}) {
@@ -38,7 +37,7 @@ function open({id, wasm}) {
     if (n === 1) out.push(Buffer.from(new Uint8Array(w.memory.buffer, y, 4)));
   }
   const init = () => assert.equal(w.play_f_init(base, 0, 48000), 0);
-  return {id, state, run, init};
+  return {id, memory: w.memory, state: base, bulk: 0, bytes: state, run, init};
 }
 
 guards();
@@ -50,8 +49,8 @@ for (const c of cases) {
     a.init();
     a.run(0, n);
     b.init();
-    apply(a, b, c.map);
-    out.push(Buffer.from(b.state));
+    assert.equal(moveState(a, b, c.map), c.map !== null);
+    out.push(Buffer.from(b.bytes));
     for (let t = n; t < n + 40; t++) {
       a.run(t, 1);
       b.run(t, 1);

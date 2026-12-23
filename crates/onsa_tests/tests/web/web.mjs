@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { moveState } from '../../../onsa_web/onsa_state.js';
 
 const beside = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [wasmPath, jsPath = beside('../../../onsa_web/onsa_web.js')] = process.argv.slice(2);
@@ -204,6 +205,39 @@ flow slow() -> F32 at sample {
 flow f(x: F32 at sample) -> F32 at sample { slow~().down~(${n}) at sample }`);
   const reset = await map(await slow(4), await slow(2));
   expect(reset.exit === 0 && reset.map === null, show(reset));
+
+  // S-1504, S-1456. Insert an inaudible state before the feedback in a non-exported flow.
+  const gain = `flow f(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0) g: F32 at param) -> F32 at sample {
+  let y = x * g + 0.5 * prev~(^y)
+  y
+}`;
+  const audition = text => ask({ cmd: 'audition', files: source(text), flow: 'f' });
+  const before = await audition(gain);
+  const after = await audition(gain.replace('let y', 'let _ = prev~(x)\n  let y'));
+  const swap = await map(before.plan, after.plan);
+  expect(swap.exit === 0 && swap.map && before.plan.id !== after.plan.id, show(swap));
+  const playing = openGain(before, expect), reference = openGain(before, expect);
+  const target = openGain(after, expect), defaults = openGain(after, expect);
+  for (const p of [playing, reference]) expect(same(p.play(p.params, [1]), [2]), 'warm up');
+  for (const [name, wrong] of [
+    ['null', reset.map],
+    ['from', (await map(after.plan, after.plan)).map],
+    ['to', (await map(before.plan, before.plan)).map],
+  ]) {
+    const fresh = openGain(after, expect);
+    const initial = fresh.bytes.slice();
+    if (name !== 'null') expect(wrong != null, 'map with wrong ' + name);
+    expect(moveState(playing, fresh, wrong) === false, 'reject ' + name);
+    expect(same(initial, fresh.bytes), 'no writes for ' + name);
+  }
+  expect(moveState(playing, target, swap.map) === true, 'move');
+  expect(moveState(playing, defaults, swap.map) === true, 'move for NULL params');
+  const samples = [1, 0, 1];
+  expect(same(reference.play(0, samples), [3, 1.5, 2.75]), 'uninterrupted gain');
+  target.play(target.params, samples);
+  expect(same(target.bits(samples.length), reference.bits(samples.length)), 'identical output bits');
+  expect(same(defaults.play(0, samples), [2, 1, 1.5]), 'NULL starts at default gain');
+
   const bad = async (query) => {
     const a = await ask(query);
     expect(a.exit === 2 && typeof a.error === 'string' && a.error.length > 0, show(a));
@@ -222,6 +256,25 @@ flow f(x: F32 at sample) -> F32 at sample { slow~().down~(${n}) at sample }`);
     await bad({ cmd: 'map', old: broken, new: next });
     await bad({ cmd: 'map', old, new: broken });
   }
+});
+
+await step('moveState bulk and unsigned bounds', async (expect) => {
+  const a = { memory: new WebAssembly.Memory({ initial: 1 }), state: 8, bulk: 64, id: 'A' };
+  const b = { memory: new WebAssembly.Memory({ initial: 1 }), state: 16, bulk: 96, id: 'B' };
+  const old = new DataView(a.memory.buffer);
+  old.setBigUint64(a.bulk, 257n, true);
+  old.setBigUint64(a.bulk + 8, 1n << 63n, true);
+  old.setUint8(a.state, 7);
+  const map = { from: a.id, to: b.id, copies: [
+    { old_bulk: true, old: 0, new_bulk: true, new: 8, size: 8, below: 258 },
+    { old_bulk: true, old: 8, new_bulk: false, new: 16, size: 8, below: 258 },
+    { old_bulk: false, old: 0, new_bulk: true, new: 0, size: 1, below: null },
+  ] };
+  expect(moveState(a, b, map) === true, 'move');
+  const next = new DataView(b.memory.buffer);
+  expect(next.getBigUint64(b.bulk + 8, true) === 257n, 'bulk to bulk');
+  expect(next.getBigUint64(b.state + 16, true) === 0n, 'high bit exceeds bound');
+  expect(next.getUint8(b.bulk) === 7, 'state to bulk');
 });
 
 const head = 'pub const A: I32 = ';
@@ -285,10 +338,7 @@ await step('long flow chain', async (expect) => {
 });
 
 // §14.2, §14.4: the `.wasm` of `audition` played as the table of its section says.
-// y = x * g + 0.5 * prev(y), from 0: with g = 2 and x = 1, 0, 0, 1 it gives 2, 1, 0.5, 2.25; then, with
-// no params (the values stay) and x = 0, 1.125.
-await step('a flow built to be played', async (expect) => {
-  const a = await ask({ cmd: 'audition', files: '@flow_bare', flow: 'gain' });
+function openGain(a, expect) {
   expect(a.exit === 0, show(a));
   const module = new WebAssembly.Module(Object.values(a.files)[0]);
   const sections = WebAssembly.Module.customSections(module, 'onsa');
@@ -309,6 +359,16 @@ await step('a flow built to be played', async (expect) => {
     expect(status === 0, 'process ' + status);
     return x.map((_, i) => view().getFloat32(output + 4 * i, true));
   };
+  const bytes = new Uint8Array(w.memory.buffer, state, flow.size);
+  const bits = n => new Uint32Array(w.memory.buffer, output, n);
+  return { memory: w.memory, state, bulk: 0, id: a.plan.id, params, play, bytes, bits };
+}
+
+// y = x * g + 0.5 * prev(y), from 0: with g = 2 and x = 1, 0, 0, 1 it gives 2, 1, 0.5, 2.25; then, with
+// no params (the values stay) and x = 0, 1.125.
+await step('a flow built to be played', async (expect) => {
+  const a = await ask({ cmd: 'audition', files: '@flow_bare', flow: 'gain' });
+  const { play, params } = openGain(a, expect);
   const first = play(params, [1, 0, 0, 1]);
   expect(same(first, [2, 1, 0.5, 2.25]), 'values ' + first);
   const next = play(0, [0]);
