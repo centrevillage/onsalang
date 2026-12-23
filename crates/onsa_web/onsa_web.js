@@ -19,13 +19,13 @@ export class Compiler {
     return this.#last = this.#last.then(() => this.#run(input));
   }
 
-  async #run(input) {
+  // The stack of a Worker can be too small for §2.5. Chrome gives JSPI a larger one, so run again there.
+  async #run(input, on = (f) => f) {
     try {
       const w = this.#exports ??= new WebAssembly.Instance(this.#module).exports;
       const ptr = w.input(input.length);
       new Uint8Array(w.memory.buffer, ptr >>> 0, input.length).set(input);
-      // The stack of a Worker can be too small for §2.5; JSPI runs the call on another one.
-      await (WebAssembly.promising?.(w.request) ?? w.request)();
+      await on(w.request)();
       const bytes = (i) => new Uint8Array(w.memory.buffer, w.pointer(i) >>> 0, w.length(i));
       const answer = JSON.parse(new TextDecoder().decode(bytes(0)));
       if (answer.files) {
@@ -38,6 +38,8 @@ export class Compiler {
     } catch (e) {
       const w = this.#exports;
       this.#exports = undefined;
+      const { promising } = WebAssembly;
+      if (e instanceof RangeError && promising && on !== promising) return this.#run(input, promising);
       if (w && e instanceof WebAssembly.RuntimeError) {
         try {
           const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -50,7 +52,7 @@ export class Compiler {
           // The trapped instance may no longer be readable. Keep the original exception.
         }
       }
-      return { exit: 101, error: String(e) };
+      return { exit: 101, error: e instanceof RangeError ? `the source is nested too deeply for this browser (${e})` : String(e) };
     }
   }
 }

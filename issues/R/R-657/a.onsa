@@ -1,0 +1,22 @@
+pub struct Leaf {
+  buf: Buf[F32],
+  n: U32,
+}
+
+pub struct Top {
+  a: Leaf,
+}
+
+fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+pub fn f(inout w: Top) -> U32 {
+  match w {
+    Top { a: hh } => {
+      w.a.n = 5
+      let Leaf { buf: bb, n: _ } = (hh)
+      len_of(bb)
+    },
+  }
+}

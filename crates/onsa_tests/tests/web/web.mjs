@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 const beside = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [wasmPath, jsPath = beside('../../../onsa_web/onsa_web.js')] = process.argv.slice(2);
@@ -13,8 +14,10 @@ if (!wasmPath) {
   console.error('usage: node web.mjs <onsa_web.wasm> [<onsa_web.js>]');
   process.exit(2);
 }
-const { Compiler } = await import(pathToFileURL(resolve(jsPath)).href);
-const compiler = new Compiler(new WebAssembly.Module(readFileSync(wasmPath)));
+const js = pathToFileURL(resolve(jsPath)).href;
+const { Compiler } = await import(js);
+const module = new WebAssembly.Module(readFileSync(wasmPath));
+const compiler = new Compiler(module);
 const table = JSON.parse(readFileSync(beside('web_cases.json'), 'utf8'));
 
 // `"@name"` stands for the tree of that name.
@@ -106,21 +109,6 @@ await step('requests made at once', async (expect) => {
   await Promise.all([falls(expect), answersWell(expect, 'after bug'), falls(expect), answersWell(expect, 'last')]);
 });
 
-await step('with and without JSPI', async (expect) => {
-  const { promising } = WebAssembly;
-  let used = 0;
-  try {
-    WebAssembly.promising = (f) => (used++, promising(f));
-    await answersWell(expect, 'with');
-    expect(used === 1, 'a stack of its own');
-    WebAssembly.promising = undefined;
-    await falls(expect);
-    await answersWell(expect, 'after bug');
-  } finally {
-    WebAssembly.promising = promising;
-  }
-});
-
 await step('the bytes of an answer stay', async (expect) => {
   const first = await ask({ cmd: 'build', files: '@exported', target: 'web' });
   const held = Object.entries(first.files);
@@ -178,6 +166,26 @@ await step('deep sources', async (expect) => {
     expect(b.exit === 1 && same(places(b).map((p) => p[0]), ['E0006']), n + ' blocks ' + show(b));
     await answersWell(expect, 'after ' + n + ' blocks');
   }
+});
+
+// As in the Worker of a browser: its stack is too small for §2.5, the one of JSPI is not.
+const inWorker = (jspi, request) => new Promise((done, fail) => {
+  const code = `const { parentPort, workerData: d } = require('node:worker_threads');
+    if (!d.jspi) WebAssembly.promising = undefined;
+    import(d.js).then(({ Compiler }) => {
+      const compiler = new Compiler(d.module);
+      return Promise.all([compiler.request(d.request), compiler.request({ cmd: 'version' })]);
+    }).then((answers) => parentPort.postMessage(answers));`;
+  new Worker(code, { eval: true, workerData: { jspi, js, module, request }, resourceLimits: { stackSizeMb: 0.5 } })
+    .once('message', done).once('error', fail);
+});
+
+await step('the small stack of a Worker', async (expect) => {
+  const request = { cmd: 'check', files: guards(254) };
+  const [deep, next] = await inWorker(true, request);
+  expect(deep.exit === 0 && same(deep.diagnostics, []) && next.exit === 0, 'with JSPI ' + show(deep) + show(next));
+  const [fell, after] = await inWorker(false, request);
+  expect(fell.exit === 101 && fell.error.includes('too deeply') && after.exit === 0, 'without ' + show(fell) + show(after));
 });
 
 await step('long flow chain', async (expect) => {
