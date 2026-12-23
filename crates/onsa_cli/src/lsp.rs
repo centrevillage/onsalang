@@ -124,6 +124,8 @@ impl State {
                     self.open.remove(&doc.uri);
                 }
             }
+            // Review once for the whole notification, just as on save (S-1505).
+            "workspace/didChangeWatchedFiles" => {}
             _ => return Ok(()),
         }
         *deadline = None;

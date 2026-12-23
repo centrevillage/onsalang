@@ -175,7 +175,9 @@ fn package(open: &Workspace, uri: Uri, flow: Option<&str>) -> Result<Value, Stri
 }
 
 fn std_text(uri: &str) -> Option<&'static str> {
-    let name = uri.strip_prefix(crate::EMBEDDED_URI)?.strip_prefix(onsa_driver::STD_PACKAGE)?.strip_prefix('/')?;
+    // Editors may omit the empty authority when sending a definition URI back (S-1505).
+    let path = uri.strip_prefix(crate::EMBEDDED_URI).or_else(|| uri.strip_prefix("onsa:/"))?;
+    let name = path.strip_prefix(onsa_driver::STD_PACKAGE)?.strip_prefix('/')?;
     onsa_driver::std_modules().iter().find(|m| m.file == name).map(|m| m.text)
 }
 
