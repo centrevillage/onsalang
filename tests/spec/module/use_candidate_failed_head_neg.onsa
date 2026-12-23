@@ -1,0 +1,7 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 0
+
+use nothing.math //~ E0302
+use math.sin //~ E0302

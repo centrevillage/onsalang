@@ -1,0 +1,19 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 0
+
+// §15.1, S-603. A use would leave a wrong call form or a function used as a receiver.
+pub fn dot(x: F32) -> F32 {
+  math.sqrt.(x) //~ E0302
+}
+
+pub flow plain(x: F32 at sample) -> F32 at sample {
+  smooth(x, 0.01) //~ E0302
+}
+
+pub fn receiver(x: F32) -> F32 {
+  sqrt.method(x) //~ E0302
+}
+
+pub fn wrong_effect() uses {sqrt} {} //~ E0302

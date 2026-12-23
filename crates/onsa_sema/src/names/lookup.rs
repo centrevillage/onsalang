@@ -118,7 +118,8 @@ impl Modules {
         let at = own_pkg as usize;
         let own_path = segs.len() > at + own.len() && segs[at..at + own.len()].iter().map(|s| &s.name).eq(own.iter());
         let own_name = own.len() > 1 && own.last() == Some(&head.name);
-        if is_head.is_none() && !own_pkg && !own_name {
+        // A module alone has no path fix. Count its namesakes instead (S-603).
+        if segs.len() == 1 || (is_head.is_none() && !own_pkg && !own_name) {
             return ResolveError::NotFound { name: head.name.clone(), span: head.span };
         }
         let member = |k: usize| segs.get(k).and_then(|s| self.member(Entity::Module(from), s, from, names).ok());
@@ -245,7 +246,7 @@ impl Modules {
 
     /// The edit that adds `use {added}` to the file of `from`, at its place
     /// ([`UseAt`]); none for a module with no file.
-    fn use_edit(&self, from: ModId, added: &str) -> Option<Edit> {
+    pub(super) fn use_edit(&self, from: ModId, added: &str) -> Option<Edit> {
         let info = self.get(from);
         let file = info.file?;
         Some(match info.use_at? {

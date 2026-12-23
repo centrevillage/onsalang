@@ -1,0 +1,10 @@
+// onsa.toml
+// [test]
+// spec = ["§8.1", "§8.2", "§15.1", "§18.1"]
+// fixes = 1
+
+use std
+use std.fs
+use std.core
+
+pub fn head_not_bound() uses {io.Stdout} {}   //~ E0302

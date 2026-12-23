@@ -1,0 +1,2 @@
+use std.fs
+pub fn read_path() uses {fs.Fs} {}   //~ E0302

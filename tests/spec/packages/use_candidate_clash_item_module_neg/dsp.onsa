@@ -1,0 +1,3 @@
+pub fn voice(x: F32) -> F32 { //~ E0304
+  x
+}

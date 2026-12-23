@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_root_mod_bare_neg"
+edition = "2026"

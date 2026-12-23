@@ -134,7 +134,7 @@ impl<'p> Sema<'p> {
         match r {
             Ok((kind, _)) => self.report(cx.def, kind_error(p, kind, want, p.span)),
             Err(e) if self.a.unread_path(cx.def, cx.m, p, &e) => {}
-            Err(e) => self.report(cx.def, e.into_diagnostic()),
+            Err(e) => self.report(cx.def, self.a.heading_error(cx.def, p, e, NameKind::Trait)),
         }
     }
 
@@ -276,10 +276,9 @@ pub(crate) fn read_effects(
                         }
                         _ => None,
                     };
-                    let d = e.into_diagnostic();
                     match fix {
-                        Some(fix) => d.with_fix(fix),
-                        None => d,
+                        Some(fix) => e.into_diagnostic().with_fix(fix),
+                        None => a.heading_error(def, p, e, NameKind::Effect),
                     }
                 });
                 // A name held as an error, and one not found (E0302, in every

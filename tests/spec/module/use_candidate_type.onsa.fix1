@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "14:16"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): a name in a type position. The one definition named `FixedStr` is `std.text.FixedStr`.
+
+use std.text.FixedStr
+pub fn keep(s: FixedStr[4]) -> FixedStr[4] {        //~ E0302 @16
+  s
+}

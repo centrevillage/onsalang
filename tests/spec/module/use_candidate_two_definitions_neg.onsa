@@ -1,0 +1,11 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 0
+
+// S-603 (spec §15.1): `log` is the name of two definitions of std, the function `std.math.log` and the module
+// `std.log`, so there is no candidate (a note lists the paths).
+
+pub fn natural(x: F32) -> F32 {
+  log(x) //~ E0302 @3
+}

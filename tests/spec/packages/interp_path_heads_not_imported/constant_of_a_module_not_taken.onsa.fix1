@@ -1,0 +1,6 @@
+use kp.inner
+use cfg.N
+
+pub fn constant_of_a_module_not_taken() -> Str uses {Alloc} {
+  "{N}"   //~ E0302
+}

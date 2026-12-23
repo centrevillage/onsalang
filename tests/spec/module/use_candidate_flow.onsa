@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§11.1", "§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "16:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): the name of a flow called with `~` and not taken by a `use`. The one definition of the
+// name is `std.dsp.smooth`.
+
+pub flow glide(x: F32 at sample) -> F32 at sample {
+  smooth~(x, 0.01) //~ E0302 @3
+}

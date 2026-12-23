@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// spec = ["§2.3", "§11.3", "§15.1", "§18.1"]
+// fixes = 0
+
+// S-603 (spec §15.1): E0302 that is not a name or head of a path looked up among definitions gets no
+// candidate: a member of a type parameter, `^name`, a clock after `at`, `self` outside a method, the names of
+// variants, associated functions and constants (`Circle`, `new`, `zeroed`, `PI`).
+
+pub fn parameter_member[T: Num](x: T) -> T {
+  T.sqrt(x) //~ E0302 @5
+}
+
+pub flow caret_name(x: F32 at sample) -> F32 at sample {
+  prev~(^sqrt) + x //~ E0302 @10
+}
+
+pub flow clock_name(x: F32 at sqrt) -> F32 at sample { //~ E0302 @31
+  x
+}
+
+pub fn self_outside() {
+  self //~ E0302 @3
+}
+
+pub fn associated_function(x: F32) -> F32 {
+  new(x) //~ E0302 @3
+}
+
+pub fn associated_constant() -> F32 {
+  PI //~ E0302 @3
+}
+
+pub fn variant(x: F32) {
+  let s = Circle(x) //~ E0302 @11
+}
+
+pub fn associated_of_a_std_type() {
+  let v = zeroed(4) //~ E0302 @11
+}

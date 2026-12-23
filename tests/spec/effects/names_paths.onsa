@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§8.1", "§8.2", "§15.1", "§18.1"]
+// fixes = 1
 
 // The name in an effect row is read as a path, like any other name (§8.1, S-659 (4)): its head is a
 // module or a package that a `use` bound, and the rest is looked up in that module. `fs.Fs` after
@@ -26,8 +27,6 @@ pub fn missing_in_module() uses {fs.Nope} {}   //~ E0302
 
 // `use std.fs` binds `fs` and not the names of the module, and `io` was not taken by any `use`.
 pub fn bare_name_of_module() uses {Fs} {}   //~ E0302
-
-pub fn head_not_bound() uses {io.Stdout} {}   //~ E0302
 
 pub fn in_a_function_type(f: fn() -> U32 uses {fs.Fs}) -> U32 {   //~ E0200
   1

@@ -1,0 +1,6 @@
+use cfg
+use cfg.N
+
+pub fn the_constant_is_not_taken_by_the_module() -> Str uses {Alloc} {
+  "{N}"   //~ E0302
+}

@@ -1,0 +1,43 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 0
+
+// S-603 (spec §15.1): no candidate where adding the `use` would not resolve the place: a function in a type
+// position, a module or a type as a value, a type called; a name that is only spelled like a definition
+// (`sqr`), a name after the head (`dsp.sqrt`, `use std.math.energy`), a head whose path still fails
+// (`math.sqr`, `use math.cube`), and the use of the name of a failed `use`, which is silent (§18.1).
+
+use std.dsp
+use std.math.energy //~ E0302 @14
+use math.cube       //~ E0302 @5
+
+pub fn type_position(x: sqrt) {} //~ E0302 @25
+
+pub fn module_as_value() {
+  let m = math //~ E0302 @11
+}
+
+pub fn type_as_value() {
+  let m = Message //~ E0302 @11
+}
+
+pub fn type_called() {
+  let m = Message(1) //~ E0302 @11
+}
+
+pub fn similar_spelling(x: F32) -> F32 {
+  sqr(x) //~ E0302 @3
+}
+
+pub fn path_that_fails(x: F32) -> F32 {
+  math.sqr(x) //~ E0302 @3
+}
+
+pub fn after_the_head(x: F32) -> F32 {
+  dsp.sqrt(x) //~ E0302 @7
+}
+
+pub fn name_of_a_failed_use(xs: Span[F32]) -> F64 {
+  energy(xs, 0, 1)
+}

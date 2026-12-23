@@ -1,0 +1,5 @@
+use fourth.VALUE
+
+pub fn f() -> U32 {
+  VALUE
+}

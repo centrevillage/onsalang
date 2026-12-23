@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§15.1", "§18.1"]
+// fixes = 1
 
 // R-180, S-462: an empty list takes no name (§15.1: `use std.math.{}` is not `use std.math`), so it makes no
 // failed name and silences nothing: the call of `double` is the E0302 of a name that no `use` took.

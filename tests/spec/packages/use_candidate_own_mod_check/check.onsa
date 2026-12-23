@@ -1,0 +1,10 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+
+use std.test.gen
+
+test "t" {
+  check(5, gen.f32(0.0, 1.0), fn(x: F32) -> Bool { x < 2.0 }) //~ E0302
+}

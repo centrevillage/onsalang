@@ -9,7 +9,3 @@ pub fn takes_cfg_here() -> U32 {
 pub fn inner_is_taken_in_main_only() -> Str uses {Alloc} {
   "{inner.K}"   //~ E0302
 }
-
-pub fn the_constant_is_not_taken_by_the_module() -> Str uses {Alloc} {
-  "{N}"   //~ E0302
-}

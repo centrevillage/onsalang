@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "16:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): the head of a path that is not found. The one definition named `math` is the module
+// `std.math`, so the candidate is `use std.math`, after which `math.sqrt` resolves.
+
+pub fn root(x: F32) -> F32 {
+  math.sqrt(x) //~ E0302 @3
+}

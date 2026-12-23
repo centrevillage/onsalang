@@ -58,6 +58,33 @@ fn unit_variant(a: &Analysis, e: Entity) -> bool {
 }
 
 impl Walker<'_> {
+    /// S-603: a function named as a value may be a missing local. For
+    /// calls, run the usual form and flow checks on disposable records,
+    /// without walking the arguments or registering an instance.
+    pub(super) fn reads_call(&self, first: Entity, place: Place, nodes: &[ExprId], records: Vec<PathRes>) -> bool {
+        if NameKind::of(first, &self.a.defs) == Some(NameKind::Function)
+            && (nodes.len() != 1 || !matches!(place, Place::Callee(_) | Place::Instance(_)))
+        {
+            return false;
+        }
+        let e = match place {
+            Place::Callee(e) | Place::Instance(e) | Place::DotCallee(e) => e,
+            _ => return true,
+        };
+        let ExprKind::Call { callee, kind, .. } = self.ast.expr(e).kind else { return false };
+        let mut trial = Walker::new(self.a, self.def, self.ast, self.text, (self.generics, self.self_ty, self.root));
+        trial.flow = self.flow;
+        trial.out.paths.extend(nodes.iter().copied().zip(records));
+        trial.form(callee, kind).is_ok() && trial.call_mark(e, callee, kind).is_ok()
+    }
+
+    fn call_mark(&mut self, e: ExprId, callee: ExprId, kind: CallKind) -> W {
+        match self.flow {
+            true => self.flow_mark(e, callee, kind),
+            false => self.call_outside(e, callee, kind, true),
+        }
+    }
+
     /// The call `e` (§6.1): its callee, the form of the call that the
     /// callee decides, then its arguments.
     pub(super) fn call(&mut self, e: ExprId, callee: ExprId, kind: CallKind, args: &[Arg]) -> W {
@@ -65,7 +92,7 @@ impl Walker<'_> {
             self.call_outside(e, callee, kind, false)?;
         }
         let place = match kind {
-            CallKind::Value { .. } => Place::DotCallee,
+            CallKind::Value { .. } => Place::DotCallee(e),
             CallKind::Flow => Place::Instance(e),
             _ => Place::Callee(e),
         };
@@ -74,7 +101,9 @@ impl Walker<'_> {
         let whole = kind != CallKind::Plain || indexed.is_some();
         let outer = self.order.callee.replace((super::named(self.ast, indexed.unwrap_or(callee)), whole));
         match self.ast.indexed(callee) {
-            Some((head, indices)) if place != Place::DotCallee => self.indexed_callee(callee, kind, head, &indices)?,
+            Some((head, indices)) if !matches!(place, Place::DotCallee(_)) => {
+                self.indexed_callee(callee, kind, head, &indices)?
+            }
             _ => {
                 self.name_at(callee, place)?;
                 self.form(callee, kind)?;
@@ -87,10 +116,7 @@ impl Walker<'_> {
             self.function_receiver(callee, sites)?;
         }
         // The `~` after the names of the callee, before its arguments (R-286).
-        match self.flow {
-            true => self.flow_mark(e, callee, kind)?,
-            false => self.call_outside(e, callee, kind, true)?,
-        }
+        self.call_mark(e, callee, kind)?;
         // The constant of a delay (`delay~(x, N)`, §11.4) and the N of a
         // modifier (`.down~(N)`, §11.9).
         let constant = match self.out.paths.get(&super::named(self.ast, callee)) {

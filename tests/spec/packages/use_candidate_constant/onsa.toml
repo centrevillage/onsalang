@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_constant"
+edition = "2026"

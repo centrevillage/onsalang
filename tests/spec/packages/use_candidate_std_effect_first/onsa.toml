@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_std_effect_first"
+edition = "2026"

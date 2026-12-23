@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_child_item"
+edition = "2026"

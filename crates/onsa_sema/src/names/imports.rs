@@ -196,7 +196,7 @@ impl<'p> Sema<'p> {
                     continue;
                 }
                 let mut d = ResolveError::NotFound { name: head.name.clone(), span: head.span }.into_diagnostic();
-                let (fix, rule) = self.use_head_fix(m, &imp);
+                let (fix, rule) = self.a.use_head_fix(m, &imp);
                 if let Some(fix) = fix {
                     d = d.with_fix(fix);
                 }
@@ -246,7 +246,9 @@ impl<'p> Sema<'p> {
         }
         e.diagnostic().map(|d| self.prelude_rule(d, taken))
     }
+}
 
+impl Analysis {
     /// The candidate of a `use` of `m` whose head is no head of a `use`, or
     /// the rule that shows the form when there is none. An empty list (the
     /// E0002 of S-515, W5-11) has none.
@@ -257,7 +259,7 @@ impl<'p> Sema<'p> {
         if imp.names.as_ref().is_some_and(|list| list.is_empty()) {
             return (None, None);
         }
-        if self.a.modules.names_own_package(m, &head.name) {
+        if self.modules.names_own_package(m, &head.name) {
             let title = format!("take off `{}.`", head.name);
             // Each `use` the candidate writes, and whether it reads.
             let written: Vec<(String, Result<(), Option<DepTarget>>)> = match (&segs[1..], &imp.names) {
@@ -285,7 +287,7 @@ impl<'p> Sema<'p> {
             }
             // Not given when it closes a cycle: the rule shows it (S-682).
             if let Some((form, with)) = written.iter().find_map(|(f, r)| r.err().flatten().map(|w| (f, w))) {
-                return (None, Some(self.a.modules.closes_cycle_rule(m, form, with)));
+                return (None, Some(self.modules.closes_cycle_rule(m, form, with)));
             }
             let fix = match (&segs[1..], &imp.names) {
                 // `fx.{` and `}` taken off, and a `use` before each element
@@ -304,24 +306,32 @@ impl<'p> Sema<'p> {
         }
         // The head a `use` of this module bound, or a flow of it: the path of
         // what it names (S-37). Of a binding that failed or an E0304, none.
-        let info = self.a.modules.get(m);
+        let info = self.modules.get(m);
         if info.clashed.body.contains(&head.name) {
             return (None, None);
         }
         let named = match info.uses.get(&head.name) {
+            // A bare `use sin` also failed, but at this very head.
+            Some(UseBinding::Failed { span }) if *span != head.span => return (None, None),
             Some(binding) => binding.entity(),
             None => info.items.get(&head.name).map(|&d| Entity::Def(d)),
         };
         let path = match named {
-            Some(Entity::Module(c)) => self.a.modules.abs_path(m, c),
-            Some(Entity::Def(d)) if matches!(self.a.def(d).kind, DefKind::Flow(_)) => {
-                let def = self.a.def(d);
-                let mut path = self.a.modules.abs_path(m, def.module);
+            Some(Entity::Module(c)) => self.modules.abs_path(m, c),
+            Some(Entity::Def(d)) if matches!(self.def(d).kind, DefKind::Flow(_)) => {
+                let def = self.def(d);
+                let mut path = self.modules.abs_path(m, def.module);
                 path.push(def.name.clone());
                 path
             }
-            _ => return (None, None),
+            _ => return self.missing_use(m, head, Some(imp), |_| true),
         };
+        self.complete_use(m, imp, &path, false)
+    }
+
+    fn complete_use(&self, m: ModId, imp: &Import, path: &[String], show_cycle: bool) -> (Option<Fix>, Option<String>) {
+        let segs = &imp.path.segments;
+        let head = &segs[0];
         if path.len() < 2 {
             return (None, None);
         }
@@ -330,10 +340,103 @@ impl<'p> Sema<'p> {
         // The binding is named as the last element of its path: the path
         // before it goes in front of the head.
         let before = format!("{}.", path[..path.len() - 1].join("."));
-        let fix = self.use_reads(m, &new, imp.names.as_deref()).is_ok().then(|| {
-            Fix::insert(format!("write the path `{}`", path.join(".")), head.span.file, head.span.start, before)
-        });
-        (fix, None)
+        match self.use_reads(m, &new, imp.names.as_deref()) {
+            Ok(()) => {
+                let title = format!("write the path `{}`", path.join("."));
+                (Some(Fix::insert(title, head.span.file, head.span.start, before)), None)
+            }
+            Err(Some(with)) if show_cycle => {
+                let path: Vec<_> = new.iter().map(|s| &s.name).collect();
+                let list = imp.names.as_ref().map(|l| l.iter().map(|n| n.name.as_str()).collect::<Vec<_>>());
+                (None, Some(self.modules.closes_cycle_rule(m, &super::use_form(&path, list.as_deref()), with)))
+            }
+            Err(_) => (None, None),
+        }
+    }
+
+    /// S-603: only the head that was not found is replaced. The caller
+    /// continues the same lookup from the proposed binding without recording it.
+    pub(crate) fn missing_name(
+        &self,
+        m: ModId,
+        head: &Ident,
+        d: Diagnostic,
+        reads: impl FnOnce(Entity) -> bool,
+    ) -> Diagnostic {
+        match self.missing_use(m, head, None, reads) {
+            (Some(fix), _) => d.with_fix(fix),
+            (_, Some(rule)) => d.with_rule(rule),
+            _ => d,
+        }
+    }
+
+    /// Count visible definitions before considering the rest of the path,
+    /// the kind required there or a cycle. Each item and child module has
+    /// just one parent. Neither imports nor generated members are items.
+    fn missing_use(
+        &self,
+        m: ModId,
+        head: &Ident,
+        imp: Option<&Import>,
+        reads: impl FnOnce(Entity) -> bool,
+    ) -> (Option<Fix>, Option<String>) {
+        let name = &head.name;
+        let mut found = Vec::new();
+        for (i, info) in self.modules.mods.iter().enumerate() {
+            let parent = ModId(i as u32);
+            let (child, item) = (info.children.get(name), info.items.get(name));
+            if child.is_none() && item.is_none() {
+                continue;
+            }
+            let mut path = self.modules.abs_path(m, parent);
+            path.push(name.clone());
+            // Only a direct dependency or this package, with no clash
+            // along the way. Even a keyword can be inside a path (`test`).
+            let segs: Vec<_> = path.iter().map(|s| Ident { name: s.clone(), span: head.span }).collect();
+            let reach = |segs: &[Ident]| {
+                head_of(self, m, &segs[0]).and_then(|e| segs[1..].iter().try_fold(e, |at, seg| step(self, at, seg, m)))
+            };
+            let entity = match (child, item) {
+                (Some(&child), None) if child != m => Entity::Module(child),
+                (None, Some(&d)) if parent != m => Entity::Def(d),
+                // E0304 blocks the last step, but both visible definitions count.
+                (Some(&child), Some(&d)) if reach(&segs[..segs.len() - 1]) == Ok(Entity::Module(parent)) => {
+                    if child != m {
+                        found.push((path.clone(), segs.clone(), Entity::Module(child)));
+                    }
+                    if parent != m && self.modules.visible(self.def(d).vis, parent, m) {
+                        found.push((path, segs, Entity::Def(d)));
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            let reached = reach(&segs);
+            if reached == Ok(entity) {
+                found.push((path, segs, entity));
+            }
+        }
+        let [(path, segs, entity)] = found.as_slice() else {
+            if found.is_empty() {
+                return (None, None);
+            }
+            let mut paths: Vec<_> = found.iter().map(|(p, _, _)| p.join(".")).collect();
+            paths.sort();
+            return (None, Some(format!("`{name}` can refer to `{}`", paths.join("`, `"))));
+        };
+        if let Some(imp) = imp {
+            return self.complete_use(m, imp, path, true);
+        }
+        let form = path.join(".");
+        match self.use_reads(m, segs, None) {
+            Err(None) => (None, None),
+            _ if !reads(*entity) => (None, None),
+            Err(Some(with)) => (None, Some(self.modules.closes_cycle_rule(m, &form, with))),
+            Ok(()) => {
+                let fix = self.modules.use_edit(m, &form).map(|edit| Fix::new(format!("add `use {form}`"), vec![edit]));
+                (fix, None)
+            }
+        }
     }
 
     /// The `use` of `segs` (and `names`) written in `m` is read whole, takes
@@ -342,16 +445,16 @@ impl<'p> Sema<'p> {
     /// candidate that writes it leaves no E0302, E0303, E0304 or E0310 (§18.1).
     /// When only a cycle keeps it back, the error is the dependency that closes it.
     fn use_reads(&self, m: ModId, segs: &[Ident], names: Option<&[Ident]>) -> Result<(), Option<DepTarget>> {
-        if segs.first().is_none_or(|h| self.a.modules.head(m, &h.name).is_none()) || !names.is_none_or(distinct) {
+        if segs.first().is_none_or(|h| self.modules.head(m, &h.name).is_none()) || !names.is_none_or(distinct) {
             return Err(None);
         }
-        let w = walk(self.a, m, segs, names);
-        let modules = &self.a.modules;
+        let w = walk(self, m, segs, names);
+        let modules = &self.modules;
         w.prefix.as_ref().map_err(|_| None)?;
         let mut cycle = None;
         for (n, e) in &w.names {
             match *e {
-                _ if !modules.free_in_body(m, &n.name, &self.a.prelude) => return Err(None),
+                _ if !modules.free_in_body(m, &n.name, &self.prelude) => return Err(None),
                 Ok(Entity::Module(c)) if c == m => return Err(None),
                 Ok(e) => cycle = cycle.or(modules.take_cycle(m, e, w.last)),
                 Err(_) => return Err(None),

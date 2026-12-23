@@ -1,0 +1,19 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "18:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): use_candidate_type_then_call.onsa after its one candidate was applied. The call of
+// `note` (`std.midi.note`) gets the candidate of its `use`, and the file is clean after it.
+
+use std.midi.Message
+
+pub fn number(m: Message) -> U8 {
+  note(m) //~ E0302 @3
+}

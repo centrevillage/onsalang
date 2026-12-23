@@ -1,0 +1,8 @@
+use std.math.sqrt
+use std.dsp
+use util.double
+use util.sub
+
+pub fn through_the_package_of_a_taken_item(x: F32) -> F32 {
+  std.math.sqrt(x)                                  //~ E0302
+}

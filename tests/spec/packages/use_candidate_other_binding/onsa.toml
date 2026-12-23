@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_other_binding"
+edition = "2026"

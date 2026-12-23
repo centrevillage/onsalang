@@ -1,0 +1,6 @@
+use user.thing
+
+pub fn sqrt(x: F32) -> F32 {
+  thing()
+  x
+}

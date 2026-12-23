@@ -1,0 +1,18 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "main.onsa:16:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): an item of a child module of this module (`main.inner.kid`) is one that a `use` can
+// take; the candidate is `use main.inner.kid`.
+
+use main.inner.kid
+pub fn run() -> F32 {
+  kid()                                             //~ E0302 @3
+}

@@ -1,0 +1,18 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "16:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): a name used alone (`sqrt(x)`) is E0302, and since exactly one definition that a `use`
+// can take has that name (`std.math.sqrt`), the candidate is the `use` of it.
+
+use std.math.sqrt
+pub fn root(x: F32) -> F32 {
+  sqrt(x)                                           //~ E0302 @3
+}

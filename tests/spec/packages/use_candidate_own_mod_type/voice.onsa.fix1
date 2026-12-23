@@ -1,0 +1,16 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "voice.onsa:13:11"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+use a.voice
+pub fn g(x: F32) -> F32 {
+  let v = voice(x) //~ E0302
+  v
+}

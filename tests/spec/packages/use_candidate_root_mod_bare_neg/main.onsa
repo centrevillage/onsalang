@@ -1,0 +1,8 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 0
+
+pub fn f(x: F32) -> F32 {
+  sqrt(x) //~ E0302
+}

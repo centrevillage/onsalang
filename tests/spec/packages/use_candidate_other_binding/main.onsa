@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "main.onsa:16:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): a binding of a `use` of another module is not a second definition. `util` takes
+// `std.math.cos`, and `cos` here still has one definition.
+
+pub fn run(x: F32) -> F32 {
+  cos(x) //~ E0302 @3
+}

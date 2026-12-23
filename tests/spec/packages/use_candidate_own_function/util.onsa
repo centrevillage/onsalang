@@ -1,0 +1,3 @@
+pub fn helper() -> F32 {
+  1.0
+}

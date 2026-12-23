@@ -1,0 +1,7 @@
+pub struct Point {
+  x: F32,
+}
+
+pub fn origin() -> Point {
+  Point { x: 0.0 }
+}

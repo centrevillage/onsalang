@@ -192,7 +192,7 @@ fn drop_it[T: Copy](_: T) -> Bool {
 }
 "#;
 /// A file with no `onsa.toml` above it, with a name that does not resolve.
-const LONE: &str = "pub fn f() -> I32 {\n  nope\n}\n";
+const LONE: &str = "pub fn f() -> I32 {\n  nope\n}\nfn g(x: F32) -> F32 { math.sqrt(x) }\n";
 
 const STD_MATH: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../std/math.onsa"));
 const STD_CORE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../std/core.onsa"));
@@ -706,6 +706,11 @@ fn hover_definition_and_the_text_of_std() {
     s.no_definition(m, "use ⟦dsp⟧.filter\n");
     s.no_definition(m, "⟦prev⟧~(soft)");
     s.no_definition(&lone, "  ⟦nope⟧");
+    // A candidate for the missing head must leave no reference, even on the member.
+    for marked in ["⟦math⟧.sqrt(x)", "math.⟦sqrt⟧(x)"] {
+        s.no_hover(&lone, marked);
+        s.no_definition(&lone, marked);
+    }
 
     // The text of std.
     s.content("onsa:///std/math.onsa", STD_MATH);

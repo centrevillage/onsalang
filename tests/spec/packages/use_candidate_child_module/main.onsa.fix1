@@ -1,0 +1,18 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "main.onsa:16:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): a module under a directory, not a root module, is the one definition named `voice`, so
+// the head of the path gets `use dsp.voice`.
+
+use dsp.voice
+pub fn run() -> F32 {
+  voice.start()                                     //~ E0302 @3
+}

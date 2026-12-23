@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_own_function"
+edition = "2026"

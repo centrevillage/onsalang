@@ -125,7 +125,7 @@ impl<'p> Sema<'p> {
                             Some(None) => return self.a.types.error(),
                             None => (self.flow_name_as_type(cx, path, &e))
                                 .or_else(|| self.absent_fn_as_type(cx, path, &e, te.span))
-                                .unwrap_or_else(|| e.into_diagnostic()),
+                                .unwrap_or_else(|| self.a.heading_error(cx.def, path, e, NameKind::Type)),
                         };
                         self.report(cx.def, d);
                         return self.a.types.error();

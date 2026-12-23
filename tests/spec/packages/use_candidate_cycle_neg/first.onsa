@@ -1,0 +1,7 @@
+use second.go
+
+pub fn top() {}
+
+pub fn start() {
+  go()
+}

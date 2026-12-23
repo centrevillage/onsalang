@@ -1,0 +1,12 @@
+// What `main` takes with `use` is no name of this module (§15.1: a `use` binding is a name of the
+// module that writes it only), so the holes that name it are not found.
+use cfg
+use kp.inner
+
+pub fn takes_cfg_here() -> U32 {
+  cfg.N + 1
+}
+
+pub fn inner_is_taken_in_main_only() -> Str uses {Alloc} {
+  "{inner.K}"   //~ E0302
+}

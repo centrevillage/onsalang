@@ -1,0 +1,16 @@
+// onsa.toml
+// [test]
+// spec = ["§4.4", "§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "main.onsa:14:16"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): a type alias of another module in a type position.
+
+pub fn keep(g: Gain) -> F32 { //~ E0302 @16
+  g
+}

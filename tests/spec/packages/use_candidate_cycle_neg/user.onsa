@@ -1,0 +1,5 @@
+pub fn thing() {}
+
+pub fn root(x: F32) -> F32 {
+  math.sqrt(x) //~ E0302 @3
+}

@@ -1,0 +1,42 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§11.6", "§15.1", "§18.1"]
+// fixes = 0
+
+// S-603 (spec §15.1): names of this package that get no candidate: two modules with the name, one of them and
+// std, a `priv` item, a variant, an associated function and constant, the `State` that a flow makes, a
+// function written as a value, a constant in a type position.
+
+pub fn two_of_this_package(x: F32) -> F32 {
+  gain(x) //~ E0302 @3
+}
+
+pub fn this_package_and_std(x: F32) -> F32 {
+  sin(x) //~ E0302 @3
+}
+
+pub fn private_item() -> F32 {
+  hidden() //~ E0302 @3
+}
+
+pub fn private_type(x: Secret) {} //~ E0302 @24
+
+pub fn variant(x: F32) {
+  let s = Circle(x) //~ E0302 @11
+}
+
+pub fn associated_function(x: F32) {
+  let p = make_point(x) //~ E0302 @11
+}
+
+pub fn associated_constant() -> F32 {
+  ORIGIN //~ E0302 @3
+}
+
+pub fn flow_state(s: State) {} //~ E0302 @22
+
+pub fn function_as_value() {
+  let h = helper //~ E0302 @11
+}
+
+pub fn constant_as_type(x: LIMIT) {} //~ E0302 @28

@@ -39,7 +39,7 @@ pub(super) enum Place {
     /// A value, whose fields may follow.
     Value,
     /// The callee of `v.(x)`: as a value.
-    DotCallee,
+    DotCallee(ExprId),
     /// The callee of the call `.0` (`f(x)`, `a.m(x)`, `x.m!(y)`): its last
     /// name may be a method of the value before it, or an associated function.
     Callee(ExprId),
@@ -167,7 +167,7 @@ impl<'a> Walker<'a> {
                 ExprKind::Field { base, .. } if matches!(self.ast.expr(*base).kind, ExprKind::Index { .. }) => {
                     self.index(*base, Square::Member)
                 }
-                ExprKind::Index { .. } if place == Place::DotCallee => self.index(e, Square::DotCalled),
+                ExprKind::Index { .. } if matches!(place, Place::DotCallee(_)) => self.index(e, Square::DotCalled),
                 // A field of a value that is no name (`f().x`).
                 ExprKind::Path(_) | ExprKind::Field { .. } => self.exprs(self.ast.sub_exprs(e)),
                 // After a member of such a value (`f().m::[I32]`, S-977).
@@ -246,17 +246,36 @@ impl<'a> Walker<'a> {
         let (first, owner) = match self.head(segs, nodes, place) {
             Head::Done(resolved) => return self.in_order(resolved, segs, nodes),
             Head::Item(first, owner) => (first, owner),
-            Head::NotFound => return (Vec::new(), Some(self.not_found(segs[0]))),
+            Head::NotFound => {
+                let head = segs[0];
+                let err = ResolveError::NotFound { name: head.name.clone(), span: head.span };
+                let d = self.a.missing_name(self.m, head, err.into_diagnostic(), |first| {
+                    let n = Names::new(segs, nodes);
+                    let (records, fail) = self.after_head(n, place, first, None, false);
+                    fail.is_none() && self.reads_call(first, place, nodes, records)
+                });
+                return (Vec::new(), Some(Fail::Report(d)));
+            }
         };
-        let a = self.a;
+        self.after_head(Names::new(segs, nodes), place, first, owner, true)
+    }
+
+    fn after_head(
+        &self,
+        n: Names,
+        place: Place,
+        first: Entity,
+        owner: Option<TyId>,
+        record: bool,
+    ) -> (Vec<PathRes>, Option<Fail>) {
+        let (a, segs) = (self.a, n.segs);
         // `panic` is called, and is no value (§6.1, S-887).
-        let n = Names::new(segs, nodes);
         if first == PANIC
-            && !(segs.len() == 1 && matches!(place, Place::Callee(_) | Place::DotCallee | Place::Instance(_)))
+            && !(segs.len() == 1 && matches!(place, Place::Callee(_) | Place::DotCallee(_) | Place::Instance(_)))
         {
             return (Vec::new(), Some(Fail::Report(self.panic_as_a_value(n))));
         }
-        let mut typed = a.typed_members(first, owner, segs[1..].iter().copied(), self.def);
+        let mut typed = a.typed_members(first, owner, segs[1..].iter().copied(), self.def, record);
         let missing = missing_conversion(a, &mut typed, segs.len());
         let (err, owner, of) = (typed.err, typed.owner, typed.at);
         let mut out = Vec::new();
@@ -289,7 +308,7 @@ impl<'a> Walker<'a> {
         let item = PathRes::Item { entity: cur, owner, missing };
         let fail = match err {
             // An alias of the error type stands for a failed name (§18.1, S-728).
-            None if a.alias_type(cur).is_err() => Some(Fail::Held),
+            None if (record || a.decls.ordering.is_none()) && a.alias_type(cur).is_err() => Some(Fail::Held),
             // An item its flow does not generate (`Out`) is not found, whatever
             // its kind: the E0302 of the types stage (§11.6, S-1087).
             None if matches!(cur, Entity::Member(d) if a.not_generated(d).is_some()) => {
@@ -522,7 +541,7 @@ impl<'a> Walker<'a> {
     fn flow_builtin(&self, b: FlowBuiltin, segs: &[&Ident], place: Place) -> (Vec<PathRes>, Option<Fail>) {
         let called = match place {
             Place::Instance(_) | Place::Callee(_) => segs.len() == 1,
-            Place::Value | Place::DotCallee | Place::TypeOrValue => false,
+            Place::Value | Place::DotCallee(_) | Place::TypeOrValue => false,
         };
         let fail = (!called).then(|| Fail::Report(b.misplaced(segs.iter().map(|s| s.span), self.text)));
         (vec![PathRes::FlowBuiltin(b)], fail)
@@ -591,7 +610,28 @@ impl<'a> Walker<'a> {
         if let Some(f) = self.effect_var(n, None) {
             return Err(f);
         }
-        let (first, typed) = a.typed_path(self.def, path, self.self_ty).map_err(|err| self.member_error(path, err))?;
+        let (first, typed) = a.typed_path(self.def, path, self.self_ty).map_err(|err| {
+            let missing = matches!(err, ResolveError::NotFound { .. });
+            match self.member_error(path, err) {
+                Fail::Report(d) if missing => Fail::Report(a.missing_name(self.m, head, d, |first| {
+                    let typed = a.typed_members(first, None, &path.segments[1..], self.def, false);
+                    self.item_after(path, n, want, first, typed).is_ok()
+                })),
+                f => f,
+            }
+        })?;
+        self.item_after(path, n, want, first, typed)
+    }
+
+    fn item_after(
+        &self,
+        path: &Path,
+        n: Names,
+        want: Want,
+        first: Entity,
+        typed: crate::names::typed::Typed,
+    ) -> Result<(Entity, Option<TyId>, Entity), Fail> {
+        let (a, segs) = (self.a, n.segs);
         let error = |err| self.member_error(path, err);
         let at = typed.reached.len() + 1;
         match typed.err {

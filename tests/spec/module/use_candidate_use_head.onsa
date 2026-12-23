@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+
+// S-603 (spec §15.1): the head of a `use` that no `use` took. The candidate puts the path before the head
+// (`std.` before `math`, `std.math.` before `cos`), for a single name and for a list. Each candidate leaves the
+// other two `use`s as they are (the names they would take are silent in the body, §18.1). The three
+// applied together are in the copy `.fix1`.
+
+use math.sin         //~ E0302 @5
+use cos              //~ E0302 @5
+use math.{tan, tanh} //~ E0302 @5
+
+pub fn all(x: F32) -> F32 {
+  sin(x) + cos(x) + tan(x) + tanh(x)
+}

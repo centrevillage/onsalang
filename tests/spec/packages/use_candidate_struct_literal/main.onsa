@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§4.4", "§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "main.onsa:15:11"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): the head of a struct literal is a type of another module.
+
+pub fn first() -> F32 {
+  let p = Point { x: 1.0 } //~ E0302 @11
+  p.x
+}

@@ -1,0 +1,14 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "dsp/sqrt.onsa:13:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+pub fn g(x: F32) -> F32 {
+  sqrt(x) //~ E0302
+}

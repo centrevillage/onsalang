@@ -5,8 +5,9 @@
 //! - `onsa/interface` takes `{"textDocument":{"uri":"file:///main.onsa"}}` and
 //!   returns the JSON object of `onsa interface --json` without a target.
 //! - `onsa/flowPlan` takes `{"textDocument":{"uri":"file:///main.onsa"},"flow":"main.voice"}`.
-//!   As in graph and play, a short or module-qualified name must select exactly
-//!   one flow, otherwise the result is null. No export is required.
+//!   As in `graph`, a short name selects a flow in the document's module.
+//!   A module-qualified name selects from the whole package. No export is
+//!   required. If no unique flow matches, the result is null.
 //!
 //! `onsa/flowPlan` returns the [plan used for matching](onsa_driver::flow_plan::FlowPlan).
 //! Only the following parts are promised (S-1506). Indices start at zero.
@@ -134,12 +135,33 @@ fn respond(mut request: Value, open: &Workspace) -> Value {
     }
 }
 
+fn document_file(open: &Workspace, loaded: &onsa_driver::Loaded, doc: &Uri) -> Option<FileId> {
+    if let Some(root) = &loaded.root {
+        // The package input publishes all files, so it normally has no focus.
+        let path = to_path(doc)?;
+        let path = match open {
+            Workspace::Local(_) => onsa_driver::overlay_path(&path).ok()?,
+            Workspace::Memory(_) => path,
+        };
+        loaded.modules.iter().find(|(id, _)| root.join(loaded.sources.file(*id).name()) == path)
+    } else {
+        loaded.modules.first()
+    }
+    .map(|&(file, _)| file)
+}
+
 fn package(open: &Workspace, uri: Uri, flow: Option<&str>) -> Result<Value, String> {
     let Some(Ok((mut loaded, _))) = open.load(&uri) else { return Ok(Value::Null) };
     if loaded.select(None).is_err() {
         return Ok(Value::Null);
     }
     if let Some(name) = flow {
+        loaded.focus = if name.contains('.') {
+            None
+        } else {
+            let Some(file) = document_file(open, &loaded, &uri) else { return Ok(Value::Null) };
+            Some(file)
+        };
         // SPEC-GAP(S-1529): return the matching plan unchanged, without fixed fields.
         let plan = onsa_driver::flow_plan::plan_loaded(&mut loaded, name)
             .map_err(|e| command_error(e.render(&loaded.sources)))?;
@@ -166,21 +188,7 @@ fn navigate(open: &Workspace, params: TextDocumentPositionParams, request: Navig
     let doc = params.text_document.uri;
     // The diagnostic check reports unreadable packages (S-1505).
     let Some(Ok((mut loaded, uris))) = open.load(&doc) else { return Ok(Value::Null) };
-    let id = if let Some(root) = &loaded.root {
-        // The package input publishes all files, so it normally has no focus.
-        let path = to_path(&doc).expect("loaded file URI");
-        let path = match open {
-            Workspace::Local(_) => {
-                let Ok(real) = onsa_driver::overlay_path(&path) else { return Ok(Value::Null) };
-                real
-            }
-            Workspace::Memory(_) => path,
-        };
-        loaded.modules.iter().find(|(id, _)| root.join(loaded.sources.file(*id).name()) == path)
-    } else {
-        loaded.modules.first()
-    };
-    let Some(&(file, _)) = id else { return Ok(Value::Null) };
+    let Some(file) = document_file(open, &loaded, &doc) else { return Ok(Value::Null) };
     let pos = params.position;
     let Some(offset) = loaded.sources.file(file).utf16_offset(pos.line, pos.character) else {
         return Ok(Value::Null);
@@ -308,6 +316,29 @@ mod tests {
         assert!(overlaps(before, point));
         assert!(overlaps(point, before));
         assert!(!overlaps(before, after));
+    }
+
+    #[test]
+    fn flow_plan_scope() {
+        let files = ["onsa.toml", "main.onsa", "dsp.onsa", "dsp/sub.onsa"]
+            .map(|name| {
+                let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tests/spec/packages/flow_plan_scope")
+                    .join(name);
+                (name.to_owned(), std::fs::read_to_string(path).unwrap())
+            })
+            .into();
+        let workspace = Workspace::Memory(DocumentTree::new(&files).unwrap());
+        let plan = |doc: &str, name: &str| {
+            let uri = format!("file:///{doc}").parse().unwrap();
+            package(&workspace, uri, Some(name)).unwrap()
+        };
+        for (doc, expected) in [("main.onsa", "main.voice"), ("dsp.onsa", "dsp.voice")] {
+            assert_eq!(plan(doc, "voice")["bodies"][0]["flow"], expected);
+            assert_eq!(plan(doc, "dsp.sub.deep")["bodies"][0]["flow"], "dsp.sub.deep");
+        }
+        assert_eq!(plan("main.onsa", "only"), Value::Null);
+        assert_eq!(plan("dsp/sub.onsa", "voice"), Value::Null);
     }
 
     #[test]

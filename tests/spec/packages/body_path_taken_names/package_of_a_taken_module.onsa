@@ -1,0 +1,8 @@
+use std.math.sqrt
+use std.dsp
+use util.double
+use util.sub
+
+pub fn through_the_package_of_a_taken_module() -> F32 {
+  std.dsp.db_to_amp(0.0)                            //~ E0302
+}

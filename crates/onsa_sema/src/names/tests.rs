@@ -135,3 +135,55 @@ fn a_target_declaration_out_of_std_is_one_e0200_and_its_else_body_is_not_read() 
     let lines: Vec<u32> = a.diagnostics.iter().map(|d| d.span.start).collect();
     assert_eq!(lines, [src.find("target fn level").unwrap() as u32, src.find("target fn bare").unwrap() as u32]);
 }
+
+#[test]
+fn missing_use_counts_modules_and_items_before_checking_the_call() {
+    let main = ("main", "fn f(x: F32) -> F32 { sqrt(x) }\n");
+    let a = analyze(&pkg(&[main, ("sqrt", "")]));
+    assert_eq!(codes(&a), [Code::E0302]);
+    let d = &a.diagnostics[0];
+    assert!(d.fixes.is_empty());
+    assert!(d.notes.iter().any(|n| n.message.contains("`sqrt`") && n.message.contains("std.math.sqrt")));
+
+    let a = analyze(&pkg(&[
+        ("main", "fn f() { voice() }\n"),
+        ("dsp", "pub fn voice() {}\n"),
+        ("dsp.voice", ""),
+        ("other", "pub fn voice() {}\n"),
+    ]));
+    assert_eq!(codes(&a), [Code::E0302, Code::E0304]);
+    let d = a.diagnostics.iter().find(|d| d.code == Code::E0302).unwrap();
+    assert!(d.fixes.is_empty());
+    assert!(d.notes.iter().any(|n| n.message.matches("dsp.voice").count() == 2 && n.message.contains("other.voice")));
+}
+
+#[test]
+fn missing_use_ignores_private_and_own_items() {
+    let a =
+        analyze(&pkg(&[("main", "fn f() { helper() }\n"), ("a", "priv fn helper() {}\n"), ("b", "fn helper() {}\n")]));
+    assert_eq!(codes(&a), [Code::E0302]);
+    assert_eq!(a.diagnostics[0].fixes.len(), 1);
+    let a = analyze(&pkg(&[("main", "use helper.x\nfn helper() {}\n"), ("b", "fn helper() {}\n")]));
+    assert_eq!(codes(&a), [Code::E0302]);
+    assert!(a.diagnostics[0].notes.is_empty());
+}
+
+#[test]
+fn missing_use_head_reports_the_cycle() {
+    let a = analyze(&pkg(&[("main", "use inner.f\npub fn g() {}\n"), ("a.inner", "use main.g\npub fn f() { g() }\n")]));
+    assert_eq!(codes(&a), [Code::E0302]);
+    assert!(a.diagnostics[0].fixes.is_empty());
+    assert!(a.diagnostics[0].notes.iter().any(|n| n.message.contains("a.inner.f") && n.message.contains("main")));
+}
+
+#[test]
+fn missing_use_does_not_read_an_alias_before_its_declaration() {
+    let aliases = ("z", "pub struct P {}\nimpl P { pub const N: U32 = 2 }\npub type Frame = P\n");
+    for len in ["Frame.N", "Frame"] {
+        let body = format!("type X = [F32; {len}]\n");
+        let a = analyze(&pkg(&[("main", &body), aliases]));
+        assert_eq!(codes(&a), [Code::E0302], "{len}");
+        assert_eq!(a.diagnostics[0].fixes.len(), usize::from(len == "Frame.N"));
+        assert!(a.alias_reads.borrow().is_empty());
+    }
+}

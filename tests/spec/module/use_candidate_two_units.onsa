@@ -1,0 +1,26 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+//
+// [[test.fix]]
+// at = "21:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+//
+// [[test.fix]]
+// at = "25:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): the same name used in two units. Each diagnostic has the same candidate, and applying
+// either one alone leaves the file clean.
+
+pub fn first(x: F32) -> F32 {
+  sqrt(x) //~ E0302 @3
+}
+
+pub fn second(x: F32) -> F32 {
+  sqrt(x) //~ E0302 @3
+}

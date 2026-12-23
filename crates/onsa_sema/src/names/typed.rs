@@ -182,23 +182,42 @@ impl Analysis {
         owner: Option<TyId>,
         segs: impl IntoIterator<Item = &'i Ident>,
         by: DefId,
+        record: bool,
     ) -> Typed {
-        self.note_alias(by, head);
+        if record {
+            self.note_alias(by, head);
+        }
         let names = (&self.prelude, &self.defs, &self.builtin_key);
         let mut t = Typed { reached: Vec::new(), err: None, owner, at: head };
         for seg in segs {
-            match self.alias_type(t.at) {
-                Ok(Some((ns, ty))) => (t.at, t.owner) = (ns, Some(ty)),
-                Ok(None) => {}
-                Err(err) => {
-                    t.err = Some(err);
+            // A speculative use is not an edge of the declaration order.
+            // An alias it passes may only have its name yet (S-603).
+            if !record
+                && self.decls.ordering.is_some()
+                && let Entity::Def(d) = t.at
+                && let Some(ns) = self.decls.heads.get(&d)
+            {
+                let Some(ns) = ns else {
+                    t.err = Some(ResolveError::Failed);
                     return t;
+                };
+                t.at = *ns;
+            } else {
+                match self.alias_type(t.at) {
+                    Ok(Some((ns, ty))) => (t.at, t.owner) = (ns, Some(ty)),
+                    Ok(None) => {}
+                    Err(err) => {
+                        t.err = Some(err);
+                        return t;
+                    }
                 }
             }
             match self.modules.member(t.at, seg, self.def(by).module, names) {
                 Ok(next) => {
-                    self.note_alias(by, next);
-                    self.note_entity(next, seg.span);
+                    if record {
+                        self.note_alias(by, next);
+                        self.note_entity(next, seg.span);
+                    }
                     t.reached.push(next);
                     t.at = next;
                 }
@@ -220,7 +239,7 @@ impl Analysis {
         self_ty: Option<TyId>,
     ) -> Result<(Entity, Typed), ResolveError> {
         let (head, owner) = self.path_head(self.def(by).module, (path, None), self_ty)?;
-        Ok((head, self.typed_members(head, owner, &path.segments[1..], by)))
+        Ok((head, self.typed_members(head, owner, &path.segments[1..], by, true)))
     }
 
     /// What `path` outside a body names (a type, a bound, an effect row, a
@@ -230,6 +249,29 @@ impl Analysis {
     /// find.
     pub(crate) fn path_end(&self, by: DefId, path: &Path, self_ty: Option<TyId>) -> Result<PathEnd, ResolveError> {
         let (head, typed) = self.typed_path(by, path, self_ty)?;
+        self.end_after(path, head, typed)
+    }
+
+    /// An error in a heading. Only an unknown first name can be supplied
+    /// by a `use`; a member or a type parameter's member cannot.
+    pub(crate) fn heading_error(
+        &self,
+        by: DefId,
+        path: &Path,
+        err: ResolveError,
+        want: NameKind,
+    ) -> onsa_diag::Diagnostic {
+        let head = &path.segments[0];
+        if !matches!(&err, ResolveError::NotFound { span, .. } if *span == head.span) {
+            return err.into_diagnostic();
+        }
+        self.missing_name(self.def(by).module, head, err.into_diagnostic(), |first| {
+            let typed = self.typed_members(first, None, &path.segments[1..], by, false);
+            self.end_after(path, first, typed).is_ok_and(|end| end.kind(self, path.span) == want)
+        })
+    }
+
+    fn end_after(&self, path: &Path, head: Entity, typed: Typed) -> Result<PathEnd, ResolveError> {
         let Some(err) = typed.err else {
             return Ok(PathEnd::Entity(typed.reached.last().copied().unwrap_or(head)));
         };

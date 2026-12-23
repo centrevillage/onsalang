@@ -1,0 +1,5 @@
+use kp.inner
+
+pub fn directory_not_taken() -> Str uses {Alloc} {
+  "{kp.inner.K}"   //~ E0302
+}

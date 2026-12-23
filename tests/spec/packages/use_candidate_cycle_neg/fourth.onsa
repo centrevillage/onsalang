@@ -1,0 +1,3 @@
+use inner.f //~ E0302 @5
+
+pub const VALUE: U32 = 1

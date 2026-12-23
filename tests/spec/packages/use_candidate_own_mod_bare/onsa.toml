@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_own_mod_bare"
+edition = "2026"

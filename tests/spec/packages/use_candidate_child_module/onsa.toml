@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_child_module"
+edition = "2026"

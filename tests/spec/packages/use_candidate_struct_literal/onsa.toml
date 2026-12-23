@@ -1,0 +1,3 @@
+[package]
+name = "use_candidate_struct_literal"
+edition = "2026"

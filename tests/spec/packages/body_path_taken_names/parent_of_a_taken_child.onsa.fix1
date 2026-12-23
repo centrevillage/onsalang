@@ -1,0 +1,9 @@
+use std.math.sqrt
+use std.dsp
+use util.double
+use util.sub
+use util
+
+pub fn through_the_parent_of_a_taken_child() -> I32 {
+  util.sub.h()                                      //~ E0302
+}

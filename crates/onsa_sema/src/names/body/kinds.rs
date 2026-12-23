@@ -81,7 +81,7 @@ impl Walker<'_> {
     /// E0821 outside); the callee of an instance is `flow.rs`'s.
     pub(super) fn kind_fail(&self, kind: NameKind, n: Names, place: Place) -> Option<Fail> {
         let want = match place {
-            Place::Value | Place::DotCallee => A_VALUE,
+            Place::Value | Place::DotCallee(_) => A_VALUE,
             Place::Callee(call) => match kind.at_callee(self.bang(call)) {
                 Callee::Called | Callee::Flow | Callee::NoFunction => return None,
                 Callee::Value => return self.value_called(n, call),
@@ -135,7 +135,7 @@ impl Walker<'_> {
             }
             Place::Callee(call) => self.method_call(Some(call), n, bang),
             Place::Instance(call) => self.tilde_on_method(call, n.segs),
-            Place::Value | Place::DotCallee | Place::TypeOrValue => self.method_call(None, n, bang),
+            Place::Value | Place::DotCallee(_) | Place::TypeOrValue => self.method_call(None, n, bang),
         }
     }
 

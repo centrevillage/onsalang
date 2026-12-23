@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "main.onsa:16:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603 (spec §15.1): the head of a path is a root module of this package and also the name of `std.math`.
+// The candidate there was before comes first: `use math` (`use std.math` would be an E0304 with that module).
+
+pub fn root(x: F32) -> F32 {
+  math.sqrt(x) //~ E0302 @3
+}

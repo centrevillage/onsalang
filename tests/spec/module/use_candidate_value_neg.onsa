@@ -1,0 +1,23 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 0
+
+// S-603 (spec §15.1): a function written as a value, not called, gets no candidate, though the name has one
+// definition each (`std.math.sqrt`, `std.midi.note`, `std.midi.velocity`). `sqrt.(x)` calls a value.
+
+pub fn bound() {
+  let g = sqrt //~ E0302 @11
+}
+
+pub fn added(x: F32) -> F32 {
+  note + x //~ E0302 @3
+}
+
+pub fn halved() -> F32 {
+  velocity * 0.5 //~ E0302 @3
+}
+
+pub fn value_call(x: F32) -> F32 {
+  sqrt.(x) //~ E0302 @3
+}

@@ -1,0 +1,12 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 0
+
+// S-603 (spec §15.1): a `use` that would close a cycle is not a candidate. Three places: a name used alone
+// (`first` takes `second`), the head of a `use` (`third`, whose child module takes `fourth`), and the root
+// module `math` of this package, whose candidate would close a cycle, and no candidate of std takes its place.
+
+pub fn go() {
+  top() //~ E0302 @3
+}

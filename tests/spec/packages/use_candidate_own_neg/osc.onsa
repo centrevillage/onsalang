@@ -1,0 +1,3 @@
+pub fn sin(x: F32) -> F32 {
+  x
+}

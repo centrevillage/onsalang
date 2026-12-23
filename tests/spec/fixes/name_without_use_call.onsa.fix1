@@ -1,0 +1,16 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "14:3"
+// code = "E0302"
+// candidate = 1
+// clean = true
+
+// S-603: calling the function, unlike taking its value, suggests use std.math.sqrt.
+use std.math.sqrt
+pub fn a_function_of_std() -> F32 {
+  sqrt(4.0)                                         //~ E0302
+}

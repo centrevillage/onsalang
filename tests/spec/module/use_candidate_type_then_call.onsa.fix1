@@ -1,0 +1,13 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+
+// S-603 (spec §15.1, §18.1): a function that takes a MIDI message with no `use`. The first report of the unit
+// is the type `Message`, whose candidate is the `use` of `std.midi.Message`. After it the call of `note` is
+// the next error, which ../module/use_candidate_after_type.onsa fixes.
+
+use std.midi.Message
+pub fn number(m: Message) -> U8 {                   //~ E0302 @18
+  note(m)
+}

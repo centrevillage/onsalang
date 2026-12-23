@@ -1,0 +1,5 @@
+use kp.inner
+
+pub fn type_of_a_module_not_taken() -> Str uses {Alloc} {
+  "{Pt.LIMIT}"   //~ E0302
+}

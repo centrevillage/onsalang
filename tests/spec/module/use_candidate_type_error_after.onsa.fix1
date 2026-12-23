@@ -1,0 +1,12 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1"]
+// fixes = 1
+
+// S-603 (spec §15.1, §18.1): the candidate is given when the name resolves after the `use`, though the types
+// may not fit. The one definition named `f32` is `std.test.gen.f32`; after it the call is E0401, a later stage.
+
+use std.test.gen.f32
+pub fn narrow(x: F64) -> F32 {
+  f32(x)                                            //~ E0302 @3
+}

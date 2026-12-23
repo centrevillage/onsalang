@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§15.1"]
+// fixes = 1
 
 // R-39: a path in a body starts from a name that a `use` took in this module, and only from that name
 // (§15.1: "other modules and packages can only be named by the names a `use` took"). What a `use` takes
@@ -32,22 +33,6 @@ pub fn from_a_taken_child() -> I32 {
 
 pub fn through_the_module_of_a_taken_item(x: F32) -> F32 {
   math.abs(x)                                       //~ E0302
-}
-
-pub fn through_the_package_of_a_taken_module() -> F32 {
-  std.dsp.db_to_amp(0.0)                            //~ E0302
-}
-
-pub fn through_the_package_of_a_taken_item(x: F32) -> F32 {
-  std.math.sqrt(x)                                  //~ E0302
-}
-
-pub fn through_the_module_of_a_taken_function() -> I32 {
-  util.double(2)                                    //~ E0302
-}
-
-pub fn through_the_parent_of_a_taken_child() -> I32 {
-  util.sub.h()                                      //~ E0302
 }
 
 pub fn through_an_item_of_the_taken_module(x: F32) -> F32 {

@@ -1,0 +1,5 @@
+use kp.inner
+
+pub fn same_in_an_expression() -> U32 {
+  cfg.N   //~ E0302
+}

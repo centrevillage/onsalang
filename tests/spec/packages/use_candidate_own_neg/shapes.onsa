@@ -1,0 +1,15 @@
+pub enum Shape {
+  Circle(F32),
+}
+
+pub struct Point {
+  x: F32,
+}
+
+impl Point {
+  pub const ORIGIN: F32 = 0.0
+
+  pub fn make_point(x: F32) -> Point {
+    Point { x: x }
+  }
+}

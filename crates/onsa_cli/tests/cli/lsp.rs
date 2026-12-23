@@ -913,7 +913,10 @@ fn package_requests() {
     s.did_open(&sibling, other);
     assert_eq!(s.result("onsa/interface", document.clone()), interface);
     assert_eq!(s.result("onsa/flowPlan", plan("other.f")), expected);
-    for name in ["f", "missing", "missing.f"] {
+    let local = s.result("onsa/flowPlan", plan("f"));
+    assert_eq!(local["bodies"][0]["flow"], "main.f");
+    assert_eq!(s.result("onsa/flowPlan", plan("main.f")), local);
+    for name in ["missing", "missing.f"] {
         assert_eq!(s.result("onsa/flowPlan", plan(name)), Value::Null);
     }
     let mut bad = plan("f");
@@ -928,9 +931,9 @@ fn package_requests() {
     let changed = s.result("onsa/interface", document.clone());
     let module = changed["modules"].as_array().unwrap().iter().find(|m| m["path"] == "other").unwrap();
     assert_eq!(module["items"][0]["name"], "fast");
-    let fast = s.result("onsa/flowPlan", plan("fast"));
+    assert_eq!(s.result("onsa/flowPlan", plan("fast")), Value::Null);
+    let fast = s.result("onsa/flowPlan", plan("other.fast"));
     assert_eq!(fast["bodies"][0]["flow"], "other.fast");
-    assert_eq!(s.result("onsa/flowPlan", plan("other.fast")), fast);
 
     s.did_change(&sibling, WRONG);
     assert_eq!(s.result("onsa/interface", document.clone()), Value::Null);

@@ -1,0 +1,5 @@
+use std.math.cos
+
+pub fn twice(x: F32) -> F32 {
+  cos(cos(x))
+}
