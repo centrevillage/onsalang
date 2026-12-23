@@ -168,7 +168,12 @@ fn bind(
                     return Ok(());
                 }
             };
-            if !refutable {
+            // A wildcard does not read a field of an alias (§7, R-657).
+            // Still evaluate a head with effects or an index check.
+            let ignored_field = matches!(place, Place::Field(..))
+                && !cx.locals[place.root().0 as usize].kind.holds_value()
+                && crate::effects::unnamed(&at.e, &lw.m);
+            if !refutable && !ignored_field {
                 push_expr_stmt(at.e, out);
             }
             discard(cx, Unbound::Pat(pat), (place, ty))

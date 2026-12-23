@@ -42,6 +42,17 @@ pub fn mkwrap() -> Wrap uses {Alloc} {
   Wrap { h: Holder { buf: Buf.zeroed(2), n: 1 }, k: 2 }
 }
 
+// R-657: binding n reads it, unlike n: _ in binding_discard_after_write_run.
+pub fn bind_after_write(inout w: Wrap) -> U32 {
+  match w {
+    Wrap { h: hh, k: _ } => {
+      w.h.n = 5
+      let Holder { buf: bb, n: k } = hh //~ E0704
+      len_of(bb) + k
+    },
+  }
+}
+
 pub fn same_place(inout w: Wrap) -> U32 {
   match w {
     Wrap { h: hh, k: _ } => {

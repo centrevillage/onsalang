@@ -275,9 +275,6 @@ impl Mark<'_, '_> {
                     }
                     ChildMut::Expr(x, eval, role) if shape(x) == Shape::Form => {
                         self.env.child(&mut fr, &Child::Expr(x, eval, role));
-                        if role == Role::Inout {
-                            self.unbounded(Unbounded::Arg(x));
-                        }
                         Some(self.form(x))
                     }
                     _ => {

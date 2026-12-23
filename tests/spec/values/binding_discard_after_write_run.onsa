@@ -1,0 +1,72 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7"]
+
+// R-657: after a write through the subject, only the fields the pattern
+// reads through the arm binding have to be disjoint from that write.
+pub struct Leaf {
+  buf: Buf[F32],
+  n: U32,
+}
+
+pub struct Top {
+  a: Leaf,
+}
+
+fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+pub fn f(inout w: Top) -> U32 {
+  match w {
+    Top { a: hh } => {
+      w.a.n = 5
+      let Leaf { buf: bb, n: _ } = (hh)
+      len_of(bb)
+    },
+  }
+}
+
+test "discard a Copy field after writing it" {
+  var w = Top { a: Leaf { buf: Buf.zeroed(3), n: 1 } }
+  assert f(inout w) == 3
+  assert w.a.n == 5
+}
+
+test "discard a tuple element after writing it" {
+  var w: ((Buf[F32], U32), U32) = ((Buf.zeroed(4), 1), 0)
+  match w {
+    (hh, _) => {
+      w.0.1 = 5
+      let (bb, _) = hh
+      assert len_of(bb) == 4
+    },
+  }
+}
+
+test "discard a nested non-Copy field after replacing it" {
+  var w = (Top { a: Leaf { buf: Buf.zeroed(2), n: 7 } }, 0)
+  match w {
+    (hh, _) => {
+      w.0.a.buf = Buf.zeroed(6)
+      let Top { a: Leaf { buf: _, n: k } } = hh
+      assert k == 7
+    },
+  }
+  assert len_of(w.0.a.buf) == 6
+}
+
+test "discard a field in a match arm after writing it" {
+  var w = Top { a: Leaf { buf: Buf.zeroed(8), n: 1 } }
+  match w {
+    Top { a: hh } => {
+      w.a.n = 5
+      match hh {
+        Leaf { buf: bb, n: _ } => {
+          assert len_of(bb) == 8
+        },
+      }
+    },
+  }
+}
