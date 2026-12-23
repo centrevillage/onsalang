@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { moveState } from '../../../onsa_web/onsa_state.js';
 
@@ -116,6 +117,19 @@ await step('definition in std and its text', async (expect) => {
   expect(std.exit === 0 && messages([{ id: 2, result: { text } }], std.messages), show(std));
   const missing = await content('onsa:///std/../main.onsa');
   expect(missing.exit === 0 && messages([{ id: 2, error: { code: -32602 } }], missing.messages), show(missing));
+});
+
+await step('LSP interface and flow plan', async (expect) => {
+  const files = '@flow_bare';
+  const textDocument = { uri: 'file:///main.onsa' };
+  const request = (method, params) => ask({ cmd: 'lsp', files, message: { jsonrpc: '2.0', id: 1, method, params } });
+  const iface = await ask({ cmd: 'interface', files });
+  const plan = await ask({ cmd: 'audition', files, flow: 'gain' });
+  const a = await request('onsa/interface', { textDocument });
+  const b = await request('onsa/flowPlan', { textDocument, flow: 'main.gain' });
+  const answers = (a, result) => a.exit === 0 && isDeepStrictEqual(a.messages, [{ jsonrpc: '2.0', id: 1, result }]);
+  expect(iface.exit === 0 && answers(a, iface.interface), show(a));
+  expect(plan.exit === 0 && answers(b, plan.plan), show(b));
 });
 
 const good = { cmd: 'check', files: '@ok' };

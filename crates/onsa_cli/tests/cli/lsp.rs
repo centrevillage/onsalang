@@ -882,6 +882,64 @@ fn one_conversation() {
     assert_eq!(s.ends(), 0, "exit after shutdown");
 }
 
+// §18.3, S-1506, S-1526: the package of the document, including changes in another open file.
+#[test]
+fn package_requests() {
+    use onsa_driver as driver;
+
+    let dir = Dir::pkg("lsp_package");
+    let other = "pub flow f(x: F32 at sample) -> F32 at sample { prev~(x) }\n";
+    dir.write("main.onsa", "flow f(x: F32 at sample) -> F32 at sample { x }\n");
+    dir.write("other.onsa", other);
+    let top = dir.root().canonicalize().unwrap();
+    let main = top.join("main.onsa");
+    let sibling = top.join("other.onsa");
+    let document = json!({"textDocument":{"uri":uri(&main)}});
+    let plan = |name: &str| json!({"textDocument":document["textDocument"],"flow":name});
+
+    let cli = crate::test_support::run(&top, &["interface", "--json"]);
+    assert_eq!(cli.code, 0, "{}", cli.stderr);
+    let interface: Value = serde_json::from_str(&cli.stdout).unwrap();
+    let expected = onsa_diag::stack::run(|| {
+        let mut loaded = driver::load(Some(&top)).unwrap();
+        let a = driver::analyze_loaded(&mut loaded).unwrap();
+        let m = driver::audition(&loaded, &a, "other.f", driver::AuditionForm::Wasm).unwrap().module;
+        serde_json::to_value(driver::flow_plan(&a, &m, m.exports.flows[0].1).unwrap()).unwrap()
+    });
+
+    let mut s = Lsp::start(LIMIT);
+    s.initialize(json!(0));
+    s.notify("initialized", json!({}));
+    s.did_open(&sibling, other);
+    assert_eq!(s.result("onsa/interface", document.clone()), interface);
+    assert_eq!(s.result("onsa/flowPlan", plan("other.f")), expected);
+    for name in ["f", "missing", "missing.f"] {
+        assert_eq!(s.result("onsa/flowPlan", plan(name)), Value::Null);
+    }
+    let mut bad = plan("f");
+    bad["flow"] = json!(42);
+    for (method, params) in
+        [("onsa/interface", json!({"textDocument":{}})), ("onsa/flowPlan", document.clone()), ("onsa/flowPlan", bad)]
+    {
+        assert_eq!(s.request(method, params)["error"]["code"], -32602);
+    }
+
+    s.did_change(&sibling, "pub flow fast(x: F32 at (sample * 4)) -> F32 at (sample * 4) { x }\n");
+    let changed = s.result("onsa/interface", document.clone());
+    let module = changed["modules"].as_array().unwrap().iter().find(|m| m["path"] == "other").unwrap();
+    assert_eq!(module["items"][0]["name"], "fast");
+    let fast = s.result("onsa/flowPlan", plan("fast"));
+    assert_eq!(fast["bodies"][0]["flow"], "other.fast");
+    assert_eq!(s.result("onsa/flowPlan", plan("other.fast")), fast);
+
+    s.did_change(&sibling, WRONG);
+    assert_eq!(s.result("onsa/interface", document.clone()), Value::Null);
+    assert_eq!(s.result("onsa/flowPlan", plan("main.f")), Value::Null);
+    s.result("shutdown", Value::Null);
+    s.notify("exit", Value::Null);
+    assert_eq!(s.ends(), 0);
+}
+
 #[test]
 fn exit_without_shutdown_and_end_of_input() {
     let mut s = Lsp::start(LIMIT);

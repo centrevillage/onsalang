@@ -1,3 +1,28 @@
+//! Onsa requests for the package of a document (§18.3, S-1526).
+//! Both use the current text and return null if checking prevents the result.
+//! Invalid parameters give -32602 and internal errors give -32603.
+//!
+//! - `onsa/interface` takes `{"textDocument":{"uri":"file:///main.onsa"}}` and
+//!   returns the JSON object of `onsa interface --json` without a target.
+//! - `onsa/flowPlan` takes `{"textDocument":{"uri":"file:///main.onsa"},"flow":"main.voice"}`.
+//!   As in graph and play, a short or module-qualified name must select exactly
+//!   one flow, otherwise the result is null. No export is required.
+//!
+//! `onsa/flowPlan` returns the [plan used for matching](onsa_driver::flow_plan::FlowPlan).
+//! Only the following parts are promised (S-1506). Indices start at zero.
+//! Each state type (a `flow` with its `inputs` stages, or a replica body)
+//! has one set of `rows` in `bodies`, with the selected flow first. Children
+//! refer to bodies by index. A row's position is its `key` (including the
+//! list of `let` names or the output), `path` through stateful calls (`Arg`
+//! with callee and argument index, `Cond` with modifier and condition index,
+//! or `Par`) and `kind`.
+//! Pieces refer to their head row. Types (`ty`) use `onsa interface` spelling.
+//! Placement gives the region (`bulk` or fast), byte `offset` relative to the
+//! containing type, byte `size` and any second `bulk_offset`. For `par~`,
+//! `count` is the number of replicas and the referenced body's `fast` and
+//! `bulk` are the widths in bytes of one replica. The rows omit fixed
+//! fields. See `onsa/interface` for those fields and their placement.
+
 use std::collections::BTreeMap;
 
 use lsp_types::{
@@ -81,6 +106,15 @@ fn respond(mut request: Value, open: &Workspace) -> Value {
     let error = |code: i32, message: &str| json!({"jsonrpc":"2.0", "id":id, "error":{"code":code, "message":message}});
     let invalid = || error(-32602, "Invalid params");
     let result = match request["method"].as_str() {
+        Some(method @ ("onsa/interface" | "onsa/flowPlan")) => {
+            let flow = if method == "onsa/flowPlan" {
+                let Some(name) = params["flow"].as_str() else { return invalid() };
+                Some(name)
+            } else {
+                None
+            };
+            serde_json::from_value(params["textDocument"]["uri"].clone()).map(|uri| package(open, uri, flow))
+        }
         Some("textDocument/hover") => serde_json::from_value(params).map(|p| navigate(open, p, Navigation::Hover)),
         Some("textDocument/definition") => {
             serde_json::from_value(params).map(|p| navigate(open, p, Navigation::Definition))
@@ -97,6 +131,24 @@ fn respond(mut request: Value, open: &Workspace) -> Value {
         Err(_) => invalid(),
         Ok(Err(message)) => error(-32603, &message),
         Ok(Ok(result)) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+    }
+}
+
+fn package(open: &Workspace, uri: Uri, flow: Option<&str>) -> Result<Value, String> {
+    let Some(Ok((mut loaded, _))) = open.load(&uri) else { return Ok(Value::Null) };
+    if loaded.select(None).is_err() {
+        return Ok(Value::Null);
+    }
+    if let Some(name) = flow {
+        // SPEC-GAP(S-1529): return the matching plan unchanged, without fixed fields.
+        let plan = onsa_driver::flow_plan::plan_loaded(&mut loaded, name)
+            .map_err(|e| command_error(e.render(&loaded.sources)))?;
+        return serde_json::to_value(plan).map_err(command_error);
+    }
+    match onsa_driver::interface::interface_loaded(&mut loaded, None) {
+        Ok(iface) => serde_json::from_str(&onsa_driver::render_json(&iface)).map_err(command_error),
+        Err(onsa_driver::BuildError::Internal { sources, error }) => Err(command_error(error.render(&sources))),
+        Err(_) => Ok(Value::Null),
     }
 }
 

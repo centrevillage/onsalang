@@ -203,7 +203,22 @@ impl From<ClockStage> for Stage {
     }
 }
 
-/// `root` is the flow index selected in `module.exports.flows` by audition.
+/// Plan a declaration by its graph/play name, even if its ports cannot be exported.
+pub fn plan_loaded(loaded: &mut crate::Loaded, name: &str) -> Result<Option<FlowPlan>, InternalError> {
+    let (analyzed, checked) = crate::checked_loaded(loaded, crate::Purpose::Check)?;
+    let Some(module) = checked.core() else { return Ok(None) };
+    crate::guard(|| {
+        let Ok(id) = crate::graph::find_flow(&analyzed, name, loaded.focus_module().as_deref()) else {
+            return Ok(None);
+        };
+        let root = module.flows.iter().position(|f| f.fns.flow == FlowId::decl(id)).unwrap_or_else(|| {
+            onsa_diag::internal::bug(Some(analyzed.analysis.def(id).span), "missing lowered flow declaration")
+        });
+        flow_plan(&analyzed, module, root).map(Some)
+    })?
+}
+
+/// `root` indexes `module.flows`.
 pub fn flow_plan(analyzed: &Analyzed, module: &Module, root: usize) -> Result<FlowPlan, InternalError> {
     crate::guard(|| {
         let f = &module.flows[root].fns;

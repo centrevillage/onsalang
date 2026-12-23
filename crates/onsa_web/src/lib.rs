@@ -26,6 +26,8 @@
 //!   Use `file:///<tree path>` for documents and `onsa:///std/…` for std.
 //!   Formatting, code actions, hover, definition and workspace/textDocumentContent use the local
 //!   server's request handlers. For the embedded std text, pass an empty `files` object.
+//!   The same handlers serve `onsa/interface` and `onsa/flowPlan`. See the module docs
+//!   in `onsa_lsp/src/request.rs` for their parameters, results and guaranteed plan fields.
 //!   didOpen, didChange and didSave
 //!   check the package immediately and return publishDiagnostics or window/showMessage on failure.
 //!   Only `files` supplies user text. Nothing is retained. The IDE handles delays, clearing old diagnostics
