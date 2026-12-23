@@ -82,3 +82,81 @@
 - node:u2 より noinl:u2 が 5 % を超えて速い: sv_noise 2.42 → 1.47, sv_svf 4.79 → 3.32, sv_quad_osc 11.60 → 9.43, sv_onepole 2.08 → 1.83
 - node:now より noinl:now が 5 % を超えて遅い: sv_smooth_gain 1.81 → 1.92, sv_ladder 45.12 → 49.19, sv_quad_osc 5.67 → 6.26, sv_softclip 6.02 → 6.70, hb_shaper 41.90 → 47.70
 - node:now より noinl:now が 5 % を超えて速い: sv_saw_blep 1.41 → 0.91, survey_ring 2.10 → 1.82, sv_limiter 1.42 → 1.32
+
+## 本物の Chrome（ヘッドレス、`tools/rounds.sh` の 3 周、128 サンプルのブロック）
+
+C の ns と、C に対する比（周の最小）。`u2`・`now` は上と同じ版。
+
+| flow | native.clang.O2.soft ns | chrome.u2 | chrome.now |
+|---|---|---|---|
+| sv_onepole | 1.72 | 1.13 | 1.14 |
+| sv_biquad | 1.89 | 2.03 | 2.05 |
+| sv_biquad_struct | 1.88 | 3.81 | 2.04 |
+| sv_cascade4 | 5.15 | 1.20 | 0.98 |
+| sv_svf | 3.61 | 1.35 | 1.34 |
+| sv_ladder | 34.46 | 1.29 | 1.21 |
+| sv_echo | 0.88 | 2.61 | 1.74 |
+| sv_chorus | 3.45 | 1.58 | 1.32 |
+| sv_schroeder | 4.25 | 1.36 | 1.36 |
+| sv_taps | 0.68 | 4.86 | 3.32 |
+| sv_fir_shift | 5.10 | 5.03 | 5.44 |
+| sv_fir_ring | 8.56 | 1.71 | 1.81 |
+| sv_sine | 2.34 | 2.25 | 2.07 |
+| sv_saw_blep | 1.70 | 0.52 | 0.53 |
+| sv_wavetable | 1.68 | 0.76 | 0.81 |
+| sv_quad_osc | 4.42 | 2.49 | 1.28 |
+| sv_noise | 1.40 | 1.00 | 1.34 |
+| sv_adsr | 1.55 | 3.42 | 1.06 |
+| sv_follower | 3.90 | 0.47 | 0.47 |
+| sv_retrig | 1.18 | 0.75 | 0.72 |
+| sv_gated_lfo | 2.32 | 1.00 | 0.87 |
+| sv_sah | 0.43 | 1.53 | 1.46 |
+| sv_transport | 1.40 | 0.93 | 0.92 |
+| sv_par_voices | 3.21 | 2.44 | 2.42 |
+| sv_par_bank | 5.46 | 1.49 | 1.46 |
+| sv_par_nested | 5.98 | 1.53 | 2.50 |
+| sv_par_gated | 8.97 | 2.14 | 1.29 |
+| sv_struct_bank | 1.94 | 4.87 | 4.64 |
+| sv_mesh2d | 13.20 | 4.05 | 4.04 |
+| sv_additive | 16.74 | 1.99 | 1.68 |
+| sv_softclip | 5.29 | 2.56 | 1.12 |
+| sv_clipper | 0.18 | 3.16 | 3.15 |
+| sv_folder | 0.12 | 4.17 | 4.14 |
+| sv_crush | 0.71 | 1.14 | 1.12 |
+| sv_limiter | 1.18 | 1.11 | 1.12 |
+| sv_smooth_gain | 1.77 | 1.11 | 1.04 |
+| sv_wobble | 1.79 | 1.09 | 1.05 |
+| survey_ring | 0.56 | 3.73 | 3.80 |
+| survey_vd | 0.87 | 1.55 | 1.65 |
+| survey_down | 1.80 | 1.08 | 1.04 |
+| survey_hold | 0.73 | 1.03 | 0.98 |
+| survey_clip | 0.12 | 3.33 | 3.24 |
+| survey_pargate | 8.34 | 2.24 | 1.38 |
+| survey_pardup | 2.46 | 2.39 | 2.37 |
+| survey_gain | 0.11 | 3.06 | 3.10 |
+| repro_table_osc | 1.74 | 1.92 | 1.18 |
+| repro_res_bank | 1.98 | 7.34 | 3.13 |
+| repro_cycle_osc | 0.96 | 2.77 | 1.57 |
+| repro_tuned | 4.44 | 1.67 | 1.22 |
+| repro_tuned_ev | 2.42 | 0.88 | 0.89 |
+| repro_pipe | 0.50 | 24.34 | 23.89 |
+| repro_pipe1 | 8.27 | 4.42 | 4.36 |
+| repro_pipe2 | 14.46 | 4.49 | 4.37 |
+| repro_pipe3 | 16.57 | 5.98 | 5.87 |
+| repro_pipe2n | 14.41 | 4.51 | 4.39 |
+| repro_small | 25.90 | 4.45 | 4.17 |
+| sing_kl | 27.39 | 4.82 | 4.32 |
+| sing_formant | 15.32 | 2.50 | 1.17 |
+| hb_gain | 1.35 | 2.34 | 1.06 |
+| hb_lp1 | 1.72 | 1.14 | 1.14 |
+| hb_eq | 5.99 | 3.84 | 1.44 |
+| hb_verb | 12.28 | 3.27 | 1.37 |
+| hb_shaper | 38.07 | 2.21 | 1.10 |
+| hb_shaper_ev | 1.19 | 2.98 | 1.43 |
+| hb_synth | 18.66 | 4.06 | 1.54 |
+| **幾何平均** |  | 2.16 | 1.75 |
+| **中央値** |  | 2.24 | 1.43 |
+| **9割の点** |  | 4.82 | 4.36 |
+揺れ native.clang.O2.soft: 周の最大/最小 中央値 1.005 9割 1.017
+揺れ chrome.u2: 周の最大/最小 中央値 1.008 9割 1.046
+揺れ chrome.now: 周の最大/最小 中央値 1.007 9割 1.050
