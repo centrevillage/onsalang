@@ -15,13 +15,19 @@
 //
 // [test]
 // mode = "test"
-// spec = ["§12.7", "§13.4", "§14.2"]
+// spec = ["§12.7", "§13.4", "§14.2", "§15.5"]
 //
 // [[test.host]]
 // name = "c: rebuilding both fields in place"
 // target = "host"
 // fn = "c_unused_inout.same"
 // steps = [ { call = "fn", args = { a = 3 }, status = 0, result = 35 } ]
+//
+// [[test.host]]
+// name = "c: split tuples and local copyback"
+// target = "host"
+// fn = "c_unused_inout.copies"
+// steps = [ { call = "fn", args = { k = 3, unused = 0 }, status = 0, result = 154 } ]
 
 struct P { x: I32 }
 struct W { p: P, q: P }
@@ -41,4 +47,50 @@ pub fn same(a: I32) -> I32 {
 
 test "rebuilding both fields in place" {
   assert same(3) == 35
+}
+
+fn split_param(a: P, inout n: I32) {
+  let t = (a, P { x: n })
+  n = t.1.x + 1
+}
+
+fn split_local(inout a: P, inout n: I32) {
+  let s = a
+  let t = if n > 0 { (P { x: n }, s) } else { (P { x: n }, s) }
+  a = t.0
+}
+
+fn split_inout(inout a: P, inout b: P, inout n: I32) {
+  let s = b
+  let t = (P { x: 1 }, s)
+  if t.0.x > 0 {
+    n = 1
+  }
+  a = t.0
+  b = t.1
+}
+
+fn local_copyback(inout w: W) -> I32 {
+  var v = w
+  v = match v {
+    W { p: p, q: q } => W { p: p, q: q },
+  }
+  3
+}
+
+@fp(relaxed)
+@export
+pub fn copies(k: I32, unused: I32) -> I32 {
+  var n = k
+  var a = P { x: k }
+  var b = P { x: k + 2 }
+  split_param(a, inout n)
+  split_local(inout a, inout n)
+  split_inout(inout a, inout b, inout n)
+  var w = W { p: a, q: b }
+  a.x * 100 + b.x * 10 + n + local_copyback(inout w)
+}
+
+test "split tuples and local copyback" {
+  assert copies(3, 0) == 154
 }

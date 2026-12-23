@@ -54,21 +54,19 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 }
                 // V-39 keeps the binding, but needs no initial store.
                 let init = (!self.def.skips_fill(*l) && !matches!(e.kind, ExprKind::Unset)).then_some(e);
-                let name;
                 if let [h] = homes {
-                    (_, name) = self.place(&h.at)?;
-                    self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
-                    if let Some(e) = init {
-                        self.store_in(*l, e)?;
-                    }
-                } else if self.def.hoisted.contains(l) || Some(*l) == self.def.result_local() {
+                    // No declaration of its own: only the root needs a use.
+                    let (_, name) = self.place(&h.at)?;
+                    self.locals.insert(*l, LocalC { name, ptr: false });
                     return init.map_or(Ok(()), |e| self.store_in(*l, e));
-                } else {
-                    let ty = self.local_ty(*l);
-                    name = self.fresh_local(*l);
-                    self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
-                    self.declare(&name, ty, init)?;
                 }
+                if self.def.hoisted.contains(l) || Some(*l) == self.def.result_local() {
+                    return init.map_or(Ok(()), |e| self.store_in(*l, e));
+                }
+                let ty = self.local_ty(*l);
+                let name = self.fresh_local(*l);
+                self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
+                self.declare(&name, ty, init)?;
                 if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
                     if init.is_none() {
                         self.line(&format!("(void)&{name};"));

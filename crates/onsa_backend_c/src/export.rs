@@ -237,9 +237,14 @@ static uint32_t {sym}_latency(const void* s) {{ return {latency}(s); }}"
 }
 
 pub(crate) fn adapter_args(e: &FlowExport) -> String {
-    let mut args = if e.params.is_empty() { String::new() } else { ", c->params".into() };
-    if !e.events.is_empty() {
-        args.push_str(", c->events, c->len");
+    let mut args = String::new();
+    for arg in e.process_args() {
+        match arg {
+            FlowArg::Params => args.push_str(", c->params"),
+            FlowArg::Events => args.push_str(", c->events"),
+            FlowArg::EventsLen => args.push_str(", c->len"),
+            _ => {}
+        }
     }
     args
 }

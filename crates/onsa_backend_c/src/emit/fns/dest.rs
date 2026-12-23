@@ -74,7 +74,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 || place.is_some_and(|p| !self.def.homes_of(p.root()).is_empty())
                 || e.read_place().is_some_and(|p| !self.def.homes_of(p.root()).is_empty()))
         {
-            self.omit_copy(e);
             return Ok(());
         }
         let form = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. });
@@ -92,7 +91,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let mut skip = HashSet::new();
         if let Some(p) = place {
             self.def.same_fields(p, e, |x| {
-                self.omit_copy(x);
                 skip.insert(std::ptr::from_ref(x));
             });
         }

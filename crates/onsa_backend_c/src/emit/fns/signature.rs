@@ -55,7 +55,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             self.locals.insert(l, LocalC { name: params[0].1.clone(), ptr: true });
         }
 
-        let before_params = self.out.len();
         self.out.push_str(&pre);
         // A local whose storage a view out of its scope reads (R-481): declared
         // here, and its `let` assigns it.
@@ -99,7 +98,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.line(&format!("return {e};"));
             }
         }
-        self.insert_uses(body, &params, before_params, first_stmt);
+        // A body that diverges on every path never writes the result, and a
+        // `#pragma` of `@fp(relaxed)` must stay first.
+        if def.sret && !self.out_named.get() {
+            self.out.insert_str(first_stmt, &format!("  (void){};\n", params[0].1));
+        }
+        self.out.insert_str(first_stmt, &std::mem::take(&mut self.regions.0));
         let mut body_text = String::new();
         let _ = writeln!(body_text, "{proto} {{");
         body_text.push_str(&self.out);
@@ -107,29 +111,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         Ok((proto, body_text, self.guarded.take()))
     }
 
-    fn insert_uses(&mut self, body: &Block, params: &[(String, String)], before_params: usize, first_stmt: usize) {
-        let def = self.def;
-        // A body that diverges on every path never writes the result, and a
-        // `#pragma` of `@fp(relaxed)` must stay first.
-        if def.sret && !self.out_named.get() {
-            self.out.insert_str(first_stmt, &format!("  (void){};\n", params[0].1));
-        }
-        self.out.insert_str(first_stmt, &std::mem::take(&mut self.regions.0));
-        if !self.omitted.is_empty() {
-            self.count_reads(body);
-        }
-        let mut unused = String::new();
-        for (p, (_, name)) in env_split(def).0.iter().zip(&params[usize::from(def.sret)..]) {
-            if let Some(void) = self.unread_use(Bound::Local(p.local), name) {
-                let _ = writeln!(unused, "  {void}");
-            }
-        }
-        self.out.insert_str(before_params, &unused);
-    }
-
     /// The declaration and the name of each C parameter, and the lines that
-    /// read a closure's captures (the last `env` parameters, [`env_def`]).
-    /// Usages of the ordinary parameters are settled after emitting the body.
+    /// use unread parameters and read a closure's captures (the last `env`
+    /// parameters, [`env_def`]).
     fn params(&mut self) -> R<(Vec<(String, String)>, String)> {
         let def = self.def;
         let mut params = Vec::new();
@@ -148,10 +132,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 None => params.push((decl, cname.clone())),
                 Some(k) => {
                     let _ = writeln!(pre, "  {decl} = ((const struct {}*){ENV})->c{k};", env_tag(self.f));
-                    if let Some(void) = self.unread_use(Bound::Local(p.local), &cname) {
-                        let _ = writeln!(pre, "  {void}");
-                    }
                 }
+            }
+            if let Some(void) = self.unread_use(Bound::Local(p.local), &cname) {
+                let _ = writeln!(pre, "  {void}");
             }
             self.locals.insert(p.local, LocalC { name: cname, ptr });
         }

@@ -51,8 +51,6 @@ pub(crate) struct FnEmitter<'a, 'm> {
     guarded: Option<String>,
     /// The declarations the body reads ([`Self::unread_use`]).
     read: HashSet<Bound>,
-    /// Copies omitted by assign_to, known once the body is emitted (R-653).
-    omitted: HashSet<*const Expr>,
     /// The `Exits` around the statement, the innermost last: the label
     /// after it, named at its first `Leave` ([`Self::leave`]), and where
     /// the value of a `Leave` of it goes (none: nowhere).
@@ -106,7 +104,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             out_named: Cell::new(false),
             guarded: None,
             read: HashSet::new(),
-            omitted: HashSet::new(),
             exits: Vec::new(),
             labels: 0,
             loops: Vec::new(),
@@ -143,66 +140,60 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         (!self.read.contains(&b)).then(|| format!("(void){cname};"))
     }
 
-    fn omit_copy(&mut self, e: &Expr) {
-        onsa_core::walk::built_expr(e, &mut |x| {
-            self.omitted.insert(std::ptr::from_ref(x));
-        });
+    /// Count only reads certain to name their root in C (R-653). An
+    /// aggregate Local, projection or Move may be just a copy that vanishes.
+    /// Count it at the operation that needs it (call, index, tag, scalar
+    /// field, ...), never at an intermediate field or a destination.
+    fn definite_reads(tys: &Types, e: &Expr, mut read: impl FnMut(LocalId)) {
+        use onsa_core::walk::{Child, Eval, Role, expr_children};
+
+        match &e.kind {
+            ExprKind::Local(l) if !tys.is_aggregate(e.ty) => read(*l),
+            ExprKind::Move(p) if !tys.is_aggregate(e.ty) => read(p.root()),
+            ExprKind::Dup(p) | ExprKind::RefOf(p) => read(p.root()),
+            ExprKind::Field { .. } | ExprKind::Payload { .. } if tys.is_aggregate(e.ty) => {}
+            _ => expr_children(e, &mut |c| {
+                if let Child::Expr(x, eval, role) = c
+                    && eval != Eval::Observed
+                    && role != Role::Dest
+                    && tys.is_aggregate(x.ty)
+                {
+                    if let ExprKind::Move(p) = &x.kind {
+                        read(p.root());
+                    } else if let Some(l) = x.place_root() {
+                        read(l);
+                    }
+                }
+            }),
+        }
     }
 
     /// The declarations `body` reads: a read is of the last declaration of
     /// its local met ([`built_decls`]), else of the local (a parameter), and
-    /// so is the root of the place an alias names (`&g.a[i]` uses `g`) and
-    /// of the place a `Move` takes; the
+    /// so is the root of the place an alias names (`&g.a[i]` uses `g`); the
     /// root of a place written is not (C warns of a local set and not used).
     /// A scope that closes does not give back the one before: neither do the
     /// C names (`locals`), and Core reads no local out of its scope.
     fn count_reads(&mut self, body: &Block) {
-        // V-39: a skipped copy contains just one Local under zero or
-        // more fields. Ignore this occurrence, not other uses of the source.
-        let recount = !self.omitted.is_empty();
-        let previous = std::mem::take(&mut self.read);
-        let mut skipped = std::mem::take(&mut self.omitted);
-        if !self.def.no_fill.is_empty() {
-            for s in &body.stmts {
-                if let StmtKind::Let(l, e) = &s.kind
-                    && self.def.skips_fill(*l)
-                {
-                    let mut root = e;
-                    while let ExprKind::Field { base, .. } = &root.kind {
-                        root = base;
-                    }
-                    skipped.insert(std::ptr::from_ref(root));
-                }
-            }
-        }
+        let tys = &self.cx.m.tys;
+        // Only these records leave out a copy: without them every read is in the C.
+        let certain = self.def.homes.is_empty() && self.def.no_fill.is_empty();
         let mut last = HashMap::new();
-        let mut read = |last: &HashMap<_, _>, l: &LocalId| {
-            self.read.insert(last.get(l).copied().unwrap_or(Bound::Local(*l)));
+        let mut read = |last: &HashMap<_, _>, l| {
+            self.read.insert(last.get(&l).copied().unwrap_or(Bound::Local(l)));
         };
         built_decls(body, &mut |m| match m {
-            Met::Expr(e) if skipped.contains(&std::ptr::from_ref(e)) => {}
-            Met::Expr(Expr { kind: ExprKind::Local(l), .. }) => read(&last, l),
-            Met::Expr(Expr { kind: ExprKind::Move(p) | ExprKind::Dup(p), .. }) => read(&last, &p.root()),
-            Met::Expr(_) => {}
+            Met::Expr(Expr { kind: ExprKind::Local(l), .. }) if certain => read(&last, *l),
+            Met::Expr(Expr { kind: ExprKind::Move(p) | ExprKind::Dup(p), .. }) if certain => read(&last, p.root()),
+            Met::Expr(_) if certain => {}
+            Met::Expr(e) => Self::definite_reads(tys, e, |l| read(&last, l)),
             Met::Decl(s, l) => {
                 if let StmtKind::Alias(_, p) = &s.kind {
-                    read(&last, &p.root());
+                    read(&last, p.root());
                 }
                 last.insert(l, Bound::Stmt(s));
             }
         });
-        // When recounting for parameters, a use through a home counts,
-        // including the (void) already emitted for an unused binding.
-        if !recount {
-            return;
-        }
-        for h in &self.def.homes {
-            if let Some(b) = last.get(&h.local)
-                && (self.read.contains(b) || !previous.contains(b))
-            {
-                self.read.insert(Bound::Local(h.at.root()));
-            }
-        }
     }
 
     fn fresh_local(&mut self, l: LocalId) -> String {
