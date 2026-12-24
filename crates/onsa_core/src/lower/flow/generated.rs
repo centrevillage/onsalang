@@ -378,12 +378,37 @@ impl<'b> Gen<'b> {
         for i in shape.inputs.iter().filter(|i| i.stage == stage) {
             let v = field(lw, from.clone(), i.at)?;
             self.flow().now.local_override.insert(i.local.0, v.clone());
-            if let Some(of) = info.kept_field(i.local) {
-                let f = sfield(lw, info, state, of, i.decl.span)?;
-                assign(&mut self.stmts, &f, v)?;
-            }
+            self.store(lw, info, state, i.local, i.decl.span, v)?;
         }
         Ok(())
+    }
+
+    /// Keep the planned value and, independently, the last computed value
+    /// for audition. Neither store changes where a later read gets its value.
+    pub(super) fn store(
+        &mut self,
+        lw: &Lowerer,
+        info: &FlowInfo,
+        state: &Expr,
+        local: onsa_sema::LocalId,
+        span: Span,
+        v: Expr,
+    ) -> R<()> {
+        if !lw.probes.is_empty()
+            && let TyKind::Struct(id) = lw.m.tys.kind(state.ty)
+            && let Some(&pair) = lw.probes.get(id).and_then(|p| p.fields.get(&local))
+        {
+            self.write_probe(lw, state, pair, v.clone())?;
+        }
+        if let Some(of) = info.kept_field(local) {
+            assign(&mut self.stmts, &sfield(lw, info, state, of, span)?, v)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn write_probe(&mut self, lw: &Lowerer, state: &Expr, (value, mark): (u32, u32), v: Expr) -> R<()> {
+        assign(&mut self.stmts, &field(lw, state.clone(), value)?, v)?;
+        assign(&mut self.stmts, &field(lw, state.clone(), mark)?, lit(Types::BOOL, self.span, Lit::Bool(true)))
     }
 
     /// Overrides for the locals this phase reads from the state, and for
@@ -449,11 +474,8 @@ impl<'b> Gen<'b> {
             super::nodes::made_in(&mut self.cx, (l.pat, l.init), &mut v);
             bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
             for &loc in &l.locals {
-                if let Some(of) = info.kept_field(loc) {
-                    let f = sfield(lw, info, state, of, l.span)?;
-                    let v = local_expr(&self.cx, LocalId(loc.0), l.span);
-                    assign(&mut self.stmts, &f, v)?;
-                }
+                let v = local_expr(&self.cx, LocalId(loc.0), l.span);
+                self.store(lw, info, state, loc, l.span, v)?;
             }
         }
         if let Some(out) = info.output.filter(|_| info.work_in(info.lets.len(), stage)) {

@@ -111,8 +111,8 @@ use generated::{Gen, Replicas, around, init_value, replicas_place, ring_len, sfi
 pub(crate) use hoist::HoistUses;
 pub(crate) use nodes::{lower_flow_expr, made_in};
 use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stage};
-pub(crate) use state::States;
 use state::state_fields;
+pub(crate) use state::{Probes, States};
 
 /// Length of a buffer, gather ring or deal array inside a replica for
 /// `interface`. Its enclosing State has already been lowered and placed.
@@ -286,6 +286,8 @@ pub struct FlowMeta {
     /// Of each type of its state (`State`, the replica of a `par~`), what
     /// is known of each of its fields, in their order.
     pub states: States,
+    /// Signals with (value field, computed field, burst), or the reason for omission.
+    pub probes: Vec<state::Probe>,
 }
 
 /// What is known of a field of a type of the state of a flow.
@@ -567,7 +569,7 @@ impl Lowerer<'_> {
         }
         let decls = state::decls(info, &inputs(info, fd, span)?);
         let mut states = Vec::new();
-        let fields = state_fields(self, (flow, &mut states), &decls, info, &info.fields)?;
+        let fields = state_fields(self, (flow, &mut states), &decls, info, id)?;
         let (fields, known) = fields.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
         states.push((id, known));
         self.set_state_fields(id, fields, span)?;
@@ -705,6 +707,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
         sig_inputs,
         outputs: shape.outputs,
         name_span: a.def(flow.flow).name_span,
+        probes: lw.probes.remove(&state_ty).map_or_else(Vec::new, |p| p.signals),
         states: lw.flow_states.remove(&flow).ok_or_else(|| internal(span, "flow without its state fields"))?,
     });
     Ok(fns)

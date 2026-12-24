@@ -140,7 +140,7 @@ pub use plan::{
     CondRead, Edge, Entry, EventFrom, EventPlan, Feed, Field, FieldOf, Kept, NodeId, NodeShape, Op, Out, Owner, Part,
     PlanBound, PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, VdelaySplit, Vertex,
 };
-pub use plan::{Counter, FieldInit, FieldTy, Words};
+pub use plan::{Counter, FieldInit, FieldTy, Signal, Words};
 
 pub(crate) use clocks::finish_flow;
 pub(crate) use special::walk_entries;

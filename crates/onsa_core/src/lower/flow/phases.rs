@@ -24,9 +24,22 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
         return Err(internal(g.span, "`init` with another number of parameters"));
     };
     // The local of the result, written field by field, with no `let`
-    // (`ResultBy::Fields`, D-03): of the fields `Later`, not at all.
+    // (`ResultBy::Fields`, D-03). Probe values start unreadable (S-1524).
     let s = g.temp("s", state_ty);
     let span = g.span;
+    if let Some(probes) = lw.probes.get(&shape.state_ty) {
+        for (signal, pair) in &probes.signals {
+            let Ok((value, mark, _)) = *pair else { continue };
+            assign(&mut g.stmts, &field(lw, s.clone(), mark)?, lit(Types::BOOL, span, Lit::Bool(false)))?;
+            if signal.stage.is_none() {
+                let v = lw
+                    .clock_locals
+                    .get(&(shape.id.flow, signal.local.0))
+                    .ok_or_else(|| internal(signal.span, "constant signal without a clock value"))?;
+                g.write_probe(lw, &s, (value, mark), v.clone())?;
+            }
+        }
+    }
     g.flow().now.sample_rate = sr.clone();
     g.flow().push_scope(s.clone());
     g.slots(info, lw)?;
@@ -402,10 +415,8 @@ pub(super) fn gen_stage<'b>(
     // S-1213: an input at `sample / N` is the argument of its tick,
     // kept until the next (an argument of a tickless clock too).
     for i in inputs {
-        if let Some(of) = info.kept_field(i.local) {
-            let v = local_expr(&g.cx, LocalId(i.local.0), i.decl.span);
-            assign(&mut g.stmts, &sfield(lw, info, &s, of, i.decl.span)?, v)?;
-        }
+        let v = local_expr(&g.cx, LocalId(i.local.0), i.decl.span);
+        g.store(lw, info, &s, i.local, i.decl.span, v)?;
     }
     g.slots(info, lw)?;
     g.state_overrides(lw, info, &s)?;

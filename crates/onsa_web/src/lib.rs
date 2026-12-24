@@ -19,6 +19,7 @@
 //! - `build` requires `target`, accepts boolean `html`
 //!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
 //! - `audition` requires `flow` and returns one .wasm in `files` (§14.4) and a `plan`.
+//!   Optional boolean `probes` defaults to false. True retains the signals and returns `probes` below.
 //! - `map` takes `old` and `new`, the two opaque `plan` values from `audition` passed back unchanged.
 //!   Within each plan, `map` checks only shape (fields and types), indices and cycles,
 //!   and makes no guarantees for altered offsets, sizes, row order, unknown fields or other edits.
@@ -39,6 +40,20 @@
 //! Answers always have `exit` (§18.2). Failures carry `diagnostics` (§18.1) or `error`
 //! (2 for usage errors, 101 for compiler failures). After a trap the next call starts fresh.
 //! `note` is optional. Wording of notes and errors may change. Ignore unknown answer fields.
+//!
+//! # Audition probes (S-1504, tools §6)
+//! `probes` is an array of state types, root first, numbered like the opaque plan.
+//! Each has `signals` and `parts`. All offsets and sizes are bytes relative to the containing state.
+//! A part gives its §11.6 `name`, child `body` index, `offset` and `replicas` (null or [count, stride]).
+//! A signal gives `names` (binding path), `ty`, local `stage` (clock text or "constant") and §18.1 `span`.
+//! It has `offset`, `size`, `mark` (Bool offset) and `shape`, or a `reason` ("function" or "zero size").
+//! Read only when the mark is true. The last computed value survives reset. Maps work in either
+//! direction with ordinary builds and leave retained values and marks as initialized.
+//!
+//! `shape` indexes its own array from 0. A node is "Enum", "Char", "Unit", or a single-key object.
+//! `Leaf` holds "Bool", {"Int":"U32"} or {"Float":"F32"} etc. `Fields` lists [name, byte offset, node]
+//! relative to the record (tuple names are decimal indices). `Array` and `Burst` hold [count, byte stride,
+//! element node]. A burst is one frame of sample * N in time order.
 //!
 //! # Flow declarations (S-1530)
 //! A source file selects just its declarations. A directory, onsa.toml or no path selects
@@ -86,7 +101,7 @@
 use std::collections::BTreeMap;
 
 use onsa_diag::{Diagnostic, SourceMap};
-use onsa_driver::flow_plan::FlowPlan;
+use onsa_driver::flow_plan::{FlowPlan, probes::ProbeBody};
 use onsa_driver::{self as driver, BuildError, Formatted, Loaded, Outcome, Takes};
 use serde::{Deserialize, Serialize};
 
@@ -150,6 +165,8 @@ enum Request {
         #[serde(default)]
         path: Optional,
         flow: String,
+        #[serde(default)]
+        probes: bool,
     },
     Map {
         old: FlowPlan,
@@ -171,6 +188,8 @@ struct Fields {
     note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     plan: Option<FlowPlan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    probes: Option<Vec<ProbeBody>>,
     #[serde(flatten)]
     output: Option<Output>,
 }
@@ -187,7 +206,7 @@ enum Output {
 }
 
 fn plain(outcome: Outcome, result: Output) -> Answer {
-    let fields = Fields { exit: outcome.code(), note: None, plan: None, output: Some(result) };
+    let fields = Fields { exit: outcome.code(), note: None, plan: None, probes: None, output: Some(result) };
     Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs: vec![] }
 }
 
@@ -202,18 +221,23 @@ fn diagnostics(
     note: Option<String>,
     output: Option<Output>,
 ) -> Answer {
-    let fields = Fields { exit: outcome.code(), note, plan: None, output };
+    let fields = Fields { exit: outcome.code(), note, plan: None, probes: None, output };
     Answer { json: document(s, d, &fields), blobs: vec![] }
 }
 
-fn artifacts(files: Vec<(String, Vec<u8>)>, note: Option<String>, plan: Option<FlowPlan>) -> Answer {
+fn artifacts(
+    files: Vec<(String, Vec<u8>)>,
+    note: Option<String>,
+    plan: Option<FlowPlan>,
+    probes: Option<Vec<ProbeBody>>,
+) -> Answer {
     let mut names = BTreeMap::new();
     let mut blobs = Vec::new();
     for (name, bytes) in files {
         names.insert(name, blobs.len());
         blobs.push(bytes);
     }
-    let fields = Fields { exit: Outcome::Ok.code(), note, plan, output: Some(Output::Files(names)) };
+    let fields = Fields { exit: Outcome::Ok.code(), note, plan, probes, output: Some(Output::Files(names)) };
     Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs }
 }
 
@@ -288,15 +312,17 @@ fn run(request: &str) -> Result<Answer, BuildError> {
         Build { files, path, target, html } => {
             let mut loaded = load(files, path, Takes::Package)?;
             let (_, files, note) = driver::build::web(&mut loaded, target, html)?;
-            artifacts(files, note.map(|n| driver::build::notes(Some(&n)).collect::<Vec<_>>().join("\n")), None)
+            artifacts(files, note.map(|n| driver::build::notes(Some(&n)).collect::<Vec<_>>().join("\n")), None, None)
         }
-        Audition { files, path, flow } => {
+        Audition { files, path, flow, probes } => {
             let mut loaded = package(files, path)?;
             let analyzed = driver::graph::analyze_clean(&mut loaded)?;
-            let a = driver::audition(&loaded, &analyzed, &flow, driver::AuditionForm::Wasm)?;
+            let a = driver::audition_with_probes(&loaded, &analyzed, &flow, driver::AuditionForm::Wasm, probes)?;
             let root = a.module.exports.flows[0].1;
-            let plan = driver::flow_plan(&analyzed, &a.module, root).map_err(|e| internal(&loaded.sources, e))?;
-            artifacts(a.files, None, Some(plan))
+            let (plan, table) =
+                driver::flow_plan::with_probes(&analyzed, &a.module, root, probes.then_some(&loaded.sources))
+                    .map_err(|e| internal(&loaded.sources, e))?;
+            artifacts(a.files, None, Some(plan), probes.then_some(table))
         }
         Map { old, new } => {
             for plan in [&old, &new] {

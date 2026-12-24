@@ -1,4 +1,5 @@
 //! A selected flow's state after placement (§12.4, tools §2).
+pub mod probes;
 mod sites;
 use crate::interface::StateTypes;
 use crate::{Analyzed, InternalError};
@@ -220,7 +221,19 @@ pub fn plan_loaded(loaded: &mut crate::Loaded, name: &str) -> Result<Option<Flow
 
 /// `root` indexes `module.flows`.
 pub fn flow_plan(analyzed: &Analyzed, module: &Module, root: usize) -> Result<FlowPlan, InternalError> {
+    with_probes(analyzed, module, root, None).map(|(p, _)| p)
+}
+
+/// Pass the sources for an audition lowered with probes.
+pub fn with_probes(
+    analyzed: &Analyzed,
+    module: &Module,
+    root: usize,
+    sources: Option<&onsa_diag::SourceMap>,
+) -> Result<(FlowPlan, Vec<probes::ProbeBody>), InternalError> {
     crate::guard(|| {
+        let mut table = vec![];
+        let meta = sources.map(|s| (s, module.flows.iter().map(|f| (f.fns.flow, f)).collect::<HashMap<_, _>>()));
         let f = &module.flows[root].fns;
         let state = module.fn_(f.init).ret;
         let mut pending = Pending { ids: HashMap::new(), work: Vec::new() };
@@ -310,12 +323,17 @@ pub fn flow_plan(analyzed: &Analyzed, module: &Module, root: usize) -> Result<Fl
                 sites.set(info, of, &mut row);
                 rows.push(row);
             }
+            if let Some((s, flows)) = &meta {
+                let signals =
+                    if replica.is_some() { vec![] } else { probes::signals(s, module, &types, flows[&id], &placed) };
+                table.push(probes::ProbeBody::new(signals, &rows));
+            }
             let tokens = src.tokens(&mut rows);
             let fast = size_align(module, ty).0;
             let bulk = bulk_size_align(module, ty).0;
             bodies.push(Body { flow, inputs, counter, fast, bulk, tokens, rows });
         }
-        FlowPlan { id: plan_id(&bodies), bodies }
+        (FlowPlan { id: plan_id(&bodies), bodies }, table)
     })
 }
 

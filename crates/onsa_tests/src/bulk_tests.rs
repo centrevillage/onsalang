@@ -35,7 +35,7 @@ fn module(bad: Option<Rule>) -> Module {
         fp_relaxed: false,
         name: "child".into(), fns, inputs: vec![], init: vec![], process_views: None, out_per_frame: None,
         params: vec![], latency: None, sig_inputs: vec![], outputs: vec![], name_span: S,
-        states: vec![(s, vec![set]), (b, vec![set])],
+        probes: vec![], states: vec![(s, vec![set]), (b, vec![set])],
     };
     m.flows.push(flow);
     let (p, r, i) = (LocalId(0), LocalId(1), LocalId(2));

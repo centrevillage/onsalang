@@ -2,7 +2,7 @@
 //! the plan names and orders.
 
 use super::*;
-use onsa_sema::flow::FieldTy;
+use onsa_sema::flow::{FieldTy, Signal};
 
 pub(super) fn ast_span(lw: &Lowerer, flow: DefId, e: ExprId) -> R<Span> {
     let a = lw.a;
@@ -29,11 +29,76 @@ pub(super) fn decls(info: &FlowInfo, inputs: &[Input]) -> Decls {
 /// The types of the state of a flow and what is known of their fields ([`FlowMeta::states`]).
 pub(crate) type States = Vec<(TypeId, Vec<StateField>)>;
 
+pub type Probe = (Signal, Result<(u32, u32, bool), &'static str>);
+
+#[derive(Default)]
+pub(crate) struct Probes {
+    pub(super) signals: Vec<Probe>,
+    pub(super) fields: HashMap<onsa_sema::LocalId, (u32, u32)>,
+}
+
+pub(super) fn state_fields(
+    lw: &mut Lowerer,
+    owner: (FlowId, &mut States),
+    decls: &Decls,
+    info: &FlowInfo,
+    id: TypeId,
+) -> R<Vec<(String, CTy, StateField)>> {
+    let flow = owner.0;
+    let mut fields = planned_fields(lw, owner, decls, info, &info.fields)?;
+    if !lw.probe_flows.contains(&flow) {
+        return Ok(fields);
+    }
+    // Only the flow itself has signals. A replica contains its child
+    // states, which acquire their own probes via flow_state.
+    let mut probes = Probes::default();
+    let value = StateField { fixed: None, bulk: false, below: None, inferred: None, init: FieldInit::Later };
+    let mark = StateField { init: FieldInit::Set, ..value };
+    lw.m.probe_start.insert(id, fields.len() as u32);
+    let fd = lw.a.def(flow.flow).as_flow().unwrap();
+    for mut signal in info.signals(lw.a, fd) {
+        let clock = info.clocks.locals.get(&signal.local).copied();
+        let pair = probe_ty(lw, clock, &signal)?.map(|ty| {
+            let i = fields.len() as u32;
+            fields.push((format!("_probe_{i}"), ty, value));
+            fields.push((format!("_computed_{i}"), Types::BOOL, mark));
+            probes.fields.insert(signal.local, (i, i + 1));
+            // A converter reads [T; N] at sample. Its caller names T at sample * N.
+            let burst = if let Some((ty, c)) = signal.port.filter(|(_, c)| c.burst()) {
+                signal.ty = ty;
+                signal.stage = c.stage();
+                true
+            } else {
+                clock.is_some_and(Clock::burst)
+            };
+            (i, i + 1, burst)
+        });
+        probes.signals.push((signal, pair));
+    }
+    lw.probes.insert(id, probes);
+    Ok(fields)
+}
+
+fn probe_ty(lw: &mut Lowerer, clock: Option<Clock>, signal: &Signal) -> R<Result<CTy, &'static str>> {
+    if signal.holds_fn {
+        return Ok(Err("function"));
+    }
+    let ty = lw.core_ty(signal.ty, &[], signal.span)?;
+    // Opaque types have size zero. Empty records and arrays still
+    // occupy storage (Layouts::place_type, R-504).
+    if let TyKind::Struct(id) | TyKind::Enum(id) = *lw.m.tys.kind(ty)
+        && matches!(lw.m.ty(id).kind, TypeDefKind::Opaque)
+    {
+        return Ok(Err("zero size"));
+    }
+    Ok(Ok(burst_ty(clock, ty, &mut lw.m.tys)))
+}
+
 /// The Core fields of a struct of the state, the `State` of the flow or the
 /// replica of a `par~`, of the fields the plan names and orders (S-05,
 /// S-06, §12.4; [`FlowInfo::fields_of`]): their Core types and what is
 /// known of them; the types of the replicas inside, in `states`.
-pub(super) fn state_fields(
+fn planned_fields(
     lw: &mut Lowerer,
     (flow, states): (FlowId, &mut States),
     decls: &Decls,
@@ -88,7 +153,7 @@ fn field_ty(
             Ok(lw.ty(TyKind::Struct(state)))
         }
         FieldTy::Replicas(path, fields, count) => {
-            let inner = state_fields(lw, (flow, &mut *states), decls, info, fields)?;
+            let inner = planned_fields(lw, (flow, &mut *states), decls, info, fields)?;
             let (inner, known) = inner.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
             let tname = super::generated_name(&format!("{}.{}", lw.plan_name(flow), path), FlowTy::State.name());
             // The state of a replica is a flow's state (§4.6).

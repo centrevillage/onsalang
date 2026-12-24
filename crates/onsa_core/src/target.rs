@@ -69,14 +69,19 @@ fn round_up(n: u64, align: u32) -> u64 {
 /// Place each type once, in the order in which lowering finished its facts
 /// (parts first). Replacing a layout leaves the lowered module unchanged.
 pub fn place_module(m: &mut Module, target: &Target) {
-    m.layout = Some(place_types(m, target, None));
+    m.layout = Some(place_types(m, target, None, None));
 }
 
-fn place_types(m: &Module, target: &Target, mut large: Option<&mut Vec<CTy>>) -> Layouts {
+fn place_types(
+    m: &Module,
+    target: &Target,
+    mut large: Option<&mut Vec<CTy>>,
+    truncate: Option<&HashMap<TypeId, u32>>,
+) -> Layouts {
     let mut l =
         Layouts { target: *target, of: vec![word(1); m.tys.kinds().len()], offsets: vec![Vec::new(); m.types.len()] };
     for &t in &m.facts.order {
-        l.of[t.index()] = l.place_type(m, t);
+        l.of[t.index()] = l.place_type(m, t, truncate);
         if let Some(large) = &mut large
             && l.too_large(t)
         {
@@ -92,7 +97,15 @@ fn place_types(m: &Module, target: &Target, mut large: Option<&mut Vec<CTy>>) ->
 pub fn lay_out(m: &mut Module, target: &Target, defs: &Defs, pkg: &Package, ds: &mut Vec<Diagnostic>) {
     let mut large = Vec::new();
     let base = if target.is_base() { target } else { &Target::UNSELECTED };
-    m.layout = Some(place_types(m, base, Some(&mut large)));
+    m.layout = Some(place_types(m, base, Some(&mut large), None));
+    // A shared child also enlarges unselected parents and types containing them.
+    // Keep ordinary errors everywhere, and new overflows in the selected plans.
+    if !large.is_empty() && !m.probe_start.is_empty() {
+        let plain = place_types(m, base, None, Some(&m.probe_start));
+        large.retain(|&t| {
+            plain.too_large(t) || matches!(m.tys.kind(t), TyKind::Struct(id) if m.probe_start.contains_key(id))
+        });
+    }
     let before = ds.len();
     if !large.is_empty() {
         report(m, defs, pkg, large, None, ds);
@@ -428,6 +441,12 @@ impl Layouts {
                 if let Some(Fields::Named(fs)) = def.as_struct().map(|s| &s.fields) {
                     span = fs[i].span;
                 }
+                if let Some(flow) = m.flows.iter().find(|f| f.fns.state == id)
+                    && let Some((signal, _)) =
+                        flow.probes.iter().find(|(_, p)| p.is_ok_and(|(v, mark, _)| v == i as u32 || mark == i as u32))
+                {
+                    return d.with_note(signal.span, format!("largest field: `{}`", signal.names.join(".")));
+                }
                 d.with_note(span, format!("largest field: `{field}`"))
             }
             TypeDefKind::Enum { variants } => {
@@ -676,7 +695,7 @@ impl Layouts {
         }
     }
 
-    fn place_type(&mut self, m: &Module, t: CTy) -> Extent {
+    fn place_type(&mut self, m: &Module, t: CTy, truncate: Option<&HashMap<TypeId, u32>>) -> Extent {
         let ptr = self.target.ptr;
         // An empty tuple or struct occupies one byte, an empty array one element (R-504).
         let held = |e: Extent| Extent { size: e.size.max(1), ..e };
@@ -694,6 +713,8 @@ impl Layouts {
             TyKind::Tuple(ts) => held(self.record(ts)),
             TyKind::Struct(id) | TyKind::Enum(id) => match &m.ty(*id).kind {
                 TypeDefKind::Struct { fields } => {
+                    let n = truncate.and_then(|starts| starts.get(id)).map_or(fields.len(), |&n| n as usize);
+                    let fields = &fields[..n];
                     let offsets = &mut self.offsets[id.0 as usize];
                     held(extent(fields.iter().map(|(_, t)| self.of[t.index()]), |o| offsets.push(o)))
                 }

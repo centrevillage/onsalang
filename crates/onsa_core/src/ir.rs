@@ -644,6 +644,8 @@ pub struct Module {
     pub const_ids: HashMap<DefId, ConstId>,
     /// Source declarations of named types, before mangling.
     pub type_decls: HashMap<TypeId, DefId>,
+    /// First field added for audition. Its suffix costs no constant steps (§12.5).
+    pub probe_start: HashMap<TypeId, u32>,
     /// Instances of structs declared with `@repr(c)`.
     pub repr_c: HashSet<TypeId>,
     /// §11.11: one-word event types, keyed by declaration instance.

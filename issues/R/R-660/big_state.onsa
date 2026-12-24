@@ -1,0 +1,7 @@
+// audition f: plain exit 0. probes: true: E0409 of big.State, which f does not use
+flow big(x: F32 at sample) -> F32 at sample {
+  let a = [x; 268435456]
+  let b = [x; 268435456]
+  a[0] + b[1]
+}
+flow f(x: F32 at sample) -> F32 at sample { x }

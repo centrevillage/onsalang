@@ -169,7 +169,7 @@ impl Sites {
         };
         for (i, l) in info.lets.iter().enumerate() {
             let key = match l.locals.first() {
-                Some(id) => Key::Let(vec![info.body.locals[id.0 as usize].name.clone()]),
+                Some(id) => Key::Let(info.signal_names(*id)),
                 None => Key::Unnamed,
             };
             walk(l.init, key, Owner::Let(i as u32));
@@ -194,10 +194,9 @@ impl Sites {
     }
 
     pub fn set(&self, info: &FlowInfo, of: FieldOf, row: &mut Row) {
-        let name = |l: onsa_sema::body::LocalId| vec![info.body.locals[l.0 as usize].name.clone()];
         let e = match of {
-            FieldOf::Input(l) => return row.key = Some(Key::Input(name(l))),
-            FieldOf::Let(l) => return row.key = Some(Key::Let(name(l))),
+            FieldOf::Input(l) => return row.key = Some(Key::Input(info.signal_names(l))),
+            FieldOf::Let(l) => return row.key = Some(Key::Let(info.signal_names(l))),
             FieldOf::Hoist(h) => info.hoist(h).expr,
             FieldOf::Node(n, Part::Own | Part::Buf) => info.node(n).expr,
             _ => return, // Fixed fields and pieces (these refer to their head).

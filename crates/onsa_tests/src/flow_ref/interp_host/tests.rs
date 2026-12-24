@@ -307,6 +307,7 @@ fn small_module() -> Module {
         exports: Default::default(),
         const_ids: Default::default(),
         type_decls: Default::default(),
+        probe_start: Default::default(),
         repr_c: Default::default(),
         std_events: Default::default(),
         type_args: Default::default(),

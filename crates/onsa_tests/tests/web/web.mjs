@@ -413,6 +413,36 @@ await step('a flow built to be played', async (expect) => {
   expect(same(next, [1.125]), 'values ' + next);
 });
 
+await step('audition probes and swaps', async (expect) => {
+  const request = { cmd: 'audition', flow: 'gain', files: '@flow_bare' };
+  const plain = await ask(request);
+  const saved = await ask({ ...request, probes: true });
+  for (const probes of [null, 1, 'true', []]) {
+    expect((await ask({ ...request, probes })).exit === 2, 'invalid probes');
+  }
+  expect(!('probes' in plain) && isDeepStrictEqual(plain, await ask({ ...request, probes: false })), 'default');
+  expect(isDeepStrictEqual(plain, await ask(request)), 'no retained compiler state');
+  const [{ signals, parts }] = saved.probes;
+  expect(parts.length === 0 && same(signals.map(s => s.names), [['x'], ['g'], ['y']]), 'bindings');
+  const y = signals[2];
+  expect(y.ty === 'F32' && y.size === 4 && y.stage === 'sample' && y.span.file === 'main.onsa' &&
+    y.span.line === 2 && y.span.col === 7 && same(y.shape, [{ Leaf: { Float: 'F32' } }]), 'signal ' + show(y));
+  for (const [a, b] of [[plain, saved], [saved, plain], [saved, saved]]) {
+    const from = openGain(a, expect), to = openGain(b, expect);
+    const { map } = await ask({ cmd: 'map', old: a.plan, new: b.plan });
+    expect(same(map.init, []), 'keep feedback');
+    const bytes = p => signals.map(s => [p.bytes[s.mark], ...p.bytes.slice(s.offset, s.offset + s.size)]);
+    const initial = bytes(to);
+    expect(same(from.play(from.params, [1]), [2]), 'warm up');
+    if (a === saved) expect(from.bytes[y.mark] === 1, 'computed');
+    expect(moveState(from, to, map), 'move state');
+    if (b === saved) expect(same(bytes(to), initial) && to.bytes[y.mark] === 0, 'no probe copies');
+    expect(same(to.play(to.params, [0]), [1]), 'feedback');
+    if (b === saved) expect(to.bytes[y.mark] === 1 &&
+      new DataView(to.memory.buffer).getFloat32(to.state + y.offset, true) === 1, 'new value');
+  }
+});
+
 for (const w of wrong) console.log('FAIL ' + w);
 console.log(`${rows.length} rows, ${checks} checks, ${wrong.length} failed`);
 process.exitCode = wrong.length || checks === 0 ? 1 : 0;

@@ -26,7 +26,7 @@ mod testing;
 pub mod verify;
 mod wasm;
 
-pub use audition::{Audition, AuditionForm, audition};
+pub use audition::{Audition, AuditionForm, audition, audition_with_probes};
 pub use build::{
     BuildError, BuildOptions, BuildOutput, BuildReport, Harness, ResolvedTarget, TargetSettings, build, build_analyzed,
     build_resolved, resolve_target,
@@ -403,7 +403,8 @@ pub enum Purpose<'a> {
     /// Interpret flows without building for a target.
     Flows,
     Build(&'a TargetSettings, onsa_core::InterpRoots),
-    Audition(&'a TargetSettings, onsa_sema::DefId),
+    /// Export one flow, optionally keeping named signals for probes.
+    Audition(&'a TargetSettings, onsa_sema::DefId, bool),
     Interface,
     Dump,
 }
@@ -422,23 +423,28 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
         Purpose::TestFlows => InterpRoots::ConstsTestsAndExports,
         Purpose::Flows => InterpRoots::ConstsAndFlows,
         Purpose::Build(_, roots) => roots,
-        Purpose::Audition(s, _) if s.kind == manifest::table::WASM => InterpRoots::ConstsAndExports,
+        Purpose::Audition(s, _, _) if s.kind == manifest::table::WASM => InterpRoots::ConstsAndExports,
         _ => InterpRoots::Consts,
     };
     let opts = LowerOptions {
         entry: match purpose {
-            Purpose::Audition(_, id) => Some(id),
+            Purpose::Audition(_, id, _) => Some(id),
             _ => None,
         },
         soft: SoftFor::InterpRoots(roots),
+        probes: matches!(purpose, Purpose::Audition(_, _, true)),
         skip_normalize: matches!(purpose, Purpose::TestUnnormalized),
         ..Default::default()
     };
     use onsa_core::target::Target;
     let target = match purpose {
-        Purpose::Build(s, _) | Purpose::Audition(s, _) => s.layout_target(),
+        Purpose::Build(s, _) | Purpose::Audition(s, _, _) => s.layout_target(),
         _ => Target::UNSELECTED,
     };
+    if opts.probes && target.bulk {
+        let span = analyzed.analysis.def(opts.entry.unwrap()).name_span;
+        return Err(InternalError::lowering(span, "probes with bulk memory".into()).into());
+    }
     let failed = !analyzed.diagnostics.is_empty();
     let mut saved = None;
     let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved);

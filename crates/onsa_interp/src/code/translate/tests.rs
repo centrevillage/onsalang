@@ -69,7 +69,7 @@ test "events" { let _ = ev.render([1], 8.0) }
         for (i, flow) in m.flows.iter().enumerate() {
             let Some(g) = flow.fns.render else { continue };
             let body = m.fn_(g).body.as_ref().unwrap();
-            assert_eq!(plain.code(g).len(), plain.translate(WBlock(body, true)).len());
+            assert_eq!(plain.code(g).len(), plain.translate(WBlock(body, true), None).len());
             assert!(matches!(plain.code(g).last(), Some(Op::End)));
             assert!(!plain.code(g).iter().any(|op| matches!(op, Op::Rendered(_) | Op::Return)));
             assert_eq!(it.code(g).len(), plain.code(g).len() + 1);

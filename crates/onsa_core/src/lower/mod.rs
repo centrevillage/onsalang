@@ -241,6 +241,8 @@ pub(crate) struct Lowerer<'a> {
     special_states: HashMap<FlowId, TypeId>,
     /// Fields of each State until its flow takes them into FlowMeta.
     flow_states: HashMap<FlowId, flow::States>,
+    probe_flows: HashSet<FlowId>,
+    probes: HashMap<TypeId, flow::Probes>,
     pub(crate) flow_fns: HashMap<FlowId, flow::FlowFns>,
     pub(crate) flows_in_progress: HashSet<FlowId>,
     /// Of the flows being lowered, the innermost last ([`flow::HoistUses`]).
@@ -274,6 +276,8 @@ pub struct LowerOptions {
     pub instance_limit: u32,
     /// Export this one flow in place of the package's declared exports.
     pub entry: Option<DefId>,
+    /// Retain the named signals of the selected flows and their parts for audition (D-18).
+    pub probes: bool,
     /// Bind the transcendental primitives used by this package (§13.4).
     pub soft: SoftFor,
     /// Leave out the stage [`crate::order`]: the Core the test of the
@@ -287,10 +291,28 @@ fn entries<'a>(a: &'a Analysis, entry: &'a Option<DefId>) -> &'a [DefId] {
     if entry.is_some() { entry.as_slice() } else { &a.exports }
 }
 
+// Use plan identities, including specializations and instances inside par~.
+fn probe_flows(a: &Analysis, roots: &[DefId]) -> HashSet<FlowId> {
+    let mut todo: Vec<_> = roots.iter().copied().map(FlowId::decl).collect();
+    let mut seen = HashSet::new();
+    while let Some(id) = todo.pop() {
+        if seen.insert(id)
+            && let Some(plan) = a.plan(id)
+        {
+            for n in &plan.nodes {
+                if let onsa_sema::PlanKind::Instance { callee, .. } = n.kind {
+                    todo.push(callee);
+                }
+            }
+        }
+    }
+    seen
+}
+
 impl Default for LowerOptions {
     fn default() -> Self {
         let instance_limit = limits::INSTANCE_LIMIT;
-        LowerOptions { instance_limit, entry: None, soft: SoftFor::None, skip_normalize: false }
+        LowerOptions { instance_limit, entry: None, probes: false, soft: SoftFor::None, skip_normalize: false }
     }
 }
 
@@ -598,6 +620,8 @@ impl<'a> Lowerer<'a> {
             instances: a.flows.instance_count(),
             instance_limit: Some(opts.instance_limit),
             entry: opts.entry,
+            probe_flows: if opts.probes { probe_flows(a, entries(a, &opts.entry)) } else { HashSet::new() },
+            probes: HashMap::new(),
             made_by: HashMap::new(),
             lowering: None,
             states_checked_to: 0,

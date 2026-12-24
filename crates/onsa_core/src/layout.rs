@@ -214,14 +214,16 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
     let pointer = TyFacts { pointer: true, ..leaf };
     // An aggregate is dropped by its parts if one is to be dropped.
     let parts = |any: bool| if any { DropKind::Parts } else { DropKind::None };
-    let record = |ts: &mut dyn Iterator<Item = CTy>| {
+    let record = |ts: &mut dyn Iterator<Item = CTy>, probe_start: Option<&u32>| {
         let (mut views, mut pointer, mut copy, mut drops) = (false, false, true, false);
         let mut depth = 1;
         let mut leaves = 0u32;
-        for t in ts {
+        for (i, t) in ts.enumerate() {
             let f = m.facts(t);
             depth = depth.max(f.depth + 1);
-            leaves = leaves.saturating_add(f.leaves);
+            if probe_start.is_none_or(|&n| i < n as usize) {
+                leaves = leaves.saturating_add(f.leaves);
+            }
             views |= f.views;
             pointer |= f.pointer;
             copy &= f.copy;
@@ -244,13 +246,15 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                 ..f
             }
         }
-        TyKind::Tuple(ts) => held(record(&mut ts.iter().copied())),
+        TyKind::Tuple(ts) => held(record(&mut ts.iter().copied(), None)),
         TyKind::Struct(id) => declared(
             *id,
             match &m.ty(*id).kind {
-                TypeDefKind::Struct { fields } => held(record(&mut fields.iter().map(|&(_, t)| t))),
+                TypeDefKind::Struct { fields } => {
+                    held(record(&mut fields.iter().map(|&(_, t)| t), m.probe_start.get(id)))
+                }
                 TypeDefKind::Event { inputs } => {
-                    let mut f = record(&mut inputs.iter().map(|i| i.1));
+                    let mut f = record(&mut inputs.iter().map(|i| i.1), None);
                     let largest =
                         inputs.iter().filter(|i| i.1 != crate::Types::UNIT).map(|i| m.facts(i.1).leaves).max();
                     f.leaves = largest.unwrap_or(0).saturating_add(2);
@@ -268,7 +272,7 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                     let mut leaves = 1;
                     let mut drops = false;
                     for (_, tys) in variants {
-                        let r = record(&mut tys.iter().copied());
+                        let r = record(&mut tys.iter().copied(), None);
                         depth = depth.max(r.depth);
                         leaves = leaves.max(r.leaves.saturating_add(1));
                         views |= r.views;

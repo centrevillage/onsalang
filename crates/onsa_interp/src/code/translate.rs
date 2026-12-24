@@ -29,7 +29,8 @@ impl<'m> Interp<'m> {
             for l in &f.locals {
                 self.check_depth(l.ty, 0, f.span);
             }
-            let mut code = self.translate(WBlock(b, true));
+            let omit = self.steps.get().is_some() && !self.m.probe_start.is_empty();
+            let mut code = self.translate(WBlock(b, true), omit.then_some(&f.locals));
             if self.observer.is_some()
                 && let Some(i) = self.m.flows.iter().position(|fl| fl.fns.render == Some(g))
             {
@@ -39,10 +40,10 @@ impl<'m> Interp<'m> {
         })
     }
     pub(crate) fn execute_expr(&self, e: &'m Expr) -> R<Value> {
-        let code = self.translate(WExpr(e));
+        let code = self.translate(WExpr(e), None);
         self.execute(&code, Frame::new(vec![]), None)
     }
-    fn translate(&self, root: Work<'m>) -> Vec<Op<'m>> {
+    fn translate(&self, root: Work<'m>, omit_probes: Option<&[onsa_core::Local]>) -> Vec<Op<'m>> {
         let mut t = Translation { it: self, todo: vec![root], labels: vec![] };
         let mut code = vec![];
         while let Some(w) = t.todo.pop() {
@@ -53,6 +54,16 @@ impl<'m> Interp<'m> {
                 Label(k) => t.labels[k] = code.len(),
                 WBlock(b, value) => {
                     for k in 0..b.stmts.len() {
+                        // Constant evaluation has its own interpreter. Omit the write-only
+                        // audition stores so their reads do not spend initializer steps.
+                        if let Some(locals) = omit_probes
+                            && let S::Assign(Place::Field(base, i), _) = &b.stmts[k].kind
+                            && let Place::Local(l) = **base
+                            && let onsa_core::TyKind::Struct(id) = self.kind(locals[l.0 as usize].ty)
+                            && self.m.probe_start.get(id).is_some_and(|start| i >= start)
+                        {
+                            continue;
+                        }
                         t.todo.push(Statement(&b.stmts, k));
                     }
                     if let Some(x) = b.value.as_deref() {

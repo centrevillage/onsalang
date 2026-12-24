@@ -25,6 +25,16 @@ pub struct Audition {
 /// If a param input has no metadata, the caller must supply params on
 /// the first process call after init or recovery from a failure.
 pub fn audition(loaded: &Loaded, analyzed: &Analyzed, flow: &str, form: AuditionForm) -> Result<Audition, BuildError> {
+    audition_with_probes(loaded, analyzed, flow, form, false)
+}
+
+pub fn audition_with_probes(
+    loaded: &Loaded,
+    analyzed: &Analyzed,
+    flow: &str,
+    form: AuditionForm,
+    probes: bool,
+) -> Result<Audition, BuildError> {
     let error = |e| build_error(loaded, e);
     crate::guard(|| {
         // SPEC-GAP(S-1509): require a clean package, then check only the selected boundary.
@@ -52,7 +62,7 @@ pub fn audition(loaded: &Loaded, analyzed: &Analyzed, flow: &str, form: Audition
         };
         let target = ManifestTarget { kind: Spanned::new(kind.into()), platform, ..Default::default() };
         let settings = TargetSettings::from_manifest("play", &target)?;
-        let module = crate::lower_evaluated(analyzed, Purpose::Audition(&settings, id)).map_err(error)?;
+        let module = crate::lower_evaluated(analyzed, Purpose::Audition(&settings, id, probes)).map_err(error)?;
         let names = ExportNames::from_core(&module, Some(PREFIX), settings.provides_alloc);
         let plan = export::plan(&module, settings.panic, names);
         let diagnostics = |ds| error(LowerError::reported(ds));

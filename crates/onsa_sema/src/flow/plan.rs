@@ -23,6 +23,44 @@ pub use events::{EventFrom, EventPlan};
 pub use fields::{Field, FieldOf, FieldTy, Part};
 pub use stage::FieldInit;
 
+/// A named input or binding, including constants (no stage) and signals
+/// whose values cannot be retained (S-1524).
+#[derive(Debug, Clone)]
+pub struct Signal {
+    pub local: LocalId,
+    pub port: Option<(TyId, Clock)>,
+    pub names: Vec<String>,
+    pub stage: Option<ClockStage>,
+    pub ty: TyId,
+    pub span: Span,
+    pub holds_fn: bool,
+}
+
+impl FlowInfo {
+    /// The binding part of a structural position (D-20).
+    pub fn signal_names(&self, local: LocalId) -> Vec<String> {
+        vec![self.body.locals[local.0 as usize].name.clone()]
+    }
+
+    /// In declaration order. A pattern can bind more than one signal.
+    pub fn signals(&self, a: &Analysis, fd: &FlowDef) -> impl Iterator<Item = Signal> {
+        let inputs = self.inputs.iter().zip(&fd.inputs).map(|(&l, p)| (l, Some((p.ty, p.caller_clock()))));
+        let bindings = self.lets.iter().flat_map(|l| &l.locals).map(|&l| (l, None));
+        inputs.chain(bindings).map(|(local, port)| {
+            let v = &self.body.locals[local.0 as usize];
+            Signal {
+                local,
+                port,
+                names: self.signal_names(local),
+                stage: self.own_stage(local),
+                ty: v.ty,
+                span: v.span,
+                holds_fn: crate::signal::holds_fn(a, v.ty),
+            }
+        })
+    }
+}
+
 /// The index of a node in [`FlowInfo::nodes`]: the one index of a node
 /// outside the walk of the clocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

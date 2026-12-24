@@ -15,7 +15,7 @@ fn plan(src: &str, bulk: bool) -> FlowPlan {
             ManifestTarget { kind: Spanned::new(onsa_driver::manifest::table::WASM.into()), ..Default::default() };
         let mut t = TargetSettings::from_manifest("test", &target).unwrap();
         t.bulk = true;
-        onsa_driver::lower_evaluated(&a, Purpose::Audition(&t, a.analysis.exports[0])).unwrap()
+        onsa_driver::lower_evaluated(&a, Purpose::Audition(&t, a.analysis.exports[0], false)).unwrap()
     } else {
         onsa_driver::audition(&loaded, &a, "f", AuditionForm::Wasm).unwrap().module
     };
