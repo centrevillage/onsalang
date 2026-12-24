@@ -1,0 +1,30 @@
+const N: U32 = 65536
+
+pub struct S: Default {
+  buf: [F32; N],
+  i: U32,
+}
+
+rt fn put(m: [F32; N], i: U32, x: F32) -> [F32; N] {
+  var n = m
+  n[i] = x
+  n
+}
+
+rt fn get(m: [F32; N], i: U32) -> F32 {
+  m[i]
+}
+
+/// The old value is not read after the write, yet the field is copied twice.
+pub rt fn g3(inout s: S, x: F32) -> F32 {
+  s.buf = put(s.buf, s.i, x)
+  x
+}
+
+/// The read comes first, and still two copies.
+pub rt fn g4(inout s: S, x: F32) -> F32 {
+  let old = s.buf
+  let y = get(old, s.i)
+  s.buf = put(old, s.i, x)
+  y
+}
