@@ -300,3 +300,6 @@ fn overwritten_copies() {
 
 #[path = "homes/fields.rs"]
 mod fields;
+
+#[path = "homes/frames.rs"]
+mod frames;

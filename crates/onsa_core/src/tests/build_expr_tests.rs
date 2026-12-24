@@ -321,8 +321,8 @@ fn the_leaf_of_a_test_is_a_value_of_any_type() {
 /// not taken out to a `let` (`order/node.rs`), accepted there by V-09, and
 /// one whatever its body (a pure one too), so a node of effects before it is
 /// taken out first (V-10); a node of effects after it takes it out not (§12.7).
-/// As a statement it stays (`Expr`); of a `Repeat`, made once and copied, it
-/// is named; of none, it is folded (`fold.rs`). Each function is verified as it is lowered.
+/// As a statement it stays (`Expr`). In a `Repeat` it stays as the single
+/// element to copy. Of none it is folded (`fold.rs`). Lowering verifies each function.
 #[test]
 fn a_build_of_from_fn_stays_where_its_value_goes() {
     let src = "use std.array
@@ -350,7 +350,7 @@ pub fn none(k: U32) -> [U32; 0] { array.from_fn(fn(i: U32) -> U32 { i + k }) }
     let f = item("discarded");
     assert!(f.contains("{\n  build __i < 4 call {\n    let i: U32 = __i\n    (i * 3:U32)\n  }\n  7:U32\n}"), "{f}");
     let f = item("repeated");
-    assert!(f.contains("  let __t: [U32; 2] = build __i < 2 call {") && f.contains("  [__t; 3]\n"), "{f}");
+    assert!(f.contains("  [build __i < 2 call {") && f.contains("}; 3]\n") && !f.contains("__t"), "{f}");
     // Of none, its body is never evaluated: folded to a literal of none (C reads no `k`).
     let f = item("none");
     assert!(f.contains("[U32; 0] sret {\n  []\n}"), "{f}");

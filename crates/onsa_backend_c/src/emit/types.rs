@@ -210,23 +210,26 @@ pub(super) fn env_tag(f: FnId) -> String {
     format!("onsa__env{}", f.0)
 }
 
-/// The variants whose payload covers less than the union `u` of their
-/// enum, of an enum with two payloads or more (R-550): a literal of one
-/// leaves bytes of `u` that gcc's `-O0` warns of when another variant is
-/// read (`-Wmaybe-uninitialized`), so it is built by its tag first
-/// (`FnEmitter::apart`). A variant of no payload is not one: its
-/// initializer names the tag only already.
+/// Variants initialized separately (`FnEmitter::apart`), including:
+/// - Nonempty variants smaller than the union when at least two variants
+///   carry data. Reading another variant can trigger gcc's
+///   `-Wmaybe-uninitialized` at -O0 (R-550).
+/// - Empty variants when the union holds an aggregate. Even a tag-only
+///   compound literal reserves the whole union on the stack at -O0 (R-655).
 pub(super) fn short_variants(m: &Module) -> HashSet<(TypeId, u32)> {
     let mut short = HashSet::new();
     for (i, t) in m.types.iter().enumerate() {
         let TypeDefKind::Enum { variants } = &t.kind else { continue };
+        let id = TypeId(i as u32);
+        if variants.iter().any(|(_, ts)| ts.iter().any(|&t| m.tys.is_aggregate(t))) {
+            short.extend((0..).zip(variants).filter(|(_, (_, ts))| ts.is_empty()).map(|(k, _)| (id, k)));
+        }
         if variants.iter().filter(|(_, ts)| !ts.is_empty()).count() < 2 {
             continue;
         }
         let ext: Vec<(u32, u32)> = variants.iter().map(|(_, ts)| onsa_core::target::record_extent(m, ts)).collect();
         let (size, align) = ext.iter().fold((0, 1), |(s, a), &(es, ea)| (s.max(es), a.max(ea)));
         let union = size.div_ceil(align).saturating_mul(align);
-        let id = TypeId(i as u32);
         short.extend(
             (0..)
                 .zip(variants)

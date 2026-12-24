@@ -128,7 +128,9 @@ fn a_literal_that_holds_one_made_apart_is_built_in_its_parts() {
         tuple(tys, vec![int(IntKind::I32, 1), v])
     });
     assert!(
-        short.contains("p.f1 = ((m__E){ .tag = 1 });") && short.contains("p.f1.u.v_B.f0 = ((uint8_t)3);"),
+        short.contains("memset(&p.f1, 0, sizeof p.f1);")
+            && short.contains("p.f1.tag = 1;")
+            && short.contains("p.f1.u.v_B.f0 = ((uint8_t)3);"),
         "{short}"
     );
 }

@@ -3,40 +3,51 @@
 
 use super::dest::Dest;
 use super::*;
-use onsa_core::walk::made_apart;
+use onsa_core::walk::{chain, made_apart};
 
 /// The literals of one at a destination that are built element by element
 /// ([`FnEmitter::apart`]).
 pub(super) type Apart = HashSet<*const Expr>;
 
-/// The length above which a `Repeat` is a loop built in its place
-/// ([`FnEmitter::fill`]), not an initializer ([`FnEmitter::expr`]): the one
-/// value both read (another in one only recurses without end).
-pub(super) const REPEAT_INIT_MAX: u32 = 8;
+/// Only large elements need a destination to bound the frame (R-655).
+/// A short initializer holds at most 8 × 4096 bytes. Keeping small elements
+/// local lets the C compiler vectorize repeated writes to state in a tick.
+const MAX_LOCAL_REPEAT_BYTES: u32 = 4096;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
-    /// Of the literal `e` at a destination, the literals in it (itself too)
-    /// built element by element, when it holds, through literals, (i) an
-    /// element made apart (an aggregate call, D2: built in its part, not in
-    /// a temporary copied), (ii) a `Repeat` of more than 8 (a loop), or
-    /// (iii) a variant of a short payload ([`Cx::short`], R-550). Else none:
-    /// its initializer, as before. Found once from the leaves.
+    fn large_element(&self, elem: &Expr) -> bool {
+        onsa_core::size_align(self.cx.m, elem.ty).0 > MAX_LOCAL_REPEAT_BYTES
+    }
+
+    /// Both `mark` and `expr` must choose the same repeats to build apart.
+    /// At zero, evaluate and discard the element in `expr`.
+    pub(super) fn repeat_apart(&self, elem: &Expr, n: u32) -> bool {
+        n > 8 || n != 0 && self.large_element(elem)
+    }
+
+    /// Mark literals that need separate writes, up through their parents.
     pub(super) fn apart(&self, e: &Expr) -> Option<Apart> {
         let mut set = Apart::new();
         (shape(e) == Shape::Literal && self.mark(e, &mut set)).then_some(set)
     }
 
-    /// Whether `e` is built apart or is a literal that holds one; each such
-    /// literal into `set`. The element of a `Repeat` is evaluated once and
-    /// copied ([`Self::once`]), never built in its parts.
+    /// Mark enclosing literals for calls returning aggregates, builds and
+    /// variants needing separate initialization. Aggregate places, constants
+    /// and `Move` also need field writes to avoid a parent-sized temporary.
+    /// A repeat stops the walk: above `MAX_LOCAL_REPEAT_BYTES` build into
+    /// element zero, otherwise only long repeats need separate writes.
     fn mark(&self, e: &Expr, set: &mut Apart) -> bool {
         let mut any = |xs: &mut dyn Iterator<Item = &Expr>| xs.fold(false, |a, x| self.mark(x, set) | a);
         let apart = match &e.kind {
             ExprKind::Struct { fields, .. } => any(&mut fields.iter().map(|(_, x)| x)),
             ExprKind::Tuple(xs) | ExprKind::Array(xs) => any(&mut xs.iter()),
             ExprKind::Variant { ty, tag, fields } => any(&mut fields.iter()) | self.cx.short.contains(&(*ty, *tag)),
-            ExprKind::Repeat { n, .. } => *n > REPEAT_INIT_MAX,
-            _ => return made_apart(e, &self.cx.m.tys),
+            ExprKind::Repeat { elem, n } => self.repeat_apart(elem, *n),
+            _ => {
+                let tys = &self.cx.m.tys;
+                return made_apart(e, tys)
+                    || tys.is_aggregate(e.ty) && (chain(e) || matches!(e.kind, ExprKind::Move(_)));
+            }
         };
         if apart {
             set.insert(e);
@@ -44,14 +55,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         apart
     }
 
-    /// Build the literal `e` of `set` into `d`, [`Self::written_apart`]: of
-    /// a variant, its tag first (`(E){ .tag = N }`, which initializes the
-    /// union, R-550), then its elements ([`Self::fill`]).
-    pub(super) fn build(&mut self, d @ (_, ty, _): Dest<'_>, e: &Expr, set: &Apart, skip: &Apart) -> R<()> {
+    /// Initialize the union too (R-550), without an enum-sized temporary.
+    pub(super) fn build(&mut self, d: Dest<'_>, e: &Expr, set: &Apart, skip: &Apart) -> R<()> {
         let target = self.written_apart(d);
         if let ExprKind::Variant { tag, .. } = e.kind {
-            let tn = self.cx.names.name(ty);
-            self.line(&format!("{target} = (({tn}){{ .tag = {tag} }});"));
+            self.line(&format!("memset(&{target}, 0, sizeof {target});"));
+            self.line(&format!("{target}.tag = {tag};"));
         }
         self.fill(&target, e, set, skip)
     }
@@ -110,10 +119,21 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 .map(|(i, x)| Ok((self.payload_access(target, e.ty, *tag, i)?, x)))
                 .collect::<R<_>>()?,
             ExprKind::Repeat { elem, n } => {
-                let v = self.once(elem)?;
+                // Finish the first element (including any inner loops) before
+                // opening the copy loop, so their indices never nest.
+                let (start, v) = if self.large_element(elem) {
+                    let first = format!("{target}.a[0]");
+                    self.assign_into(&first, elem.ty, elem)?;
+                    if *n == 1 {
+                        return Ok(());
+                    }
+                    (1, first)
+                } else {
+                    (0, self.once(elem)?)
+                };
                 self.open("{");
                 self.line("uint32_t onsa__i;");
-                self.line(&format!("for (onsa__i = 0; onsa__i < {n}; onsa__i++) {target}.a[onsa__i] = {v};"));
+                self.line(&format!("for (onsa__i = {start}; onsa__i < {n}; onsa__i++) {target}.a[onsa__i] = {v};"));
                 self.close("}");
                 return Ok(());
             }

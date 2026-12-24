@@ -1,0 +1,121 @@
+// onsa.toml
+// [package]
+// name = "default_ring_state_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "drs_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§6.4", "§11.4", "§11.6", "§12.7", "§13.4"]
+//
+// # M11-01 U1/t (R-655): a `delay~(^s, 2)` of a struct with an array of 32768 elements: the two states of the ring are `T.default()` (§11.4: an omitted `init`; §6.4: buf is +0.0, k is its declared 3.0) or the `init` written,
+// # `reset` returns both to it (§11.6), and the two states move apart. Worked out by hand. The output of a flow is, from the old state p (the state of two steps before):
+// # 100000 * (elements of buf that are not +0.0) + p.buf[0] + 100 * p.buf[32767] + 10000 * p.k. A step adds x to buf[0] and 2 x to buf[32767].
+// # ring, x = 1 2 3 4 5 6: p is the default at frames 0 and 1 (30000). Frame 2: step(default, 1) = (1, 2): 230201. Frame 3: step(default, 2) = (2, 4): 230402. Frame 4: step of (1, 2) with 3 = (4, 8): 230804. Frame 5: step of (2, 4) with 4 = (6, 12): 231206.
+// # seeded, the init written has buf[32767] = 7.0 and k = 5.0: 150700. x = 1 2: frame 2: step(seed, 1) = (1, 9): 250901. Frame 3: step(seed, 2) = (2, 11): 251102.
+// [[test.host]]
+// name = "c: the two states of the ring are the default at the start, after reset and after a new init"
+// target = "host"
+// flow = "default_ring_state_c.ring"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 6, input = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], status = 0, output = [30000.0, 30000.0, 230201.0, 230402.0, 230804.0, 231206.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [30000.0, 30000.0] },
+//   { call = "process", params = {}, frames = 3, input = [1.0, 1.0, 1.0], status = 0, output = [30000.0, 30000.0, 230201.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [30000.0, 30000.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: the two states of the ring are the init written"
+// target = "host"
+// flow = "default_ring_state_c.seeded"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 0.0, 0.0], status = 0, output = [150700.0, 150700.0, 250901.0, 251102.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [150700.0, 150700.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [150700.0, 150700.0] },
+// ]
+//
+
+struct Line: Default {
+  buf: [F32; 32768],
+  k: F32 = 3.0,
+}
+
+rt fn dirty(l: Line) -> U32 {
+  var n: U32 = 0
+  for j in 0 ..< 32768 {
+    let v = l.buf[j]
+    if !(v == 0.0 && 1.0 / v > 0.0) {
+      n = n + 1
+    }
+  }
+  n
+}
+
+rt fn show(l: Line) -> F32 {
+  F32.from(dirty(l)) * 100000.0 + l.buf[0] + 100.0 * l.buf[32767] + 10000.0 * l.k
+}
+
+rt fn step(m: Line, x: F32) -> Line {
+  var r = m
+  r.buf[0] = r.buf[0] + x
+  r.buf[32767] = r.buf[32767] + 2.0 * x
+  r
+}
+
+@export
+pub flow ring(x: F32 at sample) -> F32 at sample {
+  let p = delay~(^s, 2)
+  let s = step(p, x)
+  show(p)
+}
+
+rt fn seed() -> Line {
+  var l = Line.default()
+  l.buf[32767] = 7.0
+  l.k = 5.0
+  l
+}
+
+@export
+pub flow seeded(x: F32 at sample) -> F32 at sample {
+  let p = delay~(^s, 2, seed())
+  let s = step(p, x)
+  show(p)
+}
+
+test "ring: both states start at the default and reset returns both" {
+  var st = ring.init(48000.0)
+  var y = [9.0; 6]
+  ring.process(inout st, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], inout y)
+  assert y == [30000.0, 30000.0, 230201.0, 230402.0, 230804.0, 231206.0]
+  ring.reset(inout st)
+  var z = [9.0; 3]
+  ring.process(inout st, [1.0, 1.0, 1.0], inout z)
+  assert z == [30000.0, 30000.0, 230201.0]
+}
+
+test "seeded: both states start at the init written and reset returns both" {
+  var st = seeded.init(48000.0)
+  var y = [9.0; 4]
+  seeded.process(inout st, [1.0, 2.0, 0.0, 0.0], inout y)
+  assert y == [150700.0, 150700.0, 250901.0, 251102.0]
+  seeded.reset(inout st)
+  var z = [9.0; 2]
+  seeded.process(inout st, [0.0, 0.0], inout z)
+  assert z == [150700.0, 150700.0]
+}

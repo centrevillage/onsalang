@@ -117,23 +117,24 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
     match &n.kind {
         PlanKind::Prev { init, .. } | PlanKind::Delay { init, .. } | PlanKind::Vdelay { init, .. }
             if late(init) != cx.flow.as_ref().expect("flow context").now.saving => {}
-        PlanKind::Prev { init, ty, .. } => {
+        PlanKind::Prev { init, ty, .. } | PlanKind::Delay { init, ty, .. } | PlanKind::Vdelay { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
-            let v = init_value(lw, cx.def, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
-            let v = init_named(cx, v, out, name, &mut lw.m);
+            let mut v = init_value(lw, cx.def, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
             if info.field(at(Part::Init)).is_some() {
-                assign(out, &sfield(lw, info, state, at(Part::Init), span)?, v.clone())?;
+                let saved = sfield(lw, info, state, at(Part::Init), span)?;
+                if matches!(n.kind, PlanKind::Delay { .. }) && lw.m.tys.is_aggregate(t) {
+                    // Build once in the field kept for reset, then fill the ring from it.
+                    assign(out, &saved, v)?;
+                    v = saved;
+                } else {
+                    v = init_named(cx, v, out, name, &mut lw.m);
+                    assign(out, &saved, v.clone())?;
+                }
             }
-            assign(out, &sfield(lw, info, state, at(Part::Own), span)?, v)?;
-        }
-        PlanKind::Delay { init, ty, .. } | PlanKind::Vdelay { init, ty, .. } => {
-            let t = lw.core_ty(*ty, &[], span)?;
+            if matches!(n.kind, PlanKind::Prev { .. }) {
+                return assign(out, &sfield(lw, info, state, at(Part::Own), span)?, v);
+            }
             let len = ring_len(&n.kind, span)?;
-            let v = init_value(lw, cx.def, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
-            let v = init_named(cx, v, out, name, &mut lw.m);
-            if info.field(at(Part::Init)).is_some() {
-                assign(out, &sfield(lw, info, state, at(Part::Init), span)?, v.clone())?;
-            }
             let buf = sfield(lw, info, state, at(Part::Buf), span)?;
             let fill = Expr::new(buf.ty, span, ExprKind::Repeat { elem: Box::new(v), n: len });
             assign(out, &buf, fill)?;

@@ -1,0 +1,558 @@
+// onsa.toml
+// [package]
+// name = "default_nested_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "dnv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§2.4", "§6.3", "§6.4", "§11.4", "§11.6", "§12.7", "§13.4"]
+//
+// # M11-01 U1/t (R-655): the values of the defaults of nested arrays of structs, tuples, enums and generic types, and of `[e; N]`, do not change when the compiler builds them at their place (§12.7). Worked out by hand:
+// # §11.4 (an omitted `init` is `T.default()`, and `reset` returns to `init`, §11.6); §6.3 and §6.4 (arrays and tuples element by element; a struct field with a declared value has that value, the others the default of
+// # their type; an enum has the default written by hand; a generic `T.default()`); §2.4 (`[e; N]` evaluates `e` once and copies it N times, also when N is 0).
+// # The flows output a number that counts what differs from the expected value in the old state. x != 0 writes to the state, so [x, 0, 0] gives [start, dirty, dirty], and `reset` and a new `init` give the start again.
+// [[test.host]]
+// name = "c: [Row; 9]: every element is +0.0 and k is 3.0"
+// target = "host"
+// flow = "default_nested_values_c.rows"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2.0, 0.0, 0.0], status = 0, output = [0.0, 9732096.0, 9732096.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [2.0, 0.0], status = 0, output = [0.0, 9732096.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: declared values, an array of tuples"
+// target = "host"
+// flow = "default_nested_values_c.decs"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2.0, 0.0, 0.0], status = 0, output = [0.0, 98306.0, 98306.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [2.0, 0.0], status = 0, output = [0.0, 98306.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: a hand-written default of an enum with a payload array"
+// target = "host"
+// flow = "default_nested_values_c.cells"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [100.0, 0.0, 0.0], status = 0, output = [0.0, 132768.0, 132768.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [100.0, 0.0], status = 0, output = [0.0, 132768.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: a hand-written default that is not the first variant, in a nested array"
+// target = "host"
+// flow = "default_nested_values_c.modes"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2.0, 0.0, 0.0], status = 0, output = [0.0, 65536.0, 65536.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [2.0, 0.0], status = 0, output = [0.0, 65536.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: the init of the delay is the generic make()"
+// target = "host"
+// flow = "default_nested_values_c.generic"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2.0, 0.0, 0.0], status = 0, output = [0.0, 65536.0, 65536.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [2.0, 0.0], status = 0, output = [0.0, 65536.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: the init of the delay is [make(); 9]"
+// target = "host"
+// flow = "default_nested_values_c.tabs"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [100.0, 0.0, 0.0], status = 0, output = [0.0, 4097.0, 4097.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [100.0, 0.0], status = 0, output = [0.0, 4097.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: the init of the delay is [make(); 0]"
+// target = "host"
+// flow = "default_nested_values_c.no_tabs"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5.0, 6.0], status = 0, output = [0.0, 0.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [7.0], status = 0, output = [0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: [make(); 0] has no element"
+// target = "host"
+// fn = "default_nested_values_c.lit_zero"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: [make(); 1] has the value of make()"
+// target = "host"
+// fn = "default_nested_values_c.lit_one"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1000000 },
+// ]
+//
+// [[test.host]]
+// name = "c: the 9 copies of [make(); 9] are equal and separate"
+// target = "host"
+// fn = "default_nested_values_c.lit_nine"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 9000001 },
+// ]
+//
+// [[test.host]]
+// name = "c: a default built in an arm of if"
+// target = "host"
+// fn = "default_nested_values_c.picked"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 0 },
+//   { call = "fn", args = { c = false }, status = 0, result = 65536 },
+// ]
+//
+// [[test.host]]
+// name = "c: [e; 0] evaluates e once"
+// target = "host"
+// fn = "default_nested_values_c.zero_evaluates"
+// steps = [
+//   { call = "fn", args = { d = 5 }, status = 0, result = 0 },
+//   { call = "fn", args = { d = 0 }, status = 1 },
+// ]
+//
+
+// ---- [Row; 9]: an array of structs, one field an array, one with a declared value
+
+struct Row: Default {
+  buf: [F32; 32768],
+  k: F32 = 3.0,
+}
+
+// The number of elements of `a` that are not +0.0 (-0.0 counts: 1.0 / -0.0 is -inf).
+rt fn dirty(a: [F32; 32768]) -> U32 {
+  var n: U32 = 0
+  for j in 0 ..< 32768 {
+    let v = a[j]
+    if !(v == 0.0 && 1.0 / v > 0.0) {
+      n = n + 1
+    }
+  }
+  n
+}
+
+// 1048576 for each row whose k is not 3.0, and 1 for each element that is not +0.0.
+rt fn bad_rows(r: [Row; 9]) -> U32 {
+  var n: U32 = 0
+  for i in 0 ..< 9 {
+    n = n + dirty(r[i].buf)
+    if r[i].k != 3.0 {
+      n = n + 1048576
+    }
+  }
+  n
+}
+
+rt fn step_rows(m: [Row; 9], x: F32) -> [Row; 9] {
+  var r = m
+  if x != 0.0 {
+    for i in 0 ..< 9 {
+      r[i].buf.fill!(x)
+      r[i].k = x
+    }
+  }
+  r
+}
+
+@export
+pub flow rows(x: F32 at sample) -> F32 at sample {
+  let p: [Row; 9] = prev~(^s)
+  let s = step_rows(p, x)
+  F32.from(bad_rows(p))
+}
+
+// ---- declared values of array fields, and an array of tuples
+
+struct Dec: Default {
+  table: [[F32; 32768]; 2] = [[1.5; 32768]; 2],
+  pairs: [([F32; 32768], F32); 2],
+  n: I32 = 7,
+}
+
+rt fn bad_dec(d: Dec) -> U32 {
+  var n: U32 = 0
+  for i in 0 ..< 2 {
+    for j in 0 ..< 32768 {
+      if d.table[i][j] != 1.5 {
+        n = n + 1
+      }
+    }
+    n = n + dirty(d.pairs[i].0)
+    if d.pairs[i].1 != 0.0 {
+      n = n + 1
+    }
+  }
+  if d.n != 7 {
+    n = n + 1
+  }
+  n
+}
+
+// x = 2 writes: all of table (65536), all of the array of pairs[1] (32768), its number (1) and n (1).
+rt fn step_dec(m: Dec, x: F32) -> Dec {
+  var r = m
+  if x != 0.0 {
+    for i in 0 ..< 2 {
+      r.table[i].fill!(x)
+    }
+    r.pairs[1].0.fill!(x)
+    r.pairs[1].1 = x
+    r.n = 0
+  }
+  r
+}
+
+@export
+pub flow decs(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^s)
+  let s = step_dec(p, x)
+  F32.from(bad_dec(p))
+}
+
+// ---- an enum whose default is written by hand; the payload differs from element to element
+
+enum Cell {
+  Empty,
+  Ramp([F32; 32768]),
+}
+
+rt fn ramp[const N: U32]() -> [F32; N] {
+  var a = [0.0; N]
+  for j in 0 ..< N {
+    a[j] = F32.from(j % 5)
+  }
+  a
+}
+
+impl Default for Cell {
+  rt fn default() -> Cell {
+    Cell.Ramp(ramp())
+  }
+}
+
+rt fn off_ramp[const N: U32](a: [F32; N]) -> U32 {
+  var n: U32 = 0
+  for j in 0 ..< N {
+    if a[j] != F32.from(j % 5) {
+      n = n + 1
+    }
+  }
+  n
+}
+
+rt fn bad_cells(c: [Cell; 2]) -> U32 {
+  var n: U32 = 0
+  for i in 0 ..< 2 {
+    n = n + (match c[i] {
+      Cell.Ramp(a) => off_ramp(a),
+      Cell.Empty => 100000,
+    })
+  }
+  n
+}
+
+rt fn step_cells(m: [Cell; 2], x: F32) -> [Cell; 2] {
+  var r = m
+  if x != 0.0 {
+    r[0] = Cell.Empty
+    r[1] = Cell.Ramp([x; 32768])
+  }
+  r
+}
+
+@export
+pub flow cells(x: F32 at sample) -> F32 at sample {
+  let p: [Cell; 2] = prev~(^s)
+  let s = step_cells(p, x)
+  F32.from(bad_cells(p))
+}
+
+enum Mode {
+  Off,
+  On,
+}
+
+impl Default for Mode {
+  rt fn default() -> Mode {
+    Mode.On
+  }
+}
+
+rt fn count_off(m: [[Mode; 32768]; 2]) -> U32 {
+  var n: U32 = 0
+  for i in 0 ..< 2 {
+    for j in 0 ..< 32768 {
+      n = n + (match m[i][j] {
+        Mode.Off => 1,
+        Mode.On => 0,
+      })
+    }
+  }
+  n
+}
+
+rt fn step_modes(m: [[Mode; 32768]; 2], x: F32) -> [[Mode; 32768]; 2] {
+  var r = m
+  if x != 0.0 {
+    r[0].fill!(Mode.Off)
+    r[1].fill!(Mode.Off)
+  }
+  r
+}
+
+@export
+pub flow modes(x: F32 at sample) -> F32 at sample {
+  let p: [[Mode; 32768]; 2] = prev~(^s)
+  let s = step_modes(p, x)
+  F32.from(count_off(p))
+}
+
+// ---- a generic default
+
+rt fn make[T: Default]() -> T {
+  T.default()
+}
+
+rt fn dirty2(a: [[F32; 32768]; 2]) -> U32 {
+  dirty(a[0]) + dirty(a[1])
+}
+
+rt fn step_generic(m: [[F32; 32768]; 2], x: F32) -> [[F32; 32768]; 2] {
+  var r = m
+  if x != 0.0 {
+    r[0].fill!(x)
+    r[1].fill!(x)
+  }
+  r
+}
+
+@export
+pub flow generic(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^s, make::[[[F32; 32768]; 2]]())
+  let s = step_generic(p, x)
+  F32.from(dirty2(p))
+}
+
+rt fn pick(c: Bool) -> [[F32; 32768]; 2] {
+  if c { make() } else { [[5.0; 32768]; 2] }
+}
+
+@export
+pub rt fn picked(c: Bool) -> U32 {
+  let a = pick(c)
+  dirty2(a)
+}
+
+// ---- [make(); N]
+
+struct Tab {
+  buf: [F32; 4096],
+}
+
+impl Default for Tab {
+  rt fn default() -> Tab {
+    Tab { buf: ramp() }
+  }
+}
+
+rt fn bad_tabs[const N: U32](t: [Tab; N]) -> U32 {
+  var n: U32 = 0
+  for i in 0 ..< N {
+    n = n + off_ramp(t[i].buf)
+  }
+  n
+}
+
+@export
+pub rt fn lit_zero() -> U32 {
+  let a: [Tab; 0] = [make(); 0]
+  a.len() + bad_tabs(a)
+}
+
+@export
+pub rt fn lit_one() -> U32 {
+  let a: [Tab; 1] = [make(); 1]
+  a.len() * 1000000 + bad_tabs(a)
+}
+
+// 9 copies with nothing off (0), then one element of one copy is changed: 1 element off in the whole array.
+@export
+pub rt fn lit_nine() -> U32 {
+  var a: [Tab; 9] = [make(); 9]
+  let before = bad_tabs(a)
+  a[4].buf[7] = 100.0
+  a.len() * 1000000 + before * 1000 + bad_tabs(a)
+}
+
+// x = 100 writes all of copy 0 (4096) and the last element of copy 8 (1).
+rt fn step_tabs(m: [Tab; 9], x: F32) -> [Tab; 9] {
+  var r = m
+  if x != 0.0 {
+    r[0].buf.fill!(x)
+    r[8].buf[4095] = x
+  }
+  r
+}
+
+@export
+pub flow tabs(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^s, [make(); 9])
+  let s: [Tab; 9] = step_tabs(p, x)
+  F32.from(bad_tabs(p))
+}
+
+@export
+pub flow no_tabs(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^s, [make(); 0])
+  let s: [Tab; 0] = p
+  F32.from(bad_tabs(p) + p.len())
+}
+
+// `1 / d` panics for d = 0 (§9.2), so `[boom(d); 0]` panics too: e is evaluated once, whatever N is.
+rt fn boom(d: U32) -> Tab {
+  let q = 1 / d
+  var t: Tab = make()
+  t.buf[0] = F32.from(q)
+  t
+}
+
+@export
+pub rt fn zero_evaluates(d: U32) -> U32 {
+  let a = [boom(d); 0]
+  a.len()
+}
+
+test "[Row; 9] is +0.0 with k = 3.0 at the start and after reset" {
+  var st = rows.init(48000.0)
+  var y = [9.0; 2]
+  rows.process(inout st, [2.0, 0.0], inout y)
+  assert y == [0.0, 9732096.0]
+  rows.reset(inout st)
+  var z = [9.0; 1]
+  rows.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "declared values and an array of tuples" {
+  var st = decs.init(48000.0)
+  var y = [9.0; 2]
+  decs.process(inout st, [2.0, 0.0], inout y)
+  assert y == [0.0, 98306.0]
+  decs.reset(inout st)
+  var z = [9.0; 1]
+  decs.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "a hand-written default of an enum with a payload array" {
+  var st = cells.init(48000.0)
+  var y = [9.0; 2]
+  cells.process(inout st, [100.0, 0.0], inout y)
+  assert y == [0.0, 132768.0]
+  cells.reset(inout st)
+  var z = [9.0; 1]
+  cells.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "a hand-written default in a nested array of an enum" {
+  var st = modes.init(48000.0)
+  var y = [9.0; 2]
+  modes.process(inout st, [2.0, 0.0], inout y)
+  assert y == [0.0, 65536.0]
+  modes.reset(inout st)
+  var z = [9.0; 1]
+  modes.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "the init of the delay is the generic make()" {
+  var st = generic.init(48000.0)
+  var y = [9.0; 2]
+  generic.process(inout st, [2.0, 0.0], inout y)
+  assert y == [0.0, 65536.0]
+  generic.reset(inout st)
+  var z = [9.0; 1]
+  generic.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "the init of the delay is [make(); 9]" {
+  var st = tabs.init(48000.0)
+  var y = [9.0; 2]
+  tabs.process(inout st, [100.0, 0.0], inout y)
+  assert y == [0.0, 4097.0]
+  tabs.reset(inout st)
+  var z = [9.0; 1]
+  tabs.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "[make(); N] for N = 0, 1 and 9" {
+  assert lit_zero() == 0
+  assert lit_one() == 1000000
+  assert lit_nine() == 9000001
+  assert picked(true) == 0
+  assert picked(false) == 65536
+}
+
+test "[make(); 9] with a closure" {
+  let mk = fn() -> Tab { make() }
+  var a: [Tab; 9] = [mk.(); 9]
+  assert bad_tabs(a) == 0
+  a[0].buf[4095] = 100.0
+  assert bad_tabs(a) == 1
+}
+
+test "[e; 0] evaluates e once" {
+  assert zero_evaluates(5) == 0
+  let n = zero_evaluates(0) //~ PANIC "[e; 0] evaluates e once"
+  assert n == 0
+}

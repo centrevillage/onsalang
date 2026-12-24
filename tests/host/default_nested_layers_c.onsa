@@ -1,0 +1,212 @@
+// onsa.toml
+// [package]
+// name = "default_nested_layers_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "dnl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§6.4", "§11.4", "§11.6", "§12.7", "§13.4"]
+//
+// # M11-01 U1/t (R-655): the values of a state that holds a struct of a nested array, with the outer length 1, 2 and 9, do not change when the compiler builds the default at its place (§12.7). Worked out by hand:
+// # §11.4: an omitted `init` of a delay is `T.default()`; §6.4: the default of a struct is that of each field, and §6.3: the default of an array is that of each element, so every element is +0.0.
+// # §11.6: `reset` puts the delay back to that value; a new `init` builds it again in the same memory, over the values written before.
+// # A flow keeps the struct with `prev~`; its output is the number of elements of the old state that are not +0.0 (`dirty`). A sample x != 0 writes x to all elements of the new state; x == 0 keeps it.
+// # So [x, 0, 0] gives [0, total, total] (total = N * 32768), and after `reset` or `init` the first output is 0 again.
+// [[test.host]]
+// name = "c: outer length 1: the start, the values after reset and after a new init are +0.0"
+// target = "host"
+// flow = "default_nested_layers_c.one"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2.0, 0.0, 0.0], status = 0, output = [0.0, 32768.0, 32768.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [2.0, 0.0], status = 0, output = [0.0, 32768.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: outer length 2: the start, the values after reset and after a new init are +0.0"
+// target = "host"
+// flow = "default_nested_layers_c.two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2.0, 0.0, 0.0], status = 0, output = [0.0, 65536.0, 65536.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [2.0, 0.0], status = 0, output = [0.0, 65536.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: outer length 9: the start, the values after reset and after a new init are +0.0"
+// target = "host"
+// flow = "default_nested_layers_c.nine"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2.0, 0.0, 0.0], status = 0, output = [0.0, 294912.0, 294912.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [2.0, 0.0], status = 0, output = [0.0, 294912.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: each replica of par~ has its own state from the default"
+// target = "host"
+// flow = "default_nested_layers_c.replicas"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2.0, 0.0, 0.0], status = 0, output = [0.0, 65536.0, 65536.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 2, input = [2.0, 0.0], status = 0, output = [0.0, 65536.0] },
+// ]
+//
+
+struct Mem1: Default {
+  layer: [[F32; 32768]; 1],
+}
+
+struct Mem2: Default {
+  layer: [[F32; 32768]; 2],
+}
+
+struct Mem9: Default {
+  layer: [[F32; 32768]; 9],
+}
+
+// The number of elements that are not +0.0 (`1.0 / -0.0` is -inf, so -0.0 counts too).
+rt fn dirty[const N: U32](m: [[F32; 32768]; N]) -> U32 {
+  var n: U32 = 0
+  for i in 0 ..< N {
+    for j in 0 ..< 32768 {
+      let v = m[i][j]
+      if !(v == 0.0 && 1.0 / v > 0.0) {
+        n = n + 1
+      }
+    }
+  }
+  n
+}
+
+rt fn write_all[const N: U32](inout m: [[F32; 32768]; N], x: F32) {
+  for i in 0 ..< N {
+    m[i].fill!(x)
+  }
+}
+
+rt fn step1(m: Mem1, x: F32) -> Mem1 {
+  var r = m
+  if x != 0.0 {
+    write_all(inout r.layer, x)
+  }
+  r
+}
+
+@export
+pub flow one(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^s)
+  let s = step1(p, x)
+  F32.from(dirty(p.layer))
+}
+
+rt fn step2(m: Mem2, x: F32) -> Mem2 {
+  var r = m
+  if x != 0.0 {
+    write_all(inout r.layer, x)
+  }
+  r
+}
+
+@export
+pub flow two(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^s)
+  let s = step2(p, x)
+  F32.from(dirty(p.layer))
+}
+
+rt fn step9(m: Mem9, x: F32) -> Mem9 {
+  var r = m
+  if x != 0.0 {
+    write_all(inout r.layer, x)
+  }
+  r
+}
+
+@export
+pub flow nine(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^s)
+  let s = step9(p, x)
+  F32.from(dirty(p.layer))
+}
+
+// Replica 0 is given 0.0 (it never writes) and replica 1 is given x.
+flow cell(x: F32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s = step2(p, x)
+  dirty(p.layer)
+}
+
+@export
+pub flow replicas(x: F32 at sample) -> F32 at sample {
+  let q = par~ i in 0 ..< 2 { cell~(x * F32.from(i)) }
+  F32.from(q[0]) * 1000000.0 + F32.from(q[1])
+}
+
+test "outer length 1: +0.0 at the start and after reset" {
+  var st = one.init(48000.0)
+  var y = [9.0; 2]
+  one.process(inout st, [2.0, 0.0], inout y)
+  assert y == [0.0, 32768.0]
+  one.reset(inout st)
+  var z = [9.0; 1]
+  one.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "outer length 2: +0.0 at the start and after reset" {
+  var st = two.init(48000.0)
+  var y = [9.0; 2]
+  two.process(inout st, [2.0, 0.0], inout y)
+  assert y == [0.0, 65536.0]
+  two.reset(inout st)
+  var z = [9.0; 1]
+  two.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "outer length 9: +0.0 at the start and after reset" {
+  var st = nine.init(48000.0)
+  var y = [9.0; 2]
+  nine.process(inout st, [2.0, 0.0], inout y)
+  assert y == [0.0, 294912.0]
+  nine.reset(inout st)
+  var z = [9.0; 1]
+  nine.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
+
+test "each replica of par~ has its own state" {
+  var st = replicas.init(48000.0)
+  var y = [9.0; 2]
+  replicas.process(inout st, [2.0, 0.0], inout y)
+  assert y == [0.0, 65536.0]
+  replicas.reset(inout st)
+  var z = [9.0; 1]
+  replicas.process(inout st, [0.0], inout z)
+  assert z == [0.0]
+}
