@@ -1,0 +1,138 @@
+[
+  {
+    "answer": {
+      "exit": 0,
+      "text": "onsa <version>\nstd <version>\n"
+    },
+    "request": {
+      "cmd": "version"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "text": "pub fn f() -> I32 { 1 }\n"
+    },
+    "request": {
+      "cmd": "fmt",
+      "files": {
+        "main.onsa": "pub fn f()->I32{return 1}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n"
+      },
+      "path": "main.onsa"
+    }
+  },
+  {
+    "answer": {
+      "diagnostics": [
+        {
+          "code": "E0010",
+          "fixes": [
+            {
+              "edits": [
+                {
+                  "replace": "(",
+                  "span": {
+                    "col": 3,
+                    "end_col": 3,
+                    "end_line": 2,
+                    "file": "main.onsa",
+                    "line": 2
+                  }
+                },
+                {
+                  "replace": ")",
+                  "span": {
+                    "col": 8,
+                    "end_col": 8,
+                    "end_line": 2,
+                    "file": "main.onsa",
+                    "line": 2
+                  }
+                }
+              ],
+              "title": "<text>"
+            },
+            {
+              "edits": [
+                {
+                  "replace": "(",
+                  "span": {
+                    "col": 7,
+                    "end_col": 7,
+                    "end_line": 2,
+                    "file": "main.onsa",
+                    "line": 2
+                  }
+                },
+                {
+                  "replace": ")",
+                  "span": {
+                    "col": 12,
+                    "end_col": 12,
+                    "end_line": 2,
+                    "file": "main.onsa",
+                    "line": 2
+                  }
+                }
+              ],
+              "title": "<text>"
+            }
+          ],
+          "found": "a & b + c",
+          "message": "<text>",
+          "notes": [],
+          "span": {
+            "col": 3,
+            "end_col": 12,
+            "end_line": 2,
+            "file": "main.onsa",
+            "line": 2
+          }
+        }
+      ],
+      "exit": 2
+    },
+    "request": {
+      "cmd": "fmt",
+      "files": {
+        "main.onsa": "pub fn f(a: U32, b: U32, c: U32) -> U32 {\n  a & b + c\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n"
+      },
+      "path": "main.onsa"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "text": "<text>"
+    },
+    "request": {
+      "cmd": "graph",
+      "files": {
+        "main.onsa": "@export\npub flow gain(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0, step: 0.5, label: \"Gain\", unit: \"dB\", id: \"level\", scale: \"linear\") g: F32 at param) -> F32 at sample {\n  let y = x * g + 0.5 * prev~(^y)\n  y\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "flow": "gain"
+    }
+  },
+  {
+    "answer": {
+      "error": "<text>",
+      "exit": 101
+    },
+    "request": {
+      "cmd": "bug"
+    }
+  },
+  {
+    "answer": {
+      "error": "<text>",
+      "exit": 2
+    },
+    "request": {
+      "cmd": "version",
+      "other": 0
+    }
+  }
+]

@@ -1,0 +1,531 @@
+[
+  {
+    "answer": {
+      "exit": 0,
+      "interface": {
+        "diagnostics": [],
+        "modules": [
+          {
+            "items": [
+              {
+                "doc": [
+                  "/// Gain."
+                ],
+                "export": true,
+                "inputs": [
+                  {
+                    "clock": "param",
+                    "host": "tempo",
+                    "name": "bpm",
+                    "ty": "F64"
+                  },
+                  {
+                    "clock": "event",
+                    "event": 0,
+                    "name": "e",
+                    "ty": "F32"
+                  },
+                  {
+                    "clock": "sample",
+                    "name": "x",
+                    "ty": "F32"
+                  },
+                  {
+                    "clock": "param",
+                    "name": "g",
+                    "param": {
+                      "default": 1.0,
+                      "id": "level",
+                      "label": "Gain",
+                      "max": 4.0,
+                      "min": 0.0,
+                      "scale": "linear",
+                      "step": 0.5,
+                      "unit": "dB"
+                    },
+                    "ty": "F32"
+                  }
+                ],
+                "kind": "flow",
+                "latency": {
+                  "samples": 3,
+                  "seconds": 0.5
+                },
+                "members": [
+                  {
+                    "align": "<number>",
+                    "bulk_align": "<number>",
+                    "bulk_size": "<number>",
+                    "derives": [],
+                    "fields": [
+                      {
+                        "align": "<number>",
+                        "implicit": true,
+                        "name": "_bulk",
+                        "offset": "<number>",
+                        "size": "<number>",
+                        "ty": "pointer"
+                      },
+                      {
+                        "align": "<number>",
+                        "implicit": true,
+                        "name": "g",
+                        "offset": "<number>",
+                        "size": "<number>",
+                        "ty": "F32"
+                      },
+                      {
+                        "name": "d",
+                        "offset": null,
+                        "parts": [
+                          {
+                            "align": "<number>",
+                            "name": "d.buf",
+                            "offset": "<number>",
+                            "region": "bulk",
+                            "size": "<number>",
+                            "ty": "[F32; 3]"
+                          },
+                          {
+                            "align": "<number>",
+                            "name": "d.w",
+                            "offset": "<number>",
+                            "size": "<number>",
+                            "ty": "U32"
+                          }
+                        ],
+                        "ty": "delay[F32, 3]"
+                      },
+                      {
+                        "align": "<number>",
+                        "bulk_align": "<number>",
+                        "bulk_offset": "<number>",
+                        "bulk_size": "<number>",
+                        "name": "_out.tap_0",
+                        "offset": "<number>",
+                        "size": "<number>",
+                        "ty": "tap.State"
+                      },
+                      {
+                        "align": "<number>",
+                        "implicit": true,
+                        "name": "_latency",
+                        "offset": "<number>",
+                        "size": "<number>",
+                        "ty": "U32"
+                      },
+                      {
+                        "align": "<number>",
+                        "implicit": true,
+                        "name": "_poisoned",
+                        "offset": "<number>",
+                        "size": "<number>",
+                        "ty": "Bool"
+                      },
+                      {
+                        "align": "<number>",
+                        "implicit": true,
+                        "name": "_initialized",
+                        "offset": "<number>",
+                        "size": "<number>",
+                        "ty": "Bool"
+                      }
+                    ],
+                    "flow_ty": "State",
+                    "generics": [],
+                    "kind": "struct",
+                    "name": "gain.State",
+                    "size": "<number>",
+                    "value_kind": "Affine",
+                    "variants": [],
+                    "vis": "pub"
+                  },
+                  {
+                    "align": "<number>",
+                    "derives": [],
+                    "fields": [
+                      {
+                        "name": "bpm",
+                        "offset": "<number>",
+                        "ty": "F64",
+                        "vis": ""
+                      },
+                      {
+                        "name": "g",
+                        "offset": "<number>",
+                        "ty": "F32",
+                        "vis": ""
+                      }
+                    ],
+                    "flow_ty": "Params",
+                    "generics": [],
+                    "kind": "struct",
+                    "name": "gain.Params",
+                    "size": "<number>",
+                    "value_kind": "Copy",
+                    "variants": [],
+                    "vis": "pub"
+                  },
+                  {
+                    "align": "<number>",
+                    "derives": [],
+                    "fields": [],
+                    "flow_ty": "Event",
+                    "generics": [],
+                    "kind": "struct",
+                    "name": "gain.Event",
+                    "size": "<number>",
+                    "value_kind": "Copy",
+                    "variants": [],
+                    "vis": "pub"
+                  },
+                  {
+                    "align": "<number>",
+                    "derives": [],
+                    "fields": [
+                      {
+                        "name": "out",
+                        "offset": "<number>",
+                        "ty": "Buf[F32]",
+                        "vis": ""
+                      }
+                    ],
+                    "flow_ty": "Rendered",
+                    "generics": [],
+                    "kind": "struct",
+                    "name": "gain.Rendered",
+                    "size": "<number>",
+                    "value_kind": "Affine",
+                    "variants": [],
+                    "vis": "pub"
+                  },
+                  {
+                    "effects": [],
+                    "generics": [],
+                    "kind": "fn",
+                    "name": "gain.init",
+                    "params": [
+                      {
+                        "mode": "borrow",
+                        "name": "sample_rate",
+                        "ty": "F32"
+                      }
+                    ],
+                    "ret": "gain.State",
+                    "rt": false,
+                    "signature": "pub fn gain.init(sample_rate: F32) -> gain.State",
+                    "vis": "pub"
+                  },
+                  {
+                    "effects": [],
+                    "generics": [],
+                    "kind": "fn",
+                    "name": "gain.reset",
+                    "params": [
+                      {
+                        "mode": "inout",
+                        "name": "s",
+                        "ty": "gain.State"
+                      }
+                    ],
+                    "ret": "()",
+                    "rt": true,
+                    "signature": "pub rt fn gain.reset(inout s: gain.State)",
+                    "vis": "pub"
+                  },
+                  {
+                    "effects": [],
+                    "generics": [],
+                    "kind": "fn",
+                    "name": "gain.process",
+                    "params": [
+                      {
+                        "mode": "inout",
+                        "name": "s",
+                        "ty": "gain.State"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "params",
+                        "ty": "gain.Params"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "events",
+                        "ty": "Span[gain.Event]"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "input",
+                        "ty": "Span[F32]"
+                      },
+                      {
+                        "mode": "inout",
+                        "name": "output",
+                        "ty": "Span[F32]"
+                      }
+                    ],
+                    "ret": "()",
+                    "rt": true,
+                    "signature": "pub rt fn gain.process(inout s: gain.State, params: gain.Params, events: Span[gain.Event], input: Span[F32], inout output: Span[F32])",
+                    "vis": "pub"
+                  },
+                  {
+                    "effects": [],
+                    "generics": [],
+                    "kind": "fn",
+                    "name": "gain.process_inplace",
+                    "params": [
+                      {
+                        "mode": "inout",
+                        "name": "s",
+                        "ty": "gain.State"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "params",
+                        "ty": "gain.Params"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "events",
+                        "ty": "Span[gain.Event]"
+                      },
+                      {
+                        "mode": "inout",
+                        "name": "output",
+                        "ty": "Span[F32]"
+                      }
+                    ],
+                    "ret": "()",
+                    "rt": true,
+                    "signature": "pub rt fn gain.process_inplace(inout s: gain.State, params: gain.Params, events: Span[gain.Event], inout output: Span[F32])",
+                    "vis": "pub"
+                  },
+                  {
+                    "effects": [
+                      "Alloc"
+                    ],
+                    "generics": [],
+                    "kind": "fn",
+                    "name": "gain.render",
+                    "params": [
+                      {
+                        "mode": "borrow",
+                        "name": "params",
+                        "ty": "gain.Params"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "events",
+                        "ty": "Span[gain.Event]"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "input",
+                        "ty": "Span[F32]"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "sample_rate",
+                        "ty": "F32"
+                      }
+                    ],
+                    "ret": "gain.Rendered",
+                    "rt": false,
+                    "signature": "pub fn gain.render(params: gain.Params, events: Span[gain.Event], input: Span[F32], sample_rate: F32) -> gain.Rendered uses {Alloc}",
+                    "vis": "pub"
+                  },
+                  {
+                    "effects": [],
+                    "generics": [],
+                    "kind": "fn",
+                    "name": "gain.Event.e",
+                    "params": [
+                      {
+                        "mode": "borrow",
+                        "name": "pos",
+                        "ty": "U32"
+                      },
+                      {
+                        "mode": "borrow",
+                        "name": "v",
+                        "ty": "F32"
+                      }
+                    ],
+                    "ret": "gain.Event",
+                    "rt": true,
+                    "signature": "pub rt fn gain.Event.e(pos: U32, v: F32) -> gain.Event",
+                    "vis": "pub"
+                  }
+                ],
+                "name": "gain",
+                "out": "F32",
+                "out_clock": "sample",
+                "vis": "pub"
+              }
+            ],
+            "path": "main"
+          }
+        ],
+        "package": "kit"
+      }
+    },
+    "request": {
+      "cmd": "interface",
+      "files": {
+        "main.onsa": "/// Gain.\n@latency(samples: 3, seconds: 0.5)\n@export\npub flow gain(@host(tempo) bpm: F64 at param, e: F32 at event, x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0, step: 0.5, label: \"Gain\", unit: \"dB\", id: \"level\", scale: \"linear\") g: F32 at param) -> F32 at sample {\n  @mem(bulk) let d = delay~(^y, 3)\n  let y = x * g + 0.5 * d\n  tap~(y)\n}\npriv flow tap(x: F32 at sample) -> F32 at sample {\n  @mem(bulk) let d = delay~(x, 3)\n  d\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n[targets.web.memory]\nbulk = true\n"
+      },
+      "target": "web"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": {
+            "diagnostics": [],
+            "modules": [
+              {
+                "doc": [
+                  "//! Shapes."
+                ],
+                "items": [
+                  {
+                    "kind": "alias",
+                    "name": "Level",
+                    "ty": "F32",
+                    "vis": "pub"
+                  },
+                  {
+                    "kind": "const",
+                    "name": "ONE",
+                    "ty": "I32",
+                    "value": "1",
+                    "vis": "pub"
+                  },
+                  {
+                    "align": null,
+                    "derives": [
+                      "PartialEq"
+                    ],
+                    "fields": [],
+                    "generics": [
+                      "T"
+                    ],
+                    "kind": "enum",
+                    "name": "Mode",
+                    "size": null,
+                    "value_kind": null,
+                    "variants": [
+                      {
+                        "fields": [],
+                        "name": "Off"
+                      },
+                      {
+                        "fields": [
+                          "T"
+                        ],
+                        "name": "On"
+                      }
+                    ],
+                    "vis": "pub"
+                  },
+                  {
+                    "align": "<number>",
+                    "derives": [],
+                    "fields": [
+                      {
+                        "default": "0",
+                        "name": "x",
+                        "offset": "<number>",
+                        "ty": "I32",
+                        "vis": ""
+                      }
+                    ],
+                    "generics": [],
+                    "kind": "struct",
+                    "name": "Boxed",
+                    "size": "<number>",
+                    "value_kind": "Copy",
+                    "variants": [],
+                    "vis": "pub"
+                  },
+                  {
+                    "consts": [],
+                    "fns": [
+                      {
+                        "effects": [],
+                        "generics": [],
+                        "name": "get",
+                        "params": [
+                          {
+                            "mode": "borrow",
+                            "name": "self",
+                            "ty": "Self"
+                          }
+                        ],
+                        "ret": "I32",
+                        "rt": false,
+                        "signature": "pub fn get(self) -> I32",
+                        "vis": "pub"
+                      }
+                    ],
+                    "generics": [],
+                    "kind": "impl",
+                    "ty": "Boxed"
+                  },
+                  {
+                    "align": null,
+                    "derives": [],
+                    "fields": [
+                      {
+                        "name": "buf",
+                        "offset": null,
+                        "ty": "Buf[F32]",
+                        "vis": ""
+                      }
+                    ],
+                    "generics": [],
+                    "kind": "struct",
+                    "name": "Heap",
+                    "size": null,
+                    "size_depends_on": [
+                      "pointer"
+                    ],
+                    "value_kind": "Affine",
+                    "variants": [],
+                    "vis": "pub"
+                  }
+                ],
+                "path": "main"
+              }
+            ],
+            "package": "kit"
+          }
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "main.onsa": "//! Shapes.\npub type Level = F32\npub const ONE: I32 = 1\npub enum Mode[T]: PartialEq { Off, On(T) }\npub struct Boxed { x: I32 = 0 }\nimpl Boxed {\n  pub fn get(self) -> I32 { self.x }\n}\npub struct Heap { buf: Buf[F32] }\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "onsa/interface",
+        "params": {
+          "textDocument": {
+            "uri": "file:///main.onsa"
+          }
+        }
+      }
+    }
+  }
+]

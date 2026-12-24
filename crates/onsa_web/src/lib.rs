@@ -41,6 +41,12 @@
 //! (2 for usage errors, 101 for compiler failures). After a trap the next call starts fresh.
 //! `note` is optional. Wording of notes and errors may change. Ignore unknown answer fields.
 //!
+//! See `crates/onsa_web/samples/` for request and answer pairs. The samples mark wording as `<text>`,
+//! versions as `<version>`, artifacts as `<bytes>`, layout numbers as `<number>` and plan IDs as `<id>`.
+//! Only public plan and map fields are shown. In a sample map request, `@0.plan` means the full
+//! plan from pair 0 in the same file (zero-based). For the tables in the generated `.wasm`, see
+//! `crates/onsa_tests/tests/data/wasm_section/`.
+//!
 //! # Audition probes (S-1504, tools §6)
 //! `probes` is an array of state types, root first, numbered like the opaque plan.
 //! Each has `signals` and `parts`. All offsets and sizes are bytes relative to the containing state.

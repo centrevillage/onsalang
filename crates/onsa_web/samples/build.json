@@ -1,0 +1,59 @@
+[
+  {
+    "answer": {
+      "exit": 0,
+      "files": {
+        "onsa.h": "<bytes>",
+        "onsa__runtime.h": "<bytes>",
+        "vc_kit.c": "<bytes>",
+        "vc_kit.h": "<bytes>"
+      },
+      "note": "<text>"
+    },
+    "request": {
+      "cmd": "build",
+      "files": {
+        "main.onsa": "@export\npub flow gain(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0, step: 0.5, label: \"Gain\", unit: \"dB\", id: \"level\", scale: \"linear\") g: F32 at param) -> F32 at sample {\n  let y = x * g + 0.5 * prev~(^y)\n  y\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "target": "c"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "files": {
+        "vc_kit.js": "<bytes>",
+        "vc_kit.wasm": "<bytes>"
+      }
+    },
+    "request": {
+      "cmd": "build",
+      "files": {
+        "main.onsa": "@export\npub flow gain(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0, step: 0.5, label: \"Gain\", unit: \"dB\", id: \"level\", scale: \"linear\") g: F32 at param) -> F32 at sample {\n  let y = x * g + 0.5 * prev~(^y)\n  y\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "html": false,
+      "target": "web"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "files": {
+        "vc_kit.html": "<bytes>",
+        "vc_kit.js": "<bytes>",
+        "vc_kit.wasm": "<bytes>"
+      }
+    },
+    "request": {
+      "cmd": "build",
+      "files": {
+        "main.onsa": "@export\npub flow gain(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0, step: 0.5, label: \"Gain\", unit: \"dB\", id: \"level\", scale: \"linear\") g: F32 at param) -> F32 at sample {\n  let y = x * g + 0.5 * prev~(^y)\n  y\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "html": true,
+      "target": "web"
+    }
+  }
+]

@@ -1,0 +1,909 @@
+[
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "method": "textDocument/publishDiagnostics",
+          "params": {
+            "diagnostics": [
+              {
+                "code": "E0020",
+                "message": "<text>",
+                "range": {
+                  "end": {
+                    "character": 50,
+                    "line": 0
+                  },
+                  "start": {
+                    "character": 44,
+                    "line": 0
+                  }
+                },
+                "severity": 1,
+                "source": "onsa"
+              }
+            ],
+            "uri": "file:///x.onsa"
+          }
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "x.onsa": "flow h(x: F32 at sample) -> F32 at sample { /*😀*/ g(x) }\nflow g(x: F32 at sample) -> F32 at sample { x }\n"
+      },
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "textDocument/didOpen",
+        "params": {
+          "textDocument": {
+            "languageId": "onsa",
+            "text": "",
+            "uri": "file:///x.onsa",
+            "version": 1
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "method": "textDocument/publishDiagnostics",
+          "params": {
+            "diagnostics": [
+              {
+                "code": "E0304",
+                "message": "<text>",
+                "range": {
+                  "end": {
+                    "character": 8,
+                    "line": 1
+                  },
+                  "start": {
+                    "character": 7,
+                    "line": 1
+                  }
+                },
+                "relatedInformation": [
+                  {
+                    "location": {
+                      "range": {
+                        "end": {
+                          "character": 8,
+                          "line": 0
+                        },
+                        "start": {
+                          "character": 7,
+                          "line": 0
+                        }
+                      },
+                      "uri": "file:///x.onsa"
+                    },
+                    "message": "<text>"
+                  }
+                ],
+                "severity": 1,
+                "source": "onsa"
+              }
+            ],
+            "uri": "file:///x.onsa"
+          }
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "x.onsa": "pub fn f() -> I32 { 1 }\npub fn f() -> I32 { 2 }\n"
+      },
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "textDocument/didChange",
+        "params": {
+          "contentChanges": [
+            {
+              "text": ""
+            }
+          ],
+          "textDocument": {
+            "uri": "file:///x.onsa",
+            "version": 2
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "method": "window/showMessage",
+          "params": {
+            "message": "<text>",
+            "type": 1
+          }
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n",
+        "target/gen.onsa": "x"
+      },
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "textDocument/didSave",
+        "params": {
+          "textDocument": {
+            "uri": "file:///target/gen.onsa"
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": []
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "main.onsa": "/// Doubles.\npub fn double(x: I32) -> I32 {\n  x * 2\n}\n\npriv fn secret_seven() -> I32 {\n  7\n}\n\npub fn seven() -> I32 {\n  secret_seven()\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n"
+      },
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "textDocument/didSave",
+        "params": {
+          "textDocument": {
+            "uri": "file:///gone.onsa"
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": [
+            {
+              "newText": "pub fn f() -> I32 { 1 }\n",
+              "range": {
+                "end": {
+                  "character": 0,
+                  "line": 1
+                },
+                "start": {
+                  "character": 0,
+                  "line": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "main.onsa": "pub fn f()->I32{return 1}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n"
+      },
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "textDocument/formatting",
+        "params": {
+          "options": {
+            "insertSpaces": true,
+            "tabSize": 2
+          },
+          "textDocument": {
+            "uri": "file:///main.onsa"
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "id": "fix",
+          "jsonrpc": "2.0",
+          "result": [
+            {
+              "edit": {
+                "documentChanges": [
+                  {
+                    "edits": [
+                      {
+                        "newText": "~",
+                        "range": {
+                          "end": {
+                            "character": 4,
+                            "line": 1
+                          },
+                          "start": {
+                            "character": 4,
+                            "line": 1
+                          }
+                        }
+                      }
+                    ],
+                    "textDocument": {
+                      "uri": "file:///x.onsa",
+                      "version": null
+                    }
+                  }
+                ]
+              },
+              "kind": "quickfix",
+              "title": "<text>"
+            }
+          ]
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "x.onsa": "flow f(x: F32 at sample) -> F32 at sample {\n  lp(x)\n}\nflow lp(x: F32 at sample) -> F32 at sample { x }\n"
+      },
+      "message": {
+        "id": "fix",
+        "jsonrpc": "2.0",
+        "method": "textDocument/codeAction",
+        "params": {
+          "context": {
+            "diagnostics": [
+              {
+                "message": "E0811",
+                "range": {
+                  "end": {
+                    "character": 7,
+                    "line": 1
+                  },
+                  "start": {
+                    "character": 0,
+                    "line": 1
+                  }
+                }
+              }
+            ]
+          },
+          "range": {
+            "end": {
+              "character": 7,
+              "line": 1
+            },
+            "start": {
+              "character": 0,
+              "line": 1
+            }
+          },
+          "textDocument": {
+            "uri": "file:///x.onsa"
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": {
+            "contents": {
+              "kind": "plaintext",
+              "value": "<text>"
+            },
+            "range": {
+              "end": {
+                "character": 16,
+                "line": 0
+              },
+              "start": {
+                "character": 13,
+                "line": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "main.onsa": "use std.math.sin\npub fn f(x: F32) -> F32 { sin(x) }\n"
+      },
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "textDocument/hover",
+        "params": {
+          "position": {
+            "character": 14,
+            "line": 0
+          },
+          "textDocument": {
+            "uri": "file:///main.onsa"
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": {
+            "range": {
+              "end": {
+                "character": 20,
+                "line": 13
+              },
+              "start": {
+                "character": 17,
+                "line": 13
+              }
+            },
+            "uri": "onsa:///std/math.onsa"
+          }
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "main.onsa": "use std.math.sin\npub fn f(x: F32) -> F32 { sin(x) }\n"
+      },
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "textDocument/definition",
+        "params": {
+          "position": {
+            "character": 14,
+            "line": 0
+          },
+          "textDocument": {
+            "uri": "file:///main.onsa"
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": {
+            "text": "<text>"
+          }
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {},
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "workspace/textDocumentContent",
+        "params": {
+          "uri": "onsa:///std/math.onsa"
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": {
+            "bodies": [
+              {
+                "bulk": "<number>",
+                "fast": "<number>",
+                "flow": "main.f",
+                "inputs": [
+                  {
+                    "Tick": 0
+                  },
+                  "Param"
+                ],
+                "rows": [
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Input": [
+                        "k"
+                      ]
+                    },
+                    "kind": {
+                      "Input": [
+                        "Param",
+                        false
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "F32"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "w"
+                      ]
+                    },
+                    "kind": {
+                      "Let": [
+                        "Param",
+                        false
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "F32"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "v"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        {
+                          "Vdelay": "vdelay[F32, 4][d: param]"
+                        },
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "[F32; 5]"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": null,
+                    "kind": {
+                      "Piece": [
+                        2,
+                        "W"
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "U32"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": null,
+                    "kind": {
+                      "Piece": [
+                        2,
+                        "K"
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "U32"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": null,
+                    "kind": {
+                      "Piece": [
+                        2,
+                        "F"
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "F32"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "a"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        {
+                          "Child": 1
+                        },
+                        [
+                          {
+                            "When": 0
+                          },
+                          "ResetIf"
+                        ]
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "g.State"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": null,
+                    "kind": {
+                      "Piece": [
+                        6,
+                        {
+                          "Held": 0
+                        }
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "F32"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "a"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        "Prev",
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [
+                      {
+                        "Cond": [
+                          "When",
+                          0
+                        ]
+                      }
+                    ],
+                    "size": "<number>",
+                    "ty": "prev[F32]"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "p"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        {
+                          "Par": {
+                            "body": 2,
+                            "count": 2,
+                            "state": true
+                          }
+                        },
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "[par~; 2]"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "c"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        "Prev",
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "prev[F32]"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "c"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        "Prev",
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "prev[F32]"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "b"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        {
+                          "Delay": "delay[F32, 3]"
+                        },
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "[F32; 3]"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": null,
+                    "kind": {
+                      "Piece": [
+                        12,
+                        "W"
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "U32"
+                  },
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "b"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        "Prev",
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [
+                      {
+                        "Arg": [
+                          {
+                            "Delay": "Fixed"
+                          },
+                          0
+                        ]
+                      }
+                    ],
+                    "size": "<number>",
+                    "ty": "prev[F32]"
+                  }
+                ]
+              },
+              {
+                "bulk": "<number>",
+                "fast": "<number>",
+                "flow": "main.g",
+                "inputs": [
+                  {
+                    "Tick": 0
+                  }
+                ],
+                "rows": [
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": "Output",
+                    "kind": {
+                      "Node": [
+                        "Prev",
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [],
+                    "size": "<number>",
+                    "ty": "prev[F32]"
+                  }
+                ]
+              },
+              {
+                "bulk": "<number>",
+                "fast": "<number>",
+                "flow": null,
+                "inputs": [],
+                "rows": [
+                  {
+                    "bulk": false,
+                    "bulk_offset": null,
+                    "key": {
+                      "Let": [
+                        "p"
+                      ]
+                    },
+                    "kind": {
+                      "Node": [
+                        {
+                          "Child": 1
+                        },
+                        []
+                      ]
+                    },
+                    "offset": "<number>",
+                    "path": [
+                      "Par"
+                    ],
+                    "size": "<number>",
+                    "ty": "g.State"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "main.onsa": "flow g(x: F32 at sample) -> F32 at sample { prev~(x) }\nflow f(x: F32 at sample, k: F32 at param) -> F32 at sample {\n  let w = k * 2.0\n  let v = vdelay~(x, k, 4)\n  let a = g~(x).when~(prev~(x) > 0.0).reset_if~(x > 0.5)\n  let p = par~ i in 0 ..< 2 { g~(x) }\n  let c = if~ x > 0.0 { prev~(x) } else { prev~(-x) }\n  let b = delay~(prev~(x), 3)\n  v + a + p[0] + p[1] + c + k + b + w\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "onsa/flowPlan",
+        "params": {
+          "flow": "f",
+          "textDocument": {
+            "uri": "file:///main.onsa"
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "result": null
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {
+        "main.onsa": "/// Doubles.\npub fn double(x: I32) -> I32 {\n  x * 2\n}\n\npriv fn secret_seven() -> I32 {\n  7\n}\n\npub fn seven() -> I32 {\n  secret_seven()\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n"
+      },
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "onsa/flowPlan",
+        "params": {
+          "flow": "absent",
+          "textDocument": {
+            "uri": "file:///main.onsa"
+          }
+        }
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "error": {
+            "code": -32601,
+            "message": "<text>"
+          },
+          "id": 0,
+          "jsonrpc": "2.0"
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {},
+      "message": {
+        "id": 0,
+        "jsonrpc": "2.0",
+        "method": "textDocument/unknown",
+        "params": {}
+      }
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "messages": [
+        {
+          "error": {
+            "code": -32602,
+            "message": "<text>"
+          },
+          "id": 1,
+          "jsonrpc": "2.0"
+        }
+      ]
+    },
+    "request": {
+      "cmd": "lsp",
+      "files": {},
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "method": "onsa/flowPlan",
+        "params": {}
+      }
+    }
+  }
+]

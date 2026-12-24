@@ -1,0 +1,808 @@
+[
+  {
+    "answer": {
+      "diagnostics": [],
+      "exit": 0,
+      "note": "<text>"
+    },
+    "request": {
+      "cmd": "check",
+      "files": {
+        "p/bad.onsa": "flow h(x: F32 at sample) -> F32 at sample { /*😀*/ g(x) }\nflow g(x: F32 at sample) -> F32 at sample { x }\n",
+        "p/main.onsa": "pub struct In { v: F32, }\nflow g(x: F32 at sample) -> F32 at sample { prev~(x) }\nflow f(x: In at param, c: Bool at sample) -> F32 at sample {\n  let a = g~(x.v).reset_if~(c)\n  let y = a + prev~(^y)\n  y\n}\n",
+        "p/onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "path": "p/main.onsa"
+    }
+  },
+  {
+    "answer": {
+      "diagnostics": [],
+      "exit": 0
+    },
+    "request": {
+      "cmd": "check",
+      "files": {
+        "p/a.onsa": "flow f(x: F32 at sample) -> F32 at sample { x }\n",
+        "p/onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n"
+      },
+      "path": "p"
+    }
+  },
+  {
+    "answer": {
+      "diagnostics": [],
+      "exit": 0,
+      "flows": [
+        {
+          "body_span": [
+            3,
+            47,
+            3,
+            59
+          ],
+          "export": true,
+          "file": "main.onsa",
+          "inputs": [
+            {
+              "clock": "sample",
+              "name": "x",
+              "span": [
+                3,
+                12,
+                3,
+                13
+              ],
+              "ty": "F32"
+            }
+          ],
+          "lets": [],
+          "name": "g",
+          "name_span": [
+            3,
+            10,
+            3,
+            11
+          ],
+          "out": {
+            "clock": "sample",
+            "ty": "F32"
+          },
+          "output": [
+            {
+              "args": [
+                {
+                  "reads": [
+                    {
+                      "back": true,
+                      "name": "x",
+                      "span": [
+                        3,
+                        55,
+                        3,
+                        56
+                      ],
+                      "whole": true
+                    }
+                  ],
+                  "span": [
+                    3,
+                    55,
+                    3,
+                    56
+                  ]
+                }
+              ],
+              "kind": "delay",
+              "name": "prev",
+              "span": [
+                3,
+                49,
+                3,
+                57
+              ]
+            }
+          ],
+          "path": "main.g",
+          "read": true,
+          "span": [
+            2,
+            1,
+            3,
+            59
+          ]
+        },
+        {
+          "body_span": [
+            4,
+            60,
+            10,
+            2
+          ],
+          "export": false,
+          "file": "main.onsa",
+          "inputs": [
+            {
+              "clock": "param",
+              "fields": [
+                [
+                  "v",
+                  "F32"
+                ]
+              ],
+              "name": "x",
+              "span": [
+                4,
+                8,
+                4,
+                9
+              ],
+              "ty": "In"
+            },
+            {
+              "clock": "sample",
+              "name": "c",
+              "span": [
+                4,
+                24,
+                4,
+                25
+              ],
+              "ty": "Bool"
+            }
+          ],
+          "lets": [
+            {
+              "clock": "sample",
+              "name_span": [
+                5,
+                7,
+                5,
+                8
+              ],
+              "names": [
+                "a"
+              ],
+              "span": [
+                5,
+                3,
+                5,
+                62
+              ],
+              "ty": "F32",
+              "value": [
+                {
+                  "args": [
+                    {
+                      "port": {
+                        "clock": "sample",
+                        "name": "x",
+                        "ty": "F32"
+                      },
+                      "reads": [
+                        {
+                          "fields": [
+                            "v"
+                          ],
+                          "name": "x",
+                          "span": [
+                            5,
+                            30,
+                            5,
+                            33
+                          ]
+                        },
+                        {
+                          "fields": [
+                            "v"
+                          ],
+                          "name": "x",
+                          "span": [
+                            5,
+                            43,
+                            5,
+                            46
+                          ]
+                        }
+                      ],
+                      "span": [
+                        5,
+                        14,
+                        5,
+                        48
+                      ]
+                    }
+                  ],
+                  "flow": "main.g",
+                  "kind": "flow",
+                  "modifiers": [
+                    {
+                      "args": [
+                        {
+                          "reads": [
+                            {
+                              "name": "c",
+                              "span": [
+                                5,
+                                60,
+                                5,
+                                61
+                              ],
+                              "whole": true
+                            }
+                          ],
+                          "span": [
+                            5,
+                            60,
+                            5,
+                            61
+                          ]
+                        }
+                      ],
+                      "name": "reset_if",
+                      "span": [
+                        5,
+                        50,
+                        5,
+                        58
+                      ]
+                    }
+                  ],
+                  "name": "g",
+                  "out": {
+                    "clock": "sample",
+                    "ty": "F32"
+                  },
+                  "span": [
+                    5,
+                    11,
+                    5,
+                    62
+                  ]
+                }
+              ]
+            },
+            {
+              "clock": "sample",
+              "name_span": [
+                6,
+                7,
+                6,
+                8
+              ],
+              "names": [
+                "y"
+              ],
+              "span": [
+                6,
+                3,
+                6,
+                24
+              ],
+              "ty": "F32",
+              "value": [
+                {
+                  "kind": "expr",
+                  "reads": [
+                    {
+                      "name": "a",
+                      "span": [
+                        6,
+                        11,
+                        6,
+                        12
+                      ]
+                    }
+                  ],
+                  "span": [
+                    6,
+                    11,
+                    6,
+                    24
+                  ]
+                },
+                {
+                  "args": [
+                    {
+                      "reads": [
+                        {
+                          "back": true,
+                          "name": "y",
+                          "span": [
+                            6,
+                            22,
+                            6,
+                            23
+                          ],
+                          "whole": true
+                        }
+                      ],
+                      "span": [
+                        6,
+                        21,
+                        6,
+                        23
+                      ]
+                    }
+                  ],
+                  "kind": "delay",
+                  "name": "prev",
+                  "span": [
+                    6,
+                    15,
+                    6,
+                    24
+                  ]
+                }
+              ]
+            },
+            {
+              "clock": "sample",
+              "name_span": [
+                7,
+                7,
+                7,
+                13
+              ],
+              "names": [
+                "u",
+                "v"
+              ],
+              "span": [
+                7,
+                3,
+                7,
+                22
+              ],
+              "ty": "(F32, F32)",
+              "value": [
+                {
+                  "kind": "expr",
+                  "reads": [
+                    {
+                      "name": "a",
+                      "span": [
+                        7,
+                        17,
+                        7,
+                        18
+                      ]
+                    },
+                    {
+                      "name": "y",
+                      "span": [
+                        7,
+                        20,
+                        7,
+                        21
+                      ]
+                    }
+                  ],
+                  "span": [
+                    7,
+                    16,
+                    7,
+                    22
+                  ]
+                }
+              ]
+            },
+            {
+              "clock": "sample",
+              "name_span": [
+                8,
+                7,
+                8,
+                8
+              ],
+              "names": [],
+              "span": [
+                8,
+                3,
+                8,
+                38
+              ],
+              "ty": "[F32; 2]",
+              "value": [
+                {
+                  "kind": "expr",
+                  "span": [
+                    8,
+                    11,
+                    8,
+                    38
+                  ]
+                },
+                {
+                  "args": [
+                    {
+                      "port": {
+                        "clock": "sample",
+                        "name": "x",
+                        "ty": "F32"
+                      },
+                      "reads": [
+                        {
+                          "name": "u",
+                          "span": [
+                            8,
+                            34,
+                            8,
+                            35
+                          ],
+                          "whole": true
+                        }
+                      ],
+                      "span": [
+                        8,
+                        34,
+                        8,
+                        35
+                      ]
+                    }
+                  ],
+                  "flow": "main.g",
+                  "kind": "flow",
+                  "name": "g",
+                  "out": {
+                    "clock": "sample",
+                    "ty": "F32"
+                  },
+                  "span": [
+                    8,
+                    31,
+                    8,
+                    36
+                  ]
+                }
+              ]
+            }
+          ],
+          "name": "f",
+          "name_span": [
+            4,
+            6,
+            4,
+            7
+          ],
+          "out": {
+            "clock": "sample",
+            "ty": "F32"
+          },
+          "output": [
+            {
+              "kind": "expr",
+              "reads": [
+                {
+                  "name": "v",
+                  "span": [
+                    9,
+                    3,
+                    9,
+                    4
+                  ],
+                  "whole": true
+                }
+              ],
+              "span": [
+                9,
+                3,
+                9,
+                4
+              ]
+            }
+          ],
+          "path": "main.f",
+          "read": true,
+          "span": [
+            4,
+            1,
+            10,
+            2
+          ]
+        }
+      ],
+      "note": "<text>"
+    },
+    "request": {
+      "cmd": "check",
+      "files": {
+        "p/bad.onsa": "flow h(x: F32 at sample) -> F32 at sample { /*😀*/ g(x) }\nflow g(x: F32 at sample) -> F32 at sample { x }\n",
+        "p/main.onsa": "pub struct In { v: F32, }\n@export\npub flow g(x: F32 at sample) -> F32 at sample { prev~(x) }\nflow f(x: In at param, c: Bool at sample) -> F32 at sample {\n  let a = g~(if '😀' == '😀' { x.v } else { x.v }).reset_if~(c)\n  let y = a + prev~(^y)\n  let (u, v) = (a, y)\n  let _ = par~ i in 0 ..< 2 { g~(u) }\n  v\n}\n",
+        "p/onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "flows": true,
+      "path": "p/main.onsa"
+    }
+  },
+  {
+    "answer": {
+      "diagnostics": [
+        {
+          "code": "E0020",
+          "fixes": [
+            {
+              "edits": [
+                {
+                  "replace": "// 😀\n",
+                  "span": {
+                    "col": 1,
+                    "end_col": 1,
+                    "end_line": 1,
+                    "file": "bad.onsa",
+                    "line": 1
+                  }
+                },
+                {
+                  "replace": "",
+                  "span": {
+                    "col": 45,
+                    "end_col": 51,
+                    "end_line": 1,
+                    "file": "bad.onsa",
+                    "line": 1
+                  }
+                }
+              ],
+              "title": "<text>"
+            }
+          ],
+          "found": "/*😀*/",
+          "message": "<text>",
+          "notes": [
+            {
+              "message": "<text>"
+            }
+          ],
+          "span": {
+            "col": 45,
+            "end_col": 50,
+            "end_line": 1,
+            "file": "bad.onsa",
+            "line": 1
+          }
+        },
+        {
+          "code": "E0304",
+          "fixes": [],
+          "found": "f",
+          "message": "<text>",
+          "notes": [
+            {
+              "message": "<text>",
+              "span": {
+                "col": 8,
+                "end_col": 9,
+                "end_line": 1,
+                "file": "extra.onsa",
+                "line": 1
+              }
+            }
+          ],
+          "span": {
+            "col": 8,
+            "end_col": 9,
+            "end_line": 2,
+            "file": "extra.onsa",
+            "line": 2
+          }
+        },
+        {
+          "code": "E0302",
+          "fixes": [],
+          "found": "nope",
+          "message": "<text>",
+          "notes": [],
+          "span": {
+            "col": 11,
+            "end_col": 15,
+            "end_line": 4,
+            "file": "extra.onsa",
+            "line": 4
+          }
+        }
+      ],
+      "exit": 1,
+      "flows": [
+        {
+          "export": false,
+          "file": "bad.onsa",
+          "inputs": [
+            {
+              "clock": "sample",
+              "name": "x",
+              "span": [
+                1,
+                8,
+                1,
+                9
+              ],
+              "ty": "F32"
+            }
+          ],
+          "lets": [],
+          "name": "h",
+          "name_span": [
+            1,
+            6,
+            1,
+            7
+          ],
+          "out": {
+            "clock": "sample",
+            "ty": "F32"
+          },
+          "path": "bad.h",
+          "read": false,
+          "span": [
+            1,
+            1,
+            1,
+            57
+          ]
+        },
+        {
+          "body_span": [
+            3,
+            48,
+            6,
+            2
+          ],
+          "export": false,
+          "file": "extra.onsa",
+          "inputs": [
+            {
+              "clock": "sample",
+              "name": "x",
+              "span": [
+                3,
+                13,
+                3,
+                14
+              ],
+              "ty": "F32"
+            }
+          ],
+          "lets": [
+            {
+              "name_span": [
+                4,
+                7,
+                4,
+                8
+              ],
+              "names": [
+                "y"
+              ],
+              "span": [
+                4,
+                3,
+                4,
+                19
+              ],
+              "value": [
+                {
+                  "args": [
+                    {
+                      "reads": [
+                        {
+                          "name": "x",
+                          "span": [
+                            4,
+                            17,
+                            4,
+                            18
+                          ],
+                          "whole": true
+                        }
+                      ],
+                      "span": [
+                        4,
+                        17,
+                        4,
+                        18
+                      ]
+                    }
+                  ],
+                  "kind": "flow",
+                  "name": "nope",
+                  "span": [
+                    4,
+                    11,
+                    4,
+                    19
+                  ]
+                }
+              ]
+            }
+          ],
+          "name": "broken",
+          "name_span": [
+            3,
+            6,
+            3,
+            12
+          ],
+          "out": {
+            "clock": "sample",
+            "ty": "F32"
+          },
+          "output": [
+            {
+              "kind": "expr",
+              "reads": [
+                {
+                  "name": "y",
+                  "span": [
+                    5,
+                    3,
+                    5,
+                    4
+                  ],
+                  "whole": true
+                }
+              ],
+              "span": [
+                5,
+                3,
+                5,
+                4
+              ]
+            }
+          ],
+          "path": "extra.broken",
+          "read": true,
+          "span": [
+            3,
+            1,
+            6,
+            2
+          ]
+        }
+      ]
+    },
+    "request": {
+      "cmd": "check",
+      "files": {
+        "p/bad.onsa": "flow h(x: F32 at sample) -> F32 at sample { /*😀*/ g(x) }\n",
+        "p/extra.onsa": "pub fn f() -> I32 { 1 }\npub fn f() -> I32 { 2 }\nflow broken(x: F32 at sample) -> F32 at sample {\n  let y = nope~(x)\n  y\n}\n",
+        "p/onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "flows": true,
+      "path": "p"
+    }
+  },
+  {
+    "answer": {
+      "diagnostics": [
+        {
+          "code": "E1102",
+          "fixes": [],
+          "found": "color",
+          "message": "<text>",
+          "notes": [
+            {
+              "message": "<text>"
+            }
+          ],
+          "span": {
+            "col": 1,
+            "end_col": 6,
+            "end_line": 4,
+            "file": "onsa.toml",
+            "line": 4
+          }
+        }
+      ],
+      "exit": 2
+    },
+    "request": {
+      "cmd": "check",
+      "files": {
+        "main.onsa": "pub fn f() -> I32 {\n  true\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\ncolor = \"red\"\n"
+      },
+      "flows": true
+    }
+  }
+]

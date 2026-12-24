@@ -1,0 +1,611 @@
+[
+  {
+    "answer": {
+      "exit": 0,
+      "files": {
+        "play_kit.wasm": "<bytes>"
+      },
+      "plan": {
+        "id": "<id>"
+      }
+    },
+    "request": {
+      "cmd": "audition",
+      "files": {
+        "main.onsa": "flow g(x: F32 at sample) -> F32 at sample { prev~(x) }\nflow f(x: F32 at sample) -> F32 at sample {\n  let a = g~(x)\n  let b = delay~(x, 3)\n  a + b\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "flow": "f"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "files": {
+        "play_kit.wasm": "<bytes>"
+      },
+      "plan": {
+        "id": "<id>"
+      },
+      "probes": [
+        {
+          "parts": [
+            {
+              "body": 1,
+              "name": "c",
+              "offset": "<number>",
+              "replicas": null
+            }
+          ],
+          "signals": [
+            {
+              "mark": "<number>",
+              "names": [
+                "x"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 8,
+                "end_col": 9,
+                "end_line": 2,
+                "file": "main.onsa",
+                "line": 2
+              },
+              "stage": "sample",
+              "ty": "F32"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "c"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 3,
+                "file": "main.onsa",
+                "line": 3
+              },
+              "stage": "sample",
+              "ty": "F32"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "b"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 4,
+                "file": "main.onsa",
+                "line": 4
+              },
+              "stage": "sample",
+              "ty": "F32"
+            }
+          ]
+        },
+        {
+          "parts": [],
+          "signals": [
+            {
+              "mark": "<number>",
+              "names": [
+                "x"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 8,
+                "end_col": 9,
+                "end_line": 1,
+                "file": "main.onsa",
+                "line": 1
+              },
+              "stage": "sample",
+              "ty": "F32"
+            }
+          ]
+        }
+      ]
+    },
+    "request": {
+      "cmd": "audition",
+      "files": {
+        "main.onsa": "flow g(x: F32 at sample) -> F32 at sample { prev~(x) }\nflow f(x: F32 at sample) -> F32 at sample {\n  let c = g~(x)\n  let b = delay~(x, 3)\n  c + b\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "flow": "f",
+      "probes": true
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "map": {
+        "from": "<id>",
+        "init": [
+          "c"
+        ],
+        "to": "<id>"
+      }
+    },
+    "request": {
+      "cmd": "map",
+      "new": "@1.plan",
+      "old": "@0.plan"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "files": {
+        "play_kit.wasm": "<bytes>"
+      },
+      "plan": {
+        "id": "<id>"
+      }
+    },
+    "request": {
+      "cmd": "audition",
+      "files": {
+        "main.onsa": "flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) { x }\nflow slow() -> F32 at sample {\n  let n = prev~(^n) + 1.0\n  let b = blk~(n).down~(4)\n  n + b\n}\nflow f(x: F32 at sample) -> F32 at sample { slow~().down~(4) at sample }",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "flow": "f"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "files": {
+        "play_kit.wasm": "<bytes>"
+      },
+      "plan": {
+        "id": "<id>"
+      }
+    },
+    "request": {
+      "cmd": "audition",
+      "files": {
+        "main.onsa": "flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) { x }\nflow slow() -> F32 at sample {\n  let n = prev~(^n) + 1.0\n  let b = blk~(n).down~(4)\n  n + b\n}\nflow f(x: F32 at sample) -> F32 at sample { slow~().down~(2) at sample }",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "flow": "f"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "map": null
+    },
+    "request": {
+      "cmd": "map",
+      "new": "@4.plan",
+      "old": "@3.plan"
+    }
+  },
+  {
+    "answer": {
+      "exit": 0,
+      "files": {
+        "play_kit.wasm": "<bytes>"
+      },
+      "plan": {
+        "id": "<id>"
+      },
+      "probes": [
+        {
+          "parts": [
+            {
+              "body": 1,
+              "name": "d",
+              "offset": "<number>",
+              "replicas": null
+            },
+            {
+              "body": 2,
+              "name": "d.gen_0",
+              "offset": "<number>",
+              "replicas": null
+            },
+            {
+              "body": 3,
+              "name": "a",
+              "offset": "<number>",
+              "replicas": [
+                2,
+                "<number>"
+              ]
+            }
+          ],
+          "signals": [
+            {
+              "mark": "<number>",
+              "names": [
+                "x"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 8,
+                "end_col": 9,
+                "end_line": 5,
+                "file": "main.onsa",
+                "line": 5
+              },
+              "stage": "sample",
+              "ty": "F32"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "g"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 67,
+                "end_col": 68,
+                "end_line": 5,
+                "file": "main.onsa",
+                "line": 5
+              },
+              "stage": "param",
+              "ty": "F32"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "o"
+              ],
+              "offset": "<number>",
+              "shape": [
+                "Enum"
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 6,
+                "file": "main.onsa",
+                "line": 6
+              },
+              "stage": "sample",
+              "ty": "Option[F32]"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "c"
+              ],
+              "offset": "<number>",
+              "shape": [
+                "Char"
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 7,
+                "file": "main.onsa",
+                "line": 7
+              },
+              "stage": "sample",
+              "ty": "Char"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "s"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Fields": [
+                    [
+                      "ok",
+                      "<number>",
+                      1
+                    ],
+                    [
+                      "x",
+                      "<number>",
+                      2
+                    ]
+                  ]
+                },
+                {
+                  "Leaf": "Bool"
+                },
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 8,
+                "file": "main.onsa",
+                "line": 8
+              },
+              "stage": "sample",
+              "ty": "S"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "z"
+              ],
+              "offset": "<number>",
+              "shape": [
+                "Unit"
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 9,
+                "file": "main.onsa",
+                "line": 9
+              },
+              "stage": "constant",
+              "ty": "()"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "t"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Fields": [
+                    [
+                      "0",
+                      "<number>",
+                      1
+                    ],
+                    [
+                      "1",
+                      "<number>",
+                      2
+                    ],
+                    [
+                      "2",
+                      "<number>",
+                      3
+                    ],
+                    [
+                      "3",
+                      "<number>",
+                      4
+                    ],
+                    [
+                      "4",
+                      "<number>",
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "Array": [
+                    2,
+                    "<number>",
+                    6
+                  ]
+                },
+                "Char",
+                "Enum",
+                "Unit",
+                {
+                  "Leaf": {
+                    "Int": "I32"
+                  }
+                },
+                {
+                  "Fields": [
+                    [
+                      "ok",
+                      "<number>",
+                      7
+                    ],
+                    [
+                      "x",
+                      "<number>",
+                      8
+                    ]
+                  ]
+                },
+                {
+                  "Leaf": "Bool"
+                },
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 10,
+                "file": "main.onsa",
+                "line": 10
+              },
+              "stage": "sample",
+              "ty": "([S; 2], Char, Option[F32], (), I32)"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "d"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 11,
+                "file": "main.onsa",
+                "line": 11
+              },
+              "stage": "sample",
+              "ty": "F32"
+            },
+            {
+              "mark": "<number>",
+              "names": [
+                "a"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Array": [
+                    2,
+                    "<number>",
+                    1
+                  ]
+                },
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 7,
+                "end_col": 8,
+                "end_line": 12,
+                "file": "main.onsa",
+                "line": 12
+              },
+              "stage": "sample",
+              "ty": "[F32; 2]"
+            }
+          ]
+        },
+        {
+          "parts": [],
+          "signals": [
+            {
+              "mark": "<number>",
+              "names": [
+                "x"
+              ],
+              "offset": "<number>",
+              "shape": [
+                {
+                  "Burst": [
+                    2,
+                    "<number>",
+                    1
+                  ]
+                },
+                {
+                  "Leaf": {
+                    "Float": "F32"
+                  }
+                }
+              ],
+              "size": "<number>",
+              "span": {
+                "col": 13,
+                "end_col": 14,
+                "end_line": 3,
+                "file": "main.onsa",
+                "line": 3
+              },
+              "stage": "sample * 2",
+              "ty": "F32"
+            }
+          ]
+        },
+        {
+          "parts": [],
+          "signals": []
+        },
+        {
+          "parts": [
+            {
+              "body": 2,
+              "name": "gen_0",
+              "offset": "<number>",
+              "replicas": null
+            }
+          ],
+          "signals": []
+        }
+      ]
+    },
+    "request": {
+      "cmd": "audition",
+      "files": {
+        "main.onsa": "\nstruct S { ok: Bool, x: F32 }\nflow unpack(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] }\nflow gen() -> F32 at sample { 1.0 }\nflow f(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0) g: F32 at param) -> F32 at sample {\n  let o: Option[F32] = if x > 1.0 { Some(x) } else { None }\n  let c: Char = if x > 0.0 { 'a' } else { 'b' }\n  let s = S { ok: x > 0.0, x: x }\n  let z = ()\n  let t = ([s, s], c, o, z, 1)\n  let d = unpack~(gen~().up~(2))\n  let a = par~ i in 0 ..< 2 { gen~() }\n  d + a[0] + t.0[0].x * g\n}\n",
+        "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
+      },
+      "flow": "f",
+      "probes": true
+    }
+  }
+]
