@@ -29,8 +29,9 @@ import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
 tree = Path(args[args.index("-C") + 1])
-out = Path(args[args.index("--add-dir") + 1])
-assert Path(os.environ["MARK"]).exists() and (out / "tmp").is_dir()
+out = Path(args[args.index("-o") + 1]).parent
+assert (out / "tmp").is_dir()
+assert Path(os.environ["MARK"]).exists() == bool(os.environ["CONFLICT"])
 assert not (out / "final.md").exists()
 (out / "args").write_text(json.dumps(args))
 (out / "stdin").write_text(sys.stdin.read())
@@ -52,7 +53,7 @@ sys.exit(int(os.environ["CODE"]))
 
 class Codex(unittest.TestCase):
     def test_help(self):
-        self.assertEqual(set(codex.COMMANDS), {"run", "usage"})
+        self.assertEqual(set(codex.COMMANDS), {"run", "look", "edit", "usage"})
         for name, c in codex.COMMANDS.items():
             self.assertEqual(c.roles, ("parent",))
             self.assertIn("parent", repo.ROLES)
@@ -61,6 +62,72 @@ class Codex(unittest.TestCase):
             for part in (c.purpose, c.when, c.example):
                 self.assertTrue(part)
                 self.assertIn(part, "\n".join(lines))
+
+    def test_look_and_edit(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            main, other, ticket = root / "main", root / "other repo", root / "ticket"
+            git_in(root, "init", "-q", str(main))
+            other.mkdir()
+            ticket.write_text("調べる {x}\n")
+            fake = root / "codex"
+            fake.write_text(f"#!{sys.executable}\n" + FAKE)
+            fake.chmod(0o755)
+            env = dict(PATH=f"{root}{os.pathsep}{os.environ['PATH']}", MARK=str(root / "sync"),
+                       CONFLICT="", CODE="0", CHANGE="")
+            with mock.patch.dict(os.environ, env), mock.patch.object(repo, "ROOT", main), \
+                    mock.patch.object(codex.work, "uncommitted") as dirty, mock.patch.object(codex.work, "wip") as wip:
+                (root / "alias").symlink_to(main)
+                for path in (main, main / ".git", root / "alias"):
+                    code, lines = quiet_out(codex.main, ["edit", str(path), str(ticket), "--out", str(root / "bad")])
+                    self.assertEqual(code, 1)
+                    self.assertIn("run", lines[0])
+                    self.assertFalse((root / "bad").exists())
+                for name, target, extra in (("look", main, []), ("look", other, ["--root", str(other)]),
+                                            ("edit", other, ["--effort", "medium"])):
+                    out = root / f"{name} {target.name}"
+                    edit = name == "edit"
+                    args = [name, *([str(target)] if edit else []), str(ticket), "--out", str(out), *extra]
+                    code, lines = quiet_out(codex.main, args)
+                    self.assertEqual(code, 0, lines)
+                    self.assertEqual(json.loads((out / "args").read_text()), [
+                        "exec", "-C", str(target if edit else out), "-s", "workspace-write",
+                        *(["--add-dir", str(out)] if edit else ["--skip-git-repo-check"]), "-c",
+                        "model_reasoning_effort=" + ("medium" if edit else "high"),
+                        "-o", str(out / "final.md"), "--json", "-"])
+                    full = (out / "ticket_full.md").read_text()
+                    self.assertEqual((out / "stdin").read_text(), full)
+                    self.assertTrue(full.startswith(f"## 始めに（あなたの役割: {name}）"))
+                    self.assertTrue(full.endswith("\n\n" + ticket.read_text()))
+                    for part in (str(target), f"{main}/tools/guard.py", f"TMPDIR={out}/tmp", "git は読むだけ",
+                                 "CONTRIBUTING" if edit else f"{target}/rules/README.md"):
+                        self.assertIn(part, full)
+                    record = json.loads((out / "run.json").read_text())
+                    self.assertEqual(record["exit"], 0)
+                    self.assertGreaterEqual(record["end"], record["start"])
+                    self.assertEqual((out / "stderr.txt").read_text(), "log\n")
+                    self.assertEqual((out / "final.md").read_text(), "done")
+                    self.assertEqual(quiet_out(codex.main, ["usage", str(out)]), (0, lines))
+                    self.assertTrue(lines[0].startswith("thread abc input 30 cached 12 output 3 "))
+                dirty.assert_not_called()
+                wip.assert_not_called()
+                self.assertFalse((root / "sync").exists())
+
+    def test_refused_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            main, other, out = root / "main", root / "other", root / "out"
+            git_in(root, "init", "-q", str(main))
+            git_in(root, "init", "-q", str(other))
+            with mock.patch.object(repo, "ROOT", main), mock.patch.object(codex, "execute", return_value=0) as run:
+                for cmd, path, dest in (("edit", root / "MAIN", out), ("edit", root, out),
+                                        ("edit", other, other / "new/out"), ("look", root / "missing", out),
+                                        ("look", Path(__file__), out)):
+                    with self.subTest(cmd=cmd, path=path):
+                        args = ["edit", str(path)] if cmd == "edit" else ["look", "--root", str(path)]
+                        code, lines = quiet_out(codex.main, [*args, "ticket", "--out", str(dest)])
+                        self.assertEqual((code, len(lines)), (1, 1))
+                run.assert_not_called()
 
     def test_run(self):
         with tempfile.TemporaryDirectory() as d:

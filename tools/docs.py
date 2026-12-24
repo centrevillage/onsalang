@@ -30,14 +30,14 @@ depth 0 with `-` for the type and from).
   `show`, `list`, `changes`, `ticket` and the writes need the directory of the kind. The writes check the
   swap files first, write through `write_atomic`, and `set`, `new` refuse a text whose head fields would
   break (a) or (b) of the file or (c) of it and its partners (`check_write`); `set --dry-run` checks the same and
-  prints the same lines, with the exit code of the write, and writes nothing. `new S` shows the S of the
-  same sections or family (X9-12, `akin`); `ticket` the lines of `tests/` that name its IDs (X9-67) and
+  prints the same lines, with the exit code of the write, and writes nothing. `new S` shows the OPEN S of the
+  same sections and all S of the family (X9-12, X-34, `akin`); `ticket` the lines of `tests/` that name its IDs (X9-67) and
   the lines of the `持ち越し` of the other works that name it (W4-18 U10f, `carried_to`).
   `blind` and `answers` (X9-65, X9-66) read the drafts of the gaps (the files given, or of a group).
   `stale` (X-21 P-2) shows the lines of the `持ち越し` of the works (`carried`; not DONE unless `--all`) with no
   mark of a thing done that name a DECIDED S or a DONE R beside a verb of STALE: suspects, exit 0 whatever it finds.
   `names` (X-31, the 238th session) lists the code spans of the lines of a work's `単位` that are short IDs of commits
-  (in git or not) and names (words of the text files of NAMES_IN or not; NAMES_HELP); exit 0 whatever it finds.
+  (in git or not) and names (words or file stems in NAMES_IN; NAMES_HELP); exit 0 whatever it finds.
   `range` (X-27 TU4) reads the commits A and B by git (not the working tree): the sections the range changed under
   none of the `spec` of its decisions, the quotes of the comments the range took out of the spec, and the names it
   took out of the code left in the living documents (RANGE_HELP); exit 0 whatever it finds.
@@ -1882,6 +1882,10 @@ def under(sec, top):
     return sec == top or sec.startswith(top + ".")
 
 
+def changes_section(sec):
+    return BODY_SECTION.fullmatch(sec) is not None
+
+
 def changes_args(p):
     p.add_argument("--since", type=date.fromisoformat, help="decided on this day or after (2026-10-01)")
     p.add_argument("--stage", help="a work of the stage in `tasks`")
@@ -1894,7 +1898,7 @@ def cmd_changes(args):
     if not names:
         raise DocsError("the decisions are not in the new layout (no decisions/S/ …)")
     _stage_arg(ids.layout, args.stage)
-    if args.section and not re.fullmatch(r"§\d+(?:\.\d+)*", args.section):
+    if args.section and not changes_section(args.section):
         raise DocsError(f"--section {args.section}: not a section (`§6`)")
     rows, undated = [], []
     for id_, _, v in ids.heads(names):
@@ -2057,7 +2061,7 @@ def cmd_set(args):
 def note_args(p):
     p.add_argument("id")
     p.add_argument("label", help="判断, 保留, 補い, …（日付は書かない: 道具が `（<今日>、<書き手>）` を付ける）")
-    p.add_argument("text")
+    p.add_argument("text", help="本文（複数行可、空行は不可）")
     p.add_argument("--by", default="親", help="the writer (default: 親)")
 
 
@@ -2067,14 +2071,20 @@ def cmd_note(args):
     w = _found(ids, args.id)
     if w.rel is None:
         return 1
-    if any("\n" in s or not s.strip() for s in (args.label, args.text, args.by)):
-        return _refused("note", ["the label, the text and the writer are each one line, not empty"])
+    if any("\n" in s or not s.strip() for s in (args.label, args.by)):
+        return _refused("note", ["the label and the writer are each one line, not empty"])
+    if "\r" in args.text:
+        return _refused("note", ["the text must have no CR"])
+    lines = args.text.split("\n")
+    if any(not line.strip() for line in lines):
+        return _refused("note", ["the text must have no empty lines"])
     if swapped := _swapped(ids.root, [w.rel]):
         return _refused("note", swapped)
     text = read_doc(ids.root, w.rel)
     if "\r" in text:
         raise DocsError(f"{w.rel}: it has CR line ends; nothing is written")
-    line = f"- {args.label}（{today().isoformat()}、{args.by}）: {args.text}"
+    body = "\n  ".join(lines)
+    line = f"- {args.label}（{today().isoformat()}、{args.by}）: {body}"
     write_atomic(ids.root / w.rel, text + ("" if text.endswith("\n") else "\n") + line + "\n")
     print(f"{w.rel.as_posix()}: {line}")
     return 0
@@ -2156,23 +2166,32 @@ FAMILY_TITLE = "族: {}"  # the title of the S of a family's rule (rules/process
 
 
 def akin(ids, id_, values, title):
-    """X9-12 (rules/leader.md 5.6): after `new S` with `spec` or `family`, the other S of a section of it or one
-    under it, or of the family (`ID status sections title by`), and a note when the family has another OPEN S
+    """X9-12, X-34: after `new S`, the other OPEN S of a section of it or one under it,
+    all of the family (`ID status sections title by`), and a note when the family has another OPEN S
     and no S `族: <family>`. It tells; nothing is stopped."""
     secs, family = _listed(values.get("spec")), values.get("family")
     if not secs and family is None:
         return
     rows, others, named = [], 0, (title or "").strip() == FAMILY_TITLE.format(family)
+    omitted = Counter()
     for i, _, v in sorted(ids.heads(["S"]), key=lambda x: id_key(x[0])):
         w, kin = ids.where(i), family is not None and v.get("family") == family
         named |= family is not None and w.title == FAMILY_TITLE.format(family)
         by = [k for k, hit in (("spec", any(under(s, t) for s in _listed(v.get("spec")) for t in secs)), ("family", kin)) if hit]
         if by and i != id_:
+            if not kin and w.status != "OPEN":
+                omitted[w.status] += 1
+                continue
             rows.append(f"{i}\t{w.status}\t{w.spec()}\t{w.title or NONE}\t{','.join(by)}")
             others += kin and w.status == "OPEN"
-    print(f"== the other S of {'、'.join(secs) or NONE} (or under) or of the family {family or NONE}: {len(rows)}")
+    print(f"== the other S of {'、'.join(secs) or NONE} (or under) or of the family {family or NONE}: {len(rows) + omitted.total()}")
     for row in rows:
         print(row)
+    if omitted:
+        print("omitted: " + ", ".join(f"{n} {status}" for status, n in sorted(omitted.items())))
+        for sec in dict.fromkeys(secs):
+            if changes_section(sec):
+                print(f"docs.py changes --section {sec}")
     if others and not named:
         print(f"note: the family {family} has {others} more OPEN S and no S `{FAMILY_TITLE.format(family)}`; "
               "register it (rules/process.md 8.6, the flow of the gaps, 2)")
@@ -2543,10 +2562,10 @@ NAME_SPAN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*")  
 NAMES_HELP = """\
 出力の行（タブ区切り。並びは `単位` の行の順で、同じ字は最初の行に一つ。無いものがあっても終了コードは 0）:
   commit  <短縮 ID>  there | missing | ambiguous  <経路:行>  <同じ字の出た数>   コミットとして git にあるか
-  name    <名前>     there | missing              <経路:行>  <同じ字の出た数>   crates/・runtime/・tests/ の文字のファイルに語としてあるか
+  name    <名前>     there | missing              <経路:行>  <同じ字の出た数>   crates/・runtime/・tests/ の本文の語かファイル名（拡張子を除く）にあるか
 読み方: 読むのは作業のファイルの `単位` の箇条の行（下の行も）のバッククォートの中だけ。小文字の 16 進の 7〜40 字は短縮 ID、
   語（`a::b` は `::` で分けた語の全て）は名前、他（経路、式、空白を含むもの）は数えるだけ。名前は git の追跡する
-  ファイルと無視しない未追跡のファイルの語で探す（build の出力は外れる）。過去の名前を記録として
+  ファイルと無視しない未追跡のファイルで探す（build の出力は外れる）。過去の名前を記録として
   書いた行も並ぶので、missing は誤りとは限らない。
 """
 
@@ -2576,7 +2595,7 @@ def commits_there(root, shorts):
 
 
 def words_there(root, words):
-    """The words among `words` that a text file of NAMES_IN holds as a word (WORD): the files git tracks and the
+    """The members of `words` found in NAMES_IN as a word (WORD) or file stem: the files git tracks and the
     untracked ones it does not ignore (`git ls-files`), read once (faster than `git grep -w -o` of the words)."""
     if not words:
         return set()
@@ -2585,9 +2604,11 @@ def words_there(root, words):
         if repo.is_build_output(root, rel):
             continue
         try:
-            data = (Path(root) / rel).read_bytes()
+            path = Path(root) / rel
+            data = path.read_bytes()
         except OSError:
             continue  # removed from the working tree
+        held.add(path.stem)
         if b"\0" not in data:
             held.update(WORD.findall(data.decode("utf-8", errors="replace")))
     return held & set(words)
@@ -2959,7 +2980,8 @@ COMMANDS = {
     "new": C(new_args, cmd_new, ("parent",), "次の番号で ID のファイルを作る（主のツリーだけ）",
              "S・R などの ID を登録するとき。S は、空白の報告を受け取った回に主のツリーで登録する"
              "（期限の作業か段を `before`、見つけた票を `found_by`、規則の族を `family`）。`spec` か `family` を書くと、"
-             "同じ節（その下の節も）か同じ族の S を状態とともに並べ、族の未決の S があって族の S（題「族: <族の名>」）が無ければ知らせる",
+             "同じ節（その下の節も）の OPEN と同じ族の全ての S を並べ、残りは件数を示す。"
+             "族の未決の S があって族の S（題「族: <族の名>」）が無ければ知らせる",
              "docs.py new S --title \"…\" before=W4 found_by=W3-05/t spec=§2.5 family=行頭の記号"),
     "draft": C(draft_args, cmd_draft, ("parent",), "S の下書き（`S-<番号>.draft.md`、頭の欄 `group`・`drafted`）を作る",
                "確かめた空白の組を下書きに置くとき", "docs.py draft S-537 S-538 --group 12"),
@@ -2983,7 +3005,7 @@ COMMANDS = {
                "docs.py stale"),
     "names": C(names_args, cmd_names, ("parent", "docs"),
                "作業の `単位` の行のバッククォートの中の短縮 ID（コミットとして git にあるか）と名前（`crates/`・`runtime/`・`tests/` に"
-               "語としてあるか）を、there・missing と経路:行で並べる（知らせるだけ。終了コードは 0）",
+               "本文の語か拡張子を除いたファイル名としてあるか）を、there・missing と経路:行で並べる（知らせるだけ。終了コードは 0）",
                "文書の点検と、作業の `単位` の行を写した後に、行が名指すコミットとテストの関数名などが実在するかを確かめるとき"
                "（過去の名前を記録として書いた行も並ぶので、missing は読んで判じる）",
                "docs.py names W8-19"),

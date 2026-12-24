@@ -869,6 +869,80 @@ class Work(unittest.TestCase):
         self.assertEqual(quiet_out(work.main, ["lines", "w9", "--tree", str(self.main)]),
                          (1, ["no worktree w9 (a path, or a name under .claude/worktrees/ of the main tree)"]))
 
+    def test_lines_read_only(self):
+        tree = self.main
+        index = tree / ".git/index"
+        os.utime(tree / "a.txt", (1, 1))
+        before = index.stat().st_mtime_ns, index.read_bytes()
+        with self.subTest("touch"):
+            self.assertEqual(quiet_out(work.main, ["lines", "--tree", str(tree)])[0], 0)
+            self.assertEqual((index.stat().st_mtime_ns, index.read_bytes()), before)
+        (tree / "link").symlink_to("rules")
+        with self.subTest("directory link"):
+            self.assertEqual(work.working_diff(tree, "HEAD")[:2], ([("1", "0", "link")], {"link"}))
+        (tree / "link").unlink()
+        exe = tree / "exe"
+        exe.write_text("x\n")
+        exe.chmod(0o755)
+        git_in(tree, "add", "exe")
+        wip = git_in(tree, "commit-tree", "-p", "HEAD", "-m", "WIP", git_in(tree, "write-tree").strip()).strip()
+        git_in(tree, "restore", "--staged", "exe")
+        with self.subTest("same in WIP"):
+            self.assertEqual(work.working_diff(tree, wip)[0], [])
+        run = subprocess.run
+
+        def error(cmd, **kwargs):
+            if "--no-index" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, b"", b"cannot compare")
+            return run(cmd, **kwargs)
+
+        with self.subTest("compare error"), mock.patch.object(subprocess, "run", error):
+            with self.assertRaisesRegex(work.Failed, "cannot compare"):
+                work.working_diff(tree, "HEAD")
+
+    def test_lines_rs_with_space(self):
+        tree = self.main
+        source = tree / "my mod.rs"
+        source.write_text(Take.RUST)
+        git_in(tree, "add", source.name)
+        git_in(tree, "commit", "-qm", "source")
+        source.write_text(Take.RUST.replace("8);", "9);"))
+        for diff in (work.working_diff, work.staged_diff):
+            with self.subTest(diff=diff.__name__):
+                self.assertEqual(diff(tree, "HEAD")[-1], {source.name: [1, 1]})
+
+    def test_lines_like_staged_diff_without_writing_git(self):
+        tree = self.main
+        (tree / "m.rs").write_text(Take.RUST)
+        (tree / "gone").write_text("gone\n")
+        (tree / "data").write_bytes(b"\0old")
+        git_in(tree, "add", "-A")
+        git_in(tree, "commit", "-qm", "source")
+        git_in(tree, "mv", "a.txt", "z.txt")
+        (tree / "gone").unlink()
+        (tree / "m.rs").write_text(Take.RUST.replace("a()", "b()").replace("8);", "9);"))
+        (tree / "data").write_bytes(b"\0new")
+        (tree / "new binary").write_bytes(b"\0bytes")
+        (tree / "b.rs").write_text(Take.RUST)
+        (tree / "target").mkdir()
+        (tree / "target/ignored").touch()
+        (tree / work.PENDING).write_text("before\n")
+        git_in(tree, "add", work.PENDING)
+        (tree / work.PENDING).write_text("now\nhere")
+
+        def state():
+            return {p: p.stat().st_mtime_ns for p in (tree / ".git").rglob("*")}
+
+        before = state()
+        code, lines = quiet_out(work.main, ["lines", "--base", "HEAD", "--tree", str(tree)])
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(state(), before)
+        _, stats, new, inner = work.staged_diff(tree, "HEAD")
+        self.assertEqual(inner, {"m.rs": [1, 1], "b.rs": [11, 0]})
+        self.assertEqual(len(stats), 7)
+        self.assertEqual(lines, [f"lines: {tree} from HEAD, uncommitted changes and untracked files too",
+                                 *quiet_out(work.summary, stats, new, inner)[1]])
+
     def test_lines_and_patch_keep_the_index(self):
         # W4-18 U10e: what is staged, a `git mv` too, stays staged after `lines` (both trees) and `patch`
         wt, out = work.new("w1", self.main), Path(self.tmp.name) / "w1.patch"
@@ -910,8 +984,87 @@ class Work(unittest.TestCase):
         self.assertEqual([x.split()[0] for x in quiet_out(work.main, ["help"])[1][: len(names)]], names)
         # in the order of the work (X-9 U8): an agent's first command first
         self.assertEqual(names, ["sync", "lines", "new", "take", "patch", "check", "apply", "waits", "commit", "done", "close",
-                                 "remove"])  # fmt: skip
+                                 "remove", "notes"])  # fmt: skip
         self.assertEqual(quiet_out(work.main, ["help", "--role", "i"])[1][0].split()[0], "sync")
+
+
+class Notes(unittest.TestCase):
+    def test_notes(self):
+        with tempfile.TemporaryDirectory() as d:
+            main = Path(d).resolve()
+            root = main / "target/notes"
+            build, tmp, keep = root / "build", root / "a/tmp", root / "keep"
+            for path in (build / "nested/deps", tmp, keep / "tmp", root / "other", main / "outside/tmp"):
+                path.mkdir(parents=True)
+            (build / "CACHEDIR.TAG").touch()
+            (build / "nested/.rustc_info.json").touch()
+            (build / "nested/big").write_bytes(b"\x7fELF" * 5)
+            (root / "other/.rustc_info.json").touch()
+            (tmp / "log").write_bytes(b"text")
+            (keep / "tmp/log").touch()
+            (root / "text").write_bytes(b"text" * 5)
+            (root / "small").write_bytes(b"\x7fELF" * 2)
+            (root / "link").symlink_to(main / "outside")
+            (root / "linked").symlink_to(build / "nested/big")
+            (root / "CACHEDIR.TAG").touch()  # never remove target/notes itself
+            (root / "a/.rustc_info.json").symlink_to(root / "text")
+            headers = [b"\x7fELF", b"\0asm", b"!<arch>\n"]
+            for magic in ("feedface", "feedfacf", "cafebabe", "cafebabf"):
+                head = bytes.fromhex(magic)
+                headers.extend([head, head[::-1]])
+            for i, head in enumerate(headers):
+                (root / f"bin{i}").write_bytes(head.ljust(9 + i, b"."))
+            args = ["notes", str(root), str(build), "--keep", str(keep)]
+            items = work.note_items
+            with mock.patch.object(work, "main_of", return_value=main), mock.patch.object(
+                    work, "note_items", new=lambda *args: items(*args, threshold=8)):
+                code, lines = quiet_out(work.main, args)
+                self.assertEqual(code, 0, lines)
+                self.assertEqual([s for s in lines if not s.startswith(" ")], [
+                    "cargo: 2 (20 bytes)", "binary: 11 (154 bytes)", "tmp: 1 (4 bytes)", "total: 14 (178 bytes)"])
+                self.assertEqual([s.split("/")[-1] for s in lines if "/bin" in s],
+                                 [f"bin{i}" for i in range(10, 0, -1)])
+                for bad in ([str(main)], ["--keep", str(main)], [str(root / "link/tmp")]):
+                    self.assertEqual(quiet_out(work.main, ["notes", str(root), *bad, "--go"])[0], 1)
+                self.assertTrue(build.exists() and tmp.exists())
+                self.assertEqual(quiet_out(work.main, ["notes", "--keep", str(keep), "--go"]), (0, lines))
+            self.assertEqual({p.name for p in root.iterdir()},
+                             {"a", "keep", "text", "small", "link", "linked", "CACHEDIR.TAG"})
+            self.assertFalse(tmp.exists())
+            self.assertTrue((keep / "tmp/log").is_file() and (main / "outside/tmp").is_dir())
+
+    def test_kept_and_mixed(self):
+        with tempfile.TemporaryDirectory() as d:
+            main = Path(d).resolve()
+            root = main / "target/notes"
+            tmp, build = root / "one/tmp", root / "build"
+            build.mkdir(parents=True)
+            binary = root / "bin"
+            items = work.note_items
+            with mock.patch.object(work, "main_of", return_value=main), mock.patch.object(
+                    work, "note_items", new=lambda *args: items(*args, threshold=8)):
+                for paths in ([tmp.parent, build], [binary], [root / "missing"], [root / "ONE"],
+                              [main / "TARGET/NOTES/one"]):
+                    with self.subTest(paths=paths):
+                        tmp.mkdir(parents=True, exist_ok=True)
+                        binary.write_bytes(b"\x7fELF" * 3)
+                        args = [arg for path in paths for arg in ("--keep", str(path))]
+                        exists = paths[0].exists()
+                        code, lines = quiet_out(work.main, ["notes", *args, "--go"])
+                        if not exists:
+                            self.assertEqual((code, len(lines)), (1, 1))
+                            self.assertTrue(tmp.exists() and binary.exists())
+                        else:
+                            self.assertEqual(code, 0, lines)
+                            self.assertTrue(paths[0].exists())
+                            self.assertEqual(tmp.exists(), paths[0] != binary)
+                (build / "CACHEDIR.TAG").touch()
+                (build / "ticket.md").touch()
+                (build / "tmp").mkdir()
+                code, lines = quiet_out(work.main, ["notes", "--go"])
+                self.assertEqual(code, 0, lines)
+                self.assertTrue(any("混ざっている" in s and "ticket.md" in s for s in lines))
+                self.assertTrue((build / "tmp").is_dir())
 
 
 class Waits(unittest.TestCase):

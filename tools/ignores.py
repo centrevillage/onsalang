@@ -395,11 +395,23 @@ def show(f, t):
     return f"{f}:{t.line}\t{t.name}\t{t.reason if t.reason is not None else '-'}"
 
 
-def run_cargo(crate, binary, listing, timeout, cwd=ROOT):
-    """{(group, name): status} of the ignored tests cargo runs or lists (group: `tests/x.rs`, or `src`).
+def module_file(crate_dir, group, modules):
+    """The deepest module file of a test, falling back to the enclosing file for inline modules."""
+    if group == "src" or not modules:
+        return group
+    target = Path(group)
+    # tests/cli/main.rs and tests/cli.rs with #[path = "cli/m.rs"] both use tests/cli/ (R-516).
+    base = target.parent if target.name == "main.rs" else target.with_suffix("")
+    for depth in range(len(modules), 0, -1):
+        module = base.joinpath(*modules[:depth])
+        for file in (module.with_suffix(".rs"), module / "mod.rs"):
+            if (crate_dir / file).is_file():
+                return file.as_posix()
+    return group
 
-    In a test target of module files (`tests/cli/main.rs`, or `tests/x.rs` with `#[path = "x/m.rs"] mod m`), a test
-    `m::…::name` is of `tests/cli/m.rs` (`tests/x/m.rs`) where that file is (R-516), else of the target's file."""
+
+def run_cargo(crate, binary, listing, timeout, cwd=ROOT):
+    """{(group, name): status} of the ignored tests cargo runs or lists (group: a file under `tests/`, or `src`)."""
     crate_dir = ROOT / "crates" / crate
     cmd = ["cargo", "test", "-p", crate, *(["--test", binary] if binary else []), "--no-fail-fast", "--", "--ignored"]
     r = subprocess.run(cmd + (["--list"] if listing else []), cwd=cwd, stdout=subprocess.PIPE,
@@ -411,9 +423,7 @@ def run_cargo(crate, binary, listing, timeout, cwd=ROOT):
             binaries += 1
         elif res := re.match(r"test (\S+) \.\.\. (ok|FAILED)$" if not listing else r"(\S+): test$", line):
             path = res.group(1).split("::")
-            mods = group[: -len("main.rs")] if group.endswith("/main.rs") else group[: -len(".rs")] + "/"
-            mod = mods + path[0] + ".rs"
-            file = mod if group != "src" and path[1:] and (crate_dir / mod).is_file() else group
+            file = module_file(crate_dir, group, path[:-1])
             out[(file, path[-1])] = "listed" if listing else res.group(2)
     return out, r.returncode if binaries else f"{r.returncode}, and no `Running` line", r.stdout
 

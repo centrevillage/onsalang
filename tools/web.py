@@ -1,4 +1,5 @@
 """Build the web compiler, check its requests, then compare with the local compiler (M7-01)."""
+import argparse
 import os
 import subprocess
 import sys
@@ -8,7 +9,11 @@ import fuzz
 import repo
 
 
-def main():
+def main(argv=None):
+    argparse.ArgumentParser(description=(
+        "cargo web で Web 版をビルドし、絶対経路の混入を調べ、Node で要求の検査と手元のコンパイラとの比較を行い、"
+        "Chrome で動作を確かめる（全体で約 1 分）。"
+    )).parse_args(argv)
     root = repo.ROOT
     scripts = root / "crates/onsa_tests/tests/web"
     os.environ["CARGO_BUILD_JOBS"] = "4"

@@ -204,6 +204,26 @@ class Ignores(unittest.TestCase):
             self.assertTrue(any(x.startswith("listed\t") and "cli/n.rs" in x and "\tboth_a\t" in x for x in lines), lines)
             self.assertTrue(any("`both_b` of tests/cli/main.rs" in x for x in lines), lines)
 
+    def test_passing_nested_modules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp) / "crates" / "c"
+            files = ["tests/cli/a/b.rs", "tests/cli/a/c/mod.rs", "tests/cli/a.rs", "tests/cli/d/mod.rs", "src/lib.rs"]
+            for i, file in enumerate(files):
+                (crate / file).parent.mkdir(parents=True, exist_ok=True)
+                (crate / file).write_text(f"#[test]\n#[ignore]\nfn t{i}() {{}}\n", encoding="utf-8")
+            out = "\n".join(["     Running tests/cli/main.rs (target/debug/deps/cli-0)",
+                             "test a::b::t0 ... ok", "test a::c::inline::t1 ... ok",
+                             "test a::t2 ... ok", "test d::t3 ... ok",
+                             "     Running unittests src/lib.rs (target/debug/deps/c-0)",
+                             "test a::b::t4 ... ok"])
+            done = subprocess.CompletedProcess([], 0, stdout=out)
+            buf = io.StringIO()
+            with mock.patch.object(ignores, "ROOT", Path(tmp)), mock.patch.object(ignores.subprocess, "run", return_value=done), \
+                    mock.patch.object(sys, "stdout", buf):
+                self.assertEqual(ignores.main(["passing", "-p", "c"]), 0, buf.getvalue())
+            self.assertCountEqual(buf.getvalue().splitlines(),
+                                  [f"pass\tcrates/c/{file}:3\tt{i}\t-" for i, file in enumerate(files)])
+
     def test_passing_against_a_target_with_path_modules(self):
         # R-516: `tests/fr.rs` takes `#[path = "fr/m.rs"] mod m;`; a `mod` with no file of its own is of `tests/fr.rs`.
         with tempfile.TemporaryDirectory() as tmp:

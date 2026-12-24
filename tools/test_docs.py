@@ -1591,8 +1591,17 @@ class DocsCommands(DocsTree):
         self.write("decisions/A/A-1.md", NEW_LAYOUT["decisions/A/A-1.md"].rstrip("\n"))
         self.assertEqual(self.run_("note", "A-1", "補い", "x")[0], 0)
         self.assertEqual(self.read("decisions/A/A-1.md"), NEW_LAYOUT["decisions/A/A-1.md"] + "- 補い（2026-10-16、親）: x\n")
-        self.assertRefused(("note", "R-1", "判断", "a\nb"), ["the label, the text and the writer are each one line, not empty"], [r1])
-        self.assertRefused(("note", "R-1", "", "x"), ["the label, the text and the writer are each one line, not empty"], [r1])
+        before = self.read(r1)
+        self.assertEqual(self.run_("note", "R-1", "補い", "a\nb\nc"), (0, [f"{r1}: - 補い（2026-10-16、親）: a", "  b", "  c"]))
+        self.assertEqual(docs_tool.read_doc(self.root, r1), before + "- 補い（2026-10-16、親）: a\n  b\n  c\n")
+        for body in ("a\rb", "a\nb\r\nc"):
+            with self.subTest(body=body):
+                self.assertRefused(("note", "R-1", "補い", body), ["the text must have no CR"], [r1])
+        for body in ("", "\na", "a\n\nb", "a\n  \nb", "a\n"):
+            self.assertRefused(("note", "R-1", "判断", body), ["the text must have no empty lines"], [r1])
+        for label, writer in (("", "親"), ("a\nb", "親"), ("判断", "a\nb")):
+            self.assertRefused(("note", "R-1", label, "x", "--by", writer),
+                               ["the label and the writer are each one line, not empty"], [r1])
         self.write("issues/R/.R-1.md.swo", "")
         self.assertRefused(("note", "R-1", "判断", "x"), [f"{r1}: the swap file .R-1.md.swo (open in vim?)"], [r1])
         self.assertEqual(self.run_("note", "R-9", "判断", "x"), (1, ["R-9: not found (issues/R/)"]))
@@ -1634,7 +1643,7 @@ class DocsCommands(DocsTree):
                                                          "(this is a git worktree; write NEW)"]))  # fmt: skip
 
     def test_new_shows_the_akin(self):
-        """X9-12: `new S` with `spec` or `family` lists the other S of a section of it or one under it, or of the
+        """X9-12, X-34: `new S` lists the other OPEN S of a section of it or one under it, or any S of the
         family, and tells when the family has another OPEN S and no S `族: <family>`; it writes all the same."""
         self.layout()
         self.edit("decisions/README.md", "| `group` |", "| `family` | 文字列 | — | いいえ | 族 |\n| `group` |")
@@ -1642,10 +1651,12 @@ class DocsCommands(DocsTree):
         self.write("decisions/S/S-4.md", '+++\nstatus = "OPEN"\nspec = ["§3"]\n+++\n# S-4 四\n')
         head = "== the other S of {} (or under) or of the family {}: {}"
         self.assertEqual(self.run_("new", "S", "spec=§2"), (0, [
-            "decisions/S/S-5.md", head.format("§2", "-", 2), "S-1\tDECIDED\t§2.1\t字句\tspec", "S-3\tOPEN\t§2.2, §3.1\t三\tspec"]))  # fmt: skip
+            "decisions/S/S-5.md", head.format("§2", "-", 2), "S-3\tOPEN\t§2.2, §3.1\t三\tspec",
+            "omitted: 1 DECIDED", "docs.py changes --section §2"]))
         note = "note: the family 行頭 has 1 more OPEN S and no S `族: 行頭`; register it (rules/process.md 8.6, the flow of the gaps, 2)"
         self.assertEqual(self.run_("new", "S", "spec=§2.1", "family=行頭")[1], [
-            "decisions/S/S-6.md", head.format("§2.1", "行頭", 2), "S-1\tDECIDED\t§2.1\t字句\tspec", "S-3\tOPEN\t§2.2, §3.1\t三\tfamily", note])  # fmt: skip
+            "decisions/S/S-6.md", head.format("§2.1", "行頭", 2), "S-3\tOPEN\t§2.2, §3.1\t三\tfamily",
+            "omitted: 1 DECIDED", "docs.py changes --section §2.1", note])
         self.assertTrue((self.root / "decisions/S/S-6.md").exists())
         self.assertEqual(self.run_("new", "S", "family=他")[1], ["decisions/S/S-7.md", head.format("-", "他", 0)])
         # the S of the family: the new one, or one there
@@ -1655,6 +1666,19 @@ class DocsCommands(DocsTree):
             "decisions/S/S-10.md", head.format("§3.1", "-", 1), "S-3\tOPEN\t§2.2, §3.1\t三\tspec"])  # fmt: skip
         self.assertEqual(self.run_("new", "S", "tasks=W1-02")[1], ["decisions/S/S-11.md"])
         self.assertEqual(self.run_("new", "R", "spec=§2")[1], ["issues/R/R-2.md"])
+        self.edit("decisions/S/S-1.md", 'status = "DECIDED"', 'status = "DECIDED"\nfamily = "字"')
+        self.assertEqual(self.run_("new", "S", "spec=§2.1", "family=字")[1][2:],
+                         ["S-1\tDECIDED\t§2.1\t字句\tspec,family", "S-6\tOPEN\t§2.1\t-\tspec"])
+
+    def test_new_omitted(self):
+        self.layout()
+        self.write("decisions/S/S-3.md", '+++\nstatus = "DROPPED"\nspec = ["§2", "§3"]\n+++\n# S-3 三\n')
+        self.write("decisions/S/S-4.md", '+++\nstatus = "DECIDED"\nspec = ["tools.md §1"]\ndecided = 2026-01-01\n+++\n# S-4 四\n')
+        with self.subTest("numbered"):
+            self.assertEqual(self.run_("new", "S", "spec=§2,§3")[1][2:], [
+                "omitted: 1 DECIDED, 1 DROPPED", "docs.py changes --section §2", "docs.py changes --section §3"])
+        with self.subTest("tools"):
+            self.assertEqual(self.run_("new", "S", "spec=tools.md §1")[1][2:], ["omitted: 1 DECIDED"])
 
     def test_draft(self):
         self.layout()
@@ -1896,6 +1920,12 @@ class DocsNames(unittest.TestCase):
             "docs names W1-02: 1 commit(s) (0 not there), 3 name(s) (0 not there), 2 other span(s) of `単位`"])
 
     def test_paths(self):
+        self.write("tests/case/convert_names_values.onsa", "")
+        self.write("runtime/runner.c", "")
+        out = self.names("`convert_names_values` `runner` `lib` `convert_names` `case`")
+        self.assertEqual(out[:-1], [f"name\t{s}\t{state}\ttasks/W/W1-02.md:6\t1" for s, state in (
+            ("convert_names_values", "there"), ("runner", "there"), ("lib", "there"), ("convert_names", "missing"),
+            ("case", "missing"))])
         self.write("tests/path\rbreak.txt", "carriage")
         self.write("tests/.gitignore", "ignored.rs\n")
         self.write("tests/ignored.rs", "ignored_name")

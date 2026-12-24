@@ -11,6 +11,7 @@
     tools/work.py remove <path> [--session ID] [--scratchpad DIR] [--main DIR]
     tools/work.py sync [--apply PATCH] [-m SUBJECT] [--tree DIR]
     tools/work.py lines [WORKTREE] [--base B] [--estimate N] [--tree DIR]
+    tools/work.py notes [DIR ...] [--keep DIR ...] [--go]
     tools/work.py commit -m SUBJECT [-m TEXT ...] [-F FILE] [PATH ...] [--done ID] [--docs-checked A..B WORK]
                          [--co-author "NAME <MAIL>"] [--no-sweep] [--tree DIR]
     tools/work.py waits ID [--all] [--tree DIR]
@@ -109,7 +110,7 @@ tree holds (uncommitted changes and untracked files too) from a base (`--base`):
 `take` takes (`base_of`; an agent who took over a unit passes the WIP commit of the unit before: rules/common.md
 2.4), in the main tree by default HEAD (an agent there commits nothing: rules/common.md 2.3); a base that is not
 an ancestor of the HEAD may be a descendant (the WIP commit of a worktree the changes were copied from). It counts
-them as `patch` counts them (`staged_diff`, `summary`: the same lines, the real index not touched alike), and with
+them without writing an index or objects (`working_diff`, `summary`), and with
 `--estimate N` prints the line `estimate: …` of `take`. It does nothing and exits 1 out of a git tree or in a merge
 (`in_merge`: the tree may hold conflicts); `patch` (and so `take`) stops alike in a worktree in a merge.
 
@@ -199,30 +200,43 @@ def is_code(path):
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
-def in_file_tests(tree, base, paths, env=None):
-    """{path: [added, removed]}: the lines of the diff of the index of `tree` (that of `env`) from `base`
-    in the files `paths` that are in a test module of the file (`repo.test_lines`)."""
+def count_hunk(line, counts, old_tests, new_tests):
+    m = HUNK.match(line)
+    a, b = int(m[1]), int(m[2]) if m[2] is not None else 1
+    c, d = int(m[3]), int(m[4]) if m[4] is not None else 1
+    counts[0] += sum(k in new_tests for k in range(c, c + d))
+    counts[1] += sum(k in old_tests for k in range(a, a + b))
+
+
+def work_bytes(path):
+    try:
+        return os.readlink(os.fsencode(path)) if path.is_symlink() else path.read_bytes()
+    except OSError as e:
+        raise Failed(str(e)) from e
+
+
+def in_file_tests(tree, base, paths, env, flags):
+    """{path: [added, removed]} in test modules, from the index or the working tree."""
     out = {}
     if not paths:
         return out
     show = lambda rev: git(tree, "show", rev, env=env).stdout.decode(errors="replace")  # noqa: E731
     old = counts = None
     old_tests = new_tests = set()
-    diff = git(tree, "diff", "--cached", "-U0", base, "--", *paths, env=env).stdout.decode(errors="replace")
+    diff = git(tree, "diff", *flags, "-U0", base, "--", *paths, env=env).stdout.decode(errors="replace")
     for line in diff.split("\n"):
         if line.startswith("--- "):
-            old = line[6:] if line.startswith("--- a/") else None
+            old = line[6:].removesuffix("\t") if line.startswith("--- a/") else None
         elif line.startswith("+++ "):
-            new = line[6:] if line.startswith("+++ b/") else None
+            new = line[6:].removesuffix("\t") if line.startswith("+++ b/") else None
             old_tests = repo.test_lines(show(f"{base}:{old}")) if old else set()
-            new_tests = repo.test_lines(show(f":{new}")) if new else set()
+            new_tests = set()
+            if new:
+                text = show(f":{new}") if "--cached" in flags else work_bytes(tree / new).decode(errors="replace")
+                new_tests = repo.test_lines(text)
             counts = out.setdefault(new or old, [0, 0])
         elif line.startswith("@@ ") and counts is not None:
-            m = HUNK.match(line)
-            a, b = int(m[1]), int(m[2]) if m[2] is not None else 1
-            c, d = int(m[3]), int(m[4]) if m[4] is not None else 1
-            counts[0] += sum(k in new_tests for k in range(c, c + d))
-            counts[1] += sum(k in old_tests for k in range(a, a + b))
+            count_hunk(line, counts, old_tests, new_tests)
     return out
 
 
@@ -264,24 +278,85 @@ def summary(stats, new, inner=None):
     return code[0] - left[0], code[1] - left[1]
 
 
-def staged_diff(wt, base, descendant=False):
-    """(the binary diff, `numstat`, the new files, `in_file_tests` of the Rust code) of all `wt` holds from `base`
-    (`add -A` in an index of its own, `repo.own_index`: untracked files too; the real index, a `git mv` staged in it
-    too, is not touched): what `patch` writes and counts, and `lines` counts. It stops when `base` is not an ancestor
-    of the HEAD, or, with `descendant` (`lines`: the WIP commit of a worktree the changes were copied from, X-31), is
-    neither an ancestor nor a descendant."""
+def check_base(wt, base, descendant=False):
     under = lambda a, b: not git(wt, "merge-base", "--is-ancestor", a, b, ok=(0, 1)).returncode  # noqa: E731
     if not under(base, "HEAD") and not (descendant and under("HEAD", base)):
         raise Failed(f"{base} is {'neither an ancestor nor a descendant' if descendant else 'not an ancestor'} of the "
                      f"HEAD of {wt}")
+
+
+def diff_stats(wt, base, env, flags, others=()):
+    stats = numstat(wt, "diff", *flags, base, env=env)
+    new = git(wt, "diff", *flags, "--name-only", "--diff-filter=A", "-z", base, env=env).stdout
+    paths = [p for _, _, p in stats if rust_code(p) and p not in others]
+    return stats, set(repo.nul_paths(new)), in_file_tests(wt, base, paths, env, flags)
+
+
+def rust_code(path):
+    return path.endswith(".rs") and is_code(path)
+
+
+def staged_diff(wt, base):
+    """The binary patch and its counts, including untracked files, in a separate index."""
+    check_base(wt, base)
     with repo.own_index() as env:
         git(wt, "read-tree", "HEAD", env=env)
         git(wt, "add", "-A", env=env)
         diff = git(wt, "diff", "--cached", "--binary", base, env=env).stdout
-        stats = numstat(wt, "diff", "--cached", base, env=env)
-        new = git(wt, "diff", "--cached", "--name-only", "--diff-filter=A", "-z", base, env=env).stdout.decode()
-        inner = in_file_tests(wt, base, [p for _, _, p in stats if p.endswith(".rs") and is_code(p)], env)
-    return diff, stats, set(new.split("\0")), inner
+        stats, new, inner = diff_stats(wt, base, env, ["--cached"])
+    return diff, stats, new, inner
+
+
+def working_diff(wt, base):
+    """Read the current contents without adding anything to Git, even in a linked worktree."""
+    check_base(wt, base, descendant=True)
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    # Even with optional locks off, diff can refresh the index for a touched file.
+    n = int(env.get("GIT_CONFIG_COUNT", 0))
+    env.update(GIT_CONFIG_COUNT=str(n + 1))
+    env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = "diff.autoRefreshIndex", "false"
+    others = set(repo.nul_paths(git(wt, "ls-files", "--others", "--exclude-standard", "-z", env=env).stdout))
+    stats, new, inner = diff_stats(wt, base, env, [], others)
+    # An untracked path can already exist in the WIP used as --base (X-31).
+    # Git lists it as deleted. Compare its old contents on stdin with the file instead.
+    replaced = others.intersection(p for _, _, p in stats)
+    stats = [row for row in stats if row[2] not in replaced]
+    for path in sorted(others):
+        old = git(wt, "show", f"{base}:{path}", env=env).stdout if path in replaced else None
+        if old is None:
+            new.add(path)
+        elif work_bytes(wt / path) == old:
+            continue
+        # --no-index follows a link to a directory. Git stores the link text itself.
+        if (wt / path).is_symlink():
+            stats.append(("1", "1" if old else "0", path))
+            continue
+        pair = ["--", "-" if old is not None else os.devnull, "./" + path]
+
+        def compare(flag):
+            result = git(wt, "diff", "--no-index", flag, *pair, input=old, ok=(0, 1), env=env)
+            # A real diff can also carry a line-ending warning.
+            if result.stderr and not (result.stdout and all(
+                    line.startswith(b"warning:") for line in result.stderr.splitlines())):
+                raise Failed(f"{path}: {result.stderr.decode(errors='replace').strip()}")
+            return result.stdout
+
+        if not (data := compare("--numstat")):
+            continue
+        add, rm, _ = data.split(b"\t", 2)
+        stats.append((add.decode(), rm.decode(), path))
+        if not rust_code(path) or add == b"-":
+            continue
+        new_tests = repo.test_lines(work_bytes(wt / path).decode(errors="replace"))
+        if old is None:
+            inner[path] = [len(new_tests), 0]
+        else:
+            old_tests = repo.test_lines(old.decode(errors="replace"))
+            inner[path] = [0, 0]
+            for line in compare("-U0").decode(errors="replace").split("\n"):
+                if line.startswith("@@ "):
+                    count_hunk(line, inner[path], old_tests, new_tests)
+    return sorted(stats, key=lambda row: row[2]), new, inner
 
 
 def patch(wt, base, out, main):
@@ -1020,12 +1095,127 @@ def lines(args):
         return 1
     main = kind == "main"
     base = args.base or (git(tree, "rev-parse", "HEAD").stdout.decode().strip() if main else base_of(tree))
-    _, stats, new, inner = staged_diff(tree, base, descendant=True)
+    stats, new, inner = working_diff(tree, base)
     how = "HEAD of the main tree" if main else f"git merge-base {DEV} HEAD"
     print(f"lines: {tree} from {args.base or f'{base[:9]} ({how})'}, uncommitted changes and untracked files too")
     code = summary(stats, new, inner)
     if args.estimate:
         print(estimate_line(code[0], args.estimate, tree))
+    return 0
+
+
+BINARY_HEADERS = (b"\x7fELF", b"\0asm", b"!<arch>") + tuple(
+    magic.to_bytes(4, order) for magic in (0xFEEDFACE, 0xFEEDFACF, 0xCAFEBABE, 0xCAFEBABF)
+    for order in ("little", "big"))
+
+
+CARGO_MARKERS = ("CACHEDIR.TAG", ".rustc_info.json")
+
+
+def cargo_entry(path):
+    if path.is_file(follow_symlinks=False):
+        return path.name in (*CARGO_MARKERS, ".cargo-lock")
+    return path.is_dir(follow_symlinks=False) and (
+        path.name in ("tmp", "doc", "package")
+        or any((path / name).is_dir(follow_symlinks=False) for name in (".fingerprint", "deps")))
+
+
+def note_items(base, roots, kept, threshold=10_000_000):
+    """Disjoint items, with the sum of regular file sizes for each directory."""
+    items = {"cargo": [], "binary": [], "tmp": []}
+
+    def identity(path):
+        st = path.stat(follow_symlinks=False)
+        return st.st_dev, st.st_ino
+
+    keep = {identity(p) for p in kept}
+    roots = {identity(p): p for p in roots}
+
+    def visit(path, inside=None):
+        # None propagates up: a kept or mixed item protects every enclosing directory.
+        if keep and identity(path) in keep:
+            return None
+        kind = None
+        if path != base and inside != "cargo":
+            if any((path / name).is_file(follow_symlinks=False) for name in CARGO_MARKERS):
+                mixed = sorted(p.name for p in path.iterdir() if not cargo_entry(p))
+                if mixed:
+                    print(f"混ざっている {path}: {', '.join(mixed)}")
+                    return None
+                kind = "cargo"
+            elif path.name == "tmp":
+                kind = "tmp"
+        size = 0
+        protected = False
+        with os.scandir(path) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    child = visit(Path(entry.path), kind or inside)
+                    if child is None:
+                        protected = True
+                    else:
+                        size += child
+                elif entry.is_file(follow_symlinks=False):
+                    st = entry.stat(follow_symlinks=False)
+                    if (st.st_dev, st.st_ino) in keep:
+                        protected = True
+                        continue
+                    n = st.st_size
+                    size += n
+                    if not inside and not kind and n > threshold:
+                        with open(entry.path, "rb") as f:
+                            if f.read(8).startswith(BINARY_HEADERS):
+                                items["binary"].append((n, Path(entry.path)))
+        if protected:
+            return None
+        if kind and not inside:
+            items[kind].append((size, path))
+        return size
+
+    covered = keep | roots.keys()
+    for root in roots.values():
+        if not any(identity(p) in covered for p in root.parents):
+            visit(root)
+    return items
+
+
+def notes(args):
+    main = main_of(repo.ROOT)
+    root = main / "target/notes"
+
+    def checked(path):
+        path = path.absolute()
+        depth = len(root.parts)
+        if ".." in path.parts or len(path.parts) < depth:
+            raise Failed(f"outside {root}: {path}")
+        for current in (*reversed(path.parents), path):
+            if current.is_symlink():
+                raise Failed(f"symbolic link: {current}")
+        if not Path(*path.parts[:depth]).samefile(root):
+            raise Failed(f"outside {root}: {path}")
+        return root.joinpath(*path.parts[depth:])
+
+    try:
+        roots = {checked(p) for p in args.dirs or [root]}
+        items = note_items(root, roots, {checked(p) for p in args.keep})
+        count = total = 0
+        for kind, group in items.items():
+            size = sum(n for n, _ in group)
+            print(f"{kind}: {len(group)} ({size} bytes)")
+            for n, path in sorted(group, reverse=True)[:10]:
+                print(f"  {n} {path}")
+            count += len(group)
+            total += size
+        print(f"total: {count} ({total} bytes)")
+        if args.go:
+            for kind, group in items.items():
+                for _, path in group:
+                    if kind == "binary":
+                        path.unlink()
+                    else:
+                        shutil.rmtree(path)
+    except OSError as e:
+        raise Failed(str(e)) from e
     return 0
 
 
@@ -1196,6 +1386,7 @@ def sync_args(p):
 
 
 def lines_args(p):
+    p.epilog = "索引に置かない改名と、索引だけの稀な状態（add -f・rm --cached・入れ子の倉庫）は take と数が違いうる。"
     p.add_argument("worktree", nargs="?", help="the worktree to count, from the main tree (in place of --tree): a "
                    "path, or a name under .claude/worktrees/ of the main tree of --tree")
     p.add_argument("--base", help="the commit to count from (default: in a worktree git merge-base dev HEAD, after a "
@@ -1203,6 +1394,12 @@ def lines_args(p):
                    "WIP commit of a worktree the changes were copied from), neither stops it")
     p.add_argument("--estimate", type=positive, help="the lines of the code estimated before the work")
     p.add_argument("--tree", default=ROOT, help="the worktree or the main tree (default the one of this tool)")
+
+
+def notes_args(p):
+    p.add_argument("dirs", nargs="*", type=Path, help="調べる範囲（既定は主のツリーの target/notes）")
+    p.add_argument("--keep", action="append", type=Path, default=[], help="数えずに残すディレクトリかファイル（一つごとに --keep を書く）")
+    p.add_argument("--go", action="store_true", help="上位 10 件に限らず、数えたものを全て消す")
 
 
 def co_author(text):
@@ -1376,6 +1573,10 @@ COMMANDS = {
                 "一つの作業ツリーに同じ判定を当て、消せるなら消して終了 0、残すなら理由を stderr に書いて終了 1",
                 "WorktreeRemove のフックが呼ぶ（Claude Code は 0 でない終了で作業ツリーを残す）",
                 "work.py remove /Users/centrevillage/projects/onsalang/.claude/worktrees/agent-a1b2c3"),
+    "notes": C(notes_args, failing(notes), ("parent",),
+               "主のツリーの target/notes の下のビルド先、10 MB を超える実行ファイルと書庫の写し、tmp の数とバイト数、大きい順に各 10 件と合計を出す",
+               "親が控えを片付けるとき。今の回を --keep で残し、一覧を確かめた後に --go で消す",
+               "work.py notes --keep target/notes/293"),
 }  # fmt: skip
 
 
