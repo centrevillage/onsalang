@@ -1,0 +1,41 @@
+// `taken` and `lent` give the same values and differ only in how the function takes
+// the old state. `taken` copies the 32 KB three times in every sample, two of them
+// through the C stack. `lent` writes in place. `onsa check` and `onsa build` say nothing.
+const N: U32 = 8192
+
+struct History {
+  x: [F32; N],
+  pos: U32,
+}
+
+impl History {
+  fn new() -> History { History { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+
+rt fn by_move(move h: History, v: F32) -> History {
+  h.push!(v)
+  h
+}
+
+rt fn by_borrow(h: History, v: F32) -> History {
+  var o = h
+  o.push!(v)
+  o
+}
+
+@export
+pub flow taken(x: F32 at sample) -> F32 at sample {
+  let h = by_move(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow lent(x: F32 at sample) -> F32 at sample {
+  let h = by_borrow(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}

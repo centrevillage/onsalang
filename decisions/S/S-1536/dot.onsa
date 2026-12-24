@@ -1,0 +1,40 @@
+// Three ways to write an inner product of two `Span`s.
+/// The plain loop: the check of `b[i]` stays in the loop, since `b` may be shorter.
+@export
+pub rt fn plain(a: Span[F32], b: Span[F32]) -> F32 {
+  var s: F32 = 0.0
+  for i in 0 ..< a.len() {
+    s = s + a[i] * b[i]
+  }
+  s
+}
+
+/// The same sum. The C compiler drops the check in the loop after the `assert`.
+@export
+pub rt fn checked_once(a: Span[F32], b: Span[F32]) -> F32 {
+  assert a.len() == b.len()
+  var s: F32 = 0.0
+  for i in 0 ..< a.len() {
+    s = s + a[i] * b[i]
+  }
+  s
+}
+
+/// Four sums side by side, so the last bits differ from the two above.
+@export
+pub rt fn four_sums(a: Span[F32], b: Span[F32]) -> F32 {
+  assert a.len() == b.len()
+  var s: [F32; 4] = [0.0; 4]
+  for k in 0 ..< a.len() / 4 {
+    let i = k * 4
+    s[0] = s[0] + a[i] * b[i]
+    s[1] = s[1] + a[i + 1] * b[i + 1]
+    s[2] = s[2] + a[i + 2] * b[i + 2]
+    s[3] = s[3] + a[i + 3] * b[i + 3]
+  }
+  var r = (s[0] + s[1]) + (s[2] + s[3])
+  for i in a.len() / 4 * 4 ..< a.len() {
+    r = r + a[i] * b[i]
+  }
+  r
+}

@@ -1,0 +1,10 @@
+[package]
+name = "mv"
+edition = "2026"
+
+[export]
+prefix = "mv_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
