@@ -1,5 +1,5 @@
 //! The public wasm32 module (§14.4).
-use crate::build::{Artifacts, build_error, prepare};
+use crate::build::{Artifacts, build_error, joined, prepare};
 use crate::{Analyzed, BuildError, Loaded, LowerError, TargetSettings, guard};
 use onsa_core::InterpRoots;
 
@@ -23,7 +23,8 @@ pub(crate) fn build(
         if let Some(page) = page {
             files.push((format!("{stem}.html"), page.into_bytes()));
         }
-        Ok((plan.export_prefix, files, (!notes.is_empty()).then(|| notes.join("\n"))))
+        let copies = crate::copies::notes(&module, &loaded.sources);
+        Ok((plan.export_prefix, files, joined(notes.into_iter().chain(copies))))
     })
     .map_err(|e| build_error(loaded, LowerError::Internal(e)))?
 }

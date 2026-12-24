@@ -14,6 +14,7 @@ mod block_operands;
 mod body_paths;
 mod bound_list_model;
 mod boundary_channels;
+mod build_copy_notes;
 mod bulk_header_constants;
 mod bursts_c_commands;
 mod c_promise_alias_storage;

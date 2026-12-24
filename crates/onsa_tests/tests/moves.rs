@@ -898,3 +898,95 @@ pub fn separate(h: H) -> U32 { direct(h).k + h.k }
     let tick = m.flows.iter().find(|f| m.fn_(f.fns.tick).name == "t.top.__tick").unwrap().fns.tick;
     assert_eq!(onsa_core::lower::moves::runs(&m)[s], [(tick, Some(onsa_sema::clock::ClockStage::SAMPLE), None)]);
 }
+
+const NOTES_SRC: &str = r#"const ROW: [F32; 512] = [1.0; 512]
+const LOW: [F32; 255] = [1.0; 255]
+rt fn read(x: U32) -> F32 {
+  let a = ROW
+  a[x % 512]
+}
+rt fn low(x: U32) -> F32 {
+  let a = LOW
+  a[x % 255]
+}
+@export
+pub flow both(x: U32 at sample, @param(min: 0.0, max: 100.0, default: 0.0) g: F32 at param) -> F32 at sample {
+  read(x) + read(U32.trunc_sat(g)) + low(x)
+}
+flow child(x: U32 at sample) -> F32 at sample { read(prev~(x)) }
+@export
+pub flow slow(@param(min: 0.0, max: 100.0, default: 0.0) g: F32 at param) -> F32 at sample {
+  let s = child~(U32.trunc_sat(g)).down~(4)
+  s at sample
+}
+@export
+pub flow ev(e: U32 at event) -> F32 at sample {
+  let v = read(e)
+  v at sample
+}
+@export
+pub flow frame(x: [F32; 300] at sample) -> [F32; 300] at sample { x }
+@export
+pub flow seed(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x; 512], ROW)
+  a[0]
+}
+"#;
+
+/// S-1520: `build` notes the copies of 1 KiB or more (`ROW`, 2,048 bytes;
+/// not `LOW`, 1,020) by place and stage, one line per stage of a place
+/// (`read` of four stages), a copy in `process` with no stage, none of
+/// `init` and `reset` (`seed`), after the note of `kind = "source"` and
+/// the same of a `wasm-worklet` target.
+#[test]
+fn build_notes_the_large_copies_by_stage() {
+    use onsa_sema::clock::{ClockStage, EventSrc, Ratio};
+    let mut input = onsa_driver::PackageInput::single_file("t.onsa", NOTES_SRC);
+    input.manifest = Some(onsa_driver::ManifestSource {
+        path: "onsa.toml".into(),
+        text: "[package]\nname = 't'\nedition = '2026'\n[export]\nprefix = 't_'\n\
+               [targets.src]\nkind = 'source'\nlang = 'c'\nplatform = 'aarch64-unknown-linux-gnu'\n\
+               [targets.w]\nkind = 'wasm-worklet'\n"
+            .into(),
+        form: onsa_driver::ManifestForm::File,
+    });
+    let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let built = onsa_driver::build::build_analyzed(&loaded, &analyzed, "src").unwrap_or_else(|e| panic!("{e:?}"));
+    let noted = onsa_driver::copies::noted_copies(&built.module, &loaded.sources);
+    let got: Vec<_> = noted
+        .iter()
+        .map(|c| {
+            (c.file.as_str(), c.line, c.col, c.bytes, c.stage, c.flows.iter().map(String::as_str).collect::<Vec<_>>())
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("t.onsa", 4, 11, 2048, Some(ClockStage::Param), vec!["t.both"]),
+            ("t.onsa", 4, 11, 2048, Some(ClockStage::Event(EventSrc::input(0))), vec!["t.ev"]),
+            ("t.onsa", 4, 11, 2048, Some(ClockStage::Tick(Ratio(-2))), vec!["t.slow"]),
+            ("t.onsa", 4, 11, 2048, Some(ClockStage::SAMPLE), vec!["t.both"]),
+            ("t.onsa", 26, 1, 1200, None, vec!["t.frame"]),
+        ]
+    );
+    let lines: Vec<String> = noted.iter().map(onsa_driver::copies::NotedCopy::shown).collect();
+    let mut note = |target: &str| {
+        let (_, _, note) =
+            onsa_driver::build::web(&mut loaded, target.into(), false).unwrap_or_else(|e| panic!("{e:?}"));
+        note.unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let src = note("src");
+    assert_eq!(src[1..], lines, "{src:?}");
+    assert!(src[0].contains("kind = \"source\""), "{src:?}");
+    let wasm = note("w");
+    assert!(wasm.ends_with(&lines), "{wasm:?}");
+    // R-667: `prev~(^line)` of 256 KiB, copied every sample.
+    let issue = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../issues/R/R-667");
+    let mut loaded = onsa_driver::load(Some(&issue)).unwrap();
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let built = onsa_driver::build::build_analyzed(&loaded, &analyzed, "host").unwrap_or_else(|e| panic!("{e:?}"));
+    let noted = onsa_driver::copies::noted_copies(&built.module, &loaded.sources);
+    let got: Vec<_> = noted.iter().map(|c| (c.line, c.col, c.bytes >= 256 * 1024, c.stage)).collect();
+    assert_eq!(got, [(23, 13, true, Some(ClockStage::SAMPLE))], "{noted:?}");
+}

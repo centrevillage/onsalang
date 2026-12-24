@@ -75,7 +75,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   `reuse` の候補では、呼び手の `homes` を決める前にもこの判定を行い、結果の初期値を省けるときは `reuse` を付けない。
   定数の評価で区間や本体が変わった後、評価の前に値の分からない定数の添字だけで保存を見送った読みがあるとき（`Module.pending_save`）、bulk の分割の後にも、`reuse`・`homes`・`no_fill` を `hoisted`・`moves` とともに作り直す。区間が変わらなくても `moves` は評価の後に作り直す（定数が呼び先と輪の回数を与える）。
 - `lower/old_reads.rs` は、全関数の `reuse` を決めた後・`homes` の前に、書く呼び出し W（`reuse` の引数に値の局所を渡す直接の呼び出し）の後で古い値を読む形を一度だけ書き換える（決めた関数は `Module.old_reads`。評価を待つ関数は評価の後の降下で決める）。後の使いが全て葉（欄と添字の連なり、本体がその連なり一つの関数）なら W の前に読み、検査の残る葉は守り（添字 < 長さ）付きで場所を直に読み、守りが外れたときだけ元の位置で元の式を新しい値に対して評価する（panic の位置と `calls` を保つ）。葉でない使いがあれば W の直前に写しを一つ立てて W には元の場所を渡す。どちらも `homes` の判定で写しが減るときだけ行う（M11-02 U1、R-656・R-667）。
-- `moves` は残った集成体の写し（§12.7）の場所と、その関数が一度走る間の回数の上限、呼び出しの辺（`Module.move_calls`）を持つ。`reuse` の写しは呼ぶ側で宛先と引数が `same_storage` でないときに数え、値として使う関数では呼ばれる側で数える。段と回数は読み手が `lower::moves::runs` で段の関数から辺をたどって決める（降下では回さない）。読み手は `onsa dump --copies` と `compare.py copies`（X-33）。
+- `moves` は残った集成体の写し（§12.7）の場所と、その関数が一度走る間の回数の上限、呼び出しの辺（`Module.move_calls`）を持つ。`reuse` の写しは呼ぶ側で宛先と引数が `same_storage` でないときに数え、値として使う関数では呼ばれる側で数える。段と回数は読み手が `lower::moves::runs` で段の関数から辺をたどって決める（降下では回さない）。読み手は `onsa dump --copies` と `compare.py copies`（X-33）、`onsa build` の知らせ（S-1520。書き出した flow の根から届く 1 KiB 以上の写しを、`init`・`reset` を除く段ごとに `note:` の行へ。どの根からも届かない `process` の中の写しは「`process` の中」。`onsa_driver::copies`）。
   ビューを含む根と局所変数は除く。引数の場所では `inout` に書け、借用の場所と、`ForRange`・`Build` の変数を添字にした `Known` の場所は読むだけにする。
   全ての末尾がタプルのリテラルで射影でしか読まない局所変数には、欄ごとに `Home.part` を記録できる。C では重ねなかった欄だけを宣言する。
 - 範囲の内と示せる配列の添字を `Known` にするのは区間の段（`bounds/`）の一か所で、`fold` の直後と、正規化（`fold_normal`）の後に関数ごとに行う（§9.2、S-1264。`LowerOptions::skip_normalize` では前の回だけ）。

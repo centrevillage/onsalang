@@ -9,6 +9,7 @@
 mod audition;
 pub mod backends;
 pub mod build;
+pub mod copies;
 mod file_commands;
 pub mod flow_plan;
 pub mod flows;

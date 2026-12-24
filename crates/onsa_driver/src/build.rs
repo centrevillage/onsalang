@@ -438,17 +438,25 @@ fn artifacts(loaded: &mut Loaded, resolved: &ResolvedTarget, opts: &BuildOptions
             None => build_resolved(loaded, &analyzed, resolved)?,
             Some(harness) => build_comparison(loaded, &analyzed, settings, Some(harness))?,
         };
+        let copies = guard(|| crate::copies::notes(&output.module, &loaded.sources))
+            .map_err(|e| build_error(loaded, LowerError::Internal(e)))?;
         let files = output.files.into_iter().map(|(name, text)| (name, text.into_bytes())).collect();
-        (output.unit.export_prefix, files, None)
+        (output.unit.export_prefix, files, joined(copies))
     };
 
     if prefix.is_none() {
         let what = if settings.kind == WASM { ".wasm" } else { "C" };
         note = Some(format!("no `@export` items in this package, so no {what} was generated"));
     } else if settings.kind == crate::manifest::table::SOURCE {
-        note = Some("kind = \"source\": C sources only".into());
+        note = joined(std::iter::once("kind = \"source\": C sources only".into()).chain(note));
     }
     Ok((prefix, artifacts, note))
+}
+
+/// The notes of a build, one per line (none of no line).
+pub(crate) fn joined(lines: impl IntoIterator<Item = String>) -> Option<String> {
+    let lines: Vec<_> = lines.into_iter().collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// Build the package at `path` for `target`: a package directory or its
