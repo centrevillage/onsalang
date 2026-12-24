@@ -225,3 +225,92 @@ fn the_artifacts_are_those_of_the_build_on_disk() {
         let _ = std::fs::remove_dir_all(&dir);
     });
 }
+
+// R-667's `both2` with a smaller line: of the two copies of `old` one is left (M11-02 U1), the copy kept
+// from the state at `prev~(^line)`, line 21, columns 13 to 25.
+const BOTH2: &str = r#"const N: U32 = 512
+
+struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+
+rt fn fade(a: Line, b: Line, d: U32) -> F32 {
+  0.5 * (a.buf[(a.w + N - d) % N] + b.buf[(b.w + N - d) % N])
+}
+
+@export
+pub flow both2(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  fade(line, old, 100)
+}
+"#;
+
+const MANIFEST: &str = "[package]\nname = \"r667\"\nedition = \"2026\"\n[export]\nprefix = \"f_\"\n[targets.web]\nkind = \"wasm-worklet\"\nplatform = \"web\"\n";
+
+// A named tuple taken apart: its elements are kept apart, with no copy. A probe of `t` reads it whole.
+const TUPLE: &str = r#"@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a: [F32; 512] = [x; 512]
+  let t = (a, x)
+  let (c, d) = t
+  c[1] + d
+}
+"#;
+
+fn audition_both2(probes: bool) -> Map<String, Value> {
+    audition_of(BOTH2, "both2", probes)
+}
+
+fn audition_of(source: &str, flow: &str, probes: bool) -> Map<String, Value> {
+    let files = json!({"m.onsa": source, "onsa.toml": MANIFEST});
+    let a = answer(&json!({"cmd": "audition", "files": files, "flow": flow, "probes": probes}).to_string());
+    let got = object(&a);
+    assert_eq!(got["exit"], 0, "{}", a.json);
+    got
+}
+
+/// S-1539 (2): `copies` gives the place (§18.1), the size on wasm32 (`[F32; 512]` and a `U32`: 512 * 4 + 4
+/// bytes) and the stage (the clock text of `probes`) of the copy, and `note` the line `build` gives it.
+#[test]
+fn audition_answers_the_copies_left() {
+    onsa_diag::stack::run(|| {
+        let got = audition_both2(false);
+        let want = json!([{
+            "span": {"file": "m.onsa", "line": 21, "col": 13, "end_line": 21, "end_col": 25},
+            "bytes": 2052,
+            "stage": "sample",
+        }]);
+        assert_eq!(got["copies"], want, "{got:?}");
+        let files = json!({"m.onsa": BOTH2, "onsa.toml": MANIFEST});
+        let built = object(&answer(&json!({"cmd": "build", "files": files, "target": "web"}).to_string()));
+        let lines: Vec<&str> = built["note"].as_str().unwrap_or_default().lines().collect();
+        let note = got["note"].as_str().unwrap();
+        assert!(lines.contains(&note), "{note:?} is not a line of the note of build: {lines:?}");
+    });
+}
+
+/// S-1539 (3): the copies audition adds to keep the signals are not in `copies`, and keeping them
+/// changes no copy the writer's code leaves, nor adds one where `build` has none (`TUPLE`).
+#[test]
+fn probes_add_no_copies() {
+    onsa_diag::stack::run(|| {
+        let (plain, probed) = (audition_both2(false), audition_both2(true));
+        assert!(probed["probes"].is_array(), "{probed:?}");
+        assert!(plain["copies"].as_array().is_some_and(|c| !c.is_empty()), "{plain:?}");
+        assert_eq!(plain["copies"], probed["copies"]);
+        assert_eq!(plain["note"], probed["note"]);
+        for probes in [false, true] {
+            let got = audition_of(TUPLE, "f", probes);
+            assert!(got.get("copies").is_none() && got.get("note").is_none(), "probes {probes}: {got:?}");
+        }
+    });
+}

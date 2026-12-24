@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use onsa_core::{FlowMeta, FnId, Module, MoveKind};
-use onsa_diag::SourceMap;
+use onsa_diag::{SourceMap, Span};
 use onsa_sema::clock::{ClockStage, Ratio};
 
 /// The size, in bytes on the target, from which a copy left is noted. Not
@@ -20,6 +20,8 @@ pub struct NotedCopy {
     pub file: String,
     pub line: u32,
     pub col: u32,
+    /// The range of the copy of `bytes` (`audition`, S-1539).
+    pub span: Span,
     /// The largest of the copies there (of instances of a generic, of the
     /// replicas of a `par~`).
     pub bytes: u32,
@@ -57,12 +59,15 @@ pub fn noted_copies(m: &Module, sources: &SourceMap) -> Vec<NotedCopy> {
                 file: file.name().into(),
                 line: at.line,
                 col: at.col,
+                span: site.span,
                 bytes,
                 stage,
                 flows: BTreeSet::new(),
                 what: what(&file.text()[site.span.start as usize..site.span.end as usize], site.kind),
             });
-            line.bytes = line.bytes.max(bytes);
+            if bytes > line.bytes {
+                (line.bytes, line.span) = (bytes, site.span);
+            }
             line.flows.insert(fl.name.clone());
         }
     }

@@ -42,6 +42,12 @@ pub fn audition_with_probes(
     emit(loaded, &loaded.name, form, prepared)
 }
 
+/// The Core of `flow` lowered for audition to wasm32 without probes: of the
+/// copies `build` notes (S-1539 (3)).
+pub fn audition_module(loaded: &Loaded, analyzed: &Analyzed, flow: &str) -> Result<Module, BuildError> {
+    prepare(loaded, analyzed, flow, AuditionForm::Wasm, false).map(|(m, ..)| m)
+}
+
 impl Audition {
     pub fn root(&self) -> usize {
         root(&self.plan)

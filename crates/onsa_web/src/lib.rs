@@ -21,6 +21,7 @@
 //!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
 //! - `audition` requires `flow` and returns one .wasm in `files` (§14.4) and a `plan`.
 //!   Optional boolean `probes` defaults to false. True retains the signals and returns `probes` below.
+//!   It may also return `copies` below, with the lines `build` gives them in `note`.
 //! - `map` takes `old` and `new`, the two opaque `plan` values from `audition` passed back unchanged.
 //!   Within each plan, `map` checks only shape (fields and types), indices and cycles,
 //!   and makes no guarantees for altered offsets, sizes, row order, unknown fields or other edits.
@@ -64,6 +65,14 @@
 //! `Leaf` holds "Bool", {"Int":"U32"} or {"Float":"F32"} etc. `Fields` lists [name, byte offset, node]
 //! relative to the record (tuple names are decimal indices). `Array` and `Burst` hold [count, byte stride,
 //! element node]. A burst is one frame of sample * N in time order.
+//!
+//! # Audition copies (S-1539)
+//! `copies` lists large aggregate copies left in the selected flow (§12.7), not those `probes` adds.
+//! Each has a §18.1 `span`, its size in `bytes` on wasm32 and its `stage` (clock text as in `probes`).
+//! Without `stage`, the copy is in `process`, in no stage. Spans are positions in the `files` text,
+//! or in a std file not in `files` (as in the `note` of `build`).
+//! The threshold, which copies are listed, order, duplicates and wording are not promised.
+//! No `copies` does not mean no copy.
 //!
 //! # Flow declarations (S-1530)
 //! A source file selects just its declarations. A directory, onsa.toml or no path selects
@@ -203,8 +212,19 @@ struct Fields {
     plan: Option<FlowPlan>,
     #[serde(skip_serializing_if = "Option::is_none")]
     probes: Option<Vec<ProbeBody>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    copies: Option<Vec<Copied>>,
     #[serde(flatten)]
     output: Option<Output>,
+}
+
+/// A copy of `audition` (S-1539).
+#[derive(Serialize)]
+struct Copied {
+    span: onsa_diag::JsonSpan<'static>,
+    bytes: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stage: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -219,7 +239,8 @@ enum Output {
 }
 
 fn plain(outcome: Outcome, result: Output) -> Answer {
-    let fields = Fields { exit: outcome.code(), note: None, plan: None, probes: None, output: Some(result) };
+    let fields =
+        Fields { exit: outcome.code(), note: None, plan: None, probes: None, copies: None, output: Some(result) };
     Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs: vec![] }
 }
 
@@ -234,7 +255,7 @@ fn diagnostics(
     note: Option<String>,
     output: Option<Output>,
 ) -> Answer {
-    let fields = Fields { exit: outcome.code(), note, plan: None, probes: None, output };
+    let fields = Fields { exit: outcome.code(), note, plan: None, probes: None, copies: None, output };
     Answer { json: document(s, d, &fields), blobs: vec![] }
 }
 
@@ -243,6 +264,7 @@ fn artifacts(
     note: Option<String>,
     plan: Option<FlowPlan>,
     probes: Option<Vec<ProbeBody>>,
+    copies: Option<Vec<Copied>>,
 ) -> Answer {
     let mut names = BTreeMap::new();
     let mut blobs = Vec::new();
@@ -250,7 +272,7 @@ fn artifacts(
         names.insert(name, blobs.len());
         blobs.push(bytes);
     }
-    let fields = Fields { exit: Outcome::Ok.code(), note, plan, probes, output: Some(Output::Files(names)) };
+    let fields = Fields { exit: Outcome::Ok.code(), note, plan, probes, copies, output: Some(Output::Files(names)) };
     Answer { json: serde_json::to_string(&fields).expect("answer serializes"), blobs }
 }
 
@@ -326,7 +348,13 @@ fn run(request: &str) -> Result<Answer, BuildError> {
         Build { files, path, target, html } => {
             let mut loaded = load(files, path, Takes::Package)?;
             let (_, files, note) = driver::build::web(&mut loaded, target, html)?;
-            artifacts(files, note.map(|n| driver::build::notes(Some(&n)).collect::<Vec<_>>().join("\n")), None, None)
+            artifacts(
+                files,
+                note.map(|n| driver::build::notes(Some(&n)).collect::<Vec<_>>().join("\n")),
+                None,
+                None,
+                None,
+            )
         }
         Audition { files, path, flow, probes } => {
             let mut loaded = package(files, path)?;
@@ -336,7 +364,17 @@ fn run(request: &str) -> Result<Answer, BuildError> {
             let (plan, table) =
                 driver::flow_plan::with_probes(&analyzed, &a.module, root, probes.then_some(&loaded.sources))
                     .map_err(|e| internal(&loaded.sources, e))?;
-            artifacts(a.files, None, Some(plan), probes.then_some(table))
+            // Of the writer's code as `build` lowers it, not of the probes (S-1539 (3)).
+            let plain = probes.then(|| driver::audition_module(&loaded, &analyzed, &flow)).transpose()?;
+            let noted = driver::copies::noted_copies(plain.as_ref().unwrap_or(&a.module), &loaded.sources);
+            let note = noted.iter().map(driver::copies::NotedCopy::shown).collect::<Vec<_>>().join("\n");
+            let copies = noted.into_iter().map(|c| Copied {
+                span: onsa_diag::json_span(&loaded.sources, c.span).into_owned(),
+                bytes: c.bytes,
+                stage: c.stage.map(|s| s.shown(c.span)),
+            });
+            let copies = Some(copies.collect::<Vec<_>>()).filter(|c| !c.is_empty());
+            artifacts(a.files, copies.is_some().then_some(note), Some(plan), probes.then_some(table), copies)
         }
         Map { old, new } => {
             for plan in [&old, &new] {
