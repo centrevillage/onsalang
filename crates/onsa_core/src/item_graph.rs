@@ -108,6 +108,12 @@ impl ItemGraph {
         }
     }
 
+    /// Functions taken as values, including in constant initializers.
+    pub(crate) fn taken(&self) -> HashSet<FnId> {
+        let nodes: HashSet<_> = self.out.iter().flatten().filter(|e| e.kind == Kind::Takes).map(|e| e.to).collect();
+        self.fn_node.iter().zip(0..).filter_map(|(n, i)| nodes.contains(n).then_some(FnId(i))).collect()
+    }
+
     /// Iterative even on long chains of calls and constant reads.
     pub(crate) fn reach(&self, stack: Vec<u32>, follow_drops: bool) -> Vec<bool> {
         self.follow(stack, None, |kind| follow_drops || kind != Kind::Drops)

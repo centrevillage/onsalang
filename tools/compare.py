@@ -2,7 +2,7 @@
 """Before and after: the diagnostics, the formatting, the Core and the time of `onsa` binaries (rules/refactoring.md 8;
 X-9 X9-18, X9-19; X-6 B1).
 
-Its commands are `diags`, `test`, `fmt`, `cst`, `core`, `graph`, `c`, `fixes`, `loops`, `speed`, `phases`, `run-c` and `probe`
+Its commands are `diags`, `test`, `fmt`, `cst`, `core`, `copies`, `graph`, `c`, `fixes`, `loops`, `speed`, `phases`, `run-c` and `probe`
 (COMMANDS, rules/tools.md 9.1); `compare.py help` shows them.
 `diags` runs `check --json` of both binaries on every case of tests/: the seed files of the gate's fuzz
 (`fuzz.seeds`), a file in a package (a directory below tests/ with an `onsa.toml`, the outermost, as the case
@@ -446,6 +446,38 @@ def core(args) -> int:
     run = lambda b, c: outcome([b, "dump", "--core", c], cwd)  # noqa: E731
     return compared(args, units, ran=ok, where=f"tests (but {REVIEW}) and examples", **rewritten(args, run, texts),
                     group=args.classes and line_class)
+
+
+def copies(args) -> int:
+    """X-33: compare the multiset of sites only on inputs lowered by both binaries."""
+    if args.inputs:
+        units, cwd = packaged(".", map(os.path.abspath, onsa_inputs(args))), None
+        if not units:
+            return 1
+    else:
+        cwd = args.root
+        dirs = ["tasks/usability/flows", "issues/R/R-656", "issues/R/R-664", "issues/R/R-667"]
+        extra = [p.relative_to(cwd).as_posix() for d in dirs for p in sorted((cwd / d).rglob("onsa.toml"))]
+        units = core_cases(cwd) + packaged(cwd, extra)
+    totals = Counter()
+
+    def run(binary, case):
+        r = outcome([binary, "dump", "--copies", case], cwd)
+        return (0, Counter(r[1].splitlines())) if not isinstance(r, str) and r[0] == 0 else r
+
+    def show(b, a):
+        if not ok(b, a):
+            return texts(b, a) if isinstance(b, str) or isinstance(a, str) else [
+                f"  before: exit {b[0]}", f"  after:  exit {a[0]}"]
+        lines = []
+        for sign, diff in (("-", b[1] - a[1]), ("+", a[1] - b[1])):
+            totals[sign] += sum(diff.values())
+            lines.extend(f"  {sign} {x.decode('utf-8', 'replace')}" for x in diff.elements())
+        return lines
+
+    code = compared(args, units, run, show, ok, "tests, examples, usability flows and reproductions")
+    print(f"copies: +{totals['+']} -{totals['-']}")
+    return code
 
 
 def all_lines(r) -> Counter:
@@ -1170,6 +1202,12 @@ def core_args(p):
                   "類が粗すぎるか細かすぎるときは --sub で調える。落ちた入力は今までどおり一つずつ")
 
 
+def copies_args(p):
+    diags_args(p)
+    p.add_argument("--inputs", nargs="+", metavar="PATH", help="既定の入力の代わりに指定したファイルと"
+                   "ディレクトリの下の全ての .onsa を今のディレクトリから回す（--root は使わない）")
+
+
 def c_args(p):
     core_args(p)
     p.add_argument("--frames", action="store_true",
@@ -1282,6 +1320,11 @@ COMMANDS = {
               "決めた印だけが変わる単位は --sub で両方を置き換えて、行の並べ替えだけの単位は --lines で比べる。"
               "生成した入力の前後の違いを形ごとに仕分けるときは --inputs と --classes で",
               "compare.py core <主のツリー>/target/base/<基>/onsa target/debug/onsa"),
+    "copies": C(copies_args, copies, ("parent", "i", "b"),
+                "二つのバイナリの dump --copies を core の入力と tasks/usability/flows・R-656・R-664・R-667 のパッケージに回し、"
+                "両方で成功した入力ごとに行の多重集合の差（+ は後退、- は直った分）と合計件数を出す。差があるか両方で成功した入力がなければ失敗",
+                "写しを省く変更の前後で、残った集成体の写しの増減を見るとき（X-33）",
+                "compare.py copies before/onsa target/debug/onsa"),
     "graph": C(diags_args, graph, ("parent", "i", "b"),
                "二つのバイナリの graph <flow> <ファイル> を、core の入力の各 .onsa（パッケージは中のファイルごと）の行頭で宣言した flow ごとに回し、"
                "終了コードか出力（DOT）が違う <ファイル>::<flow> と落ちたものを並べる。行頭でない宣言（同じ行の前に属性がある、字下げした）は比べない。両方で終了コード 0 の flow が無ければ失敗",

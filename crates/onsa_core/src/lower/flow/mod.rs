@@ -187,6 +187,18 @@ pub struct EventOutput {
 }
 
 impl FlowFns {
+    /// Roots for copy counts, per invocation. Reset runs at the initial clock.
+    pub(super) fn move_roots(&self) -> impl Iterator<Item = (ClockStage, FnId)> + '_ {
+        [
+            (ClockStage::Init, self.init),
+            (ClockStage::Init, self.reset),
+            (ClockStage::Param, self.ctl),
+            (ClockStage::SAMPLE, self.tick),
+        ]
+        .into_iter()
+        .chain(self.stages.iter().chain(&self.events).copied())
+    }
+
     /// Interpreter entries for an exported flow under `test --flows` (§15.2).
     pub fn test_entries(&self) -> impl Iterator<Item = FnId> {
         std::iter::once(self.init).chain(self.process).chain(self.render).chain(self.constructors.iter().copied())

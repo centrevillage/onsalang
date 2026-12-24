@@ -262,7 +262,8 @@
 "Dup" = { count = 1, note = "同上（ExprKind::Dup）" }
 
 [same_spelling."crates/onsa_cli/src/lib.rs"]
-"core" = { count = 2, note = "onsa dump の引数 --core の名前（clap の conflicts_with。モジュール std.core とは別）" }
+"core" = { count = 3, note = "onsa dump の引数 --core の名前（clap の conflicts_with。モジュール std.core とは別）" }
+"reset" = { count = 1, note = "onsa dump --copies が段の名として出す字（生成する reset の関数。std の reset とは別）" }
 
 [same_spelling."crates/onsa_cli/src/sources.rs"]
 "impulse" = { count = 1, note = "onsa probe の --in の源（tools §6。std.dsp.test.impulse とは別）" }

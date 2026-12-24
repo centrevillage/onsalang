@@ -69,6 +69,9 @@ pub enum Command {
         /// Core IR after lowering and monomorphization
         #[arg(long)]
         core: bool,
+        /// Remaining aggregate copies after lowering
+        #[arg(long, conflicts_with_all = ["core", "cst", "levels"])]
+        copies: bool,
         /// The CST of one file: the text of its leaves (the source, byte for byte)
         #[arg(long, conflicts_with = "core")]
         cst: bool,
@@ -78,7 +81,7 @@ pub enum Command {
         /// The levels of the syntax (spec §2.5) of each declaration of one file, a line each
         #[arg(long, conflicts_with_all = ["core", "cst"])]
         levels: bool,
-        /// `--core`: the path of a package, as `check` takes it; `--cst` and `--levels`: one file
+        /// `--core` and `--copies`: the path of a package, as `check` takes it; `--cst` and `--levels`: one file
         #[arg(value_name = "PATH")]
         paths: Vec<PathBuf>,
     },
@@ -282,13 +285,13 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
         Command::Check { json, path } => check(io, json, &path.paths),
         Command::Fmt { check, paths } => Ok(fmt(io, check, &paths)),
         Command::Diff { ast, old, new } => Ok(diff(io, ast, &old, &new)),
-        Command::Dump { core, cst, tree, levels, paths } => {
+        Command::Dump { core, copies, cst, tree, levels, paths } => {
             if levels {
                 dump_levels(io, &paths)
             } else if cst {
                 dump_cst(io, tree, &paths)
             } else {
-                dump(io, core, &paths)
+                dump(io, core, copies, &paths)
             }
         }
         Command::Test { filter, seed, target: Some(target), against: Some(command), path, .. } => {
@@ -670,14 +673,41 @@ fn read_one(io: &mut Io<'_>, paths: &[PathBuf], command: &str) -> Result<(Source
 /// path is that of `check`; a file inside a package does not narrow the
 /// Core, which is the whole program after monomorphization (`dump` is an
 /// internal tool, outside the table of §18.2).
-fn dump(io: &mut Io<'_>, core: bool, paths: &[PathBuf]) -> Done {
-    if !core {
+fn dump(io: &mut Io<'_>, core: bool, copies: bool, paths: &[PathBuf]) -> Done {
+    if !core && !copies {
         return Err(cannot_work(io, "`dump` needs `--core`"));
     }
     let mut loaded = load(io, Form::Text, paths)?;
     let module = lowered(io, Form::Text, &mut loaded, Purpose::Dump)?;
-    out!(io, "{}", onsa_core::dump(&module));
+    if copies {
+        dump_copies(io, &loaded.sources, &module);
+    } else {
+        out!(io, "{}", onsa_core::dump(&module));
+    }
     Ok(Outcome::Ok)
+}
+
+/// One line per site, in the same layout as `dump --core`. Reset and init
+/// have the same clock, but are separate invocations.
+fn dump_copies(io: &mut Io<'_>, sources: &SourceMap, m: &onsa_core::Module) {
+    let resets: std::collections::HashSet<_> = m.flows.iter().map(|fl| fl.fns.reset).collect();
+    for (site, runs) in m.moves.iter().zip(onsa_core::lower::moves::runs(m)) {
+        let file = sources.file(site.span.file);
+        let pos = file.line_col(site.span.start);
+        let bytes = onsa_core::size_align(m, site.ty).0;
+        let mut line =
+            format!("{}:{}:{} {} {:?} {bytes}", file.name(), pos.line, pos.col, m.fn_(site.fn_).name, site.kind);
+        for (i, (root, stage, count)) in runs.into_iter().enumerate() {
+            let name = match stage {
+                None => "fn".into(),
+                Some(_) if resets.contains(&root) => "reset".into(),
+                Some(s) => s.shown(site.span).replace(' ', ""),
+            };
+            line.push(if i == 0 { ' ' } else { ',' });
+            line.push_str(&format!("{name}*{}", count.map_or_else(|| "?".into(), |n| n.to_string())));
+        }
+        outln!(io, "{line}");
+    }
 }
 
 /// Report manifest and target diagnostics together before analysis (§18.1).

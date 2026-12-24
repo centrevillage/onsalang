@@ -543,6 +543,8 @@ pub fn after_evaluation(
     if flow::constants::resolve(&mut module) || before != crate::bounds::const_intervals(&module) {
         mark_bounds(&mut module);
     } else if !module.pending_save {
+        // Even with unchanged bounds, constants now supply callees and loop counts.
+        (module.moves, module.move_calls) = moves::collect_except(&module, init);
         return Ok(module);
     }
     after_bounds(module, init)
@@ -578,7 +580,7 @@ pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
         }
     }
     module.pending_save = pending_save;
-    module.moves = moves::collect_except(module, init);
+    (module.moves, module.move_calls) = moves::collect_except(module, init);
 }
 
 /// The stage verifies its own output in its form (`Module::form`, R-82), so

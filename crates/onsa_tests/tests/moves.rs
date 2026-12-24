@@ -319,6 +319,8 @@ fn a_block_of_a_statement_is_counted_once() {
     body.stmts = stmts.into_iter().map(|kind| Stmt { span, kind }).collect();
     m.moves = onsa_core::lower::moves::collect(&m);
     assert_eq!(kinds(&m, "t.copy_let"), [MoveKind::Copy; 4], "the `let` of each block once");
+    let counts: Vec<_> = m.moves.iter().filter(|s| m.fn_(s.fn_).name == "t.copy_let").map(|s| s.count).collect();
+    assert_eq!(counts, [Some(1), Some(1), None, Some(0)]);
 }
 
 /// W8-07: the array of `array.from_fn` is made where it goes (a `Build`),
@@ -344,6 +346,8 @@ pub fn held(xs: [[F32; 4]; 2], n: U32) -> H {
 }
 "#,
     );
+    let rows = m.moves.iter().find(|s| m.fn_(s.fn_).name == "t.rows").unwrap();
+    assert_eq!(rows.count, Some(2));
     let table: &[(&str, &[MoveKind])] = &[
         ("t.rows", &[MoveKind::Copy]),
         ("t.either", &[MoveKind::Branch]),
@@ -514,4 +518,223 @@ pub fn early(inout p: P, c: Bool) {
             assert_eq!(value.to_i128(), Some(expect));
         }
     }
+}
+
+/// X-33. Count sites under the sample root, including those inside helpers.
+#[test]
+fn remaining_sample_copies() {
+    let issues = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../issues/R");
+    for (case, expected) in [
+        ("R-656/let_order", &[("good", 0), ("bad", 2)][..]),
+        ("R-656/branch", &[("two_taps", 0), ("two_taps_if", 2)]),
+        ("R-664", &[("lent", 0), ("taken", 3)]),
+        ("R-667", &[("both2", 2)]),
+    ] {
+        let m = lower(onsa_driver::load(Some(&issues.join(case))).unwrap());
+        let runs = onsa_core::lower::moves::runs(&m);
+        for &(name, n) in expected {
+            let tick = format!(".{name}.__tick");
+            assert!(m.fns.iter().any(|f| f.name.ends_with(&tick)));
+            let sites = runs.iter().flatten().filter(|(root, ..)| m.fn_(*root).name.ends_with(&tick));
+            let counts: Vec<_> = sites.map(|&(_, stage, count)| (stage, count)).collect();
+            assert_eq!(counts, vec![(Some(onsa_sema::clock::ClockStage::SAMPLE), Some(1)); n], "{name}");
+        }
+    }
+}
+
+#[test]
+fn copies_by_stage_and_call_path() {
+    use onsa_sema::clock::ClockStage::{self, Init, Param};
+    let mut input = onsa_driver::PackageInput::single_file(
+        "t.onsa",
+        r#"
+const ROW: [U32; 8] = [1; 8]
+rt fn read(x: U32) -> U32 {
+  let a = ROW
+  a[x % 8]
+}
+rt fn step(x: U32) -> U32 { read(x) }
+flow child(x: U32 at sample) -> U32 at sample { step(prev~(x)) }
+flow mid(x: U32 at sample, g: U32 at param) -> U32 at sample {
+  let slow = child~(g).down~(4)
+  x + (slow at sample)
+}
+pub flow top(x: U32 at sample, g: U32 at param) -> U32 at sample {
+  mid~(x, g).when~(x > 0)
+}
+pub flow both(x: U32 at sample, g: U32 at param) -> U32 at sample {
+  read(x) + read(g)
+}
+pub flow seed(x: U32 at sample) -> U32 at sample {
+  let a = prev~([x; 8], ROW)
+  a[0]
+}
+pub struct Pair: Default { a: U32, b: U32 }
+pub flow events(e: Pair at event) -> U32 at sample { e.a }
+pub flow choose(x: U32 at sample) -> U32 at sample {
+  (match x {
+    0 => read(x),
+    1 => read(x) + read(x),
+    _ => read(x),
+  }) + step(x)
+}
+pub flow guarded(x: U32 at sample) -> U32 at sample {
+  match x {
+    n if read(n) > 0 => read(n),
+    n if read(n) > 1 => read(n),
+    _ => read(x),
+  }
+}
+@export
+pub fn nested(x: U32) -> U32 {
+  var s: U32 = 0
+  for i in 2 ..= 3 {
+    for j in 0 ..< 3 {
+      let a = [ROW; 4]
+      s = s + read(x) + a[i][j]
+    }
+  }
+  s
+}
+fn apply(f: fn(U32) -> U32, x: U32) -> U32 { f.(x) }
+@export
+pub fn indirect(x: U32) -> U32 { apply(read, x) }
+const F: fn(U32) -> U32 = read
+pub struct T { f: fn(U32) -> U32 }
+const S: T = T { f: read }
+@export
+pub fn by_const(x: U32) -> U32 { F.(x) }
+@export
+pub fn by_field(x: U32) -> U32 {
+  let t = S
+  t.f.(x)
+}
+const M: U32 = 8
+@export
+pub fn cbound(x: U32) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..< M {
+    let a = ROW
+    s = s + a[i] + read(x)
+  }
+  s
+}
+"#,
+    );
+    input.manifest = Some(onsa_driver::ManifestSource {
+        path: "onsa.toml".into(),
+        text: "[package]\nname = 't'\nedition = '2026'\n[export]\nprefix = 't_'\n".into(),
+        form: onsa_driver::ManifestForm::File,
+    });
+    let m = &lower(onsa_driver::Loaded::from_input(input).unwrap());
+    let runs = onsa_core::lower::moves::runs(m);
+    let sites =
+        |name: &str| m.moves.iter().zip(&runs).filter(move |(s, _)| m.fn_(s.fn_).name == name).collect::<Vec<_>>();
+    let read = sites("t.read");
+    assert_eq!(read.len(), 1);
+    let from = |name: &str| {
+        read[0]
+            .1
+            .iter()
+            .filter(|(f, ..)| m.fn_(*f).name.starts_with(name))
+            .map(|&(_, stage, n)| (stage.unwrap(), n))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(from("t.both."), [(Param, Some(1)), (ClockStage::SAMPLE, Some(1))]);
+    assert_eq!(from("t.mid."), [(ClockStage::Tick(onsa_sema::clock::Ratio(-2)), Some(1))]);
+    assert_eq!(from("t.top."), [(ClockStage::SAMPLE, Some(1))]);
+    assert_eq!(from("t.choose."), [(ClockStage::SAMPLE, Some(3))]);
+    assert_eq!(from("t.guarded."), [(ClockStage::SAMPLE, Some(3))]);
+    for name in ["t.seed.init", "t.seed.reset"] {
+        let seed = sites(name);
+        assert_eq!(seed.len(), 1);
+        assert_eq!(seed[0].1.len(), 1);
+        assert_eq!(seed[0].1[0], (seed[0].0.fn_, Some(Init), Some(1)));
+    }
+    let event = sites("t.events.__process_body");
+    assert_eq!(event.len(), 1);
+    assert_eq!(event[0].0.count, None);
+    assert!(event[0].1.is_empty());
+    assert_eq!(sites("t.nested")[0].0.count, Some(24));
+    assert_eq!(sites("t.cbound")[0].0.count, Some(8));
+    for (name, count) in
+        [("t.indirect", None), ("t.nested", Some(6)), ("t.by_const", None), ("t.by_field", None), ("t.cbound", Some(8))]
+    {
+        let root = m.exports.fns.iter().find(|e| m.fn_(e.1).name == name).unwrap().1;
+        assert!(m.move_calls.contains(&(root, read[0].0.fn_, count)));
+        assert!(read[0].1.contains(&(root, None, count)));
+    }
+}
+
+#[test]
+fn repeated_aggregates_and_render() {
+    let text = r#"
+pub struct S { x: U32 }
+rt fn mk(x: U32) -> S { S { x: x } }
+pub flow copies(x: U32 at sample) -> U32 at sample {
+  let a = [mk(x); 16]
+  let b = [S { x: x }; 3]
+  let e = mk(x)
+  let c = [[e; 4]; 8]
+  a[0].x + b[0].x + c[0][0].x
+}
+pub flow frame(x: [F32; 64] at sample) -> [F32; 64] at sample { x }
+"#;
+    let m = source(text);
+    let copies: Vec<_> = m
+        .moves
+        .iter()
+        .filter(|s| m.fn_(s.fn_).name == "t.copies.__tick")
+        .map(|s| (&text[s.span.start as usize..s.span.end as usize], onsa_core::size_align(&m, s.ty).0, s.count))
+        .collect();
+    assert_eq!(
+        copies,
+        [
+            ("[mk(x); 16]", 4, Some(16)),
+            ("[S { x: x }; 3]", 4, Some(3)),
+            ("[[e; 4]; 8]", 16, Some(8)),
+            ("[e; 4]", 4, Some(4)),
+        ]
+    );
+    assert_eq!(kinds(&m, "t.frame.render"), []);
+    assert_eq!(kinds(&m, "t.frame.process"), [MoveKind::Copy]);
+}
+
+#[test]
+fn reused_result_of_a_function_value() {
+    let m = source(
+        r#"
+pub struct H { x: [U32; 64], k: U32 }
+rt fn bump(h: H) -> H {
+  var o = h
+  o.k = o.k + 1
+  o
+}
+rt fn apply(g: rt fn(H) -> H, h: H) -> H { g.(h) }
+rt fn step(h: H) -> U32 { apply(bump, h).k + bump(h).k + h.k }
+pub flow top(x: U32 at sample) -> U32 at sample { step(H { x: [x; 64], k: x }) }
+fn with_env(g: fn!(H) -> H, h: H) -> H { g.(h) }
+pub fn captured(h: H, n: U32) -> H {
+  with_env(fn(b: H) -> H {
+    var r = b
+    r.k = r.k + n
+    r
+  }, h)
+}
+fn direct(h: H) -> H {
+  var r = h
+  r.k = r.k + 1
+  r
+}
+pub fn separate(h: H) -> U32 { direct(h).k + h.k }
+"#,
+    );
+    assert_eq!(kinds(&m, "t.direct"), []);
+    assert_eq!(kinds(&m, "t.separate"), [MoveKind::Copy]);
+    assert_eq!(kinds(&m, "t.captured.__fn_0"), [MoveKind::Copy]);
+    assert_eq!(kinds(&m, "t.step"), []);
+    assert_eq!(kinds(&m, "t.bump"), [MoveKind::Copy]);
+    let s = m.moves.iter().position(|s| m.fn_(s.fn_).name == "t.bump").unwrap();
+    let tick = m.flows.iter().find(|f| m.fn_(f.fns.tick).name == "t.top.__tick").unwrap().fns.tick;
+    assert_eq!(onsa_core::lower::moves::runs(&m)[s], [(tick, Some(onsa_sema::clock::ClockStage::SAMPLE), None)]);
 }

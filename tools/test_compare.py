@@ -493,6 +493,36 @@ class Compare(unittest.TestCase):
         self.assertEqual(quiet_out(compare.main, ["core", before, after, "--root", str(self.root / "empty")]), (1, [
             f"core: no case in tests (but tests/review-phase1) and examples of {self.root / 'empty'}"]))
 
+    def test_copies(self):
+        packages = ["tasks/usability/flows/W01", "issues/R/R-656/branch", "issues/R/R-656/let_order",
+                    "issues/R/R-664", "issues/R/R-667"]
+        for rel in packages:
+            d = self.root / rel
+            d.mkdir(parents=True)
+            for f in ("onsa.toml", "a.onsa", "b.onsa"):
+                (d / f).write_text("")
+        before, after = self.fakes({
+            "before": {"*": [0, "x\ny\nx\n"]},
+            "after": {"*": [0, "y\nx\nx\n"], "tests/a.onsa": [0, "x\nz\nz\n"],
+                      "tests/b.onsa": [1, "diagnostic"], "tests/c.onsa": [101, "boom"]},
+        }, "before", "after")
+        args = ["copies", before, after, "--jobs", "2"]
+        code, lines = quiet_out(compare.main, [*args, "--root", str(self.root)])
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[:5], ["tests/a.onsa", "  - x", "  - y", "  + z", "  + z"])
+        self.assertEqual(lines[-2:], ["10 cases, 3 differ, 1 fell in one binary only, 0 fell in both",
+                                      "copies: +2 -2"])
+        calls = (self.bin / "calls").read_text().splitlines()
+        for rel in packages:
+            self.assertIn(f"before dump --copies {rel}", calls)
+        self.assertEqual(quiet_out(compare.main, [*args, "--inputs", str(self.root / "tests/a.onsa")]),
+                         (0, ["1 cases, 0 differ, 0 fell in one binary only, 0 fell in both", "copies: +0 -0"]))
+
+        package = self.root / packages[0]
+        for inputs in ([str(package)], [str(package / f) for f in ("a.onsa", "b.onsa")]):
+            self.assertEqual(quiet_out(compare.main, [*args, "--inputs", *inputs]),
+                             (0, ["1 cases, 0 differ, 0 fell in one binary only, 0 fell in both", "copies: +0 -0"]))
+
     def test_core_sub_lines(self):
         """X-27 TU3: `--sub` rewrites the outputs of both binaries before they are compared, in the order given;
         `--lines` compares them as multisets of lines, their blanks around taken off, and shows the lines of one side
@@ -879,7 +909,7 @@ class Compare(unittest.TestCase):
             if any(a.dest == "jobs" for a in p._actions):
                 with_jobs.append(name)
                 self.assertEqual(p.get_default("jobs"), compare.JOBS, name)
-        self.assertEqual(with_jobs, ["diags", "test", "fmt", "cst", "core", "graph", "c", "fixes", "loops"])
+        self.assertEqual(with_jobs, ["diags", "test", "fmt", "cst", "core", "copies", "graph", "c", "fixes", "loops"])
 
     def test_speed_turns_round(self):
         b1, b2 = self.fakes({}, "b1", "b2")
@@ -1086,7 +1116,7 @@ class Compare(unittest.TestCase):
                 want = [n for n, c in compare.COMMANDS.items() if role in c.roles]
                 self.assertEqual((code, [x.split()[0] for x in lines if not x.startswith(" ")]), (0, want or ["（役割"]))
         names = list(compare.COMMANDS)
-        self.assertEqual(names, ["diags", "test", "fmt", "cst", "core", "graph", "c", "fixes", "loops", "speed", "phases", "run-c",
+        self.assertEqual(names, ["diags", "test", "fmt", "cst", "core", "copies", "graph", "c", "fixes", "loops", "speed", "phases", "run-c",
                                  "probe"])
         self.assertEqual([x.split()[0] for x in quiet_out(compare.main, ["help"])[1][: len(names)]], names)
         for argv, code in (([], 2), (["--help"], 0)):  # no command is a usage error; `--help` lists the commands

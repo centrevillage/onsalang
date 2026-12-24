@@ -119,6 +119,11 @@ pub(super) fn table(m: &Module) -> R<()> {
             return fail("the copies", Some(mv.span), format!("a copy of {e}"));
         }
     }
+    for &(caller, callee, _) in &m.move_calls {
+        if let Some(e) = fn_out(caller).or_else(|| fn_out(callee)) {
+            return fail("the copies", None, format!("a call with {e}"));
+        }
+    }
     if !m.has_all_facts() {
         return fail("the facts", None, "the facts do not cover the type table".into());
     }

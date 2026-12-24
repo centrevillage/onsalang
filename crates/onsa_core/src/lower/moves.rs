@@ -25,41 +25,87 @@
 //! - else, of its one tail, `Payload` (a payload, `?`, `match`) or `Copy`.
 //!
 //! Omit tails and literal elements already at their destination (V-38).
-//! Not counted: calls, literals, a `Build` (built where
+//! A call with a reusable result copies the borrowed argument unless both
+//! places coincide. Count this at the call, including tails of choices,
+//! or at the definition for functions also called through values.
+//! Not counted: other calls, literals, a `Build` (built where
 //! they go; the value of the body of a `Build` is put in its element). A
 //! value returned goes to the local of the result (`FnDef::ret_local`): a
 //! tail that reads it (NRVO) is none, as of an assignment.
 
-use crate::ir::{Block, Expr, ExprKind, FnId, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
+use crate::ir::{Block, Callee, Expr, ExprKind, FnId, Lit, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
 use crate::owns::tails as tails_of;
 use crate::walk::{Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children};
+use onsa_sema::clock::ClockStage;
+use std::collections::{BTreeMap, HashSet};
 
-pub fn collect(m: &Module) -> Vec<MoveSite> {
-    collect_except(m, &m.init_fns())
+type Calls = BTreeMap<FnId, Option<u32>>;
+type Edge = (FnId, FnId, Option<u32>);
+
+fn product(a: Option<u32>, b: Option<u32>) -> Option<u32> {
+    if a == Some(0) || b == Some(0) { Some(0) } else { a?.checked_mul(b?) }
 }
 
-pub(super) fn collect_except(m: &Module, init: &std::collections::HashSet<FnId>) -> Vec<MoveSite> {
+fn add(total: &mut Option<u32>, n: Option<u32>) {
+    *total = total.zip(n).and_then(|(a, b)| a.checked_add(b));
+}
+
+pub fn collect(m: &Module) -> Vec<MoveSite> {
+    collect_except(m, &m.init_fns()).0
+}
+
+pub(super) fn collect_except(m: &Module, init: &HashSet<FnId>) -> (Vec<MoveSite>, Vec<Edge>) {
+    let taken = m.graph.taken();
+    let mut omit = init.clone();
+    let render: Vec<_> = m.flows.iter().filter_map(|fl| fl.fns.render).collect();
+    if !render.is_empty() {
+        let mut entries = crate::export::roots(m);
+        entries.extend(m.flows.iter().flat_map(|fl| fl.fns.entries()));
+        let rendered = m.graph.reach_from_entries(m, &render);
+        let emitted = m.graph.reach_from_entries(m, &entries);
+        for (i, &node) in m.graph.fn_node.iter().enumerate() {
+            if rendered[node as usize] && !emitted[node as usize] {
+                omit.insert(FnId(i as u32));
+            }
+        }
+    }
+    let mut edges = Vec::new();
     let mut out = Vec::new();
     // `lower_with` appends the interpreter-only roots and their helpers last.
     let end = m.soft.values().min().map_or(m.fns.len(), |id| id.0 as usize);
     for (i, f) in m.fns.iter().take(end).enumerate() {
-        if init.contains(&FnId(i as u32)) {
+        if omit.contains(&FnId(i as u32)) {
             continue;
         }
         let Some(body) = &f.body else { continue };
         let ret = f.result_local().map(Place::Local);
-        let mut cx = Cx { m, f: FnId(i as u32), out: &mut out, ret: ret.as_ref(), placed: Default::default() };
+        let mut cx = Cx {
+            m,
+            taken: &taken,
+            seen: HashSet::new(),
+            f: FnId(i as u32),
+            out: &mut out,
+            ret: ret.as_ref(),
+            placed: Default::default(),
+            count: Some(1),
+            calls: Calls::new(),
+        };
         block_children(body, Role::Dest, &mut |p| match p {
             Part::Stmt(s) => cx.stmt(s),
             Part::Value(v, role) => cx.expr(v, role, ret.as_ref(), false),
         });
+        edges.extend(cx.calls.into_iter().map(|(g, n)| (cx.f, g, n)));
     }
-    out
+    (out, edges)
 }
 
 struct Cx<'a> {
     m: &'a Module,
-    placed: std::collections::HashSet<*const Expr>,
+    taken: &'a HashSet<FnId>,
+    seen: HashSet<crate::values::ValueId>,
+    placed: HashSet<*const Expr>,
+    count: Option<u32>,
+    calls: Calls,
     f: FnId,
     out: &'a mut Vec<MoveSite>,
     /// The place a value returned is put in.
@@ -73,24 +119,99 @@ impl Cx<'_> {
     /// judged with it.
     fn expr(&mut self, e: &Expr, role: Role, dest: Option<&Place>, judged: bool) {
         let put = matches!(role, Role::Dest | Role::Consume);
-        if put && !judged && !self.placed.remove(&std::ptr::from_ref(e)) {
-            self.site(e, role, dest);
+        if self.m.tys.is_aggregate(e.ty)
+            && (put || matches!(e.kind, ExprKind::Call { .. } | ExprKind::EventRead(..)))
+            && !judged
+            && !self.placed.remove(&std::ptr::from_ref(e))
+        {
+            self.site(e, role, dest, self.count);
         }
         // The value of its body is put in an element: judged there, not with it.
-        if let ExprKind::Build { body, .. } = &e.kind {
-            return self.block(body, Role::Dest, false);
+        match &e.kind {
+            ExprKind::Exits { arms } => {
+                let mut best = Calls::new();
+                for b in arms {
+                    self.exit_arm(b, &mut best);
+                }
+                return self.join(best);
+            }
+            ExprKind::Build { body, n, .. } => {
+                let outer = self.count;
+                self.count = product(outer, Some(*n));
+                self.block(body, Role::Dest, false);
+                self.count = outer;
+                return;
+            }
+            ExprKind::Repeat { elem, n } => {
+                // The element expression is evaluated once. Only its copy repeats.
+                if self.m.tys.is_aggregate(elem.ty) {
+                    let count = product(self.count, Some(*n));
+                    self.out.push(MoveSite { fn_: self.f, span: e.span, ty: elem.ty, kind: MoveKind::Copy, count });
+                }
+                return self.expr(elem, Role::Dest, None, true);
+            }
+            ExprKind::Call { callee: Callee::Fn(g), .. } => self.call(*g, self.count),
+            ExprKind::Const(c) | ExprKind::ConstOnPath(c) => {
+                if let Some(v) = self.m.const_value(*c) {
+                    for g in self.m.values.fns(v, &mut self.seen) {
+                        self.call(g, None);
+                    }
+                }
+            }
+            ExprKind::FnRef(g) | ExprKind::Closure { fn_: g, .. } => self.call(*g, None),
+            _ => {}
         }
-        expr_children(e, &mut |c| self.child(c, put || judged));
+        let mut arms = Calls::new();
+        expr_children(e, &mut |c| self.child(c, put || judged, &mut arms));
+        self.join(arms);
+    }
+
+    fn call(&mut self, g: FnId, n: Option<u32>) {
+        add(self.calls.entry(g).or_insert(Some(0)), n);
+    }
+
+    fn join(&mut self, arms: Calls) {
+        for (g, n) in arms {
+            self.call(g, n);
+        }
+    }
+
+    // In a general match several guards can run in sequence. Only blocks
+    // that leave the choice are exclusive, down the final Ifs (walk::leaving).
+    fn exit_arm(&mut self, b: &Block, arms: &mut Calls) {
+        if b.diverges() {
+            self.arm(b, true, arms);
+        } else if let Some((Stmt { kind: StmtKind::If(cond, yes, no), .. }, before)) = b.stmts.split_last() {
+            for s in before {
+                self.stmt(s);
+            }
+            self.expr(cond, Role::Read, None, false);
+            self.exit_arm(yes, arms);
+            self.exit_arm(no, arms);
+        } else {
+            self.block(b, Role::Read, true);
+        }
+    }
+
+    // Count each alternative separately. Only one selected body runs.
+    fn arm(&mut self, b: &Block, judged: bool, arms: &mut Calls) {
+        let seq = std::mem::take(&mut self.calls);
+        self.block(b, Role::Read, judged);
+        for (g, n) in std::mem::replace(&mut self.calls, seq) {
+            let best = arms.entry(g).or_insert(Some(0));
+            *best = best.zip(n).map(|(a, b)| a.max(b));
+        }
     }
 
     /// Child `c` of a node; `judged`, of a block, whether its value is judged
     /// with its parent's.
-    fn child(&mut self, c: Child<'_>, judged: bool) {
+    fn child(&mut self, c: Child<'_>, judged: bool, arms: &mut Calls) {
         match c {
             Child::Expr(_, Eval::Observed, _) => {}
             Child::Expr(x, _, r) => self.expr(x, r, None, false),
+            Child::Block(b, _, Eval::Conditional) => self.arm(b, judged, arms),
             Child::Block(b, ..) => self.block(b, Role::Read, judged),
-            Child::Place(p, r) => place_children(p, r, &mut |c| self.child(c, false)),
+            Child::Place(p, r) => place_children(p, r, &mut |c| self.child(c, false, arms)),
         }
     }
 
@@ -106,9 +227,15 @@ impl Cx<'_> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        let f = self.m.fn_(self.f);
         let local;
         let dest = match &s.kind {
-            StmtKind::Let(l, _) if self.m.fn_(self.f).skips_fill(*l) => return,
+            StmtKind::Let(l, _) if f.skips_fill(*l) => return,
+            StmtKind::Let(l, _)
+                if f.reuse.is_some() && f.result_local() == Some(*l) && !self.taken.contains(&self.f) =>
+            {
+                return;
+            }
             StmtKind::Let(l, _) => {
                 local = Place::Local(*l);
                 Some(&local)
@@ -119,15 +246,24 @@ impl Cx<'_> {
         };
         // The value of a `Leave` is a tail of its `Exits`, judged with it.
         let judged = matches!(s.kind, StmtKind::Leave(_));
-        stmt_children(s, &mut |c| match c {
-            Child::Expr(x, _, r) => self.expr(x, r, dest, judged),
-            c => self.child(c, false),
+        let outer = self.count;
+        let mut arms = Calls::new();
+        stmt_children(s, &mut |c| {
+            if matches!(c, Child::Expr(_, Eval::Loop, _) | Child::Block(_, _, Eval::Loop)) {
+                self.count = product(outer, iterations(self.m, s));
+            }
+            match c {
+                Child::Expr(x, _, r) => self.expr(x, r, dest, judged),
+                c => self.child(c, false, &mut arms),
+            }
+            self.count = outer;
         });
+        self.join(arms);
     }
 
     /// The one copy of `e`, put where it goes or given by `move`, if any of
     /// its tails is copied.
-    fn site(&mut self, e: &Expr, role: Role, dest: Option<&Place>) {
+    fn site(&mut self, e: &Expr, role: Role, dest: Option<&Place>, count: Option<u32>) {
         let mut tails = Vec::new();
         tails_of(e, &mut |v| tails.push(v));
         let f = self.m.fn_(self.f);
@@ -140,18 +276,18 @@ impl Cx<'_> {
         }
         let itself = |v: &&Expr| dest.is_some_and(|p| f.same_storage(p, v));
         let tails: Vec<&Expr> = tails.into_iter().filter(|v| !itself(v)).collect();
-        let Some(one) = tails.iter().find_map(|v| self.copied(v)) else { return };
+        let Some(one) = tails.iter().find_map(|v| self.copied(v, dest)) else { return };
         let kind = match role {
             Role::Consume => MoveKind::MoveArg,
             _ if tails.len() > 1 => MoveKind::Branch,
             _ => one,
         };
-        self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, kind });
+        self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, kind, count });
     }
 
     /// Whether the bytes of tail `v` are copied from where they are: an
     /// aggregate read from a place or a constant, or a payload of one.
-    fn copied(&self, v: &Expr) -> Option<MoveKind> {
+    fn copied(&self, v: &Expr, dest: Option<&Place>) -> Option<MoveKind> {
         if !self.m.tys.is_aggregate(v.ty) {
             return None;
         }
@@ -159,9 +295,88 @@ impl Cx<'_> {
             ExprKind::Payload { .. } | ExprKind::Move(Place::Payload(..)) | ExprKind::Dup(Place::Payload(..)) => {
                 Some(MoveKind::Payload)
             }
-            ExprKind::Dup(_) => Some(MoveKind::Copy),
+            ExprKind::Call { callee: Callee::Fn(g), args } => {
+                let i = self.m.fn_(*g).reuse_index()?;
+                if self.taken.contains(g) {
+                    return None;
+                }
+                (!dest.is_some_and(|p| self.m.fn_(self.f).same_storage(p, &args[i].expr))).then_some(MoveKind::Copy)
+            }
+            ExprKind::Dup(_) | ExprKind::EventRead(..) => Some(MoveKind::Copy),
             _ if v.read_place().is_some() || v.const_chain() => Some(MoveKind::Copy),
             _ => None,
         }
     }
+}
+
+fn iterations(m: &Module, s: &Stmt) -> Option<u32> {
+    let StmtKind::ForRange { lo, hi, inclusive, .. } = &s.kind else { return None };
+    let bound = |e: &Expr| match e.kind {
+        ExprKind::Lit(Lit::Int(n)) => Some(n),
+        ExprKind::Const(c) => {
+            let crate::values::ValueNode::Scalar(bits) = *m.values.node(m.const_value(c)?) else { return None };
+            let Lit::Int(n) = crate::values::literal(e.ty, bits) else { return None };
+            Some(n)
+        }
+        _ => None,
+    };
+    let (a, b) = (bound(lo)?, bound(hi)?);
+    u32::try_from(b.checked_sub(a)?.checked_add(i128::from(*inclusive))?.max(0)).ok()
+}
+
+/// Root function, clock (none for an exported function), upper bound per invocation.
+pub type Run = (FnId, Option<ClockStage>, Option<u32>);
+
+/// One list per site in `m.moves`. Only the tables are needed, and only
+/// readers of the counts pay for propagation. Work per root is linear in
+/// functions, edges and sites, independent of the number of paths.
+pub fn runs(m: &Module) -> Vec<Vec<Run>> {
+    let mut out = vec![Vec::new(); m.moves.len()];
+    let mut edges = vec![Vec::new(); m.fns.len()];
+    for &(f, g, n) in &m.move_calls {
+        edges[f.0 as usize].push((g.0 as usize, n));
+    }
+    let flows = m.flows.iter().flat_map(|fl| fl.fns.move_roots().map(|(s, f)| (f, Some(s))));
+    let exports = m.exports.fns.iter().map(|&(_, f, _)| (f, None));
+    for (root, stage) in flows.chain(exports) {
+        // Restrict incoming degrees to this root's reachable subgraph.
+        let start = root.0 as usize;
+        let mut reached = vec![false; edges.len()];
+        let mut degree = vec![0usize; edges.len()];
+        let mut stack = vec![start];
+        reached[start] = true;
+        while let Some(f) = stack.pop() {
+            for &(g, _) in &edges[f] {
+                degree[g] += 1;
+                if !reached[g] {
+                    reached[g] = true;
+                    stack.push(g);
+                }
+            }
+        }
+        let mut visits = vec![Some(0); edges.len()];
+        visits[start] = Some(1);
+        if degree[start] == 0 {
+            stack.push(start);
+        }
+        while let Some(f) = stack.pop() {
+            for &(g, n) in &edges[f] {
+                let calls = product(visits[f], n);
+                add(&mut visits[g], calls);
+                degree[g] -= 1;
+                if degree[g] == 0 {
+                    stack.push(g);
+                }
+            }
+        }
+        for (site, list) in m.moves.iter().zip(&mut out) {
+            let f = site.fn_.0 as usize;
+            if reached[f] {
+                // A cycle and its dependents still have incoming edges.
+                let count = if degree[f] == 0 { product(visits[f], site.count) } else { None };
+                list.push((root, stage, count));
+            }
+        }
+    }
+    out
 }

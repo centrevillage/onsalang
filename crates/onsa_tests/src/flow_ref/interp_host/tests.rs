@@ -320,6 +320,7 @@ fn small_module() -> Module {
         graph: Default::default(),
         soft: Default::default(),
         moves: vec![],
+        move_calls: vec![],
         pending_save: false,
         layout: None,
         facts: Default::default(),
