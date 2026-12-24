@@ -42,6 +42,16 @@ pub fn audition_with_probes(
     emit(loaded, &loaded.name, form, prepared)
 }
 
+impl Audition {
+    pub fn root(&self) -> usize {
+        root(&self.plan)
+    }
+}
+
+fn root(plan: &ExportPlan) -> usize {
+    plan.flows[0].flow
+}
+
 const PREFIX: &str = "play_";
 type Prepared = (Module, ExportPlan, TargetSettings);
 
@@ -66,8 +76,27 @@ fn prepare(
             let mut ds = crate::reduce::per_unit(files, ds.clone()).diagnostics;
             onsa_sema::rename_fixes(&analyzed.pkg, a, &mut ds);
             crate::fill_found(&loaded.sources, &mut ds);
-            let at = a.def(id).name_span;
-            let ds = ds.into_iter().map(|d| d.with_note(at, "built as if it had `@export` (§14.2)")).collect();
+            let def = a.def(id);
+            let inputs = &def.as_flow().unwrap().inputs;
+            let mut shown = false;
+            for d in &mut ds {
+                use onsa_diag::{Code, unsupported::Feature};
+                let value_input = match (d.code, d.feature) {
+                    (Code::E0809, _) => true, // An unannotated param with an unsupported type.
+                    // E0810 also covers clocks and event types.
+                    (Code::E0810, _) | (_, Some(Feature::ExportAggregate)) => inputs.iter().any(|i| {
+                        i.caller_clock() == onsa_sema::Clock::Init && i.span.contains(d.span.start)
+                    }),
+                    _ => false,
+                };
+                let mut note = onsa_diag::Note::at(def.name_span, "built as if it had `@export` (§14.2).");
+                if value_input && !shown {
+                    shown = true;
+                    note.message.push_str(" Try a wrapper that builds the value, for example \
+                        `flow demo(x: F32 at sample, fc: F32 at param) -> F32 at sample { svf~(x, coefs(fc, sample_rate())) }`");
+                }
+                d.notes.push(note);
+            }
             return Err(error(LowerError::Diagnostics(ds)));
         }
 
@@ -117,8 +146,7 @@ fn emit(loaded: &Loaded, package: &str, form: AuditionForm, prepared: Prepared) 
 }
 
 pub struct Probe<'a> {
-    pub table: Vec<probes::ProbeBody>,
-    pub path: &'a str,
+    pub leaf: Option<probes::Leaf>,
     pub misses: Vec<(&'a str, Vec<probes::ProbeBody>)>,
     prepared: Prepared,
 }
@@ -158,21 +186,28 @@ pub fn probe_loaded<'a>(loaded: &mut Loaded, name: &'a str) -> Result<Probe<'a>,
                 }
                 Err(e) => return Err(e),
             };
-            let root = prepared.1.flows[0].flow;
+            let root = root(&prepared.1);
             let (_, table) =
                 flow_plan::with_probes(&analyzed, &prepared.0, root, Some(&loaded.sources)).map_err(internal)?;
-            match probes::resolve(&table, path) {
-                Ok(_) => hits.push(format!("{flow} / {path}")),
-                Err(e) if e.ambiguous() => hits.push(format!("{flow} / {e}")),
+            let (leaf, misses) = match probes::resolve(&table, path) {
+                Ok(leaf) => {
+                    hits.push(format!("{flow} / {path}"));
+                    (Some(leaf), vec![])
+                }
+                Err(e) if e.ambiguous() => {
+                    hits.push(format!("{flow} / {e}"));
+                    (None, vec![(path, table)])
+                }
                 Err(_) if !hits.is_empty() => continue,
                 Err(_) => {
                     if let Some(first) = &mut selected {
                         first.misses.push((path, table));
                         continue;
                     }
+                    (None, vec![(path, table)])
                 }
-            }
-            selected = Some(Probe { table, path, prepared, misses: vec![] });
+            };
+            selected = Some(Probe { leaf, prepared, misses });
         }
         if hits.len() > 1 {
             return Err(BuildError::Usage(format!("ambiguous probe: {}", hits.join(", "))));

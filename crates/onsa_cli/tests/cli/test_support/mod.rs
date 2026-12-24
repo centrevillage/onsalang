@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 pub mod fmt;
+pub mod lsp;
 pub mod sweep;
 
 use std::path::{Path, PathBuf};

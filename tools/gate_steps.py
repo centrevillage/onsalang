@@ -44,7 +44,7 @@ The forms of a run (X-1; `tools/gate.py` builds the arguments):
   unless its places are unchanged since every shard's last clean PASS (`gate.read_since`);
 - `--only NAMES` runs the items named (`static`: the static items) in the form of
   the other options.
-- `web` checks the .wasm against onsa only in sweep 1/4, at a stage end and with `--only web`.
+- `web` checks the .wasm against onsa only at a stage end and with `--only web`.
 The work check warns past BUDGET_WORK seconds, a sweep past BUDGET_SWEEP. The
 narrowed runs with a sample keep the tools' cap of the codes (`narrowing.CODE_CAP`).
 An item with `parent=True` exits PARENT when what is left waits
@@ -134,7 +134,7 @@ STEPS = [
                   "rust-toolchain.toml", "tools/heavy.py"),
          touches_except=("crates/onsa_lsp/", "crates/onsa_web/", "crates/onsa_backend_js/",
                          "crates/onsa_backend_wasm/")),
-    Step("web", (*PY, str(TOOLS / "web.py")), slow=True, stage_and_sweeps=(1,)),
+    Step("web", (*PY, str(TOOLS / "web.py")), slow=True, stage_and_sweeps=()),
     # The compiler does not fail inside on mutated inputs (Q-06, W1-04).
     Step("fuzz", (*PY, str(TOOLS / "fuzz.py")), slow=True, narrows=FUZZ_TOOLS, shards=2),
     # The mutants that nest thousands deep (S-183, W3-14), with the replay: heavy on the machine

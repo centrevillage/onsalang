@@ -3,7 +3,7 @@ use onsa_diag::{FileId, SourceMap, Span};
 use onsa_sema::{Clock, DefId, DefKind, FlowId, Name, TyId};
 use onsa_syntax::cst::NodeKind;
 
-use super::{Analyzed, Builder, Fields, Item, Target, text};
+use super::{Analyzed, Builder, Fields, Item, StateTypes, Target, needs_layout, text, written};
 
 /// Return the range under the cursor and the corresponding plaintext.
 pub fn hover(sources: &SourceMap, analyzed: &Analyzed, file: FileId, offset: u32) -> Option<(Span, String)> {
@@ -38,8 +38,7 @@ pub fn hover(sources: &SourceMap, analyzed: &Analyzed, file: FileId, offset: u32
     };
     let mut layouts = Default::default();
     if let Name::Item(d) | Name::Element(d, _) = name
-        && matches!(a.def(d).kind, DefKind::Struct(_) | DefKind::Enum(_))
-        && a.def(d).generics().is_empty()
+        && needs_layout(a.def(d))
         && (analyzed.diagnostics.is_empty() || !a.held().defs.contains(&d))
     {
         layouts = onsa_core::lower::type_layouts(&analyzed.pkg, a, &[d], &Target::UNSELECTED, &Default::default());
@@ -115,13 +114,10 @@ pub fn hover(sources: &SourceMap, analyzed: &Analyzed, file: FileId, offset: u32
     Some((at, out))
 }
 
-fn written(clock: Clock) -> bool {
-    !matches!(clock, Clock::Ambient | Clock::Error)
-}
-
 impl Builder<'_> {
     fn binding(&self, out: &mut String, d: DefId, name: &str, ty: TyId, clock: Option<Clock>) -> Option<()> {
-        if self.a.types.has_error(ty) || self.a.types.holds_infer_var(ty) {
+        let types = StateTypes { a: self.a, module: self.module };
+        if !types.resolved(ty) {
             return None;
         }
         let t = self.ty(ty, self.a.def(d).generics());

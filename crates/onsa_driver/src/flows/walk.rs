@@ -2,10 +2,11 @@
 //! the next level. A queued call owns its arguments, even inside a delay.
 use std::collections::VecDeque;
 
+use onsa_diag::Span;
 use onsa_sema::def::FlowDef;
 use onsa_sema::flow_names::{Delay, FlowBuiltin, Modifier};
 use onsa_sema::{Entity, named, receiver};
-use onsa_syntax::ast::{Arg, CallKind, ExprId, ExprKind};
+use onsa_syntax::ast::{Arg, CallKind, ExprId, ExprKind, Path};
 use serde::Serialize;
 
 use super::{Builder, Input, Port, Range};
@@ -66,12 +67,22 @@ pub struct Read {
     whole: bool,
 }
 
-impl Builder<'_> {
+struct Call<'a> {
+    outer: ExprId,
+    head: ExprId,
+    callee: ExprId,
+    path: Path,
+    args: &'a [Arg],
+    chain: Vec<(Modifier, Span, &'a [Arg])>,
+    back: bool,
+}
+
+impl<'a> Builder<'a> {
     pub(super) fn value(&self, root: ExprId) -> Vec<ValueBox> {
         let mut boxes = Vec::new();
         let mut calls = VecDeque::new();
         let reads = self.reads(root, false, &mut calls);
-        if calls.front() != Some(&(root, false)) {
+        if calls.front().is_none_or(|c| c.outer != root) {
             boxes.push(ValueBox {
                 kind: Kind::Expr,
                 span: self.range(self.ast.expr(root).span),
@@ -79,34 +90,16 @@ impl Builder<'_> {
                 ..Default::default()
             });
         }
-        while let Some((call, back)) = calls.pop_front() {
-            boxes.push(self.call(call, back, &mut calls));
+        while let Some(call) = calls.pop_front() {
+            boxes.push(self.call(call, &mut calls));
         }
         boxes
     }
 
-    fn modifier(&self, call: ExprId, name: &str) -> Option<Modifier> {
-        self.types.a.modifier_of(self.flow, call).map(|m| m.0).or_else(|| Modifier::named(name))
-    }
-
-    fn call(&self, mut call: ExprId, back: bool, calls: &mut VecDeque<(ExprId, bool)>) -> ValueBox {
+    fn call(&self, call: Call<'a>, calls: &mut VecDeque<Call<'a>>) -> ValueBox {
         let a = self.types.a;
-        let span = self.range(self.ast.expr(call).span);
-        let mut chain = Vec::new();
-        let (callee, args) = loop {
-            let ExprKind::Call { callee, args, .. } = &self.ast.expr(call).kind else { unreachable!() };
-            if let ExprKind::Field { base, name } = &self.ast.expr(*callee).kind
-                && matches!(self.ast.expr(*base).kind, ExprKind::Call { kind: CallKind::Flow, .. })
-                && let Some(m) = self.modifier(call, &name.name)
-            {
-                chain.push((m, name.span, args));
-                call = *base;
-            } else {
-                break (*callee, args);
-            }
-        };
-        let c = self.ast.chain(callee).expect("boxed call has a named head");
-        let path = c.path(self.ast, c.names.len());
+        let Call { outer, head, callee, path, args, chain, back } = call;
+        let span = self.range(self.ast.expr(outer).span);
         let name = path.dotted();
         let builtin = a.flow_builtin(self.flow, named(self.ast, callee));
         let delay = match builtin {
@@ -114,7 +107,7 @@ impl Builder<'_> {
             None => Delay::named(&name).is_some(),
         };
         let target = a
-            .instance_of(self.flow, call)
+            .instance_of(self.flow, head)
             .or_else(|| {
                 if delay {
                     return None;
@@ -154,7 +147,7 @@ impl Builder<'_> {
         args: &[Arg],
         flow: Option<&FlowDef>,
         back: impl Fn(usize) -> bool,
-        calls: &mut VecDeque<(ExprId, bool)>,
+        calls: &mut VecDeque<Call<'a>>,
     ) -> Vec<Argument> {
         args.iter()
             .enumerate()
@@ -168,31 +161,39 @@ impl Builder<'_> {
 
     // A modifier on a value stays in the surrounding expression, including
     // the receiver and all arguments. A module-qualified call is still a box.
-    fn boxed(&self, mut e: ExprId) -> bool {
-        while let ExprKind::Call { kind: CallKind::Flow, callee, .. } = self.ast.expr(e).kind {
-            if let Some(c) = self.ast.chain(callee) {
-                return c.names.len() == 1 || !self.locals.contains(&c.names[0].1.name);
+    fn boxed(&self, outer: ExprId, back: bool) -> Option<Call<'a>> {
+        let mut head = outer;
+        let mut chain = Vec::new();
+        while let ExprKind::Call { kind: CallKind::Flow, callee, args } = &self.ast.expr(head).kind {
+            if let Some(c) = self.ast.chain(*callee) {
+                if c.names.len() > 1 && self.locals.contains(&c.names[0].1.name) {
+                    return None;
+                }
+                let path = c.path(self.ast, c.names.len());
+                return Some(Call { outer, head, callee: *callee, path, args, chain, back });
             }
-            let ExprKind::Field { base, ref name } = self.ast.expr(callee).kind else { return false };
-            if self.modifier(e, &name.name).is_none() {
-                return false;
-            }
-            e = base;
+            let ExprKind::Field { base, name } = &self.ast.expr(*callee).kind else { return None };
+            let (modifier, receiver) = match self.types.a.modifier_of(self.flow, head) {
+                Some((m, receiver, _)) => (m, receiver),
+                None => (Modifier::named(&name.name)?, *base),
+            };
+            chain.push((modifier, name.span, args.as_slice()));
+            head = receiver;
         }
-        false
+        None
     }
 
-    fn reads(&self, root: ExprId, back: bool, calls: &mut VecDeque<(ExprId, bool)>) -> Vec<Read> {
+    fn reads(&self, root: ExprId, back: bool, calls: &mut VecDeque<Call<'a>>) -> Vec<Read> {
         let mut reads = Vec::new();
         let mut todo = vec![(root, back)];
         while let Some((e, back)) = todo.pop() {
             let expr = self.ast.expr(e);
             match &expr.kind {
-                ExprKind::Call { kind: CallKind::Flow, .. } if self.boxed(e) => {
-                    calls.push_back((e, back));
-                    continue;
-                }
                 ExprKind::Call { callee, args, .. } => {
+                    if let Some(call) = self.boxed(e, back) {
+                        calls.push_back(call);
+                        continue;
+                    }
                     todo.extend(args.iter().rev().map(|arg| (arg.expr, back)));
                     // In a method call the final name is not a field read.
                     todo.push((receiver(self.ast, *callee).unwrap_or(*callee), back));

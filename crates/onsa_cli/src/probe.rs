@@ -3,7 +3,6 @@ use super::*;
 use onsa_core::params::ParamInputMeta::*;
 use onsa_core::{FloatKind, ParamKey, ParamNumber};
 use onsa_driver::flow_plan::probes::{Leaf, Scalar, resolve};
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{self, BufWriter};
 
@@ -80,15 +79,13 @@ pub(super) fn run(io: &mut Io<'_>, args: Args) -> Done {
     };
     let mut loaded = load(io, Form::Text, &args.path.paths)?;
     let mut probe = onsa_driver::probe_loaded(&mut loaded, &args.signal).map_err(|e| build_error(io, Form::Text, e))?;
-    let table = std::mem::take(&mut probe.table);
-    let leaf = resolve(&table, probe.path).map_err(|e| {
-        let _ = writeln!(io.err, "onsa: {}: {e}", args.signal);
+    let Some(leaf) = probe.leaf.take() else {
         for (path, table) in &probe.misses {
-            let other = resolve(table, path).expect_err("missed probe path");
-            let _ = writeln!(io.err, "onsa: {}: {other}", args.signal);
+            let error = resolve(table, path).expect_err("missed probe path");
+            let _ = writeln!(io.err, "onsa: {}: {error}", args.signal);
         }
-        Outcome::CannotWork
-    })?;
+        return Err(Outcome::CannotWork);
+    };
     if wav && !matches!(leaf.ty, Scalar::Float(_)) {
         return Err(cannot_work(io, "WAV requires a floating-point signal"));
     }
@@ -140,8 +137,7 @@ fn decode(ty: Scalar, bytes: &[u8]) -> ParamNumber {
         Scalar::Float(FloatKind::F64) => ParamNumber::Float(f64::from_ne_bytes(bytes.try_into().unwrap())),
         Scalar::Int(k) => {
             let mut b = [0; 16];
-            let start = if cfg!(target_endian = "little") { 0 } else { b.len() - bytes.len() };
-            b[start..start + bytes.len()].copy_from_slice(bytes);
+            b[sources::int_bytes(bytes.len())].copy_from_slice(bytes);
             let x = i128::from_ne_bytes(b);
             let shift = if k.signed() { 128 - k.bits() } else { 0 };
             ParamNumber::Int(x << shift >> shift)
@@ -187,7 +183,7 @@ const FFT_LIMIT: usize = 4096;
 
 fn report(
     args: &Args,
-    leaf: &Leaf<'_>,
+    leaf: &Leaf,
     rate: u32,
     len: usize,
     samples: impl Iterator<Item = Option<ParamNumber>>,
@@ -387,19 +383,15 @@ fn spectrum(mut data: Vec<(f64, f64)>) -> String {
 fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>, String> {
     let flow = &a.plan.flows[0];
     let inputs = &a.module.flows[flow.flow].inputs;
-    // SPEC-GAP(S-1524): reject repeated assignments to one input for both --in and --set.
-    let mut given = BTreeMap::new();
-    for (k, v) in set {
-        if onsa_core::export::parameters(flow).any(|(name, p)| &p.id == k && k != name)
-            && inputs.iter().any(|(_, n, _)| n == k)
-        {
-            return Err(format!("ambiguous --set `{k}`"));
-        }
-        if given.insert(k, v).is_some() {
-            return Err(format!("repeated --set `{k}`"));
-        }
-    }
+    let mut given = sources::assignments(set, "--set", |k| {
+        let (name, _) = onsa_core::export::parameters(flow).find(|(name, p)| p.id == k && k != *name)?;
+        inputs
+            .iter()
+            .any(|(_, n, _)| n == k)
+            .then(|| format!("ambiguous --set `{k}`: input `{k}` and the knob id of input `{name}`"))
+    })?;
     let mut missing = vec![];
+    let mut unavailable = vec![];
     let mut out = vec![];
     let init = flow.init.iter().map(|(n, t)| (n, t, None));
     for (name, ty, meta) in init.chain(flow.params.iter().map(|(n, t, p)| (n, t, p.as_ref()))) {
@@ -412,8 +404,18 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
             Some(Param(p)) => (&p.id, Some(p)),
             None => (name, None),
         };
-        let value = if let Some(s) = given.remove(key) {
-            sources::number(a.module.tys.kind(*ty), s).ok_or_else(|| format!("invalid --set `{key}={s}`"))?
+        let kind = a.module.tys.kind(*ty);
+        let supplied = given.remove(key.as_str());
+        if matches!(kind, onsa_core::TyKind::Char) {
+            let error = format!("--set cannot supply Char input `{key}` in this version");
+            if supplied.is_some() {
+                return Err(error);
+            }
+            unavailable.push(error);
+            continue;
+        }
+        let value = if let Some(s) = supplied {
+            sources::number(kind, s).ok_or_else(|| format!("invalid --set `{key}={s}`"))?
         } else if let Some(p) = knob {
             p.number(ParamKey::Default).unwrap()
         } else {
@@ -434,11 +436,12 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
         }
         sources::put(&mut out, width, value);
     }
-    if let Some(k) = given.keys().next() {
-        return Err(format!("unknown --set input `{k}`"));
-    }
+    sources::check_unused(&given, "--set")?;
     if !missing.is_empty() {
-        return Err(format!("missing --set for {}", missing.join(", ")));
+        unavailable.push(format!("missing --set for {}", missing.join(", ")));
+    }
+    if !unavailable.is_empty() {
+        return Err(unavailable.join(". "));
     }
     Ok(out)
 }

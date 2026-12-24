@@ -418,7 +418,7 @@ flow f(x: F32 at sample) -> F32 at sample {
         let table = table_for(src);
         let get = |path| probes::resolve(&table, path);
         let x = get("d.x").unwrap();
-        assert_eq!((x.ty, x.count, x.stride, x.stage), (Scalar::Float(FloatKind::F32), 2, 4, "sample * 2"));
+        assert_eq!((x.ty, x.count, x.stride, x.stage.as_str()), (Scalar::Float(FloatKind::F32), 2, 4, "sample * 2"));
         let ok = get("t.0.0.ok").unwrap();
         let right = get("t.0.1.x").unwrap();
         assert_eq!(right.offset, ok.offset + 12);
@@ -450,6 +450,24 @@ flow f(x: F32 at sample) -> F32 at sample {
         let e = probes::resolve(&table, "c.gain_0.y").unwrap_err().to_string();
         assert!(e.contains("ambiguous") && e.matches("c.gain_0.y").count() >= 2, "{e}");
         assert!(e.contains("(c.gain_0 / y) `c.gain_0.y` (c / gain_0 / y)"), "{e}");
+        // R-662: the field wins for y, but only the part has x.
+        let table = table_for(
+            r#"
+struct T { y: F32 }
+struct S { inner_0: T, z: F32 }
+flow inner(x: F32 at sample) -> F32 at sample {
+  let y = prev~(x, 0.0)
+  y
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let s = S { inner_0: T { y: inner~(x) }, z: x }
+  s.inner_0.y
+}
+"#,
+        );
+        let mark = probes::resolve(&table, "s.z").unwrap().mark;
+        assert_eq!(probes::resolve(&table, "s.inner_0.y").unwrap().mark, mark);
+        assert_ne!(probes::resolve(&table, "s.inner_0.x").unwrap().mark, mark);
         let table = table_for(
             r#"
 flow g(m: F32 at event) -> F32 at sample {

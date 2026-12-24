@@ -6,11 +6,9 @@
 //! struct or an enum; a local is `name: type` and, in the body of a flow, ` at clock` (none for a
 //! constant). Every expectation that does not hold is listed at the end in one failure.
 
-use std::io::{BufRead, BufReader, Write};
+use crate::test_support::lsp::{Client, Name, Server, name, path_of, uri};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -230,93 +228,6 @@ impl Drop for Temp {
     }
 }
 
-/// One frame: the headers, an empty line, `Content-Length` bytes of JSON. `None` at the end.
-fn read_frame(out: &mut impl BufRead) -> Option<Value> {
-    let mut length = None;
-    loop {
-        let mut line = String::new();
-        if out.read_line(&mut line).ok()? == 0 {
-            return None;
-        }
-        let header = line.trim_end_matches(['\r', '\n']);
-        if header.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = header.split_once(':')
-            && name.eq_ignore_ascii_case("content-length")
-        {
-            length = value.trim().parse::<usize>().ok();
-        }
-    }
-    let mut body = vec![0; length?];
-    out.read_exact(&mut body).ok()?;
-    serde_json::from_slice(&body).ok()
-}
-
-/// `file://` with everything but the unreserved characters and `/` percent-encoded, as editors do.
-fn uri(path: &Path) -> String {
-    let mut s = String::from("file://");
-    for &b in path.to_str().expect("a UTF-8 path").as_bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
-            s.push(char::from(b));
-        } else {
-            s.push_str(&format!("%{b:02X}"));
-        }
-    }
-    s
-}
-
-/// The path of a `file` URI (a server may encode more or less than the client did).
-fn path_of(uri: &str) -> Option<String> {
-    let mut bytes = Vec::new();
-    let mut it = uri.strip_prefix("file://")?.bytes();
-    while let Some(b) = it.next() {
-        if b == b'%' {
-            let hex = [it.next()?, it.next()?];
-            bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
-        } else {
-            bytes.push(b);
-        }
-    }
-    String::from_utf8(bytes).ok()
-}
-
-/// The position after the text before it: the line and the column in UTF-16 units, from 0.
-fn position(before: &str) -> Value {
-    let line = before.matches('\n').count();
-    let column = before[before.rfind('\n').map_or(0, |i| i + 1)..].encode_utf16().count();
-    json!({ "line": line, "character": column })
-}
-
-/// The name marked by `⟦` and `⟧` in a piece of text that is in the file exactly once.
-struct Name {
-    start: Value,
-    middle: Value,
-    end: Value,
-}
-
-fn name(text: &str, marked: &str) -> Name {
-    let (before, rest) = marked.split_once('⟦').unwrap_or_else(|| panic!("no mark in {marked:?}"));
-    let (word, after) = rest.split_once('⟧').unwrap_or_else(|| panic!("no mark in {marked:?}"));
-    let plain = format!("{before}{word}{after}");
-    let found: Vec<usize> = text.match_indices(&plain).map(|(i, _)| i).collect();
-    assert_eq!(found.len(), 1, "{marked:?} is not in the text exactly once");
-    let start = found[0] + before.len();
-    let second = word.chars().next().map_or(0, char::len_utf8);
-    let middle = if second < word.len() { start + second } else { start };
-    Name {
-        start: position(&text[..start]),
-        middle: position(&text[..middle]),
-        end: position(&text[..start + word.len()]),
-    }
-}
-
-impl Name {
-    fn range(&self) -> Value {
-        json!({ "start": self.start, "end": self.end })
-    }
-}
-
 /// Where in the name the cursor is.
 #[derive(Clone, Copy, Debug)]
 enum At {
@@ -396,73 +307,21 @@ fn say(want: &Want) -> String {
 
 /// One server, one open document per path, and every expectation that did not hold.
 struct Lsp {
-    child: Child,
-    stdin: ChildStdin,
-    rx: Receiver<Value>,
-    deadline: Instant,
-    next_id: i64,
+    server: Server,
     /// The open documents: path, version, text.
     docs: Vec<(PathBuf, i64, String)>,
     wrong: Vec<String>,
 }
 
-/// The server never outlives the test, a failing one too.
-impl Drop for Lsp {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+impl Client for Lsp {
+    fn server(&mut self) -> &mut Server {
+        &mut self.server
     }
 }
 
 impl Lsp {
     fn start() -> Lsp {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_onsa"))
-            .arg("lsp")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("run onsa lsp");
-        let stdin = child.stdin.take().expect("piped");
-        let mut stdout = BufReader::new(child.stdout.take().expect("piped"));
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            while let Some(frame) = read_frame(&mut stdout) {
-                if tx.send(frame).is_err() {
-                    break;
-                }
-            }
-        });
-        Lsp { child, stdin, rx, deadline: Instant::now() + LIMIT, next_id: 0, docs: Vec::new(), wrong: Vec::new() }
-    }
-
-    fn send(&mut self, message: &Value) {
-        let body = message.to_string();
-        write!(self.stdin, "Content-Length: {}\r\n\r\n{body}", body.len())
-            .and_then(|()| self.stdin.flush())
-            .unwrap_or_else(|e| panic!("the server does not take {message}: {e}"));
-    }
-
-    fn notify(&mut self, method: &str, params: Value) {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }));
-    }
-
-    /// The response to a request. Notifications are passed over, and a request of the server is
-    /// answered so that it does not wait.
-    fn request(&mut self, method: &str, params: Value) -> Value {
-        self.next_id += 1;
-        let id = json!(self.next_id);
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        loop {
-            let wait = self.deadline.saturating_duration_since(Instant::now());
-            let m = self.rx.recv_timeout(wait).unwrap_or_else(|e| panic!("no response to {method} ({e:?})"));
-            if m.get("method").is_none() && m["id"] == id {
-                return m;
-            }
-            if m.get("method").is_some() && m.get("id").is_some() {
-                self.send(&json!({ "jsonrpc": "2.0", "id": m["id"], "result": null }));
-            }
-        }
+        Lsp { server: Server::start(LIMIT), docs: Vec::new(), wrong: Vec::new() }
     }
 
     fn expect(&mut self, ok: bool, what: impl FnOnce() -> String) {
@@ -473,10 +332,7 @@ impl Lsp {
 
     fn open(&mut self, path: &Path, text: &str) {
         self.docs.push((path.to_path_buf(), 1, text.to_string()));
-        self.notify(
-            "textDocument/didOpen",
-            json!({ "textDocument": { "uri": uri(path), "languageId": "onsa", "version": 1, "text": text } }),
-        );
+        self.opened(path, 1, text);
     }
 
     /// A change that is not saved (the whole text).
@@ -485,11 +341,7 @@ impl Lsp {
         doc.1 += 1;
         doc.2 = text.to_string();
         let version = doc.1;
-        self.notify(
-            "textDocument/didChange",
-            json!({ "textDocument": { "uri": uri(path), "version": version },
-                    "contentChanges": [{ "text": text }] }),
-        );
+        self.changed(uri(path), version, text);
     }
 
     fn text_of(&self, path: &Path) -> String {
@@ -737,9 +589,8 @@ fn hover_definition_and_the_text_of_std() {
 
     let count = s.wrong.len();
     assert!(s.wrong.is_empty(), "{count} expectations do not hold:\n{}", s.wrong.join("\n"));
-    let done = s.request("shutdown", Value::Null);
+    let done = s.shutdown();
     assert!(done.get("result").is_some_and(Value::is_null), "{done}");
-    s.notify("exit", Value::Null);
 }
 
 #[test]
@@ -819,7 +670,6 @@ pub struct Wrap[T: Copy] { value: T }
     s.no_definition(&broken, "const ⟦N⟧:");
 
     assert!(s.wrong.is_empty(), "{}", s.wrong.join("\n"));
-    let done = s.request("shutdown", Value::Null);
+    let done = s.shutdown();
     assert!(done.get("result").is_some_and(Value::is_null), "{done}");
-    s.notify("exit", Value::Null);
 }

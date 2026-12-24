@@ -313,8 +313,9 @@ fn run(request: &str) -> Result<Answer, BuildError> {
                 None => loaded.select(None)?,
             };
             let iface = driver::interface::interface_loaded(&mut loaded, selected.as_ref())?;
-            let json =
-                format!(r#"{{"exit":{},"interface":{}}}"#, Outcome::Ok.code(), document(&loaded.sources, &[], &iface));
+            let doc = driver::interface::json(&iface, &loaded.sources);
+            let text = serde_json::to_string(&doc).expect("interface serializes");
+            let json = format!(r#"{{"exit":{},"interface":{text}}}"#, Outcome::Ok.code());
             Answer { json, blobs: vec![] }
         }
         Graph { files, path, flow } => text(driver::graph::graph_loaded(&mut package(files, path)?, &flow)?),
@@ -327,7 +328,7 @@ fn run(request: &str) -> Result<Answer, BuildError> {
             let mut loaded = package(files, path)?;
             let analyzed = driver::graph::analyze_clean(&mut loaded)?;
             let a = driver::audition_with_probes(&loaded, &analyzed, &flow, driver::AuditionForm::Wasm, probes)?;
-            let root = a.module.exports.flows[0].1;
+            let root = a.root();
             let (plan, table) =
                 driver::flow_plan::with_probes(&analyzed, &a.module, root, probes.then_some(&loaded.sources))
                     .map_err(|e| internal(&loaded.sources, e))?;

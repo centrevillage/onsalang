@@ -23,11 +23,11 @@ impl ProbeBody {
         let parts = rows
             .iter()
             .filter_map(|r| {
-                let (body, replicas) = match r.kind {
-                    Kind::Node(Head::Child(i), _) => (i, None),
-                    Kind::Node(Head::Par { body, count, state: true }, _) => (body, Some((count, r.size / count))),
-                    _ => return None,
-                };
+                let (body, count) = r.kind.child()?;
+                if !r.kind.component() {
+                    return None;
+                }
+                let replicas = matches!(r.kind, Kind::Node(Head::Par { .. }, _)).then(|| (count, r.size / count));
                 Some(Component { name: r.name.clone(), body, offset: r.offset, replicas })
             })
             .collect();
@@ -72,16 +72,10 @@ pub enum Scalar {
 
 // A local type graph. Never expand array elements or duplicate shared subtrees.
 fn shape(m: &Module, types: &StateTypes, root: CTy, burst: bool) -> Vec<Shape> {
-    let mut ids = HashMap::from([(root, 0)]);
-    let mut queue = vec![root];
+    let mut queue = TypeQueue::new(root);
     let mut out = vec![];
-    while let Some(&t) = queue.get(out.len()) {
-        let mut child = |ty| {
-            *ids.entry(ty).or_insert_with(|| {
-                queue.push(ty);
-                queue.len() - 1
-            })
-        };
+    while let Some(&t) = queue.order.get(out.len()) {
+        let mut child = |ty| queue.index(ty);
         let kind = match *m.tys.kind(t) {
             TyKind::Int(k) => Shape::Leaf(Scalar::Int(k)),
             TyKind::Float(k) => Shape::Leaf(Scalar::Float(k)),
@@ -157,11 +151,11 @@ pub(super) fn signals(
 }
 
 #[derive(Debug)]
-pub struct Leaf<'a> {
+pub struct Leaf {
     pub offset: u32,
     pub mark: u32,
     pub ty: Scalar,
-    pub stage: &'a str,
+    pub stage: String,
     pub count: u32,
     pub stride: u32,
 }
@@ -242,13 +236,13 @@ fn leaves(shape: &[Shape], at: usize, path: &str, f: &mut std::fmt::Formatter<'_
 }
 
 /// Resolve once before processing. Both addresses are relative to the root.
-pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf<'a>, ProbeError<'a>> {
+pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf, ProbeError<'a>> {
     let unknown = || ProbeError(path, None, vec![], table);
     let mut todo = vec![(table.first().ok_or_else(unknown)?, 0, path, 0, "")];
     let mut parts = vec![];
     let mut hits = vec![];
     let mut result = Err(unknown());
-    'search: while let Some((body, base, rest, depth, part)) = todo.pop() {
+    while let Some((body, base, rest, depth, part)) = todo.pop() {
         parts.truncate(depth);
         if !part.is_empty() {
             parts.push(part);
@@ -264,7 +258,6 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf<'a>, Pr
             };
             let mut pos = base + offset;
             let mut value = true;
-            let mut field = false;
             for word in words {
                 let next = match &shape[at] {
                     Shape::Fields(fs) => fs.iter().find(|f| f.0 == word).map(|f| (f.1, f.2)),
@@ -272,13 +265,9 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf<'a>, Pr
                     _ => None,
                 };
                 let Some((delta, t)) = next else {
-                    if field {
-                        continue 'search;
-                    }
                     value = false;
                     break;
                 };
-                field |= matches!(shape[at], Shape::Fields(_));
                 pos += delta;
                 at = t;
             }
@@ -287,14 +276,14 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf<'a>, Pr
                 parts.push(rest);
                 hits.push(parts.join(" / "));
                 result = if let Shape::Leaf(ty) = shape[at] {
-                    Ok(Leaf { offset: pos, mark: base + mark, ty, stage: &s.stage, count, stride })
+                    Ok(Leaf { offset: pos, mark: base + mark, ty, stage: s.stage.clone(), count, stride })
                 } else {
                     Err(ProbeError(path, Some((shape, at)), vec![], table))
                 };
                 continue;
             }
         }
-        // A value field wins locally. Otherwise try every matching part,
+        // A complete value path wins locally. Otherwise try every matching part,
         // longest first, including shorter prefixes that can name another row.
         let start = todo.len();
         for p in &body.parts {

@@ -12,7 +12,7 @@ use std::{fs, thread};
 
 pub(super) const PACKAGE: &str = "probe";
 
-impl Leaf<'_> {
+impl Leaf {
     pub fn width(&self) -> usize {
         match self.ty {
             Scalar::Int(k) => k.bits() as usize / 8,
@@ -28,7 +28,7 @@ impl Audition {
     pub fn run_probe(
         &self,
         loaded: &Loaded,
-        leaf: &Leaf<'_>,
+        leaf: &Leaf,
         notes: &[u32],
         send: impl FnOnce(ChildStdin) -> io::Result<()> + Send,
     ) -> Result<Output, BuildError> {
@@ -137,7 +137,7 @@ fn events(e: &FlowExport, notes: &[u32], setup: &mut String, step: &mut String) 
     }
 }
 
-fn caller(a: &Audition, leaf: &Leaf<'_>, notes: &[u32]) -> String {
+fn caller(a: &Audition, leaf: &Leaf, notes: &[u32]) -> String {
     let e = &a.plan.flows[0];
     let mut setup = String::new();
     for (row, var, fields) in [

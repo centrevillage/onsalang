@@ -38,6 +38,7 @@
 <div class="row"><button id="start" disabled>Start</button><button id="stop" disabled>Stop</button></div>
 <div role="alert" id="error"></div>
 <div id="controls"></div>
+<small>The test signal feeds only the first audio input. You hear only the first audio output, which may not be the main output.</small>
 <fieldset id="events" disabled></fieldset>
 <label>Volume <input id="volume" type="range" min="-60" max="0" value="-12"><span id="db"></span></label>
 <canvas width="640" height="100" aria-label="Output waveform"></canvas>
@@ -264,7 +265,7 @@ function playInput() {
     }
     source.buffer = buffer;
   }
-  for (let i = 0; i < node.numberOfInputs; i++) source.connect(node, 0, i);
+  if (node.numberOfInputs) source.connect(node, 0, 0);
   source.start();
 }
 
@@ -323,7 +324,7 @@ start.onclick = async () => {
     });
     for (const [id, value] of params) node.parameters.get(id).value = value;
     if (tempo) changeTempo();
-    for (let i = 0; i < node.numberOfOutputs; i++) node.connect(gain, i);
+    if (node.numberOfOutputs) node.connect(gain, 0);
     playInput();
     stop.disabled = events.disabled = false;
     draw();

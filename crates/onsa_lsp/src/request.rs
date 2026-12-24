@@ -52,6 +52,13 @@ enum Workspace<'a> {
 }
 
 impl Workspace<'_> {
+    // The diagnostic check reports unreadable packages (S-1505).
+    fn selected(&self, uri: &Uri) -> Option<(onsa_driver::Loaded, BTreeMap<std::path::PathBuf, Uri>)> {
+        let (loaded, uris) = self.load(uri)?.ok()?;
+        loaded.select(None).ok()?;
+        Some((loaded, uris))
+    }
+
     fn load(&self, uri: &Uri) -> Option<Input> {
         let path = to_path(uri)?;
         Some(match self {
@@ -151,10 +158,7 @@ fn document_file(open: &Workspace, loaded: &onsa_driver::Loaded, doc: &Uri) -> O
 }
 
 fn package(open: &Workspace, uri: Uri, flow: Option<&str>) -> Result<Value, String> {
-    let Some(Ok((mut loaded, _))) = open.load(&uri) else { return Ok(Value::Null) };
-    if loaded.select(None).is_err() {
-        return Ok(Value::Null);
-    }
+    let Some((mut loaded, _)) = open.selected(&uri) else { return Ok(Value::Null) };
     if let Some(name) = flow {
         loaded.focus = if name.contains('.') {
             None
@@ -188,16 +192,12 @@ enum Navigation {
 
 fn navigate(open: &Workspace, params: TextDocumentPositionParams, request: Navigation) -> Result<Value, String> {
     let doc = params.text_document.uri;
-    // The diagnostic check reports unreadable packages (S-1505).
-    let Some(Ok((mut loaded, uris))) = open.load(&doc) else { return Ok(Value::Null) };
+    let Some((mut loaded, uris)) = open.selected(&doc) else { return Ok(Value::Null) };
     let Some(file) = document_file(open, &loaded, &doc) else { return Ok(Value::Null) };
     let pos = params.position;
     let Some(offset) = loaded.sources.file(file).utf16_offset(pos.line, pos.character) else {
         return Ok(Value::Null);
     };
-    if loaded.select(None).is_err() {
-        return Ok(Value::Null);
-    }
     let analyzed = onsa_driver::analyze_positions(&mut loaded).map_err(|e| command_error(e.render(&loaded.sources)))?;
     let sources = &loaded.sources;
     let hit = onsa_driver::guard(|| match request {

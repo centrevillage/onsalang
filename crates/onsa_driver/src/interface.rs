@@ -46,7 +46,7 @@ use onsa_sema::def::{DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, I
 use onsa_sema::flow::{Field, FieldOf, FieldTy, FlowInfo, Part, PlanKind};
 use onsa_sema::flow_names::{Delay, PAR};
 use onsa_sema::ty::{BOOL_NAME, FloatKind, IntKind};
-use onsa_sema::{Analysis, DefId, ModId, Ty, TyId};
+use onsa_sema::{Analysis, Clock, DefId, ModId, PlanNode, Ty, TyId};
 use onsa_syntax::ast::{Mode, Vis};
 use onsa_syntax::cst::{NodeId, NodeKind};
 use serde::Serialize;
@@ -301,6 +301,10 @@ pub struct ParamIfaceMeta {
 
 pub use onsa_core::params::ParamNumberIface;
 
+fn needs_layout(def: &onsa_sema::Def) -> bool {
+    matches!(def.kind, DefKind::Struct(_) | DefKind::Enum(_)) && def.generics().is_empty()
+}
+
 /// Whether an item or a member of `v` is shown: `pub` and no word, not
 /// `priv` (§18.2, S-660).
 fn shown(v: Vis) -> bool {
@@ -360,7 +364,19 @@ pub(crate) struct StateTypes<'a> {
     pub module: ModId,
 }
 
+pub(crate) fn written(clock: Clock) -> bool {
+    !matches!(clock, Clock::Ambient | Clock::Error)
+}
+
 impl StateTypes<'_> {
+    pub fn resolved(&self, t: TyId) -> bool {
+        !self.a.types.has_error(t) && !self.a.types.holds_infer_var(t)
+    }
+
+    pub fn delay(&self, node: &PlanNode) -> (String, String) {
+        (node.field_name().into(), node.delay_state_name(|t| self.ty(t)))
+    }
+
     pub fn ty(&self, t: TyId) -> String {
         self.a.types.display(t, &|d| display_name(self.a, self.module, d), &Analysis::param_names(&[]))
     }
@@ -648,11 +664,8 @@ impl Builder<'_> {
                 let node = info.node(id);
                 if part != Part::Own {
                     if node.field == Some(i as u32) {
-                        out.push(FieldIface {
-                            name: node.field_name().into(),
-                            ty: node.delay_state_name(|ty| self.ty(ty, &[])),
-                            ..Default::default()
-                        });
+                        let (name, ty) = StateTypes { a: self.a, module: self.module }.delay(node);
+                        out.push(FieldIface { name, ty, ..Default::default() });
                     }
                     out.last_mut().expect("node heading").parts.push(field);
                     continue;
@@ -966,13 +979,8 @@ fn interface_of(
     {
         return None;
     }
-    let ids: Vec<_> = a
-        .own_defs()
-        .filter_map(|(id, def)| {
-            (matches!(def.kind, DefKind::Struct(_) | DefKind::Enum(_)) && def.generics().is_empty() && shown(def.vis))
-                .then_some(id)
-        })
-        .collect();
+    let ids: Vec<_> =
+        a.own_defs().filter_map(|(id, def)| (needs_layout(def) && shown(def.vis)).then_some(id)).collect();
     let target = selected.unwrap_or(Target::UNSELECTED);
     let layouts = onsa_core::lower::type_layouts(&analyzed.pkg, a, &ids, &target, &Default::default());
     let mut modules = Vec::new();
@@ -998,7 +1006,11 @@ fn interface_of(
 }
 
 pub fn render_json(iface: &Interface) -> String {
-    onsa_diag::to_json_document(&onsa_diag::SourceMap::default(), &[], iface)
+    serde_json::to_string_pretty(&json(iface, &SourceMap::default())).expect("interface serializes")
+}
+
+pub fn json<'a>(iface: &'a Interface, sources: &'a SourceMap) -> impl Serialize + 'a {
+    onsa_diag::json_document(sources, &[], iface)
 }
 
 mod hover;

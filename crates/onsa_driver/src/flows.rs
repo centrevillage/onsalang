@@ -8,7 +8,7 @@ use onsa_sema::{Clock, DefId, FlowId, Ty, TyId};
 use onsa_syntax::ast::{Ast, Block, ExprKind, PatId, PatKind, StmtKind};
 use serde::Serialize;
 
-use crate::interface::StateTypes;
+use crate::interface::{StateTypes, written};
 use crate::{Analyzed, Loaded, graph};
 
 mod walk;
@@ -119,22 +119,19 @@ struct Builder<'a> {
 }
 
 fn clock(c: Clock, at: Span) -> Option<String> {
-    (!matches!(c, Clock::Ambient | Clock::Const | Clock::Error)).then(|| c.written(at))
+    (written(c) && c != Clock::Const).then(|| c.written(at))
 }
 
 impl StateTypes<'_> {
     fn known_ty(&self, t: TyId) -> Option<String> {
         let types = &self.a.types;
-        (!types.over_limit(t) && !types.has_error(t) && !types.holds_infer_var(t)).then(|| self.ty(t))
+        (!types.over_limit(t) && self.resolved(t)).then(|| self.ty(t))
     }
 }
 
 impl Builder<'_> {
     fn range(&self, span: Span) -> Range {
-        let file = self.sources.file(span.file);
-        let start = file.line_col(span.start);
-        let end = file.line_col(span.end);
-        [start.line, start.col, end.line, end.col]
+        onsa_diag::json_span(self.sources, span).range()
     }
 
     fn input(&self, i: &FlowInput, span: Option<Range>) -> Input {

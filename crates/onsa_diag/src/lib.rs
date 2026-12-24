@@ -647,6 +647,10 @@ pub struct JsonSpan<'a> {
 }
 
 impl JsonSpan<'_> {
+    pub fn range(&self) -> [u32; 4] {
+        [self.line, self.col, self.end_line, self.end_col]
+    }
+
     /// Keep a position in an interface after the source map is dropped.
     pub fn into_owned(self) -> JsonSpan<'static> {
         JsonSpan { file: self.file.into_owned().into(), ..self }

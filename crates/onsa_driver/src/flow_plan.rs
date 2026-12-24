@@ -49,9 +49,9 @@ impl FlowPlan {
                 {
                     return Err("token range out of bounds");
                 }
-                if let Kind::Node(head, links) = &row.kind {
-                    if let Head::Child(k) | Head::Par { body: k, .. } = head {
-                        stack.push((*k, false));
+                if let Kind::Node(_, links) = &row.kind {
+                    if let Some((k, _)) = row.kind.child() {
+                        stack.push((k, false));
                     }
                     let guards = links.iter().filter(|l| matches!(l, Link::When(_))).count();
                     let bounds = links.iter().filter(|l| matches!(l, Link::Boundary { .. })).count();
@@ -153,6 +153,20 @@ pub enum Kind {
     Node(Head, Vec<Link>),
     /// Row of the head in this body and role in that node.
     Piece(usize, Part),
+}
+
+impl Kind {
+    pub(crate) fn child(&self) -> Option<(usize, u32)> {
+        match *self {
+            Self::Node(Head::Child(id), _) => Some((id, 1)),
+            Self::Node(Head::Par { body, count, .. }, _) => Some((body, count)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn component(&self) -> bool {
+        matches!(self, Self::Node(..)) && !matches!(self, Self::Node(Head::Par { state: false, .. }, _))
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +283,7 @@ pub fn with_probes(
                 let slot = &placed[i];
                 let p = &slot.layout;
                 let of = field.of;
+                let mut name = None;
                 let kind = match of {
                     FieldOf::SampleRate | FieldOf::Latency | FieldOf::Poisoned | FieldOf::Initialized => continue,
                     FieldOf::Tick => Kind::Tick,
@@ -283,7 +298,11 @@ pub fn with_probes(
                     FieldOf::Node(n, Part::Own | Part::Buf) => {
                         head = Some(rows.len());
                         let node = info.node(n);
-                        let delay = || node.delay_state_name(|t| types.ty(t));
+                        let mut delay = || {
+                            let (field, ty) = types.delay(node);
+                            name = Some(field);
+                            ty
+                        };
                         let item = match &node.kind {
                             PlanKind::Prev { .. } => Head::Prev,
                             PlanKind::Delay { .. } => Head::Delay(delay()),
@@ -299,15 +318,12 @@ pub fn with_probes(
                     }
                     FieldOf::Node(_, part) => Kind::Piece(head.expect("part after head"), part),
                 };
-                let shape = match kind {
-                    Kind::Node(Head::Child(_) | Head::Par { .. }, _) => None,
-                    _ => Some(shapes.entry(slot.ty).or_insert_with(|| definition(a, module, slot.ty)).clone()),
-                };
+                let shape = kind
+                    .child()
+                    .is_none()
+                    .then(|| shapes.entry(slot.ty).or_insert_with(|| definition(a, module, slot.ty)).clone());
                 let mut row = Row {
-                    name: match of {
-                        FieldOf::Node(n, Part::Buf) => info.node(n).field_name().into(),
-                        _ => field.name.clone(),
-                    },
+                    name: name.unwrap_or_else(|| field.name.clone()),
                     key: None,
                     path: vec![],
                     text: None,
@@ -384,23 +400,35 @@ fn declaration(a: &onsa_sema::Analysis, id: onsa_sema::DefId) -> String {
     if a.modules.is_own(m) { name } else { format!("{}.{name}", a.modules.names[a.modules.pkg_of(m)]) }
 }
 
+struct TypeQueue {
+    ids: HashMap<CTy, usize>,
+    order: Vec<CTy>,
+}
+
+impl TypeQueue {
+    fn new(root: CTy) -> Self {
+        Self { ids: HashMap::from([(root, 0)]), order: vec![root] }
+    }
+
+    fn index(&mut self, ty: CTy) -> usize {
+        *self.ids.entry(ty).or_insert_with(|| {
+            self.order.push(ty);
+            self.order.len() - 1
+        })
+    }
+}
+
 // Number types locally, in first-use order starting at the value. A shared
 // subtree (e.g. a pair of pairs) is described once, regardless of its size.
 fn definition(a: &onsa_sema::Analysis, m: &Module, root: CTy) -> String {
     use onsa_core::{GenericArg, TypeDefKind};
     use std::fmt::Write;
-    let mut ids = HashMap::from([(root, 0)]);
-    let mut queue = vec![root];
+    let mut queue = TypeQueue::new(root);
     let mut out = String::new();
     let mut i = 0;
-    while let Some(&ty) = queue.get(i) {
+    while let Some(&ty) = queue.order.get(i) {
         i += 1;
-        let mut index = |t| {
-            *ids.entry(t).or_insert_with(|| {
-                queue.push(t);
-                queue.len() - 1
-            })
-        };
+        let mut index = |t| queue.index(t);
         match m.tys.kind(ty) {
             TyKind::Array(t, n) => write!(out, "[{n};{}]", index(*t)).unwrap(),
             TyKind::Tuple(ts) => write!(out, "tuple{:?}", ts.iter().copied().map(index).collect::<Vec<_>>()).unwrap(),

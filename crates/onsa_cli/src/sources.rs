@@ -36,16 +36,37 @@ enum Source {
     Wav(Wav),
 }
 
+// SPEC-GAP(S-1524): reject repeated assignments to one input for both --in and --set.
+pub(super) fn assignments<'a>(
+    inputs: &'a [(String, String)],
+    flag: &str,
+    ambiguous: impl Fn(&str) -> Option<String>,
+) -> Result<BTreeMap<&'a str, &'a str>, String> {
+    let mut given = BTreeMap::new();
+    for (name, value) in inputs {
+        if let Some(error) = ambiguous(name) {
+            return Err(error);
+        }
+        if given.insert(name.as_str(), value.as_str()).is_some() {
+            let label = if flag == "--in" { "--in input" } else { flag };
+            return Err(format!("repeated {label} `{name}`"));
+        }
+    }
+    Ok(given)
+}
+
+pub(super) fn check_unused(given: &BTreeMap<&str, &str>, flag: &str) -> Result<(), String> {
+    if let Some(name) = given.keys().next() {
+        return Err(format!("unknown {flag} input `{name}`"));
+    }
+    Ok(())
+}
+
 impl Sources {
     pub fn new(a: &onsa_driver::Audition, inputs: &[(String, String)]) -> Result<Self, String> {
         let flow = &a.plan.flows[0];
         let m = &a.module;
-        let mut given = BTreeMap::new();
-        for (name, source) in inputs {
-            if given.insert(name.as_str(), source.as_str()).is_some() {
-                return Err(format!("repeated --in input `{name}`"));
-            }
-        }
+        let mut given = assignments(inputs, "--in", |_| None)?;
         let mut out = Self { wav_rate: None, missing: vec![], notes: vec![], samples: vec![] };
         for signal in flow.input.iter().flat_map(|i| &i.signals) {
             let name = &signal.name;
@@ -71,9 +92,7 @@ impl Sources {
                 None => out.missing.push(event.name.into()),
             }
         }
-        if let Some(name) = given.keys().next() {
-            return Err(format!("unknown --in input `{name}`"));
-        }
+        check_unused(&given, "--in")?;
         Ok(out)
     }
 
@@ -159,15 +178,17 @@ impl Sources {
     }
 }
 
+pub(super) fn int_bytes(width: usize) -> std::ops::Range<usize> {
+    let start = if cfg!(target_endian = "little") { 0 } else { 16 - width };
+    start..start + width
+}
+
 pub(super) fn put(out: &mut Vec<u8>, width: usize, value: ParamNumber) {
     match value {
         ParamNumber::Float(x) if width == 4 => out.extend((x as f32).to_ne_bytes()),
         ParamNumber::Float(x) => out.extend(x.to_ne_bytes()),
         ParamNumber::Bool(x) => out.push(x.into()),
-        ParamNumber::Int(x) => {
-            let start = if cfg!(target_endian = "little") { 0 } else { 16 - width };
-            out.extend_from_slice(&x.to_ne_bytes()[start..start + width]);
-        }
+        ParamNumber::Int(x) => out.extend_from_slice(&x.to_ne_bytes()[int_bytes(width)]),
     }
 }
 

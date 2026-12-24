@@ -9,15 +9,15 @@
 //!   delay asked for here is longer than the test, so nothing that comes waited for it.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::test_support::{Dir, ONSA};
+use crate::test_support::{
+    Dir,
+    lsp::{Client, Server, path_of, uri},
+};
 
 /// The waiting time before the check after a change: longer than a conversation may take.
 const DELAY_MS: u64 = 60_000;
@@ -38,110 +38,36 @@ type Files<'a> = &'a [(&'a Path, &'a [&'a str])];
 
 /// One server and what it has sent.
 struct Lsp {
-    child: Child,
-    stdin: ChildStdin,
-    rx: Receiver<Value>,
-    deadline: Instant,
-    next_id: i64,
+    server: Server,
     /// Every `publishDiagnostics` in order: the file and its diagnostics.
     published: Vec<(PathBuf, Vec<Value>)>,
     /// The methods of the requests the server made.
     asked: Vec<String>,
-    replies: Vec<Value>,
     version: i64,
 }
 
-/// The server never outlives the test, a failing one too.
-impl Drop for Lsp {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+impl Client for Lsp {
+    fn server(&mut self) -> &mut Server {
+        &mut self.server
     }
-}
 
-/// One frame: the headers, an empty line, `Content-Length` bytes of JSON. `None` at the end.
-fn read_frame(out: &mut impl BufRead) -> Option<Value> {
-    let mut length = None;
-    loop {
-        let mut line = String::new();
-        if out.read_line(&mut line).ok()? == 0 {
-            return None;
-        }
-        let header = line.trim_end_matches(['\r', '\n']);
-        if header.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = header.split_once(':')
-            && name.eq_ignore_ascii_case("content-length")
-        {
-            length = value.trim().parse::<usize>().ok();
+    fn received(&mut self, _: Instant, m: &Value) {
+        match m["method"].as_str() {
+            Some("textDocument/publishDiagnostics") => {
+                let file = path_of(m["params"]["uri"].as_str().unwrap_or_else(|| panic!("no uri: {m}")));
+                let diags = m["params"]["diagnostics"].as_array().unwrap_or_else(|| panic!("no array: {m}"));
+                self.published.push((PathBuf::from(file.expect("file URI")), diags.clone()));
+            }
+            Some(method) if m.get("id").is_some() => self.asked.push(method.to_string()),
+            _ => {}
         }
     }
-    let mut body = vec![0; length?];
-    out.read_exact(&mut body).ok()?;
-    serde_json::from_slice(&body).ok()
-}
-
-/// `file://` with everything but the unreserved characters and `/` percent-encoded, as editors do.
-fn uri(path: &Path) -> String {
-    let mut s = String::from("file://");
-    for &b in path.to_str().expect("a UTF-8 path").as_bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
-            s.push(char::from(b));
-        } else {
-            s.push_str(&format!("%{b:02X}"));
-        }
-    }
-    s
-}
-
-/// The path of a `file` URI (a server may encode more or less than the client did).
-fn path_of(uri: &str) -> PathBuf {
-    let mut bytes = Vec::new();
-    let mut it = uri.strip_prefix("file://").unwrap_or_else(|| panic!("not a file URI: {uri}")).bytes();
-    while let Some(b) = it.next() {
-        if b == b'%' {
-            let hex = [it.next().expect("hex"), it.next().expect("hex")];
-            let hex = std::str::from_utf8(&hex).expect("hex");
-            bytes.push(u8::from_str_radix(hex, 16).unwrap_or_else(|_| panic!("bad escape in {uri}")));
-        } else {
-            bytes.push(b);
-        }
-    }
-    PathBuf::from(String::from_utf8(bytes).expect("a UTF-8 path"))
 }
 
 impl Lsp {
     /// A server that was initialized with the capabilities given.
     fn start(capabilities: Value) -> Lsp {
-        let mut child = Command::new(ONSA)
-            .arg("lsp")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("run onsa lsp");
-        let stdin = child.stdin.take().expect("piped");
-        let mut stdout = BufReader::new(child.stdout.take().expect("piped"));
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            while let Some(frame) = read_frame(&mut stdout) {
-                if tx.send(frame).is_err() {
-                    break;
-                }
-            }
-        });
-        let mut s = Lsp {
-            child,
-            stdin,
-            rx,
-            deadline: Instant::now() + LIMIT,
-            next_id: 0,
-            published: Vec::new(),
-            asked: Vec::new(),
-            replies: Vec::new(),
-            version: 0,
-        };
+        let mut s = Lsp { server: Server::start(LIMIT), published: Vec::new(), asked: Vec::new(), version: 0 };
         let params = json!({
             "processId": null,
             "rootUri": null,
@@ -152,62 +78,6 @@ impl Lsp {
         assert!(reply.get("error").is_none(), "{reply}");
         s.notify("initialized", json!({}));
         s
-    }
-
-    fn send(&mut self, message: &Value) {
-        let body = message.to_string();
-        write!(self.stdin, "Content-Length: {}\r\n\r\n{body}", body.len())
-            .and_then(|()| self.stdin.flush())
-            .unwrap_or_else(|e| panic!("the server does not take {message}: {e}"));
-    }
-
-    fn notify(&mut self, method: &str, params: Value) {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }));
-    }
-
-    fn request(&mut self, method: &str, params: Value) -> Value {
-        self.next_id += 1;
-        let id = json!(self.next_id);
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        loop {
-            if let Some(i) = self.replies.iter().position(|r| r["id"] == id) {
-                return self.replies.remove(i);
-            }
-            let until = self.deadline;
-            assert!(self.take_one(until), "no response to {method} within the limit");
-        }
-    }
-
-    /// Takes the next message if one comes before `until`.
-    fn take_one(&mut self, until: Instant) -> bool {
-        let wait = until.min(self.deadline).saturating_duration_since(Instant::now());
-        let m = match self.rx.recv_timeout(wait) {
-            Ok(m) => m,
-            Err(RecvTimeoutError::Timeout) => return false,
-            Err(RecvTimeoutError::Disconnected) => panic!("the server closed its output"),
-        };
-        match m["method"].as_str() {
-            None => self.replies.push(m),
-            Some("textDocument/publishDiagnostics") => {
-                let file = path_of(m["params"]["uri"].as_str().unwrap_or_else(|| panic!("no uri: {m}")));
-                let diags = m["params"]["diagnostics"].as_array().unwrap_or_else(|| panic!("no array: {m}"));
-                self.published.push((file, diags.clone()));
-            }
-            // A request of the server is kept and answered so that it does not wait.
-            Some(method) => {
-                if let Some(id) = m.get("id") {
-                    self.asked.push(method.to_string());
-                    self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": null }));
-                }
-            }
-        }
-        true
-    }
-
-    fn read_for(&mut self, time: Duration) {
-        let until = Instant::now() + time;
-        assert!(until < self.deadline, "the conversation is over its limit of time");
-        while self.take_one(until) {}
     }
 
     fn mark(&self) -> usize {
@@ -239,7 +109,7 @@ impl Lsp {
             if done {
                 break;
             }
-            let until = self.deadline;
+            let until = self.server.deadline;
             assert!(self.take_one(until), "{what}: want {files:?}, got {got:?}");
         }
         self.read_for(REST);
@@ -257,7 +127,7 @@ impl Lsp {
         let mark = self.mark();
         self.watched(changes);
         while !files.iter().all(|(path, _)| self.published[mark..].iter().any(|(p, _)| p == path)) {
-            let until = self.deadline;
+            let until = self.server.deadline;
             assert!(self.take_one(until), "{what}: want {files:?}, got {:?}", self.since(mark));
         }
         self.read_for(REST);
@@ -269,34 +139,18 @@ impl Lsp {
 
     fn open(&mut self, path: &Path, text: &str) {
         self.version += 1;
-        let language = if path.extension().is_some_and(|e| e == "toml") { "toml" } else { "onsa" };
-        let doc = json!({ "uri": uri(path), "languageId": language, "version": self.version, "text": text });
-        self.notify("textDocument/didOpen", json!({ "textDocument": doc }));
+        self.opened(path, self.version, text);
     }
 
     /// A change that is not saved (the whole text).
     fn change(&mut self, path: &Path, text: &str) {
         self.version += 1;
-        self.notify(
-            "textDocument/didChange",
-            json!({ "textDocument": { "uri": uri(path), "version": self.version },
-                    "contentChanges": [{ "text": text }] }),
-        );
-    }
-
-    /// The notification of a save alone: the disk is left as the test made it.
-    fn saved(&mut self, path: &Path) {
-        self.notify("textDocument/didSave", json!({ "textDocument": { "uri": uri(path) } }));
-    }
-
-    fn close(&mut self, path: &Path) {
-        self.notify("textDocument/didClose", json!({ "textDocument": { "uri": uri(path) } }));
+        self.changed(uri(path), self.version, text);
     }
 
     fn end(&mut self) {
-        let done = self.request("shutdown", Value::Null);
+        let done = self.shutdown();
         assert!(done.get("result").is_some_and(Value::is_null), "{done}");
-        self.notify("exit", Value::Null);
     }
 }
 

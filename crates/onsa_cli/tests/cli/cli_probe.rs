@@ -498,6 +498,36 @@ fn values_that_nothing_gives_are_asked_for_by_name() {
     assert!(out.stderr.contains("alpha_q") && out.stderr.contains("beta_q"), "{}", out.stderr);
 }
 
+#[test]
+fn a_char_init_input_cannot_be_set_even_when_omitted() {
+    let d = single("probe_char_init", "flow f(c: Char at init, x: F32 at sample) -> F32 at sample { x }");
+    for args in [&["--set", "c=a"][..], &[]] {
+        let out = probe(&d, "f.x", args);
+        assert_eq!(out.code, 2, "{}", out.stderr);
+        for word in ["--set", "cannot", "Char", "`c`", "this version"] {
+            assert!(out.stderr.contains(word), "{}", out.stderr);
+        }
+    }
+}
+
+#[test]
+fn a_set_name_shared_by_an_init_input_and_a_knob_names_both() {
+    let d = single(
+        "probe_shared_id",
+        r#"
+flow f(g: F32 at init, @param(min: 0.0, max: 1.0, default: 0.5, id: "g") a: F32 at param) -> F32 at sample {
+  let y = g + a
+  y
+}
+"#,
+    );
+    let out = probe(&d, "f.y", &["--set", "g=0.25"]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+    for word in ["ambiguous --set", "input `g`", "id", "input `a`"] {
+        assert!(out.stderr.contains(word), "{}", out.stderr);
+    }
+}
+
 const TWICE: &str = "\
 flow twice(
   @param(min: 0.0, max: 1.0, default: 0.5, id: \"knob_q\")
@@ -648,6 +678,7 @@ fn a_boundary_that_cannot_be_run_ends_with_1() {
         let out = probe(&d, signal, &["--seconds", SHORT]);
         assert_eq!(out.code, 1, "{signal}: {}{}", out.stdout, out.stderr);
         assert!(out.stdout.contains(code), "{signal}: {}{}", out.stdout, out.stderr);
+        assert_eq!(out.stdout.matches("svf~(").count(), usize::from(signal == "shaped.y"), "{}", out.stdout);
     }
 }
 

@@ -205,14 +205,6 @@ fn same(a: &Row, b: &Row) -> bool {
     a.ty == b.ty && a.shape == b.shape && a.size == b.size
 }
 
-fn child(row: &Row) -> Option<(usize, u32)> {
-    match row.kind {
-        Kind::Node(Head::Child(id), _) => Some((id, 1)),
-        Kind::Node(Head::Par { body, count, .. }, _) => Some((body, count)),
-        _ => None,
-    }
-}
-
 struct Visit<'a> {
     old: Option<&'a Row>,
     new: &'a Row,
@@ -281,9 +273,9 @@ fn compare<'a>(old: &'a FlowPlan, a: Option<&'a Body>, new: &'a FlowPlan, b: &'a
         if let Some((a, i, x)) = src.map(|(a, i)| (a, i, &a.rows[i]))
             && let Kind::Node(other, prev) = &x.kind
             && role(old, x) == role(new, y)
-            && (child(y).is_some() || (head == other && same(x, y)))
+            && (y.kind.child().is_some() || (head == other && same(x, y)))
         {
-            if child(y).is_none() {
+            if y.kind.child().is_none() {
                 out.values.push((x, y));
             }
             visit.old = Some(x);
@@ -307,18 +299,14 @@ fn compare<'a>(old: &'a FlowPlan, a: Option<&'a Body>, new: &'a FlowPlan, b: &'a
                 }
             }
         }
-        if component(y) && (visit.old.is_none() || child(y).is_some()) {
+        if y.kind.component() && (visit.old.is_none() || y.kind.child().is_some()) {
             out.display.push((y, visit.old));
         }
-        if child(y).is_some() {
+        if y.kind.child().is_some() {
             out.children.push(visit);
         }
     }
     out
-}
-
-fn component(r: &Row) -> bool {
-    matches!(r.kind, Kind::Node(..)) && !matches!(r.kind, Kind::Node(Head::Par { state: false, .. }, _))
 }
 
 // Follow matched children once per name, independent of the walk for clocks.
@@ -332,11 +320,11 @@ fn fresh_names(new: &FlowPlan, cache: &HashMap<(Option<usize>, usize), Matches<'
             continue;
         };
         let name = format!("{prefix}{}", y.name);
-        if let Some((i, m)) = old.and_then(child) {
-            let (j, n) = child(y).unwrap();
+        if let Some((i, m)) = old.and_then(|r| r.kind.child()) {
+            let (j, n) = y.kind.child().unwrap();
             if m < n {
                 for r in &new.bodies[j].rows {
-                    if component(r) {
+                    if r.kind.component() {
                         names.push(format!("{name}.{}", r.name));
                     }
                 }
@@ -444,8 +432,8 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
             map.push(x.bulk, src[x.bulk as usize] + x.offset, y, dst)?;
         }
         for v in &matches.children {
-            let (k, n) = child(v.new)?;
-            let prev = v.old.and_then(child);
+            let (k, n) = v.new.kind.child()?;
+            let prev = v.old.and_then(|r| r.kind.child());
             let common = prev.map_or(0, |(_, m)| m.min(n));
             let from = v.old.map_or([0; 2], |r| base(src, r));
             let to = base(dst, v.new);
