@@ -1,0 +1,342 @@
+//! Read the old value before a reusable call (R-656, R-667). Keep a
+//! failing read at its original site, including the call itself (§18.1).
+use super::{build::*, homes, save_fields};
+use crate::bounds::{self, Base, Env};
+use crate::ir::*;
+use crate::walk::{self, ChildMut, PartMut, Role};
+use onsa_diag::Span;
+
+/// Decide each function once over the passes of the storage, when its windows no
+/// longer wait for evaluation: a constant on the path may be a panic that closes
+/// them (`constants::resolve`), and a saved read may wait for its constant index.
+pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) {
+    for i in 0..m.fns.len() {
+        let Some(body) = &m.fns[i].body.as_ref().filter(|_| !m.old_reads.contains(&FnId(i as u32))) else { continue };
+        if !body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(_, e) if homes::reuse_arg(m, e).is_some())) {
+            continue;
+        }
+        // The windows as they are: a call that already reuses its argument (`Home.save`) stays.
+        let mut waits = false;
+        walk::walk_block(body, &mut |e| waits |= matches!(e.kind, ExprKind::ConstOnPath(_)));
+        let was = windows(m, m.fns[i].clone(), &mut waits);
+        if waits {
+            continue;
+        }
+        m.old_reads.insert(FnId(i as u32));
+        let mut skip = vec![false; was.locals.len()];
+        // Keep a writer only if it saves a copy; drop the others and try once more.
+        for _ in 0..2 {
+            let (f, done) = rewrite(m, i, &was, &skip, tables);
+            let f = windows(m, f, &mut false);
+            let mut kept = true;
+            for (old, saves, split) in done {
+                // A split copies once itself.
+                if saves.iter().filter(|(p, v)| f.same_storage(p, v)).count() <= usize::from(split) {
+                    skip[old.0 as usize] = true;
+                    kept = false;
+                }
+            }
+            if kept {
+                m.fns[i] = f;
+                break;
+            }
+        }
+    }
+}
+
+fn windows(m: &Module, mut f: FnDef, pending: &mut bool) -> FnDef {
+    f.hoisted = super::storage::hoisted(m, &f);
+    f.homes = homes::collect(m, &f, pending);
+    f
+}
+
+/// A writer rewritten: its old local, the copies it may save (a place and the value put
+/// there) and whether it splits.
+type Done = (LocalId, Vec<(Place, Expr)>, bool);
+
+/// `was` with its writers rewritten, but those in `skip` and those already in place; and for
+/// each writer rewritten, its `Done`.
+fn rewrite(
+    m: &Module,
+    i: usize,
+    was: &FnDef,
+    skip: &[bool],
+    tables: &mut Option<bounds::Tables>,
+) -> (FnDef, Vec<Done>) {
+    let mut f = was.clone();
+    let parts = Parts { tys: &m.tys, types: &m.types };
+    let t = tables.get_or_insert_with(|| bounds::tables(m));
+    let env = Env::new(parts, t, Some((FnId(i as u32), was)), None);
+    let fixed = bounds::fixed(was.body.as_ref().unwrap(), &f.locals).0;
+    let mut ready = vec![None; fixed.len()];
+    for p in &f.params {
+        if p.mode == Mode::Borrow && fixed[p.local.0 as usize] {
+            ready[p.local.0 as usize] = Some((0, f.span));
+        }
+    }
+    let result = f.result_local();
+    let body = f.body.as_mut().unwrap();
+    let mut lets = vec![vec![]; body.stmts.len()];
+    let writers = (0..fixed.len()).map(|_| None).collect();
+    let mut inits = vec![None; fixed.len()];
+    let mut scan = Scan { m, env, ready, writers };
+    for (k, s) in body.stmts.iter_mut().enumerate() {
+        scan.env.define(s);
+        let mut writer = None;
+        if let StmtKind::Let(new, e) = &s.kind {
+            if let Some(old) = homes::reuse_arg(m, e)
+                && let Some((_, span)) = scan.ready[old.0 as usize]
+                && result != Some(old)
+                && fixed[new.0 as usize]
+                && sole_argument(e, old)
+            {
+                let value = Expr::new(e.ty, span, ExprKind::Local(old));
+                writer = Some((old, Writer { at: k, new: *new, value, leaves: vec![], other: vec![] }));
+            }
+            if fixed[new.0 as usize] && f.locals[new.0 as usize].kind == LocalKind::Value {
+                scan.ready[new.0 as usize] = Some((k + 1, e.span));
+                if m.tys.is_aggregate(e.ty) && e.read_place().is_some() {
+                    inits[new.0 as usize] = Some(e.clone());
+                }
+            }
+        }
+        scan.stmt(s);
+        if let Some((old, w)) = writer {
+            scan.writers[old.0 as usize].get_or_insert(w);
+        }
+    }
+    if let Some(v) = &mut body.value {
+        scan.expr(v, Role::Dest, true);
+    }
+    let mut done = vec![];
+    for (id, w) in (0..).zip(scan.writers) {
+        let Some(w) = w else { continue };
+        // The copies the rewrite may save: of the call, and of the old value's own `let`.
+        let own = inits[id as usize].take().map(|v| (Place::Local(LocalId(id)), v));
+        let saves: Vec<_> = [(Place::Local(w.new), w.value.clone())]
+            .into_iter()
+            .chain(own)
+            .filter(|(p, v)| !was.same_storage(p, v))
+            .collect();
+        if skip[id as usize] || saves.is_empty() {
+            continue;
+        }
+        done.push((LocalId(id), saves, !w.other.is_empty()));
+        let before = &mut lets[w.at];
+        w.commit(m, LocalId(id), &mut |value| {
+            let id = LocalId(f.locals.len() as u32);
+            f.locals.push(Local::value("__t", value.ty));
+            before.push(stmt(value.span, StmtKind::Let(id, value)));
+            id
+        });
+    }
+    for (mut before, s) in lets.into_iter().zip(std::mem::take(&mut body.stmts)) {
+        body.stmts.append(&mut before);
+        body.stmts.push(s);
+    }
+    (f, done)
+}
+
+// A second read in the initializer would still prevent reuse (V-38).
+fn sole_argument(e: &Expr, old: LocalId) -> bool {
+    let mut uses = 0;
+    walk::walk_expr(e, &mut |v| uses += usize::from(matches!(v.kind, ExprKind::Local(l) if l == old)));
+    uses == 1
+}
+
+struct Scan<'m, 'a> {
+    m: &'m Module,
+    env: Env<'m>,
+    ready: Vec<Option<(usize, Span)>>,
+    writers: Vec<Option<Writer<'a>>>,
+}
+
+struct Writer<'a> {
+    at: usize,
+    new: LocalId,
+    value: Expr,
+    leaves: Vec<(&'a mut Expr, Option<Expr>)>,
+    other: Vec<&'a mut LocalId>,
+}
+
+impl<'a> Scan<'_, 'a> {
+    fn stmt(&mut self, s: &'a mut Stmt) {
+        if let Stmt { kind: StmtKind::Let(_, e), .. } = s {
+            self.expr(e, Role::Dest, true);
+        } else {
+            walk::stmt_children_mut(s, &mut |c| self.child(c));
+        }
+    }
+
+    fn child(&mut self, c: ChildMut<'a>) {
+        match c {
+            ChildMut::Expr(e, _, role) => self.expr(e, role, false),
+            ChildMut::Place(Place::Local(l), _) => self.other(l),
+            ChildMut::Place(p, r) => walk::place_children_mut(p, r, &mut |c| self.child(c)),
+            ChildMut::Block(b, ..) => walk::block_children_mut(b, Role::Read, &mut |p| match p {
+                PartMut::Stmt(s) => self.stmt(s),
+                PartMut::Value(v, r) => self.expr(v, r, true),
+            }),
+        }
+    }
+
+    fn other(&mut self, l: &'a mut LocalId) {
+        if let Some(w) = &mut self.writers[l.0 as usize] {
+            w.other.push(l);
+        }
+    }
+
+    fn expr(&mut self, e: &'a mut Expr, role: Role, statement: bool) {
+        if save_fields::scalar(&self.m.tys, e, role)
+            && e.ty != Types::CHAR
+            && let Some((old, checks)) = self.leaf(e)
+            && (statement || checks.is_empty())
+        {
+            let guard = balanced(LogicOp::And, checks, e.span);
+            self.writers[old.0 as usize].as_mut().unwrap().leaves.push((e, guard));
+        } else if let Expr { kind: ExprKind::Local(l), .. } = e {
+            self.other(l);
+        } else {
+            walk::expr_children_mut(e, &mut |c| self.child(c));
+        }
+    }
+
+    fn leaf(&self, e: &Expr) -> Option<(LocalId, Vec<Expr>)> {
+        let (mut base, call) = match &e.kind {
+            ExprKind::Call { callee: Callee::Fn(g), args } => {
+                let f = self.m.fn_(*g);
+                let b = f.body.as_ref().filter(|b| b.stmts.is_empty())?;
+                (b.value.as_deref()?, Some((f, args)))
+            }
+            _ => (e, None),
+        };
+        let root = base.place_root()?;
+        let actual = |l| call.and_then(|(f, args)| Some(&args[f.params.iter().position(|p| p.local == l)?].expr));
+        let mut old = root;
+        if call.is_some() {
+            let ExprKind::Local(l) = actual(root)?.kind else { return None };
+            old = l;
+        }
+        let w = self.writers[old.0 as usize].as_ref()?;
+        let ready = |e: &Expr| match e.kind {
+            ExprKind::Lit(_) | ExprKind::Const(_) => true,
+            ExprKind::Local(i) => self.ready[i.0 as usize].is_some_and(|(k, _)| k <= w.at),
+            _ => false,
+        };
+        if let Some((f, args)) = call {
+            for (p, a) in f.params.iter().zip(args) {
+                if a.mode != Mode::Borrow || p.local != root && !(self.m.tys.is_scalar(a.expr.ty) && ready(&a.expr)) {
+                    return None;
+                }
+            }
+        }
+        let mut checks = vec![];
+        loop {
+            base = save_fields::fields(base, |_| {});
+            let ExprKind::Index { base: array, index, bounds } = &base.kind else { break };
+            let TyKind::Array(_, n) = *self.m.tys.kind(array.ty) else { return None };
+            let i = match (call, &index.kind) {
+                (Some(_), ExprKind::Local(l)) => actual(*l)?,
+                _ => &**index,
+            };
+            if !ready(i) {
+                return None;
+            }
+            if *bounds == Bounds::Checked {
+                checks.push(cmp(CmpOp::Lt, i.clone(), u32_lit(i.span, n)));
+            } else if call.is_none() && !self.env.proved(i, array.ty, Base::Expr(array)) {
+                // Known only under a later condition.
+                return None;
+            }
+            base = array;
+        }
+        Some((old, checks))
+    }
+}
+
+impl Writer<'_> {
+    fn commit(self, m: &Module, old: LocalId, bind: &mut dyn FnMut(Expr) -> LocalId) {
+        if !self.other.is_empty() {
+            let copy = bind(self.value);
+            self.other.into_iter().for_each(|l| *l = copy);
+            self.leaves.into_iter().for_each(|(e, _)| rename(e, old, copy));
+            return;
+        }
+        for (e, guard) in self.leaves {
+            let mut before = direct(m, e);
+            if let Some(cond) = &guard {
+                known(&mut before);
+                let zero = if e.ty == Types::BOOL {
+                    bool_lit(e.span, false)
+                } else {
+                    float_lit(e.ty, 0.0, e.span, &m.tys).unwrap_or_else(|_| unreachable!())
+                };
+                before = choose(cond.clone(), before, zero);
+            }
+            let saved = Expr::new(e.ty, e.span, ExprKind::Local(bind(before)));
+            *e = if let Some(cond) = guard {
+                // Only a failing check reaches the original site, independent of the contents.
+                rename(e, old, self.new);
+                choose(cond, saved, e.clone())
+            } else {
+                saved
+            };
+        }
+    }
+}
+
+/// The place a reading function names, of its arguments: no call before the write (§12.5).
+fn direct(m: &Module, e: &Expr) -> Expr {
+    let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind else { return e.clone() };
+    let f = m.fn_(*g);
+    let Some(v) = f.body.as_ref().and_then(|b| b.value.as_deref()) else { return e.clone() };
+    let arg = |l| Some(args[f.params.iter().position(|p| p.local == l)?].expr.clone());
+    fn put(e: &mut Expr, arg: &dyn Fn(LocalId) -> Option<Expr>, span: Span) {
+        e.span = span;
+        if let ExprKind::Local(l) = e.kind
+            && let Some(a) = arg(l)
+        {
+            *e = a;
+        }
+        match &mut e.kind {
+            ExprKind::Field { base, .. } => put(base, arg, span),
+            ExprKind::Index { base, index, .. } => {
+                put(base, arg, span);
+                put(index, arg, span);
+            }
+            _ => {}
+        }
+    }
+    let mut v = v.clone();
+    put(&mut v, &arg, e.span);
+    v
+}
+
+// Under the guard of all its checks: as a later pass of the bounds would mark it, so that the
+// rewrite does not depend on whether one runs. A constant is proved only once evaluated.
+fn known(e: &mut Expr) {
+    match &mut e.kind {
+        ExprKind::Field { base, .. } => known(base),
+        ExprKind::Index { base, index, bounds } => {
+            if matches!(index.kind, ExprKind::Local(_)) {
+                *bounds = Bounds::Known;
+            }
+            known(base);
+        }
+        _ => {}
+    }
+}
+
+fn rename(e: &mut Expr, old: LocalId, new: LocalId) {
+    match &mut e.kind {
+        ExprKind::Local(l) if *l == old => *l = new,
+        ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => rename(base, old, new),
+        ExprKind::Call { args, .. } => args.iter_mut().for_each(|a| rename(&mut a.expr, old, new)),
+        _ => {}
+    }
+}
+
+fn choose(cond: Expr, yes: Expr, no: Expr) -> Expr {
+    let value = |x| Block { stmts: vec![], value: Some(Box::new(x)) };
+    Expr::new(yes.ty, yes.span, ExprKind::IfExpr { cond: Box::new(cond), then: value(yes), else_: value(no) })
+}

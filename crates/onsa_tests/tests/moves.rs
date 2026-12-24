@@ -520,15 +520,175 @@ pub fn early(inout p: P, c: Bool) {
     }
 }
 
+#[test]
+fn old_scalar_reads_leave_no_sample_copy() {
+    let m = source(
+        r#"
+struct Line: Default { buf: [U32; 8], w: U32 }
+rt fn push(l: Line, x: U32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 8
+  n
+}
+rt fn put(a: [U32; 8], x: U32) -> [U32; 8] {
+  var n = a
+  n[0] = x
+  n
+}
+pub flow field(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  old.w
+}
+pub flow element(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  old.buf[3]
+}
+pub flow two(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = put(old, x)
+  old[0] +% old[1]
+}
+"#,
+    );
+    for name in ["field", "element", "two"] {
+        assert!(kinds(&m, &format!("t.{name}.__tick")).is_empty(), "{name}\n{}", onsa_core::dump(&m));
+    }
+}
+
+/// The panic is a constant on the path until evaluation, and then keeps `n`
+/// out of the state: the call copies `r` either way, so a copy of `r` before
+/// it for the later reads would be one more (4 before U1).
+#[test]
+fn no_split_before_a_panic_known_after_evaluation() {
+    let m = source(
+        r#"
+struct Ring { data: [U32; 5], w: U32 }
+const R0: Ring = Ring { data: [1, 2, 3, 4, 5], w: 0 }
+rt fn push(r: Ring, v: U32) -> Ring {
+  var o = r
+  o.data[o.w] = v
+  o.w = (o.w + 1) % 5
+  o
+}
+pub flow ring(x: U32 at sample) -> U32 at sample {
+  let r: Ring = prev~(^n, R0)
+  let n = push(r, x)
+  if x == 999 { panic("bad") } else { r.data[r.w] + n.data[n.w] }
+}
+"#,
+    );
+    assert_eq!(kinds(&m, "t.ring.__tick").len(), 4, "{}", onsa_core::dump(&m));
+}
+
+const PUT4: &str = r#"
+rt fn put(m: [U32; 4], i: U32, x: U32) -> [U32; 4] {
+  var n = m
+  n[i] = x
+  n
+}
+"#;
+
+/// A writer that saves no copy (`b`, read whole after its writes) leaves the
+/// rewrite of the others (`a`).
+#[test]
+fn a_writer_that_saves_nothing_leaves_the_others() {
+    let m = source(&format!(
+        "{PUT4}{}",
+        r#"
+rt fn total(m: [U32; 4]) -> U32 {
+  var s = 0
+  for i in 0 ..< 4 { s = s +% m[i] }
+  s
+}
+pub flow with_other(x: U32 at sample) -> U32 at sample {
+  let k = x % 16
+  let a: [U32; 4] = prev~(^a1, [1, 2, 3, 4])
+  let a1 = put(a, x % 4, x)
+  let p = a[k]
+  let q = a[k]
+  let b: [U32; 4] = prev~(^b2, [1, 2, 3, 4])
+  let b1 = put(b, x % 4, x)
+  let b2 = put(b1, (x +% 1) % 4, x)
+  let w = total(b)
+  p +% q +% a1[x % 4] +% w +% b2[x % 4]
+}
+"#
+    ));
+    assert_eq!(kinds(&m, "t.with_other.__tick").len(), 3, "{}", onsa_core::dump(&m));
+}
+
+/// Rewritten once: a function of the module evaluated again after its
+/// constants (`unrelated`) does not change the rewrite of another.
+#[test]
+fn the_rewrite_is_the_same_with_another_flow() {
+    let chain = r#"
+pub flow chaink(x: U32 at sample) -> U32 at sample {
+  let old: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let k = x % 16
+  let a = put(old, x % 4, x)
+  let b = put(a, (x / 4) % 4, x +% 1)
+  let y = old[k]
+  let z = old[k]
+  y *% 100 +% z +% b[x % 4]
+}
+"#;
+    let other = r#"
+pub flow unrelated(x: U32 at sample) -> U32 at sample {
+  if x == 999999 { panic("bad") } else { x }
+}
+"#;
+    let alone = source(&format!("{PUT4}{chain}"));
+    let with = source(&format!("{PUT4}{chain}{other}"));
+    let tick = onsa_core::dump_item(&alone, "t.chaink.__tick");
+    assert!(tick.contains("__t"), "{tick}");
+    assert_eq!(tick, onsa_core::dump_item(&with, "t.chaink.__tick"));
+}
+
+/// The read of one element is rewritten when no save of the homes reads it
+/// first (an index defined after the write), and a function whose argument is
+/// borrowed (no copy saved) is left as it is.
+#[test]
+fn the_rewrite_only_where_it_saves_a_copy() {
+    let m = source(&format!(
+        "{PUT4}{}",
+        r#"
+pub flow one_read(x: U32 at sample) -> U32 at sample {
+  let old: [U32; 4] = prev~(^new, [1, 2, 3, 4])
+  let new = put(old, x % 4, x)
+  let k = x % 16
+  let y = old[k]
+  y +% new[x % 4]
+}
+rt fn inner(m: [U32; 4], i: U32, j: U32, k: U32) -> U32 {
+  let a = put(m, i, 7)
+  let y = m[k]
+  let z = m[j]
+  y *% 1000 +% z *% 100 +% a[i]
+}
+pub flow cin(x: U32 at sample) -> U32 at sample {
+  let old: [U32; 4] = prev~(^new, [1, 2, 3, 4])
+  let new = put(old, x % 4, x)
+  inner(new, x % 4, x % 3, x % 4)
+}
+"#
+    ));
+    assert_eq!(kinds(&m, "t.one_read.__tick").len(), 1, "{}", onsa_core::dump(&m));
+    let inner = m.fns.iter().find(|f| f.name == "t.inner").unwrap();
+    assert!(inner.locals.iter().all(|l| l.name != "__t"), "{}", onsa_core::dump_item(&m, "t.inner"));
+}
+
 /// X-33. Count sites under the sample root, including those inside helpers.
 #[test]
 fn remaining_sample_copies() {
     let issues = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../issues/R");
     for (case, expected) in [
-        ("R-656/let_order", &[("good", 0), ("bad", 2)][..]),
+        ("R-656/let_order", &[("good", 0), ("bad", 0)][..]),
         ("R-656/branch", &[("two_taps", 0), ("two_taps_if", 2)]),
         ("R-664", &[("lent", 0), ("taken", 3)]),
-        ("R-667", &[("both2", 2)]),
+        ("R-667", &[("both2", 1)]),
     ] {
         let m = lower(onsa_driver::load(Some(&issues.join(case))).unwrap());
         let runs = onsa_core::lower::moves::runs(&m);

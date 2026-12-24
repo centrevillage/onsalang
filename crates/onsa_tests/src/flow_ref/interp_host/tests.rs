@@ -321,6 +321,7 @@ fn small_module() -> Module {
         soft: Default::default(),
         moves: vec![],
         move_calls: vec![],
+        old_reads: Default::default(),
         pending_save: false,
         layout: None,
         facts: Default::default(),

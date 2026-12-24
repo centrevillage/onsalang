@@ -1,0 +1,654 @@
+// onsa.toml
+// [package]
+// name = "old_read_after_write_panics_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "orp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§9.2", "§11.3", "§12.7", "§14.2"]
+//
+// # M11-02 U1/t (R-656, R-667): the panics of a flow that writes the old value of a delay through a function and reads the old value after that. A compiler that reads the old value before the write must report the same
+// # panic (§12.7: only the result may not change; §3.5: the first expression that panics in the order of evaluation is the one reported; §9.2: the call gives zeros and the instance is poisoned).
+// # The input is a code of the indices: c = i + 100 * j (and + 10000 * k). `i` is the index of the write, `j` and `k` of the reads; 64 is out of range (N = 64).
+// # A test block sees only the line of `render` (the exact `span` and `calls` are in crates/onsa_cli/tests/cli/old_read_after_write_positions.rs); the host steps see the line of the panic inside the functions.
+// [[test.host]]
+// name = "c: p_get: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_get"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [5, 506, 605, 505], status = 0, output = [0.0, 5.0, 506.0, 605.0] },
+// ]
+// [[test.host]]
+// name = "c: p_direct: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_direct"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [5, 506, 605, 505], status = 0, output = [0.0, 5.0, 506.0, 605.0] },
+// ]
+// [[test.host]]
+// name = "c: p_field: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_field"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [5, 506, 605, 505], status = 0, output = [0.0, 5.0, 506.0, 605.0] },
+// ]
+// [[test.host]]
+// name = "c: p_two: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+// ]
+// [[test.host]]
+// name = "c: p_mid: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_mid"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10005, 20506], status = 0, output = [1000.0, 10505.0] },
+// ]
+// [[test.host]]
+// name = "c: p_cond: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [5, 6407, 705], status = 0, output = [0.0, -1.0, 6407.0] },
+// ]
+// [[test.host]]
+// name = "c: p_nested: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+// ]
+// [[test.host]]
+// name = "c: p_mix: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_mix"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [5, 506, 606], status = 0, output = [0.0, 505.0, 51206.0] },
+// ]
+// [[test.host]]
+// name = "c: p_later: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_later"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [5, 506, 605, 505], status = 0, output = [0.0, 5.0, 506.0, 605.0] },
+// ]
+// [[test.host]]
+// name = "c: p_generic: values"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_generic"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [5, 506, 605, 505], status = 0, output = [0.0, 5.0, 506.0, 605.0] },
+// ]
+// [[test.host]]
+// name = "c: p_get: write and read out of range: the write panics"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_get"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6464], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+// [[test.host]]
+// name = "c: p_get: only the read is out of range: the read function panics"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_get"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6403], status = 1, output = [0.0, 0.0], panic_line = 317 },
+// ]
+// [[test.host]]
+// name = "c: p_get: only the write is out of range"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_get"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 364], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+// [[test.host]]
+// name = "c: p_direct: only the read is out of range"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_direct"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6403], status = 1, output = [0.0, 0.0], panic_line = 354 },
+// ]
+// [[test.host]]
+// name = "c: p_direct: write and read out of range: the write panics"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_direct"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6464], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+// [[test.host]]
+// name = "c: p_field: only the read is out of range"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_field"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6403], status = 1, output = [0.0, 0.0], panic_line = 363 },
+// ]
+// [[test.host]]
+// name = "c: p_field: write and read out of range: the write panics"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_field"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6464], status = 1, output = [0.0, 0.0], panic_line = 326 },
+// ]
+// [[test.host]]
+// name = "c: p_two: both reads out of range: the left one panics"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 656403], status = 1, output = [0.0, 0.0], panic_line = 373 },
+// ]
+// [[test.host]]
+// name = "c: p_two: only the right read is out of range"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 640303], status = 1, output = [0.0, 0.0], panic_line = 374 },
+// ]
+// [[test.host]]
+// name = "c: p_mid: a division between the write and the read panics first"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_mid"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10005, 20506], status = 0, output = [1000.0, 10505.0] },
+//   { call = "process", params = {}, frames = 2, input = [10005, 6403], status = 1, output = [0.0, 0.0], panic_line = 384 },
+// ]
+// [[test.host]]
+// name = "c: p_mid: the read panics when the division does not"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_mid"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10005, 20506], status = 0, output = [1000.0, 10505.0] },
+//   { call = "process", params = {}, frames = 2, input = [10005, 16403], status = 1, output = [0.0, 0.0], panic_line = 317 },
+// ]
+// [[test.host]]
+// name = "c: p_mid: the write panics before the division"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_mid"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10005, 20506], status = 0, output = [1000.0, 10505.0] },
+//   { call = "process", params = {}, frames = 2, input = [10005, 6464], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+// [[test.host]]
+// name = "c: p_cond: the read under an if is out of range"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 6407], status = 0, output = [0.0, -1.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6403], status = 1, output = [0.0, 0.0], panic_line = 317 },
+// ]
+// [[test.host]]
+// name = "c: p_cond: the write panics before the condition"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 6407], status = 0, output = [0.0, -1.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6464], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+// [[test.host]]
+// name = "c: p_nested: the read is out of range two calls deep"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6403], status = 1, output = [0.0, 0.0], panic_line = 317 },
+// ]
+// [[test.host]]
+// name = "c: p_nested: the write panics first"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6464], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+// [[test.host]]
+// name = "c: p_mix: the function that takes both arrays panics"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_mix"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 505.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6403], status = 1, output = [0.0, 0.0], panic_line = 331 },
+// ]
+// [[test.host]]
+// name = "c: p_mix: the write panics first"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_mix"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 505.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6464], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+// [[test.host]]
+// name = "c: p_later: the read with an index made after the write is out of range"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_later"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6403], status = 1, output = [0.0, 0.0], panic_line = 317 },
+// ]
+// [[test.host]]
+// name = "c: p_later: the write panics first"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_later"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6464], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+// [[test.host]]
+// name = "c: p_generic: the generic read function panics"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_generic"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6403], status = 1, output = [0.0, 0.0], panic_line = 336 },
+// ]
+// [[test.host]]
+// name = "c: p_generic: the write panics first"
+// target = "host"
+// flow = "old_read_after_write_panics_c.p_generic"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [5, 506], status = 0, output = [0.0, 5.0] },
+//   { call = "process", params = {}, frames = 2, input = [5, 6464], status = 1, output = [0.0, 0.0], panic_line = 312 },
+// ]
+
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn put(m: [F32; N], i: U32, x: F32) -> [F32; N] {
+  var n = m
+  n[i] = x
+  n
+}
+
+rt fn get(m: [F32; N], i: U32) -> F32 {
+  m[i]
+}
+
+rt fn get2(m: [F32; N], i: U32) -> F32 {
+  get(m, i)
+}
+
+rt fn put_at(l: Line, i: U32, x: F32) -> Line {
+  var n = l
+  n.buf[i] = x
+  n
+}
+
+rt fn mix(a: [F32; N], b: [F32; N], i: U32) -> F32 {
+  a[i] +
+    100.0 * b[i]
+}
+
+rt fn get_of[T: Copy](m: [T; N], i: U32) -> T {
+  m[i]
+}
+
+@export
+pub flow p_get(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = c / 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  get(old, j)
+}
+
+@export
+pub flow p_direct(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = c / 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  old[j]
+}
+
+@export
+pub flow p_field(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = c / 100
+  let old: Line = prev~(^line)
+  let line = put_at(old, i, F32.from(c))
+  old.buf[j]
+}
+
+@export
+pub flow p_two(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let k = c / 10000
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  (old[j] +
+    1000.0 * old[k])
+}
+
+@export
+pub flow p_mid(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let k = c / 10000
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  let q = 1000 / k
+  let y = get(old, j)
+  F32.from(q) + y
+}
+
+@export
+pub flow p_cond(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = c / 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  if i != 7 { get(old, j) } else { 0.0 - 1.0 }
+}
+
+@export
+pub flow p_nested(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = c / 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  get2(old, j)
+}
+
+@export
+pub flow p_mix(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = c / 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  mix(new, old, j)
+}
+
+@export
+pub flow p_later(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  let j = U32.trunc_sat(new[i]) / 100
+  get(old, j)
+}
+
+@export
+pub flow p_generic(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = c / 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  get_of(old, j)
+}
+
+test "p_get: values" {
+  let c: [U32; 4] = [5, 506, 605, 505]
+  let o = p_get.render(c, 8.0)
+  let want: [F32; 4] = [0.0, 5.0, 506.0, 605.0]
+  for n in 0 ..< 4 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_direct: values" {
+  let c: [U32; 4] = [5, 506, 605, 505]
+  let o = p_direct.render(c, 8.0)
+  let want: [F32; 4] = [0.0, 5.0, 506.0, 605.0]
+  for n in 0 ..< 4 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_field: values" {
+  let c: [U32; 4] = [5, 506, 605, 505]
+  let o = p_field.render(c, 8.0)
+  let want: [F32; 4] = [0.0, 5.0, 506.0, 605.0]
+  for n in 0 ..< 4 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_two: values" {
+  let c: [U32; 2] = [5, 506]
+  let o = p_two.render(c, 8.0)
+  let want: [F32; 2] = [0.0, 5.0]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_mid: values" {
+  let c: [U32; 2] = [10005, 20506]
+  let o = p_mid.render(c, 8.0)
+  let want: [F32; 2] = [1000.0, 10505.0]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_cond: values" {
+  let c: [U32; 3] = [5, 6407, 705]
+  let o = p_cond.render(c, 8.0)
+  let want: [F32; 3] = [0.0, -1.0, 6407.0]
+  for n in 0 ..< 3 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_nested: values" {
+  let c: [U32; 2] = [5, 506]
+  let o = p_nested.render(c, 8.0)
+  let want: [F32; 2] = [0.0, 5.0]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_mix: values" {
+  let c: [U32; 3] = [5, 506, 606]
+  let o = p_mix.render(c, 8.0)
+  let want: [F32; 3] = [0.0, 505.0, 51206.0]
+  for n in 0 ..< 3 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_later: values" {
+  let c: [U32; 4] = [5, 506, 605, 505]
+  let o = p_later.render(c, 8.0)
+  let want: [F32; 4] = [0.0, 5.0, 506.0, 605.0]
+  for n in 0 ..< 4 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_generic: values" {
+  let c: [U32; 4] = [5, 506, 605, 505]
+  let o = p_generic.render(c, 8.0)
+  let want: [F32; 4] = [0.0, 5.0, 506.0, 605.0]
+  for n in 0 ..< 4 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_get: write and read out of range: the write panics" {
+  let c: [U32; 3] = [5, 506, 6464]
+  let o = p_get.render(c, 8.0) //~ PANIC "p_get: write and read out of range: the write panics"
+  assert o.out[0] == 0.0
+}
+
+test "p_get: only the read is out of range: the read function panics" {
+  let c: [U32; 3] = [5, 506, 6403]
+  let o = p_get.render(c, 8.0) //~ PANIC "p_get: only the read is out of range: the read function panics"
+  assert o.out[0] == 0.0
+}
+
+test "p_get: only the write is out of range" {
+  let c: [U32; 3] = [5, 506, 364]
+  let o = p_get.render(c, 8.0) //~ PANIC "p_get: only the write is out of range"
+  assert o.out[0] == 0.0
+}
+
+test "p_direct: only the read is out of range" {
+  let c: [U32; 3] = [5, 506, 6403]
+  let o = p_direct.render(c, 8.0) //~ PANIC "p_direct: only the read is out of range"
+  assert o.out[0] == 0.0
+}
+
+test "p_direct: write and read out of range: the write panics" {
+  let c: [U32; 3] = [5, 506, 6464]
+  let o = p_direct.render(c, 8.0) //~ PANIC "p_direct: write and read out of range: the write panics"
+  assert o.out[0] == 0.0
+}
+
+test "p_field: only the read is out of range" {
+  let c: [U32; 3] = [5, 506, 6403]
+  let o = p_field.render(c, 8.0) //~ PANIC "p_field: only the read is out of range"
+  assert o.out[0] == 0.0
+}
+
+test "p_field: write and read out of range: the write panics" {
+  let c: [U32; 3] = [5, 506, 6464]
+  let o = p_field.render(c, 8.0) //~ PANIC "p_field: write and read out of range: the write panics"
+  assert o.out[0] == 0.0
+}
+
+test "p_two: both reads out of range: the left one panics" {
+  let c: [U32; 3] = [5, 506, 656403]
+  let o = p_two.render(c, 8.0) //~ PANIC "p_two: both reads out of range: the left one panics"
+  assert o.out[0] == 0.0
+}
+
+test "p_two: only the right read is out of range" {
+  let c: [U32; 3] = [5, 506, 640303]
+  let o = p_two.render(c, 8.0) //~ PANIC "p_two: only the right read is out of range"
+  assert o.out[0] == 0.0
+}
+
+test "p_mid: a division between the write and the read panics first" {
+  let c: [U32; 3] = [10005, 20506, 6403]
+  let o = p_mid.render(c, 8.0) //~ PANIC "p_mid: a division between the write and the read panics first"
+  assert o.out[0] == 0.0
+}
+
+test "p_mid: the read panics when the division does not" {
+  let c: [U32; 3] = [10005, 20506, 16403]
+  let o = p_mid.render(c, 8.0) //~ PANIC "p_mid: the read panics when the division does not"
+  assert o.out[0] == 0.0
+}
+
+test "p_mid: the write panics before the division" {
+  let c: [U32; 3] = [10005, 20506, 6464]
+  let o = p_mid.render(c, 8.0) //~ PANIC "p_mid: the write panics before the division"
+  assert o.out[0] == 0.0
+}
+
+test "p_cond: the read under an if is out of range" {
+  let c: [U32; 3] = [5, 6407, 6403]
+  let o = p_cond.render(c, 8.0) //~ PANIC "p_cond: the read under an if is out of range"
+  assert o.out[0] == 0.0
+}
+
+test "p_cond: the write panics before the condition" {
+  let c: [U32; 3] = [5, 6407, 6464]
+  let o = p_cond.render(c, 8.0) //~ PANIC "p_cond: the write panics before the condition"
+  assert o.out[0] == 0.0
+}
+
+test "p_nested: the read is out of range two calls deep" {
+  let c: [U32; 3] = [5, 506, 6403]
+  let o = p_nested.render(c, 8.0) //~ PANIC "p_nested: the read is out of range two calls deep"
+  assert o.out[0] == 0.0
+}
+
+test "p_nested: the write panics first" {
+  let c: [U32; 3] = [5, 506, 6464]
+  let o = p_nested.render(c, 8.0) //~ PANIC "p_nested: the write panics first"
+  assert o.out[0] == 0.0
+}
+
+test "p_mix: the function that takes both arrays panics" {
+  let c: [U32; 3] = [5, 506, 6403]
+  let o = p_mix.render(c, 8.0) //~ PANIC "p_mix: the function that takes both arrays panics"
+  assert o.out[0] == 0.0
+}
+
+test "p_mix: the write panics first" {
+  let c: [U32; 3] = [5, 506, 6464]
+  let o = p_mix.render(c, 8.0) //~ PANIC "p_mix: the write panics first"
+  assert o.out[0] == 0.0
+}
+
+test "p_later: the read with an index made after the write is out of range" {
+  let c: [U32; 3] = [5, 506, 6403]
+  let o = p_later.render(c, 8.0) //~ PANIC "p_later: the read with an index made after the write is out of range"
+  assert o.out[0] == 0.0
+}
+
+test "p_later: the write panics first" {
+  let c: [U32; 3] = [5, 506, 6464]
+  let o = p_later.render(c, 8.0) //~ PANIC "p_later: the write panics first"
+  assert o.out[0] == 0.0
+}
+
+test "p_generic: the generic read function panics" {
+  let c: [U32; 3] = [5, 506, 6403]
+  let o = p_generic.render(c, 8.0) //~ PANIC "p_generic: the generic read function panics"
+  assert o.out[0] == 0.0
+}
+
+test "p_generic: the write panics first" {
+  let c: [U32; 3] = [5, 506, 6464]
+  let o = p_generic.render(c, 8.0) //~ PANIC "p_generic: the write panics first"
+  assert o.out[0] == 0.0
+}

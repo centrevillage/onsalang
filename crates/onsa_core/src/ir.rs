@@ -671,6 +671,8 @@ pub struct Module {
     pub move_calls: Vec<(FnId, FnId, Option<u32>)>,
     /// A candidate saved read is waiting for its constant index to be evaluated.
     pub pending_save: bool,
+    /// The functions whose reads of old values are decided (`lower::old_reads`), each once.
+    pub old_reads: std::collections::HashSet<FnId>,
     /// Placement on the target, filled after evaluation.
     pub layout: Option<crate::target::Layouts>,
     /// What is known of each type ([`Module::facts`]), filled by lowering.

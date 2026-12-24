@@ -42,6 +42,7 @@ pub mod fold;
 mod homes;
 mod limits;
 pub mod moves;
+mod old_reads;
 mod ord;
 pub(crate) mod result;
 mod roots;
@@ -570,6 +571,7 @@ pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
                 module.fns[i].reuse = Some(b);
             }
         }
+        old_reads::module(module, &mut tables);
     }
     let mut pending_save = false;
     for i in 0..module.fns.len() {

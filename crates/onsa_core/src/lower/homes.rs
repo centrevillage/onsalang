@@ -203,6 +203,12 @@ fn finish(s: &mut Scan<'_>) {
     }
 }
 
+pub(super) fn reuse_arg(m: &Module, e: &Expr) -> Option<LocalId> {
+    let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind else { return None };
+    let ExprKind::Local(a) = args[m.fn_(*g).reuse_index()?].expr.kind else { return None };
+    Some(a)
+}
+
 fn fields_only(p: &Place) -> bool {
     match p {
         Place::Local(_) => true,
@@ -604,18 +610,10 @@ impl Scan<'_> {
                                 self.elements.insert(a, (*l, i, ready));
                             }
                         }
-                        let reuse = match &e.kind {
-                            ExprKind::Call { callee: Callee::Fn(g), args } => {
-                                self.m.fn_(*g).reuse_index().and_then(|i| {
-                                    let ExprKind::Local(a) = args[i].expr.kind else { return None };
-                                    let old = &self.locals[a.0 as usize];
-                                    (self.f.locals[a.0 as usize].kind == LocalKind::Value
-                                        && old.slot.previous.is_none_or(|k| k < start))
-                                    .then_some(a)
-                                })
-                            }
-                            _ => None,
-                        };
+                        let reuse = reuse_arg(self.m, e).filter(|a| {
+                            self.f.locals[a.0 as usize].kind == LocalKind::Value
+                                && self.locals[a.0 as usize].slot.previous.is_none_or(|k| k < start)
+                        });
                         let x = &mut self.locals[l.0 as usize];
                         x.fixed |= x.def.is_some();
                         let point = Point { block: b, start, end: self.log.len() + 1 };

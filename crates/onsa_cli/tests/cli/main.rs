@@ -164,6 +164,8 @@ mod narrowed_scope;
 mod nesting;
 mod nesting_boundary;
 mod no_tls_reset_hook_layout;
+mod old_read_after_write_positions;
+mod old_read_depth;
 mod operator_groups;
 mod outside_flow_held_operands;
 mod package_header_files;

@@ -63,6 +63,18 @@ pub(super) fn module(m: &mut Module) {
     }
 }
 
+pub(super) fn scalar(tys: &Types, e: &Expr, role: Role) -> bool {
+    matches!(role, Role::Read | Role::Dest) && tys.is_scalar(e.ty)
+}
+
+pub(super) fn fields(mut e: &Expr, mut field: impl FnMut(u32)) -> &Expr {
+    while let ExprKind::Field { base, index } = &e.kind {
+        field(*index);
+        e = base;
+    }
+    e
+}
+
 struct Leaf<'a> {
     fields: Vec<u32>,
     reads: Vec<&'a mut Expr>,
@@ -109,13 +121,9 @@ impl<'a> Scan<'_, 'a> {
             self.other(l);
             return;
         }
-        if matches!(role, Role::Read | Role::Dest) && self.tys.is_scalar(e.ty) {
+        if scalar(self.tys, e, role) {
             let mut fields = vec![];
-            let mut base = &*e;
-            while let ExprKind::Field { base: b, index } = &base.kind {
-                fields.push(*index);
-                base = b;
-            }
+            let base = self::fields(e, |i| fields.push(i));
             if matches!(base.kind, ExprKind::Local(r) if r == self.param) {
                 if let Some(leaf) = self.leaves.iter_mut().find(|x| x.fields == fields) {
                     leaf.reads.push(e);
