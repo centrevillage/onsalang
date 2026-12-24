@@ -24,7 +24,7 @@
 //!   Within each plan, `map` checks only shape (fields and types), indices and cycles,
 //!   and makes no guarantees for altered offsets, sizes, row order, unknown fields or other edits.
 //!   Pass the returned `map` ([driver::StateMap]) or null unchanged to `moveState(from, to, map)`
-//!   in onsa_state.js. Only `plan.id` and the map's `from`, `to` and `init` are public.
+//!   in onsa_state.js (see its preconditions there). Only `plan.id` and the map's `from`, `to` and `init` are public.
 //! - `lsp` takes one JSON-RPC `message` object and returns exit 0 and a `messages` array (possibly empty).
 //!   Use `file:///<tree path>` for documents and `onsa:///std/…` for std.
 //!   Formatting, code actions, hover, definition and workspace/textDocumentContent use the local
@@ -33,9 +33,12 @@
 //!   in `onsa_lsp/src/request.rs` for their parameters, results and guaranteed plan fields.
 //!   didOpen, didChange and didSave
 //!   check the package immediately and return publishDiagnostics or window/showMessage on failure.
-//!   Only `files` supplies user text. Nothing is retained. The IDE handles delays, clearing old diagnostics
-//!   and document versions (edits use null).
+//!   Only `files` supplies user text. Nothing is retained. The IDE handles document versions (edits use null).
 //! - `bug` simulates a compiler failure.
+//!
+//! The browser IDE waits for typing to stop. Edits during a check queue only the latest tree.
+//! It clears stale diagnostics even when a check fails without diagnostics.
+//! For audition the IDE clips to ±1 and replaces NaN with 0 before `destination`, leaving probe values unchanged.
 //!
 //! Answers always have `exit` (§18.2). Failures carry `diagnostics` (§18.1) or `error`
 //! (2 for usage errors, 101 for compiler failures). After a trap the next call starts fresh.

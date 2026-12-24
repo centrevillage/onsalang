@@ -1,0 +1,200 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Onsa · tone</title>
+<textarea id="source" rows="12" cols="60" spellcheck="false">use std.math.sin
+
+@export
+pub flow tone(
+    @param(min: 0.0, max: 1.0, default: 0.5)
+    g: F32 at param,
+) -> F32 at sample {
+    let y = prev~(^y) + 1.0
+    sin(y * 0.03) * g
+}
+</textarea>
+<p><button id="play" disabled>Play</button> <button id="stop">Stop</button></p>
+<div id="knobs"></div>
+<pre id="error"></pre>
+<ul id="diagnostics"></ul>
+<canvas id="wave" width="480" height="120"></canvas>
+<script type="module">
+const element = id => document.getElementById(id);
+const { dataset } = document.body;
+const source = element('source'), error = element('error'), play = element('play');
+const context = new AudioContext();
+const output = new GainNode(context);
+const page = window.page = { context, output, wave: [] };
+const worker = new Worker('/worker.js', { type: 'module' });
+const ready = context.audioWorklet.addModule('/processor.js').then(() => {
+  output.connect(new AudioWorkletNode(context, 'clip')).connect(context.destination);
+});
+
+let latest, playing;
+const fields = version => version.flow.params?.fields ?? [];
+function values(version) {
+  const previous = new Map([...element('knobs').querySelectorAll('input')].map(k => [k.dataset.id, +k.value]));
+  return new Map(fields(version).map(({ param: { id, min, max, default: value } }) =>
+    [id, Math.max(min, Math.min(max, previous.get(id) ?? value))]));
+}
+function knobs(version) {
+  const current = values(version);
+  element('knobs').replaceChildren(...fields(version).map(({ param: { id, min, max, step } }) => {
+    const label = document.createElement('label');
+    const k = document.createElement('input');
+    Object.assign(k, { type: 'range', min, max, step: step ?? 'any', value: current.get(id) });
+    k.dataset.id = id;
+    k.oninput = k.onchange = () => playing?.node.port.postMessage({ values: values(playing.target) });
+    label.append(id, k);
+    return label;
+  }));
+}
+
+const canvas = element('wave'), pen = canvas.getContext('2d');
+let drawing = false;
+function wave(points) {
+  page.wave = points ? page.wave.concat(points).slice(-2048) : [];
+  if (drawing) return;
+  drawing = true;
+  requestAnimationFrame(() => {
+    drawing = false;
+    const { width, height } = canvas;
+    pen.clearRect(0, 0, width, height);
+    if (!page.wave.length) return;
+    const first = page.wave[0][0], span = page.wave.at(-1)[0] - first || 1;
+    const peak = Math.max(1, ...page.wave.map(([, y]) => Math.abs(y)));
+    pen.beginPath();
+    let last;
+    for (const [frame, value] of page.wave) {
+      const x = (frame - first) * width / span, y = height / 2 * (1 - value / peak);
+      if (frame === last + 1) pen.lineTo(x, y);
+      else pen.moveTo(x, y);
+      last = frame;
+    }
+    pen.stroke();
+  });
+}
+
+// Only the audio side waits for a swap. Always map from the last acknowledged version.
+async function update(player) {
+  if (player.updating) return;
+  player.updating = true;
+  let version;
+  do {
+    version = latest;
+    await install(player, version);
+  } while (playing === player && latest !== version);
+  player.updating = false;
+}
+
+async function install(player, version) {
+  const { module, flow, plan, y } = version;
+  let map = null;
+  if (player.current) {
+    const result = await request({ cmd: 'map', old: player.current.plan, new: plan });
+    if (playing !== player) return;
+    if (result.exit !== 0) {
+      error.textContent = result.error;
+      return;
+    }
+    map = result.map;
+  }
+  const pending = player.pending = Promise.withResolvers();
+  player.target = version;
+  player.node.port.postMessage({ module, flow, id: plan.id, y, map, values: values(version) });
+  const { moved, failed } = await pending.promise;
+  if (playing !== player) return;
+  if (failed) {
+    player.target = player.current;
+    error.textContent = failed;
+    if (!player.current) stop();
+    return;
+  }
+  if (player.current) {
+    dataset.swaps++;
+    dataset.moved = moved;
+    knobs(version);
+  }
+  player.current = version;
+  if (!y) {
+    wave();
+    error.textContent = 'No sample F32 probe y';
+  }
+}
+
+play.onclick = () => {
+  play.disabled = true;
+  context.resume();
+  const node = new AudioWorkletNode(context, 'tone', { numberOfInputs: 0, outputChannelCount: [1] });
+  const player = playing = { node };
+  node.connect(output);
+  node.port.onmessage = ({ data }) => {
+    if (playing !== player) return;
+    if (data.points) wave(data.points);
+    else if (data.error) error.textContent = data.error;
+    else player.pending.resolve(data);
+  };
+  dataset.swaps = 0;
+  delete dataset.moved;
+  wave();
+  update(player);
+};
+
+function stop() {
+  if (!playing) return;
+  playing.node.port.postMessage({ stop: true });
+  playing.node.disconnect();
+  playing.pending.resolve({});
+  playing = null;
+  knobs(latest);
+  play.disabled = false;
+}
+element('stop').onclick = stop;
+
+// A map can be requested during a check. Keep one outstanding Worker reply.
+let requests = Promise.resolve();
+function request(query) {
+  return requests = requests.then(() => new Promise(resolve => {
+    worker.onmessage = e => resolve(e.data);
+    worker.postMessage(query);
+  }));
+}
+
+let edit = 0, timer, busy = false;
+async function check() {
+  timer = null;
+  if (busy) return;
+  busy = true;
+  const number = edit;
+  const files = { 'onsa.toml': '[package]\nname = "page"\nedition = "2026"\n', 'main.onsa': source.value };
+  try {
+    let answer = await request({ cmd: 'check', files });
+    if (edit !== number) return;
+    const checked = answer.diagnostics;
+    if (answer.exit === 0) answer = await request({ cmd: 'audition', files, flow: 'tone', probes: true });
+    if (edit !== number) return;
+    error.textContent = answer.error ?? '';
+    element('diagnostics').replaceChildren(...(answer.diagnostics ?? checked ?? []).map(({ span, code, message }) => {
+      const li = document.createElement('li');
+      li.textContent = `${span.file}:${span.line}:${span.col}: ${code} ${message}`;
+      return li;
+    }));
+    dataset.checked = number;
+    if (!answer.version) return;
+    latest = answer.version;
+    if (playing) update(playing);
+    else {
+      knobs(latest);
+      ready.then(() => { play.disabled = !!playing; });
+    }
+  } finally {
+    busy = false;
+    if (edit !== number && !timer) check();
+  }
+}
+source.oninput = () => {
+  edit++;
+  clearTimeout(timer);
+  timer = setTimeout(check, 2000);
+};
+check();
+</script>

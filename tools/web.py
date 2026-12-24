@@ -24,7 +24,9 @@ def main():
         return 1
     if not fuzz.build(root):
         return 1
-    return subprocess.run(["node", scripts / "same.mjs", wasm, target / "debug/onsa"], cwd=root).returncode
+    if subprocess.run(["node", scripts / "same.mjs", wasm, target / "debug/onsa"], cwd=root).returncode:
+        return 1
+    return subprocess.run(["node", scripts / "chrome.mjs", wasm], cwd=root).returncode
 
 
 if __name__ == "__main__":
