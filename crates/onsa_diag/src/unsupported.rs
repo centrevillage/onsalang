@@ -101,6 +101,7 @@ features! {
     ExportAggregate: Language, "exporting `{}` as {}", None;
     WasmRender: Language, "comparing a flow with `{}` at its boundary against WASM",
         Some("use `--backends c` to compare with C alone");
+    WasmStack: Language, "a WASM stack that exceeds the 32-bit address space", None;
     UserTargets: Language, "`target` declarations outside `std` (they need a build target)", None;
     ConstGenericKinds: Language, "const generics other than `U32`", None;
     /// S-697, §4.4: `{}`: the type of the field, which holds a parameter of

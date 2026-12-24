@@ -45,14 +45,21 @@ impl Memory {
         functions: &function::Values,
         wrappers: &[Frame],
         plan: &ExportPlan,
-    ) -> Result<Self> {
+    ) -> std::result::Result<Self, Vec<onsa_diag::Diagnostic>> {
         let stack: u64 = frames.values().chain(wrappers).map(|a| u64::from(a.size)).sum();
         let top = if stack == 0 {
             RESERVED
         } else {
-            let at =
-                frames.iter().find(|(_, a)| a.size != 0).map_or_else(|| plan.flows[0].at, |(&id, _)| m.fn_(id).span);
-            address((stack + (1 << 20)).next_multiple_of(PAGE), at)
+            u32::try_from((stack + (1 << 20)).next_multiple_of(PAGE)).map_err(|_| {
+                use onsa_diag::{Stage, unsupported::Feature};
+                let (_, at) = frames
+                    .iter()
+                    .map(|(&id, a)| (a.size, m.fn_(id).span))
+                    .chain(wrappers.iter().zip(&plan.flows).map(|(a, e)| (a.size, e.at)))
+                    .max_by_key(|&(size, _)| size)
+                    .unwrap();
+                vec![Feature::WasmStack.diagnostic(Stage::Build, at, &[])]
+            })?
         };
         let mut constants = HashMap::new();
         let mut values = vec![];
@@ -60,7 +67,7 @@ impl Memory {
         for &id in &reached.consts {
             let c = m.const_(id);
             if !c.skipped() && m.tys.is_aggregate(c.ty) {
-                let v = m.const_value(id).ok_or_else(|| (c.span, "Const".into()))?;
+                let v = translated(m.const_value(id).ok_or_else(|| (c.span, "Const".into())));
                 if constants.insert(v, 0).is_none() {
                     values.push((v, c.span));
                     types.push(c.ty);

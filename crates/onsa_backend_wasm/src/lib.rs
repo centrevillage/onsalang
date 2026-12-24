@@ -75,8 +75,11 @@ fn emit_inner(
     if !ds.is_empty() {
         return Err(ds);
     }
-    Ok(generate(m, plan, sources, roots, test)
-        .unwrap_or_else(|(at, what)| onsa_diag::internal::bug(Some(at), format!("missing WASM translation: {what}"))))
+    generate(m, plan, sources, roots, test)
+}
+
+fn translated<T>(result: Result<T>) -> T {
+    result.unwrap_or_else(|(at, what)| onsa_diag::internal::bug(Some(at), format!("missing WASM translation: {what}")))
 }
 
 fn generate(
@@ -85,7 +88,7 @@ fn generate(
     sources: &SourceMap,
     mut roots: Vec<FnId>,
     test: bool,
-) -> Result<(Vec<u8>, String)> {
+) -> std::result::Result<(Vec<u8>, String), Vec<onsa_diag::Diagnostic>> {
     let mut reached = reach(m, &roots);
     let start = roots.len();
     function::walk(m, &reached, &mut |e| {
@@ -103,13 +106,13 @@ fn generate(
     let mut values = function::Values::default();
     let mut out = Sections::default();
     boundary::panic_function(&mut out);
-    values.collect(m, &reached, &mut out)?;
+    translated(values.collect(m, &reached, &mut out));
     let inline = inline::plan(m, &reached, &roots, &values);
 
     for &id in &reached.fns {
         let f = m.fn_(id);
         let (params, caps) = f.env_split().unwrap();
-        let a = abi(
+        let a = translated(abi(
             m,
             params.iter().map(|p| (p.mode, p.ty)),
             f.ret,
@@ -117,7 +120,7 @@ fn generate(
             out.funcs.len(),
             !caps.is_empty(),
             public.contains(&id),
-        )?;
+        ));
         if inline.keep.contains(&id) {
             out.signature(&a.types, &a.ret);
         }
@@ -148,7 +151,7 @@ fn generate(
         .collect();
     for (&id, a) in &cx.values.calls {
         if cx.inline.keep.contains(&id) {
-            out.code.function(&cx.function(id, a, processes.get(&id).copied())?);
+            out.code.function(&translated(cx.function(id, a, processes.get(&id).copied())));
         }
     }
     if cx.uses_fmod.get() {

@@ -605,6 +605,24 @@ fn stopped(loaded: &Loaded, a: &Analyzed, flow: &str, form: AuditionForm) -> Vec
     }
 }
 
+/// R-660 (§4.1, §12.5, §14.4, §18.1). Each array is 1 GiB and neither lives in
+/// the state. Only the WASM build runs out of address space for its stack.
+#[test]
+fn wasm_stack_exceeds_the_address_space() {
+    onsa_diag::stack::run(|| {
+        let src = "flow big(x: F32 at sample) -> F32 at sample {
+  let a = [x; 268435456]
+  let b = [x; 268435456]
+  a[0] + b[1]
+}";
+        let (loaded, a) = clean(single("big_state", src));
+        built(&loaded, &a, "big", AuditionForm::C);
+        let ds = stopped(&loaded, &a, "big", AuditionForm::Wasm);
+        assert_eq!(ds.len(), 1, "{ds:?}");
+        assert_eq!(ds[0].code, Code::E0200);
+    });
+}
+
 /// §11.3, §11.6, §11.9, §11.11, §14.2: what `@export` refuses of the shape of a flow stops the build
 /// too, with the same code, place and message and a note at the name of the flow. `onsa check` says
 /// nothing of the flow without `@export`.
