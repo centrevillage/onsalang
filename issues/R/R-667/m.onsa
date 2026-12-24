@@ -1,0 +1,26 @@
+const N: U32 = 65536
+
+struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+
+rt fn fade(a: Line, b: Line, d: U32) -> F32 {
+  0.5 * (a.buf[(a.w + N - d) % N] + b.buf[(b.w + N - d) % N])
+}
+
+/// The old and the new line are both read after the write: one copy of `old` is needed,
+/// but `push` gets the copy and writes it back over the state first.
+@export
+pub flow both2(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  fade(line, old, 100)
+}
