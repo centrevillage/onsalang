@@ -59,7 +59,7 @@ pub fn hover(sources: &SourceMap, analyzed: &Analyzed, file: FileId, offset: u32
             out.push_str(&module_text?);
         }
         Name::Item(d) => {
-            // SPEC-GAP(S-1528): only the signature, without evaluated values.
+            // S-1528: only the signature, without evaluated values.
             let item = if let Some(f) = a.def(d).as_flow() {
                 if !written(f.out_clock) || f.inputs.iter().any(|i| !written(i.caller_clock())) {
                     return None;

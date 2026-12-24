@@ -166,7 +166,7 @@ fn package(open: &Workspace, uri: Uri, flow: Option<&str>) -> Result<Value, Stri
             let Some(file) = document_file(open, &loaded, &uri) else { return Ok(Value::Null) };
             Some(file)
         };
-        // SPEC-GAP(S-1529): return the matching plan unchanged, without fixed fields.
+        // S-1529: return the matching plan unchanged, without fixed fields.
         let plan = onsa_driver::flow_plan::plan_loaded(&mut loaded, name)
             .map_err(|e| command_error(e.render(&loaded.sources)))?;
         return serde_json::to_value(plan).map_err(command_error);
