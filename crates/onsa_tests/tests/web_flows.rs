@@ -624,11 +624,11 @@ fn the_fields_of_a_named_struct() {
         let v = structure(&tree(&[("main.onsa", SHAPES_USE), ("shapes.onsa", SHAPES)]), None, 0);
         let f = flow(&v, "main.pass");
         let all = f["inputs"].as_array().unwrap();
-        // The type of `i`, of another module, is taken with or without the module.
-        let mut fields = all[0]["fields"].clone();
-        assert!(fields[2][1].as_str().is_some_and(|t| t.ends_with("Inner")), "{f}");
-        fields[2][1] = json!("Inner");
-        assert_eq!(fields, json!([["r", "F32"], ["l", "F32"], ["i", "Inner"], ["a", "[F32; 2]"]]), "{f}");
+        assert_eq!(
+            all[0]["fields"],
+            json!([["r", "F32"], ["l", "F32"], ["i", "shapes.Inner"], ["a", "[F32; 2]"]]),
+            "{f}"
+        );
         assert_eq!(f["out"]["fields"], json!([["r", "F32"], ["l", "F32"], ["a", "[F32; 2]"]]), "{f}");
         for i in &all[1..] {
             assert!(i.get("fields").is_none(), "{i}");
@@ -928,5 +928,511 @@ fn event_clock_errors_found_after_the_walk_only_affect_their_lets() {
             typed(flow(&v, "main.f")),
             [row("p", Some("F32"), None), row("y", Some("F32"), Some("sample")), row("q", Some("F32"), None)]
         );
+    });
+}
+
+// M7-10 B5 (S-1532): the three points of the contract on the `flows` of `check`.
+
+const B5_BACK: &str = "pub struct Two {
+  l: F32,
+  r: F32,
+}
+
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = prev~(^low)
+  let b = prev~((^low))
+  let c = prev~(((^low)))
+  let d = prev~(^st.l)
+  let e = prev~((^st).l)
+  let g = prev~(((^st)).l)
+  let low: F32 = x * 0.5
+  let st: Two = Two { l: x, r: x }
+  a + b + c + d + e + g
+}
+";
+
+/// Point 1: the `span` of a read is the whole read, with the `^` of its base and the parentheses around
+/// the base, any number of them.
+#[test]
+fn the_span_of_a_back_read_takes_the_caret_and_the_parentheses() {
+    onsa_diag::stack::run(|| {
+        let src = B5_BACK;
+        let v = structure(&tree(&[("main.onsa", src)]), None, 0);
+        let f = flow(&v, "main.f");
+        for (name, read, fields, outer, text) in [
+            ("a", "low", Value::Null, "prev~(^low)", "^low"),
+            ("b", "low", Value::Null, "prev~((^low))", "(^low)"),
+            ("c", "low", Value::Null, "prev~(((^low)))", "((^low))"),
+            ("d", "st", json!(["l"]), "prev~(^st.l)", "^st.l"),
+            ("e", "st", json!(["l"]), "prev~((^st).l)", "(^st).l"),
+            ("g", "st", json!(["l"]), "prev~(((^st)).l)", "((^st)).l"),
+        ] {
+            let reads = &let_of(f, name)["value"][0]["args"][0]["reads"];
+            assert_eq!(reads.as_array().map(Vec::len), Some(1), "{name}: {f}");
+            let r = &reads[0];
+            assert_eq!(
+                (&r["name"], &r["fields"], &r["back"], &r["span"]),
+                (&json!(read), &fields, &json!(true), &within(src, outer, text)),
+                "{name}"
+            );
+        }
+        for name in ["a", "d"] {
+            assert_eq!(let_of(f, name)["value"][0]["args"][0]["reads"][0]["whole"], true, "{name}");
+        }
+    });
+}
+
+const B5_BASE: &str = "pub struct Inner {
+  v: F32,
+}
+
+pub struct Two {
+  l: F32,
+  i: Inner,
+}
+
+rt fn half(v: F32) -> F32 {
+  v * 0.5
+}
+
+flow f(x: F32 at sample, st: Two at param) -> F32 at sample {
+  let low = x * 0.5
+  let a = low
+  let b = (low)
+  let c = ((low))
+  let d = (low) * x
+  let e = (low + x)
+  let g = half(low)
+  let h = prev~(low)
+  let i = st.l
+  let j = (st).l
+  let k = ((st)).l
+  let m = st.i.v
+  let n = ((st).i).v
+  let o = (st.i).v
+  ((a)) + b + c + d + e + g + h + i + j + k + m + n + o
+}
+";
+
+/// Point 1: without `^`. A read of a name alone is not shrunk; parentheses around more than the base
+/// (an expression, the arguments of a call) are no part of a read.
+#[test]
+fn the_span_of_a_read_takes_the_parentheses_around_its_base() {
+    onsa_diag::stack::run(|| {
+        let src = B5_BASE;
+        let v = structure(&tree(&[("main.onsa", src)]), None, 0);
+        let f = flow(&v, "main.f");
+        for (name, index, read, fields, outer, text) in [
+            ("a", 0, "low", Value::Null, "let a = low", "low"),
+            ("b", 0, "low", Value::Null, "let b = (low)", "(low)"),
+            ("c", 0, "low", Value::Null, "let c = ((low))", "((low))"),
+            ("d", 0, "low", Value::Null, "let d = (low) * x", "(low)"),
+            ("d", 1, "x", Value::Null, "(low) * x", "x"),
+            ("e", 0, "low", Value::Null, "let e = (low + x)", "low"),
+            ("e", 1, "x", Value::Null, "(low + x)", "x"),
+            ("g", 0, "low", Value::Null, "half(low)", "low"),
+            ("i", 0, "st", json!(["l"]), "let i = st.l", "st.l"),
+            ("j", 0, "st", json!(["l"]), "let j = (st).l", "(st).l"),
+            ("k", 0, "st", json!(["l"]), "let k = ((st)).l", "((st)).l"),
+            ("m", 0, "st", json!(["i", "v"]), "let m = st.i.v", "st.i.v"),
+            ("n", 0, "st", json!(["i", "v"]), "let n = ((st).i).v", "((st).i).v"),
+            ("o", 0, "st", json!(["i", "v"]), "let o = (st.i).v", "(st.i).v"),
+        ] {
+            let r = &let_of(f, name)["value"][0]["reads"][index];
+            assert_eq!(
+                (&r["name"], &r["fields"], &r["back"], &r["span"]),
+                (&json!(read), &fields, &Value::Null, &within(src, outer, text)),
+                "{name} {index}"
+            );
+        }
+        let h = &let_of(f, "h")["value"][0]["args"][0]["reads"][0];
+        assert_eq!(h["span"], within(src, "prev~(low)", "low"), "{f}");
+        let out = &f["output"][0]["reads"][0];
+        assert_eq!((&out["name"], &out["span"]), (&json!("a"), &within(src, "((a)) + b", "((a))")), "{f}");
+        for name in ["a", "i"] {
+            assert_eq!(let_of(f, name)["value"][0]["reads"][0]["whole"], true, "{name}");
+        }
+    });
+}
+
+const B5_INNER: &str = "flow thru(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+flow f(x: F32 at sample, c: Bool at sample, xs: [F32; 4] at param, n: U32 at param) -> F32 at sample {
+  let a = thru~((x))
+  let b = thru~(x).when~((c))
+  let d = prev~((a), (0.5))
+  let e = (xs)[((n))]
+  let g = par~ q in 0 ..< 2 { thru~(((x))) }
+  let h = if (c) { ((a)) } else { (b) }
+  thru~((h)) + a + b + d + e + g[0]
+}
+";
+
+/// Point 1: the reads of arguments, of modifiers, of delays, of an index, in `par~`, in the branches of
+/// `if` and in the output are as those of a `let`.
+#[test]
+fn the_span_of_a_read_in_arguments_takes_the_parentheses() {
+    onsa_diag::stack::run(|| {
+        let src = B5_INNER;
+        let v = structure(&tree(&[("main.onsa", src)]), None, 0);
+        let f = flow(&v, "main.f");
+        let a = &let_of(f, "a")["value"][0]["args"][0]["reads"][0];
+        assert_eq!(a["span"], within(src, "let a = thru~((x))", "(x)"), "{f}");
+        let c = &let_of(f, "b")["value"][0]["modifiers"][0]["args"][0]["reads"][0];
+        assert_eq!(c["span"], within(src, "when~((c))", "(c)"), "{f}");
+        let d = &let_of(f, "d")["value"][0]["args"][0]["reads"][0];
+        assert_eq!(d["span"], within(src, "prev~((a), (0.5))", "(a)"), "{f}");
+        let e = &let_of(f, "e")["value"][0]["reads"];
+        assert_eq!(
+            (&e[0]["span"], &e[1]["span"]),
+            (&within(src, "(xs)[((n))]", "(xs)"), &within(src, "(xs)[((n))]", "((n))")),
+            "{f}"
+        );
+        let boxes = let_of(f, "g")["value"].as_array().unwrap();
+        let call = boxes.iter().find(|b| b["kind"] == "flow").unwrap_or_else(|| panic!("no call: {f}"));
+        assert_eq!(call["args"][0]["reads"][0]["span"], within(src, "thru~(((x)))", "((x))"), "{f}");
+        let h = &let_of(f, "h")["value"][0]["reads"];
+        assert_eq!(
+            (&h[0]["span"], &h[1]["span"], &h[2]["span"]),
+            (&within(src, "if (c)", "(c)"), &within(src, "{ ((a)) }", "((a))"), &within(src, "{ (b) }", "(b)")),
+            "{f}"
+        );
+        let out = f["output"].as_array().unwrap();
+        let call = out.iter().find(|b| b["kind"] == "flow").unwrap_or_else(|| panic!("no call: {f}"));
+        assert_eq!(call["args"][0]["reads"][0]["span"], within(src, "thru~((h))", "(h)"), "{f}");
+    });
+}
+
+const B5_LETS: &str = "pub struct Two: Default {
+  r: F32,
+  l: F32,
+}
+
+pub struct Deep {
+  i: Two,
+  n: F32,
+  priv k: F32,
+}
+
+flow mk(x: F32 at sample) -> Two at sample {
+  Two { r: x, l: x }
+}
+
+rt fn two(v: F32) -> Two {
+  Two { r: v, l: v }
+}
+
+flow f(s: Two at param, w: Deep at param, x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let same = s
+  let lit = Two { r: x, l: x }
+  let call = mk~(x)
+  let func = two(x)
+  let inner = w.i
+  let all = w
+  let late = prev~(call)
+  let faster = s at sample
+  let pick = if c { lit } else { func }
+  let step = if~ c { mk~(x) } else { lit }
+  let note: Two = lit
+  same.r + lit.r + call.r + func.r + inner.r + all.n + late.r + faster.r + pick.r + step.r + note.r
+}
+";
+
+/// Point 2: a `let` whose `ty` is a named struct that is not generic has its visible direct fields in the
+/// order of the declaration, from every form of value; a struct in a field is not opened.
+#[test]
+fn the_lets_of_a_named_struct_have_its_fields() {
+    onsa_diag::stack::run(|| {
+        let v = structure(&tree(&[("main.onsa", B5_LETS)]), None, 0);
+        let f = flow(&v, "main.f");
+        let two = json!([["r", "F32"], ["l", "F32"]]);
+        for name in ["same", "lit", "call", "func", "inner", "late", "faster", "pick", "step", "note"] {
+            let l = let_of(f, name);
+            assert_eq!((&l["ty"], &l["fields"]), (&json!("Two"), &two), "{name}");
+        }
+        let all = let_of(f, "all");
+        assert_eq!(all["ty"], "Deep", "{all}");
+        assert_eq!(all["fields"], json!([["i", "Two"], ["n", "F32"], ["k", "F32"]]), "{all}");
+    });
+}
+
+const B5_NONE: &str = "use shapes.Pair
+use shapes.Sealed
+use std.midi
+use std.text.FixedStr
+
+pub struct Two {
+  r: F32,
+  l: F32,
+}
+
+rt fn seen(_: Sealed) -> F32 {
+  0.0
+}
+
+rt fn heard(_: midi.Message) -> F32 {
+  0.0
+}
+
+rt fn read(_: FixedStr[4]) -> F32 {
+  0.0
+}
+
+flow f(s: Two at param, p: Pair[F32] at param, z: Sealed at param, m: midi.Message at event, t: FixedStr[4] at param, x: F32 at sample) -> F32 at sample {
+  let control = s
+  let num = s.r
+  let flag = x > 0.0
+  let arr = [s, s]
+  let tup = (s, x)
+  let opt = Some(s)
+  let many = par i in 0 ..< 2 { s }
+  let gen = p
+  let made = Pair { a: s, b: s }
+  let sealed = z
+  let held = m at sample
+  let text = t
+  let rest = match opt {
+    Some(v) => v.r,
+    None => 0.0,
+  }
+  if flag {
+    control.r + num + arr[0].r + tup.1 + rest + many[0].r + gen.a + made.a.r
+  } else {
+    seen(sealed) + heard(held) + read(text)
+  }
+}
+";
+
+const B5_SHAPES: &str = "pub struct Pair[T] {
+  a: T,
+  b: T,
+}
+
+pub struct Sealed {
+  priv a: F32,
+}
+";
+
+/// Point 2: no `fields` for a `ty` that is no struct, for a generic struct, and for a struct with no
+/// field visible from the flow, one of std too.
+#[test]
+fn a_let_that_is_no_struct_with_visible_fields_has_none() {
+    onsa_diag::stack::run(|| {
+        let v = structure(&tree(&[("main.onsa", B5_NONE), ("shapes.onsa", B5_SHAPES)]), None, 0);
+        let f = flow(&v, "main.f");
+        let control = let_of(f, "control");
+        assert_eq!(control["fields"], json!([["r", "F32"], ["l", "F32"]]), "{control}");
+        for (name, ty) in [
+            ("num", "F32"),
+            ("flag", "Bool"),
+            ("arr", "[Two; 2]"),
+            ("tup", "(Two, F32)"),
+            ("opt", "Option[Two]"),
+            ("many", "[Two; 2]"),
+            ("gen", "shapes.Pair[F32]"),
+            ("made", "shapes.Pair[Two]"),
+            ("sealed", "shapes.Sealed"),
+            ("held", "std.midi.Message"),
+            ("text", "std.text.FixedStr[4]"),
+            ("rest", "F32"),
+        ] {
+            let l = let_of(f, name);
+            assert_eq!(l["ty"], ty, "{name}");
+            assert!(l.get("fields").is_none(), "{name}: {l}");
+        }
+    });
+}
+
+const B5_ERR: &str = "pub struct Two {
+  r: F32,
+  l: F32,
+}
+
+flow f(s: Two at param, x: F32 at sample) -> F32 at sample {
+  let a = s
+  let bad = x * true
+  let d: Two = s
+  let e = d
+  a.r + d.r + e.r + bad
+}
+";
+
+/// Point 2: with a type error a `let` has `fields` when it keeps its `ty`, and none without.
+#[test]
+fn a_let_has_fields_only_with_a_type() {
+    onsa_diag::stack::run(|| {
+        let v = structure(&tree(&[("main.onsa", B5_ERR)]), None, 1);
+        assert_eq!(v["diagnostics"][0]["code"], "E0401", "{v}");
+        let f = flow(&v, "main.f");
+        let two = json!([["r", "F32"], ["l", "F32"]]);
+        for name in ["a", "d"] {
+            let l = let_of(f, name);
+            assert_eq!((&l["ty"], &l["fields"]), (&json!("Two"), &two), "{name}");
+        }
+        for name in ["bad", "e"] {
+            let l = let_of(f, name);
+            assert!(l.get("ty").is_none() && l.get("fields").is_none(), "{name}: {l}");
+        }
+    });
+}
+
+const B5_DESTR: &str = "pub struct Two {
+  r: F32,
+  l: F32,
+}
+
+flow f(s: Two at param, x: F32 at sample) -> F32 at sample {
+  let plain = s
+  let Two { r: a, l: b } = s
+  let Two { r: c, l: d }: Two = s
+  let (e, g) = (s, x)
+  let (h, i): (Two, F32) = (s, x)
+  plain.r + a + b + c + d + e.r + g + h.r + i
+}
+";
+
+/// Point 2: a `let` that takes a value apart has `fields` only with a `ty` that is a struct.
+#[test]
+fn a_destructuring_let_has_fields_only_with_a_struct_type() {
+    onsa_diag::stack::run(|| {
+        let v = structure(&tree(&[("main.onsa", B5_DESTR)]), None, 0);
+        let f = flow(&v, "main.f");
+        let two = json!([["r", "F32"], ["l", "F32"]]);
+        assert_eq!(let_of(f, "plain")["fields"], two, "{f}");
+        let lets = f["lets"].as_array().unwrap();
+        assert_eq!(lets.len(), 5, "{f}");
+        for l in &lets[1..] {
+            let want = (l["ty"] == "Two").then_some(&two);
+            assert_eq!(l.get("fields"), want, "{l}");
+        }
+    });
+}
+
+const B5_LEAF: &str = "pub struct Leaf {
+  v: F32,
+}
+";
+
+const B5_AB: &str = "use d.Leaf
+use std.midi
+
+pub struct Inner {
+  v: F32,
+}
+
+pub struct Pair[T] {
+  a: T,
+  b: T,
+}
+
+pub struct Outer {
+  n: F32,
+  i: Inner,
+  arr: [Inner; 2],
+  opt: Option[Inner],
+  tup: (Inner, F32),
+  pr: Pair[Inner],
+  leaf: Leaf,
+  msg: midi.Message,
+  priv hid: Inner,
+}
+
+pub flow near(o: Outer at event) -> Outer at event {
+  let same = o
+  Some(same)
+}
+
+pub flow again(o: Outer at event) -> Outer at event {
+  Some(near~(o))
+}
+";
+
+const B5_MID: &str = "use a.b.Outer
+
+pub flow mid(o: Outer at event) -> Outer at event {
+  Some(o)
+}
+";
+
+const B5_FAR: &str = "use a.b
+use a.b.Outer
+use c
+
+flow far(o: Outer at event) -> Outer at event {
+  let same = o
+  let near = b.near~(same)
+  let mid = c.mid~(near)
+  Some(b.near~(mid))
+}
+";
+
+/// Point 3: the types in `fields` are written from the module of the flow, not from that of the struct:
+/// inputs, output and `let`s.
+#[test]
+fn the_fields_of_a_struct_of_another_module_are_written_from_the_flow() {
+    onsa_diag::stack::run(|| {
+        let files = tree(&[("main.onsa", B5_FAR), ("a/b.onsa", B5_AB), ("c.onsa", B5_MID), ("d.onsa", B5_LEAF)]);
+        let v = structure(&files, None, 0);
+        let outside = json!([
+            ["n", "F32"],
+            ["i", "a.b.Inner"],
+            ["arr", "[a.b.Inner; 2]"],
+            ["opt", "Option[a.b.Inner]"],
+            ["tup", "(a.b.Inner, F32)"],
+            ["pr", "a.b.Pair[a.b.Inner]"],
+            ["leaf", "d.Leaf"],
+            ["msg", "std.midi.Message"]
+        ]);
+        let inside = json!([
+            ["n", "F32"],
+            ["i", "Inner"],
+            ["arr", "[Inner; 2]"],
+            ["opt", "Option[Inner]"],
+            ["tup", "(Inner, F32)"],
+            ["pr", "Pair[Inner]"],
+            ["leaf", "d.Leaf"],
+            ["msg", "std.midi.Message"],
+            ["hid", "Inner"]
+        ]);
+        for (path, ty, fields, lets) in [
+            ("main.far", "a.b.Outer", &outside, &["same", "near", "mid"][..]),
+            ("c.mid", "a.b.Outer", &outside, &[][..]),
+            ("a.b.near", "Outer", &inside, &["same"][..]),
+        ] {
+            let f = flow(&v, path);
+            for port in [&f["inputs"][0], &f["out"]] {
+                assert_eq!((&port["ty"], &port["fields"]), (&json!(ty), fields), "{path}: {port}");
+            }
+            for name in lets {
+                let l = let_of(f, name);
+                assert_eq!((&l["ty"], &l["fields"]), (&json!(ty), fields), "{path} {name}");
+            }
+        }
+    });
+}
+
+/// Point 3: the `fields` of the output of a callee are written from the module of the caller.
+#[test]
+fn the_fields_of_a_call_are_written_from_the_caller() {
+    onsa_diag::stack::run(|| {
+        let files = tree(&[("main.onsa", B5_FAR), ("a/b.onsa", B5_AB), ("c.onsa", B5_MID), ("d.onsa", B5_LEAF)]);
+        let v = structure(&files, None, 0);
+        let far = flow(&v, "main.far");
+        let out = far["output"].as_array().unwrap();
+        let last = out.iter().find(|b| b["kind"] == "flow").unwrap_or_else(|| panic!("no call: {far}"));
+        let again = flow(&v, "a.b.again");
+        let own = again["output"].as_array().unwrap();
+        let own = own.iter().find(|b| b["kind"] == "flow").unwrap_or_else(|| panic!("no call: {again}"));
+        let outside = [&let_of(far, "near")["value"][0], &let_of(far, "mid")["value"][0], last];
+        for (boxes, inner, leaf) in [(&outside[..], "a.b.Inner", "d.Leaf"), (&[own][..], "Inner", "d.Leaf")] {
+            for b in boxes {
+                let fields = b["out"]["fields"].as_array().unwrap_or_else(|| panic!("no fields: {b}"));
+                assert_eq!(fields[1], json!(["i", inner]), "{b}");
+                assert_eq!(fields[6], json!(["leaf", leaf]), "{b}");
+                assert_eq!(fields.len(), if inner == "Inner" { 9 } else { 8 }, "{b}");
+            }
+        }
     });
 }

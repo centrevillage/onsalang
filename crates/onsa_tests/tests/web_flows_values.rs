@@ -351,6 +351,7 @@ fn the_delays_and_their_back_reads() {
         assert_eq!(y[1]["span"], at(&src, "prev~(^y, s)"));
         assert_eq!(arg_reads(&y[1]), strs(&[&["y back whole"], &["s whole"]]));
         assert_eq!(args(&y[1])[0]["span"], at(&src, "^y"));
+        assert_eq!(args(&y[1])[0]["reads"][0]["span"], at(&src, "^y"));
         let a = value(&f, "a");
         assert_eq!(kinds(a), ["delay delay"]);
         assert_eq!(arg_reads(&a[0]), strs(&[&["x back whole"], &[]]));
@@ -799,6 +800,7 @@ fn places_of_boxes_count_scalar_values_and_take_parentheses() {
         assert_eq!(got, want.iter().collect::<Vec<_>>(), "{a}");
         assert_eq!(value(&f, "b")[0]["span"], at(&src, "(a * g)"));
         assert_eq!(value(&f, "c")[0]["span"], at(&src, "((b))"));
+        assert_eq!(value(&f, "c")[0]["reads"][0]["span"], at(&src, "((b))"));
     });
 }
 

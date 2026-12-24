@@ -76,14 +76,16 @@
 //! `out` and `lets`. Boolean `read` says whether the body was parsed. Only then is
 //! `body_span` present, including the braces. Otherwise `lets` is empty.
 //! Each input has a `name` and its `span`. Inputs and `out` give `ty` and `clock` as strings
-//! when known from the signature, even on body errors. For a non-generic named struct,
-//! `fields` lists visible direct fields as `[name, type]` in declaration order.
+//! when known from the signature, even on body errors.
 //!
 //! `lets` lists all direct let statements in source order, even without a plan.
 //! Each has its `span`, the pattern's `name_span` and the bound `names` in source order
 //! (empty for `_`). `ty` and `clock` appear independently as far as analysis reached.
-//! Types and clocks use the spelling of `interface`. An annotation can supply a type
-//! even after an error. Constants and lets with E0815 omit the clock.
+//! An annotation can supply a type even after an error. Constants and lets with E0815 omit the clock.
+//!
+//! On inputs, outputs and lets whose `ty` is a non-generic named struct, `fields` lists
+//! visible direct fields as `[name, type]` in declaration order. Types (including field
+//! types) and clocks use the spelling of `interface` from the enclosing flow's module.
 //!
 //! Each let's `value` and the body's final expression (`output`, if present) are flat
 //! arrays of boxes. The first covers the whole expression. Nested calls follow in
@@ -100,8 +102,9 @@
 //!
 //! `reads` lists occurrences of input and direct let names in source order, including
 //! repeats. Each belongs only to the innermost box. A read has a `name`, its `fields`
-//! (including tuple indices as strings) and a `span` through the last field. Array
-//! indexing reads the base and index separately. `whole` marks a read that alone
+//! (including tuple indices as strings) and a `span` through the last field, including
+//! any `^` and parentheses around the base even for a name alone. Array indexing
+//! reads the base and index separately. `whole` marks a read that alone
 //! makes up the value or argument. `back` marks a read in the saved argument of a
 //! delay, at least a tick later. A par body inherits this delay. A nested call reads its own arguments at its own time.
 //! Modifier arguments read at the time of the enclosing expression.

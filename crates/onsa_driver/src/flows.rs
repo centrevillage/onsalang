@@ -63,6 +63,8 @@ pub struct Binding {
     ty: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     clock: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    fields: Vec<(String, String)>,
 }
 
 /// In interface order, but including private declarations.
@@ -123,9 +125,9 @@ fn clock(c: Clock, at: Span) -> Option<String> {
 }
 
 impl StateTypes<'_> {
-    fn known_ty(&self, t: TyId) -> Option<String> {
+    fn known_ty(&self, t: TyId) -> Option<TyId> {
         let types = &self.a.types;
-        (!types.over_limit(t) && self.resolved(t)).then(|| self.ty(t))
+        (!types.over_limit(t) && self.resolved(t)).then_some(t)
     }
 }
 
@@ -139,25 +141,28 @@ impl Builder<'_> {
     }
 
     fn port(&self, t: TyId, c: Clock, at: Span) -> Port {
+        let t = self.types.a.bad_clock_types.get(&at).copied().unwrap_or(t);
+        Port { ty: self.types.known_ty(t).map(|t| self.types.ty(t)), clock: clock(c, at), fields: self.fields(t) }
+    }
+
+    fn fields(&self, t: TyId) -> Vec<(String, String)> {
         let a = self.types.a;
-        let t = a.bad_clock_types.get(&at).copied().unwrap_or(t);
         let mut fields = Vec::new();
         if let Ty::Named(id, _) = a.types.get(t)
             && let Some(s) = a.def(*id).as_struct()
             && s.generics.is_empty()
             && let Fields::Named(named) = &s.fields
         {
-            // Visibility is the flow's, spelling is the struct declaration's.
-            let owner = StateTypes { a, module: a.def(*id).module };
+            let owner = a.def(*id).module;
             for field in named {
-                if a.modules.visible(field.vis, owner.module, self.types.module)
-                    && let Some(ty) = owner.known_ty(field.ty)
+                if a.modules.visible(field.vis, owner, self.types.module)
+                    && let Some(ty) = self.types.known_ty(field.ty)
                 {
-                    fields.push((field.name.clone(), ty));
+                    fields.push((field.name.clone(), self.types.ty(ty)));
                 }
             }
         }
-        Port { ty: self.types.known_ty(t), clock: clock(c, at), fields }
+        fields
     }
 
     fn bindings(&mut self, block: &Block) -> Vec<Binding> {
@@ -193,8 +198,9 @@ impl Builder<'_> {
                 names,
                 span: self.range(span),
                 name_span: self.range(self.ast.pat(pat).span),
-                ty,
+                ty: ty.map(|t| self.types.ty(t)),
                 clock: known.and_then(|l| clock(l.clock, span)),
+                fields: ty.map_or_else(Vec::new, |t| self.fields(t)),
             });
         }
         bindings

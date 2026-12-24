@@ -224,10 +224,9 @@ impl<'a> Builder<'a> {
                         && self.locals.contains(&i.name)
                     {
                         fields.reverse();
-                        let span = if fields.is_empty() { i.span } else { expr.span };
                         reads.push(Read {
                             name: i.name.clone(),
-                            span: self.range(span),
+                            span: self.range(expr.span),
                             fields,
                             back,
                             whole: e == root,
