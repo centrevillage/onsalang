@@ -88,9 +88,8 @@ impl<'a> Parser<'a> {
         self.bump();
         self.complete(b, NodeKind::BindPat);
         self.bump();
-        let s = self.snapshot();
         self.guard.iter_mut().for_each(|g| g.ats += 1);
-        let read = self.parse_pattern_alt();
+        let (s, read) = self.trial(Self::parse_pattern_alt);
         self.guard.iter_mut().for_each(|g| g.ats -= 1);
         if read.is_err() {
             self.restore(s);

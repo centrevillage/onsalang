@@ -228,6 +228,8 @@ thread_local! {
 }
 
 pub(crate) struct Parser<'a> {
+    /// Statement recovery for position queries only, suspended in trial readings.
+    pub(crate) recover: bool,
     file: FileId,
     text: &'a str,
     /// The full token list of the lexer.
@@ -346,6 +348,8 @@ struct Snapshot {
     pos: usize,
     last_end: u32,
     events: usize,
+    items: usize,
+    item_starts: usize,
     diagnostics: usize,
     open: Vec<Open>,
     closed: Vec<(NodeKind, u32)>,
@@ -376,6 +380,7 @@ impl<'a> Parser<'a> {
             }
         }
         Parser {
+            recover: false,
             file,
             text,
             all,

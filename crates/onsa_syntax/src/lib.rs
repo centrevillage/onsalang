@@ -43,6 +43,8 @@ mod parsed_tests;
 pub mod parser;
 #[cfg(test)]
 mod parser_tests;
+#[cfg(test)]
+mod recovery_tests;
 mod scan;
 #[cfg(test)]
 mod scan_tests;
@@ -187,14 +189,24 @@ pub struct Tree {
 /// read (S-59). A broken CST (a bug) is an internal error
 /// (`onsa_diag::internal::bug`), checked on every parse (R-82).
 pub fn parse(file: FileId, text: &str) -> Parsed {
+    parse_with(file, text, false)
+}
+
+/// Partial reading for position queries only (§18.1, S-59). Recover statements
+/// inside bodies. Its diagnostics mark failed units and must not be published.
+pub fn parse_recovering(file: FileId, text: &str) -> Parsed {
+    parse_with(file, text, true)
+}
+
+fn parse_with(file: FileId, text: &str, recover: bool) -> Parsed {
     // What the judgment of whether two tokens join lexes for the file
     // (`CandidateReads::lexed`): the rows' and the candidates' reported.
     let lexed = edits::lexed();
     let Read { mut ast, cst, map, mut diagnostics, levels, mut units, apart, literals } =
-        read(file, text, parser::ItemCtx::Top);
+        read_with(file, text, parser::ItemCtx::Top, recover);
     naming::check(&ast, &mut diagnostics);
     naming::check_exported(&ast, &mut diagnostics);
-    units.mark_failed(&diagnostics, &mut ast);
+    units.mark_failed(&diagnostics, &mut ast, recover.then_some((&cst, &map)));
     // The candidates that make a block-like expression an operand take its
     // parentheses (§3.1, S-537): the one place, after every check of the
     // syntax stage. It reads units again with `read` only.
@@ -225,8 +237,14 @@ pub(crate) struct Read {
 /// [`operands::complete`] the text of one unit with a candidate applied: it
 /// never completes candidates itself, so that reading goes one level deep.
 pub(crate) fn read(file: FileId, text: &str, ctx: parser::ItemCtx) -> Read {
+    read_with(file, text, ctx, false)
+}
+
+fn read_with(file: FileId, text: &str, ctx: parser::ItemCtx, recover: bool) -> Read {
     let lexed = lex(file, text);
-    let out = parser::Parser::new(file, text, lexed).parse_units(ctx);
+    let mut parser = parser::Parser::new(file, text, lexed);
+    parser.recover = recover;
+    let out = parser.parse_units(ctx);
     let cst = cst::build(out.tokens, out.goes_on, out.events);
     if let Err(e) = cst.validate(text) {
         onsa_diag::internal::bug(Some(e.span), format!("the CST is broken: {}", e.message));

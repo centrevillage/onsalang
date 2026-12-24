@@ -501,12 +501,11 @@ pub(crate) fn walk_bodies(pkg: &Package, a: &mut Analysis) {
     let mut names = HashMap::default();
     for id in a.new_defs() {
         let def = a.def(id);
-        // A body whose unit has a syntax error is not checked (§18.1, S-59).
         let Some(item) = def.item else { continue };
-        if a.failed.contains_key(&id) {
+        let Some(module) = a.modules.source(&flat, def.module) else { continue };
+        if a.skip_body(id, module) {
             continue;
         }
-        let Some(module) = a.modules.source(&flat, def.module) else { continue };
         let ast = &module.parsed.ast;
         // The type and const parameters a body sees (`crate::body::generics_of`,
         // S-918); `Self` of an `impl`. The inputs of a flow.
@@ -820,6 +819,7 @@ impl<'a> Walker<'a> {
         }
         match b.tail {
             Some(t) => self.expr(t)?,
+            None if self.a.failed.contains_key(&self.def) => {}
             None => return Err(self.no_output(body)),
         }
         self.close_scope();

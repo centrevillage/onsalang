@@ -150,12 +150,15 @@ impl<'a> Parser<'a> {
         )
         .with_found(self.token_text(self.tokens[op]).to_string())
         .with_rule(RATIO_RULE);
-        let (s, wanted) = (self.snapshot(), self.wanted.clone());
-        self.bump();
-        // As in the parenthesis: a `{` after N is no struct literal (the body).
-        let no_struct_lit = std::mem::replace(&mut self.no_struct_lit, true);
-        let n = self.with_nl(false, |p| p.ratio_operand().is_ok() && CLOCK_ENDS.contains(&p.peek_kind()));
-        self.no_struct_lit = no_struct_lit;
+        let wanted = self.wanted.clone();
+        let (s, n) = self.trial(|p| {
+            p.bump();
+            // As in the parenthesis: a `{` after N is no struct literal (the body).
+            let no_struct_lit = std::mem::replace(&mut p.no_struct_lit, true);
+            let n = p.with_nl(false, |p| p.ratio_operand().is_ok() && CLOCK_ENDS.contains(&p.peek_kind()));
+            p.no_struct_lit = no_struct_lit;
+            n
+        });
         if !(n && self.diagnostics.len() == s.diagnostics) {
             self.restore(s);
             self.wanted = wanted;
@@ -337,8 +340,7 @@ impl<'a> Parser<'a> {
     /// [`Parser::parse_type_arg`] of an element that may be a type: a trial
     /// reading as a type, then as an expression.
     fn try_type_arg(&mut self) -> PResult<()> {
-        let s = self.snapshot();
-        let as_type = self.parse_type();
+        let (s, as_type) = self.trial(Self::parse_type);
         // A type followed by `::` keeps its reading: `Option::[I32]` in a
         // list is the mark in a type position (E0020).
         let next = self.peek_index();

@@ -633,9 +633,9 @@ impl Walk<'_> {
     fn rule(&mut self, e: ExprId, call_args: &mut Option<Clock>) -> Option<Clock> {
         let ast = self.ast;
         match &ast.expr(e).kind {
+            ExprKind::Error => Some(Clock::Error),
             ExprKind::Lit(_)
             | ExprKind::Hole
-            | ExprKind::Error
             | ExprKind::Range(_)
             | ExprKind::Closure { .. }
             | ExprKind::Handle { .. } => Some(Clock::Const),
@@ -667,6 +667,7 @@ impl Walk<'_> {
             ExprKind::Struct { fields, .. } => self.join_of(e, fields.iter().map(|(_, x)| *x)),
             ExprKind::Block(b) => match b.tail {
                 Some(t) => self.expr(t),
+                None if ast.error_tail(b) => Some(Clock::Error),
                 None => Some(Clock::Const),
             },
             ExprKind::If { tilde, .. } => self.if_chain(e, *tilde),

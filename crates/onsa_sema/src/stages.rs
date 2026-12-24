@@ -90,7 +90,14 @@ impl Failures {
             let mut first: Vec<Option<Stage>> = vec![None; units.list.len()];
             for (d, u) in ds.iter().zip(assigned) {
                 if let Some(u) = u {
-                    first[u] = Some(earlier(first[u], d.stage));
+                    // A recovered body stops after flow. Keep earlier errors
+                    // from the names and types walks at their own stages.
+                    let stage = if d.stage == Stage::Syntax && units.recovers(units.list[u].item) {
+                        Stage::Flow
+                    } else {
+                        d.stage
+                    };
+                    first[u] = Some(earlier(first[u], stage));
                 }
             }
             for (u, unit) in units.list.iter().enumerate() {
@@ -133,6 +140,15 @@ impl Failures {
 }
 
 impl Analysis {
+    /// The names and types walks skip a syntax failure except when
+    /// recovering statements for position queries (§18.1, S-59).
+    pub(crate) fn skip_body(&self, id: DefId, m: &crate::Module) -> bool {
+        self.failed.contains_key(&id)
+            && (self.failures.skips(id, Stage::Names)
+                || matches!(self.body_kind(id), Some(crate::def::BodyKind::Initializer(_)))
+                || !m.parsed.units.recovers(self.def(id).item))
+    }
+
     /// The body of `def` is read by the check stage `stage`: typed to its end
     /// and in a unit that no stage before it failed (§18.1). The one test of
     /// the bodies a stage reads (D-15): those of a later stage are of an

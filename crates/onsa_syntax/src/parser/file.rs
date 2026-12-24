@@ -263,11 +263,14 @@ impl<'a> Parser<'a> {
     /// stops at the same token ([`Parser::skip_unit`]) and reports the `{`.
     /// A correct program closes every `{`, so its reading does not change.
     pub(super) fn unit_ends_unclosed(&self) -> bool {
-        let i = self.peek_index();
+        self.ends_unclosed_at(self.peek_index(), &self.braces)
+    }
+
+    pub(super) fn ends_unclosed_at(&self, i: usize, braces: &[usize]) -> bool {
         self.lines.at_line_head(i)
             && self.starts_an_item(i)
-            && self.braces.iter().any(|&b| self.tokens[b].kind == TokenKind::LBrace && !self.brace_closed[b])
-            && self.ends_open(i, &self.braces[self.unit_brackets..])
+            && braces.iter().any(|&b| self.tokens[b].kind == TokenKind::LBrace && !self.brace_closed[b])
+            && self.ends_open(i, &braces[self.unit_brackets..])
     }
 
     /// Whether the unit from `unit_start` ends at `tokens[i]` with the

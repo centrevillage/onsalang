@@ -121,7 +121,7 @@ fn made(files: &[(&str, &str)]) -> (Package, SourceMap) {
     }
     let mut loaded = Loaded::from_input(input).expect("the input loads");
     let (name, modules) = (loaded.name.clone(), loaded.modules.clone());
-    let pkg = user_package(&mut loaded.sources, std_parsed(), &name, &modules);
+    let pkg = user_package(&mut loaded.sources, std_parsed(), &name, &modules, false);
     (pkg, loaded.sources)
 }
 
@@ -407,7 +407,7 @@ fn a_member_of_the_name_of_one_of_std_leaves_std_with_no_diagnostic() {
 fn read_back_by(src: &str, fixed: usize, bind_soft: bool, flows: &[&str]) -> (Vec<String>, Vec<String>) {
     let std = Std::new(EMBEDDED);
     let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).expect("the input loads");
-    let analyzed = analyze_loaded_on(&mut loaded, &std).expect("no internal error");
+    let analyzed = analyze_loaded_on(&mut loaded, &std, false).expect("no internal error");
     let lower = |a: &Analyzed| lower_for_check(a, if bind_soft { Purpose::Test } else { Purpose::Check });
     let checked = check_analyzed_with(&loaded, &analyzed, lower).expect("no internal error");
     let ds = checked.diagnostics();

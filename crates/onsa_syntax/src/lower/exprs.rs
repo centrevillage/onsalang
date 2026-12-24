@@ -25,7 +25,7 @@ impl<'a> Lower<'a> {
         }
         // The block value is the last statement when it is an expression (§6.1).
         let tail = match stmts.last() {
-            Some((_, StmtKind::Expr(e))) => {
+            Some((s, StmtKind::Expr(e))) if self.cst.kind(*s) != NodeKind::Error => {
                 let e = *e;
                 stmts.pop();
                 Some(e)
@@ -36,13 +36,24 @@ impl<'a> Lower<'a> {
         Block { stmts, tail }
     }
 
+    /// A recovered binding has its pattern or name and its `=`, but only
+    /// the skipped tokens in place of its initializer (possibly none).
+    fn initializer(&mut self, n: NodeId) -> ExprId {
+        if self.cst.is_complete(n) {
+            self.need_expr(n)
+        } else {
+            let error = self.need(n, NodeKind::Error);
+            self.add_expr(error, self.span(error), ExprKind::Error)
+        }
+    }
+
     pub(super) fn stmt_kind(&mut self, n: NodeId) -> StmtKind {
         match self.cst.kind(n) {
             NodeKind::LetStmt => {
                 let pat = self.of_class(n, Class::Pat).into_iter().next().unwrap_or_else(|| self.bug(n, "a pattern"));
                 let pat = self.pat(pat);
                 let ty = self.first_type(n);
-                let init = self.need_expr(n);
+                let init = self.initializer(n);
                 let attrs = self.of_kind(n, NodeKind::Attr);
                 let attrs = attrs.into_iter().filter(|&a| self.cst.is_complete(a)).map(|a| self.attr(a)).collect();
                 StmtKind::Let { attrs, pat, ty, init }
@@ -50,7 +61,7 @@ impl<'a> Lower<'a> {
             NodeKind::VarStmt => {
                 let name = self.name(n);
                 let ty = self.first_type(n);
-                let init = self.need_expr(n);
+                let init = self.initializer(n);
                 StmtKind::Var { name, ty, init }
             }
             NodeKind::ForStmt => {
@@ -78,6 +89,7 @@ impl<'a> Lower<'a> {
                 let value = self.expr(exprs[1]);
                 StmtKind::Assign { target, value }
             }
+            NodeKind::Error => StmtKind::Expr(self.add_expr(n, self.span(n), ExprKind::Error)),
             NodeKind::ExprStmt => StmtKind::Expr(self.need_expr(n)),
             _ => self.bug(n, "the kind of a statement"),
         }

@@ -184,6 +184,12 @@ impl std::ops::Deref for OpenBrackets {
 }
 
 impl OpenBrackets {
+    /// Whether a brace is open among the brackets above `base`.
+    pub(crate) fn has_brace_from(&self, base: usize) -> bool {
+        let brace = OPENERS.iter().position(|&k| k == TokenKind::LBrace).unwrap();
+        self.of[brace].last().is_some_and(|&k| k >= base)
+    }
+
     /// Keep the `k` outermost brackets open.
     pub(crate) fn truncate(&mut self, k: usize) {
         self.at.truncate(k);

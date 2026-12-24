@@ -294,11 +294,29 @@ impl Analyzed {
 /// A package whose manifest has diagnostics is not analyzed: the command
 /// stops on them first (§18.1), and one that did not is an internal error.
 pub fn analyze_loaded(loaded: &mut Loaded) -> Result<Analyzed, InternalError> {
-    analyze_loaded_on(loaded, std_parsed())
+    analyze_loaded_on(loaded, std_parsed(), false)
+}
+
+/// Only position queries can read the partial analysis. Its diagnostics
+/// are not those of the ordinary check (§18.1), and never leave the driver.
+pub struct Positions(Analyzed);
+
+pub fn analyze_positions(loaded: &mut Loaded) -> Result<Positions, InternalError> {
+    analyze_loaded_on(loaded, std_parsed(), true).map(Positions)
+}
+
+impl Positions {
+    pub fn definition_at(&self, file: FileId, offset: u32) -> Option<Span> {
+        self.0.analysis.definition_at(&self.0.pkg, file, offset)
+    }
+
+    pub fn hover(&self, sources: &SourceMap, file: FileId, offset: u32) -> Option<(Span, String)> {
+        interface::hover(sources, &self.0, file, offset)
+    }
 }
 
 /// [`analyze_loaded`] on `std` (the tests give theirs).
-fn analyze_loaded_on(loaded: &mut Loaded, std: &Std) -> Result<Analyzed, InternalError> {
+fn analyze_loaded_on(loaded: &mut Loaded, std: &Std, recover: bool) -> Result<Analyzed, InternalError> {
     let modules = loaded.modules.clone();
     let name = loaded.name.clone();
     let paths = guard(|| {
@@ -311,16 +329,22 @@ fn analyze_loaded_on(loaded: &mut Loaded, std: &Std) -> Result<Analyzed, Interna
         let at = |f: &Spanned<String>| Span::new(m.file, f.span.start as u32, f.span.end as u32);
         m.manifest.plugins.iter().map(move |p| (p.flow.value.clone(), at(&p.flow)))
     });
-    analyze(&mut loaded.sources, std, &name, &modules, paths, &flows.collect::<Vec<_>>())
+    analyze(&mut loaded.sources, std, &name, &modules, paths, &flows.collect::<Vec<_>>(), recover)
 }
 
 /// The package of the user's modules, parsed, on `std`.
-fn user_package(sources: &mut SourceMap, std: &Std, name: &str, modules: &[(FileId, Vec<String>)]) -> Package {
+fn user_package(
+    sources: &mut SourceMap,
+    std: &Std,
+    name: &str,
+    modules: &[(FileId, Vec<String>)],
+    recover: bool,
+) -> Package {
     let user_modules: Vec<Module> = modules
         .iter()
         .map(|(file, path)| {
             let text = sources.file(*file).text().to_string();
-            let parsed = parse_file(*file, &text);
+            let parsed = onsa_sema::parse_file_with(*file, &text, recover);
             Module::new(path.clone(), *file, text, parsed)
         })
         .collect();
@@ -338,9 +362,10 @@ fn analyze(
     modules: &[(FileId, Vec<String>)],
     mut paths: Vec<(Diagnostic, Vec<String>)>,
     flows: &[manifest::plugin::PluginFlow],
+    recover: bool,
 ) -> Result<Analyzed, InternalError> {
     guard(|| {
-        let pkg = user_package(sources, std, name, modules);
+        let pkg = user_package(sources, std, name, modules, recover);
         let (analysis, carried, failed_root) = rounds::analyze(&pkg, std)?;
         let _report = phase(Phase::Report);
         let mut all: Vec<Diagnostic> = pkg.modules.iter().flat_map(|m| m.parsed.diagnostics.iter().cloned()).collect();

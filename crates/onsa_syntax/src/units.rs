@@ -71,6 +71,9 @@ impl Unit {
 /// its item).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Units {
+    /// Failed units whose body the parser recovered for position queries (§18.1).
+    #[serde(skip)]
+    recovering: HashSet<ItemId>,
     pub list: Vec<Unit>,
     /// The top-level units, in the order of the file.
     top: Vec<usize>,
@@ -275,14 +278,19 @@ pub(crate) fn build(
     b.list(cst.root(), None);
     let list = b.list;
     let top = (0..list.len()).filter(|&u| list[u].parent.is_none()).collect();
-    Units { list, top, end: text.len() as u32, bare: onsa_diag::Bare::default() }
+    Units { recovering: HashSet::new(), list, top, end: text.len() as u32, bare: onsa_diag::Bare::default() }
 }
 
 impl Units {
+    /// The parser entered statement recovery in this failed item's body (§18.1).
+    pub fn recovers(&self, item: Option<ItemId>) -> bool {
+        item.is_some_and(|i| self.recovering.contains(&i))
+    }
+
     /// The syntax diagnostics among `diagnostics` marked on the units, and
     /// the items of the units that failed marked in `ast`
     /// ([`crate::ast::Item::failed`]).
-    pub(crate) fn mark_failed(&mut self, diagnostics: &[Diagnostic], ast: &mut Ast) {
+    pub(crate) fn mark_failed(&mut self, diagnostics: &[Diagnostic], ast: &mut Ast, recovery: Option<(&Cst, &AstMap)>) {
         let mut heading_failed = vec![false; self.list.len()];
         for d in diagnostics.iter().filter(|d| d.stage == Stage::Syntax) {
             if let Some(u) = self.of(d.span) {
@@ -298,6 +306,13 @@ impl Units {
             let failed = unit.syntax_failed || unit.parent.is_some_and(|p| heading_failed[p]);
             if failed && let Some(item) = unit.item {
                 ast.items[item.index()].failed.get_or_insert(Failed::Unit);
+                if let Some((cst, map)) = recovery
+                    && unit.syntax_failed
+                    && let Some(decl) = declaration(cst, map.items[item.index()])
+                    && cst.child_nodes(decl).any(|n| cst.recovering(n))
+                {
+                    self.recovering.insert(item);
+                }
             }
         }
     }

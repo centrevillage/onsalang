@@ -174,8 +174,7 @@ impl<'a> Parser<'a> {
         if !crate::attrs::takes_value(self.token_text(name)) {
             return self.parse_attr_args(None).map(|close| Some((open, close)));
         }
-        let s = self.snapshot();
-        let read = self.parse_attr_args(None);
+        let (s, read) = self.trial(|p| p.parse_attr_args(None));
         // Only the general E0002: a form of its own in them (a row, E0006) is their error, and so
         // is one of the lexical stage there (E0001, and a block comment's E0020, a row found where
         // the reading stops). An item at the head of a line in them is the next one (§18.1): the

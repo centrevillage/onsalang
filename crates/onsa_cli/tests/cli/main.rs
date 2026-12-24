@@ -138,6 +138,7 @@ mod lift_candidates;
 mod linked_packages_and_reset;
 mod lsp;
 mod lsp_nav;
+mod lsp_recovery;
 mod lsp_watched;
 mod manifest_diagnostics;
 mod manifest_host;

@@ -83,7 +83,7 @@ impl<'a> Checker<'a> {
     }
 
     /// §11.2: the body is `let`s followed by the output expression. Every
-    /// `let` binding is declared up front with a fresh type so that the first
+    /// `let` binding is declared up front so that the first
     /// argument of `prev` / `delay` / `vdelay` can refer to a later one.
     fn prescan_lets(&mut self, body: ExprId) -> R<()> {
         let span = self.expr(body).span;
@@ -96,7 +96,8 @@ impl<'a> Checker<'a> {
             let stmt = ast.stmt(s);
             if let StmtKind::Let { pat, init, ty, .. } = stmt.kind {
                 let mut locals = Vec::new();
-                self.predeclare_pat(pat, &mut locals)?;
+                let broken = ty.is_none() && matches!(ast.expr(init).kind, ExprKind::Error);
+                self.predeclare_pat(pat, &mut locals, broken)?;
                 // The annotation types the locals from the start, so that a
                 // feedback reference above the `let` reads it (`prev~(^s.l)`).
                 let annotation = match ty {
@@ -132,6 +133,7 @@ impl<'a> Checker<'a> {
                 self.fcx().output = Some(t);
                 Ok(())
             }
+            None if self.a.failed.contains_key(&self.def) => Ok(()),
             None => Err(self.flow_syntax(span)),
         }
     }
@@ -153,12 +155,13 @@ impl<'a> Checker<'a> {
     }
 
     /// The bindings of the `let` pattern `pat`, not in an `Or` (the `let`'s
-    /// E0502), each with a fresh type.
-    fn predeclare_pat(&mut self, pat: PatId, locals: &mut Vec<LocalId>) -> R<()> {
+    /// E0502), each with a fresh type unless its initializer was lost.
+    fn predeclare_pat(&mut self, pat: PatId, locals: &mut Vec<LocalId>, broken: bool) -> R<()> {
         let mut binds = Vec::new();
         crate::pat::each_bind(self.ast, pat, false, &mut |q, name| binds.push((q, name.span)));
         for (q, span) in binds {
-            let t = self.fresh();
+            // No inference from a use of a lost initializer (§18.1).
+            let t = if broken { self.a.types.error() } else { self.fresh() };
             let lid = self.local_of_pat(q)?;
             self.bind_local(lid, t, span)?;
             self.info.pat_locals.insert(q, lid);

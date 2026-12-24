@@ -62,12 +62,14 @@ pub enum Elem {
 pub enum NodeKind {
     /// The file: `Item`, `Error`, then `Eof`.
     SourceFile,
-    /// Tokens skipped by the recovery after a syntax error. It is in one of
+    /// Tokens skipped after a syntax error. In an ordinary reading, one of
     /// three places: the last child of the item the error stopped (`Item`, not
     /// complete), a child of `SourceFile` for extra tokens after an item
     /// that parsed (`fn f() {} junk`), or in the head of an item before its
     /// declaration node, a part of the head that the parser read on after
     /// (§18.1, S-459, S-464: `crate::parser::heading`).
+    /// In a partial reading also a statement in a block or the initializer
+    /// of an incomplete `LetStmt` or `VarStmt` (possibly empty).
     Error,
     /// The name a declaration introduces (an item, a field, a variant, a
     /// generic parameter, a parameter, `var`, the index of `par`): one token,
@@ -544,6 +546,7 @@ struct NodeData {
     /// The tokens of the subtree (trivia included).
     tokens: Range<u32>,
     complete: bool,
+    recovering: bool,
 }
 
 /// The CST of one file.
@@ -575,6 +578,8 @@ pub(crate) enum Event {
     /// wraps this one (`precede`). `kind == None` is a start already taken
     /// by a chain.
     Start { kind: Option<NodeKind>, forward_parent: Option<u32> },
+    /// Statement recovery started in the open block (§18.1).
+    RecoverBody,
     /// The parser consumed the token (index in the full list).
     Token(u32),
     /// The innermost open node closes; `complete == false` when an error left it.
@@ -627,6 +632,12 @@ pub(crate) fn build(tokens: Vec<Token>, goes_on: Vec<bool>, mut events: Vec<Even
                     b.open_waiting();
                 }
             }
+            Event::RecoverBody => {
+                let Some(&(block, _)) = b.stack.last() else {
+                    b.bug(None, format!("event {i} starts recovery outside the root"));
+                };
+                b.nodes[block.index()].recovering = true;
+            }
             Event::Token(t) => {
                 if t < b.next_tok || t as usize >= b.tokens.len() {
                     b.bug(Some(t), format!("event {i} consumes token {t}, already placed or past the end"));
@@ -678,7 +689,7 @@ impl Builder<'_> {
         for kind in std::mem::take(&mut self.waiting) {
             let id = NodeId(self.nodes.len() as u32);
             let parent = self.stack.last().map(|(p, _)| *p);
-            self.nodes.push(NodeData { kind, parent, children: 0..0, tokens: 0..0, complete: true });
+            self.nodes.push(NodeData { kind, parent, children: 0..0, tokens: 0..0, complete: true, recovering: false });
             if let Some((_, kids)) = self.stack.last_mut() {
                 kids.push(Elem::Node(id));
             }
@@ -776,6 +787,10 @@ impl Cst {
     /// False when a syntax error stopped the parser inside this node.
     pub fn is_complete(&self, n: NodeId) -> bool {
         self.nodes[n.index()].complete
+    }
+
+    pub(crate) fn recovering(&self, n: NodeId) -> bool {
+        self.nodes[n.index()].recovering
     }
 
     pub fn parent(&self, n: NodeId) -> Option<NodeId> {

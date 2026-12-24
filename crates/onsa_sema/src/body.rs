@@ -355,9 +355,7 @@ fn check_one(a: &mut Analysis, flat: &[&Package], bound: &mut HashMap<ModId, Has
     let Some(module) = a.modules.source(flat, m) else { return };
     let Some((self_ty, body, ret)) = body_of(a, id) else { return };
     let generics = generics_of(a, id);
-    // The body of an item whose unit has a syntax error is not checked
-    // (spec §18.1, S-59).
-    if a.failed.contains_key(&id) {
+    if a.skip_body(id, module) {
         return;
     }
     // Nor is a body whose unit failed in the names stage (§18.1, S-78: in

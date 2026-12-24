@@ -36,7 +36,7 @@ pub(crate) enum NoFlowForm {
 /// (`flow.rs`, [`Walker::flow_arg`], [`Walker::function_value`]).
 pub(crate) fn no_flow_form(ast: &Ast, e: ExprId) -> Option<NoFlowForm> {
     Some(match &ast.expr(e).kind {
-        ExprKind::Block(b) => return b.stmts.first().map(|&s| NoFlowForm::Stmts(s)),
+        ExprKind::Block(b) => return b.stmts.iter().copied().find(|&s| !ast.error_stmt(s)).map(NoFlowForm::Stmts),
         ExprKind::Closure { .. } => NoFlowForm::Closure,
         ExprKind::Handle { .. } => NoFlowForm::Handle,
         ExprKind::Unsafe(_) => NoFlowForm::Unsafe,

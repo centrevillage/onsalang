@@ -176,9 +176,20 @@ impl Module {
 
 /// Parse one file; a panic names the file (S-67).
 pub fn parse_file(file: FileId, text: &str) -> Parsed {
+    parse_file_with(file, text, false)
+}
+
+/// Only position queries reread files with failed units (§18.1).
+pub fn parse_file_with(file: FileId, text: &str, recover: bool) -> Parsed {
     let _syntax = phase(Phase::Syntax);
     let _scope = onsa_diag::internal::item_scope(Span::new(file, 0, 0));
-    onsa_syntax::parse(file, text)
+    let parsed = onsa_syntax::parse(file, text);
+    if recover && parsed.units.list.iter().any(|u| u.syntax_failed) {
+        drop(parsed);
+        onsa_syntax::parse_recovering(file, text)
+    } else {
+        parsed
+    }
 }
 
 /// Which package the driver loaded: the embedded std or an ordinary one

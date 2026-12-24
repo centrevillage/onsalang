@@ -62,6 +62,17 @@ impl<'a> Checker<'a> {
             }
             None => self.check_expr_inner(e, expected)?,
         };
+        // In a recovered body an operand of unknown type also makes
+        // the result unknown (e.g. the right side of `x + bad`, S-1528).
+        // A block passes on its tail's type, independent of its statements.
+        let t = if self.a.failed.contains_key(&self.def)
+            && !matches!(self.expr(e).kind, ExprKind::Block(_))
+            && self.ast.sub_exprs(e).into_iter().any(|x| self.body_type(x).is_some_and(|t| self.mentions_error(t)))
+        {
+            self.a.types.error()
+        } else {
+            t
+        };
         let Some(exp) = expected else { return self.record_within(e, t) };
         // A path and an anonymous function in parentheses were fit inside.
         let found = match (&self.expr(e).kind, self.info.targets.get(&e)) {
@@ -208,7 +219,7 @@ impl<'a> Checker<'a> {
         }
         match &expr.kind {
             // What a syntax error left unread (S-59): the error type, and no
-            // diagnostic. The body of a failed item is not checked at all.
+            // diagnostic.
             ExprKind::Error => Ok(self.a.types.error()),
             ExprKind::Lit(lit) => self.check_lit(e, lit, expected),
             ExprKind::Path(_) | ExprKind::Field { .. } => self.check_name(e, expected),
@@ -596,11 +607,21 @@ impl<'a> Checker<'a> {
         let r = (|| -> R<TyId> {
             for (i, &s) in b.stmts.iter().enumerate() {
                 self.blocks.last_mut().unwrap().2 = i;
+                if self.ast.error_stmt(s) {
+                    continue;
+                }
                 self.check_stmt(s)?;
                 self.after_stmt()?;
             }
             match b.tail {
                 Some(t) => self.check_tail(t, expected, self.joining),
+                // A lost final expression supplies no type, even when
+                // recovery stopped before the output of a flow.
+                None if self.ast.error_tail(b)
+                    || self.flow.is_some() && id == self.root && self.a.failed.contains_key(&self.def) =>
+                {
+                    Ok(self.a.types.error())
+                }
                 // A block that ends in a diverging statement takes any type
                 // (§7; a trailing `return e` is allowed, §6.1).
                 None if self.info.diverging.block(self.ast, b) => Ok(expected.unwrap_or_else(|| self.fresh())),

@@ -79,6 +79,12 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_block_body(&mut self) -> PResult<()> {
+        let recover = self.recover && self.in_body();
+        // Only after consuming the opening brace. Lowering and the later
+        // stages read this same mark, even if the block never closes.
+        if recover {
+            self.events.push(Event::RecoverBody);
+        }
         loop {
             self.skip_newlines();
             if self.at(TokenKind::RBrace) {
@@ -90,32 +96,113 @@ impl<'a> Parser<'a> {
             if self.unit_ends_unclosed() {
                 return Err(ParseError);
             }
-            self.parse_stmt()?;
-            match self.peek_kind() {
-                TokenKind::Newline | TokenKind::RBrace => {}
-                _ => {
-                    let breaks = self.starts_only_a_line(self.peek_index(), false);
-                    return Err(self.fail(Want::LineEnd { breaks }, "newline or `}`"));
-                }
+            let start = recover.then(|| self.snapshot());
+            let mut init = None;
+            if let Err(e) = self.parse_line(&mut init, recover) {
+                let Some(start) = start else { return Err(e) };
+                self.recover_stmt(start, init)?;
             }
         }
         self.expect(TokenKind::RBrace)?;
         Ok(())
     }
 
-    /// A `let` after its keyword (the node `m` is open): `pat[: T] = e`.
-    fn parse_let_rest(&mut self, m: Marker) -> PResult<Completed> {
-        self.parse_pattern()?;
-        self.parse_binding_clock()?;
-        if self.eat(TokenKind::Colon).is_some() {
-            self.parse_type()?;
+    /// Only in a declaration's body or a block nested in it, never in
+    /// a heading (e.g. an array length), a constant or a member list.
+    fn in_body(&self) -> bool {
+        let mut block = false;
+        for o in self.open.iter().rev() {
+            let Event::Start { kind, .. } = self.events[o.event as usize] else { continue };
+            match kind {
+                Some(NodeKind::Fn | NodeKind::Flow | NodeKind::Test) => return block,
+                Some(NodeKind::Item) => break,
+                _ => block = kind == Some(NodeKind::Block),
+            }
         }
-        self.expect(TokenKind::Eq)?;
-        self.parse_consumed()?;
-        Ok(self.complete(m, NodeKind::LetStmt))
+        false
     }
 
-    fn parse_stmt(&mut self) -> PResult<Completed> {
+    /// The terminator is part of the reading: even a complete initializer
+    /// followed by junk on its line is lost.
+    fn parse_line(&mut self, init: &mut Option<Snapshot>, recover: bool) -> PResult<()> {
+        self.parse_stmt(init)?;
+        match self.peek_kind() {
+            TokenKind::Newline | TokenKind::RBrace => Ok(()),
+            // A complete last statement before the missing closing brace.
+            TokenKind::Eof if recover => Ok(()),
+            _ => {
+                let breaks = self.starts_only_a_line(self.peek_index(), false);
+                Err(self.fail(Want::LineEnd { breaks }, "newline or `}`"))
+            }
+        }
+    }
+
+    /// Undo only this statement, keeping a binding through its `=` if read.
+    /// Leave diagnostics for the unit. At a hard stop unwind to skip_unit
+    /// with just the preceding statements, also in the enclosing blocks.
+    fn recover_stmt(&mut self, start: Snapshot, init: Option<Snapshot>) -> PResult<()> {
+        let depth = start.open.len();
+        let first = self.skip_trivia(start.pos);
+        let from = init.as_ref().map_or(first, |s| s.pos);
+        let deep = self.diagnostics[start.diagnostics..].iter().any(|d| d.code == Code::E0006);
+        let end = if deep { None } else { self.statement_end(first, from, &start.braces) };
+        let mut keep = if end.is_some() { init.unwrap_or(start) } else { start };
+        keep.diagnostics = self.diagnostics.len();
+        self.restore(keep);
+        let Some(end) = end else { return Err(ParseError) };
+        let m = self.enter_unit(NodeKind::Error, self.tokens[from].span.start);
+        for i in from..end {
+            if !self.tokens[i].kind.is_trivia() {
+                self.events.push(Event::Token(self.full[i]));
+                self.last_end = self.tokens[i].span.end;
+            }
+        }
+        self.pos = end;
+        self.closed.clear();
+        self.complete(m, NodeKind::Error);
+        self.close_open(depth);
+        Ok(())
+    }
+
+    /// From the first skipped token, never stop at the statement's own
+    /// head. A new statement keyword can break a continuation or an open
+    /// `(` or `[`, but never a nested brace. Losing a binding hides the
+    /// rest of this block: a use there must not find an outer namesake.
+    fn statement_end(&self, first: usize, from: usize, open: &crate::scan::OpenBrackets) -> Option<usize> {
+        use TokenKind::*;
+        let mut braces = open.clone();
+        let base = braces.len();
+        let mut lost = false;
+        for i in from..self.tokens.len() {
+            let kind = self.tokens[i].kind;
+            if kind == Eof || self.ends_unclosed_at(i, &braces) {
+                return None;
+            }
+            if !lost && kind == Newline && braces.len() == base && !self.lines.goes_on(i) {
+                return Some(i);
+            }
+            if !braces.has_brace_from(base) {
+                if kind == RBrace
+                    || (!lost && i > first && self.lines.at_line_head(i) && self.starts_only_a_line(i, false))
+                {
+                    return Some(i);
+                }
+                // Patterns of match arms are inside their braces. Both
+                // forms of replication start with the same keyword.
+                lost |= matches!(kind, KwLet | KwVar | KwFor | KwPar | KwFn);
+            }
+            crate::scan::pair(&mut braces, &self.tokens, i, base);
+        }
+        None
+    }
+
+    /// A `let` after its keyword (the node `m` is open): `pat[: T] = e`.
+    fn parse_let_rest(&mut self, m: Marker, init: &mut Option<Snapshot>) -> PResult<Completed> {
+        self.parse_pattern()?;
+        self.parse_binding(m, NodeKind::LetStmt, init)
+    }
+
+    fn parse_stmt(&mut self, init: &mut Option<Snapshot>) -> PResult<Completed> {
         // The attributes before a statement (§6.5, §12.4: `@mem(bulk) let`):
         // an `@` with a name after it (a blank or a line break between them
         // is the table's E0020, S-489, S-957; a block comment is its own E0020
@@ -133,7 +220,7 @@ impl<'a> Parser<'a> {
                 let m = self.precede(attrs[0].node, NodeKind::LetStmt)?;
                 self.check_attrs(&attrs, Place::Let, None);
                 self.bump();
-                return self.parse_let_rest(m);
+                return self.parse_let_rest(m, init);
             }
             self.check_attrs(&attrs, Place::Other("a statement other than `let`"), None);
         }
@@ -142,12 +229,13 @@ impl<'a> Parser<'a> {
             TokenKind::KwLet => {
                 let m = self.start(NodeKind::LetStmt)?;
                 self.bump();
-                self.parse_let_rest(m)
+                self.parse_let_rest(m, init)
             }
             TokenKind::KwVar => {
                 let m = self.start(NodeKind::VarStmt)?;
                 self.bump();
-                self.parse_var_rest(m)
+                self.parse_name(Declared::Variable, "variable name")?;
+                self.parse_binding(m, NodeKind::VarStmt, init)
             }
             TokenKind::KwFor => {
                 let m = self.start(NodeKind::ForStmt)?;
@@ -230,15 +318,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_var_rest(&mut self, m: Marker) -> PResult<Completed> {
-        self.parse_name(Declared::Variable, "variable name")?;
+    fn parse_binding(&mut self, m: Marker, kind: NodeKind, init: &mut Option<Snapshot>) -> PResult<Completed> {
         self.parse_binding_clock()?;
         if self.eat(TokenKind::Colon).is_some() {
             self.parse_type()?;
         }
         self.expect(TokenKind::Eq)?;
+        *init = self.recover.then(|| self.snapshot());
         self.parse_consumed()?;
-        Ok(self.complete(m, NodeKind::VarStmt))
+        Ok(self.complete(m, kind))
     }
 
     /// A clock on the binding side (§11.3, S-378): after the name or the

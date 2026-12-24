@@ -135,7 +135,9 @@ impl<'a> Checker<'a> {
             Some(t) => {
                 let t = self.lower_type_expr(t)?;
                 let why = why(self);
-                self.with_why(why, t, |ck| ck.check_expr(init, Some(t)))?
+                let value = self.with_why(why, t, |ck| ck.check_expr(init, Some(t)))?;
+                // A recovered binding still has its written type (S-1528).
+                if self.a.failed.contains_key(&self.def) && self.mentions_error(value) { t } else { value }
             }
             None => self.check_expr(init, None)?,
         };

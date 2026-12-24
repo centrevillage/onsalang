@@ -198,16 +198,16 @@ fn navigate(open: &Workspace, params: TextDocumentPositionParams, request: Navig
     if loaded.select(None).is_err() {
         return Ok(Value::Null);
     }
-    let analyzed = onsa_driver::analyze_loaded(&mut loaded).map_err(|e| command_error(e.render(&loaded.sources)))?;
+    let analyzed = onsa_driver::analyze_positions(&mut loaded).map_err(|e| command_error(e.render(&loaded.sources)))?;
     let sources = &loaded.sources;
     let hit = onsa_driver::guard(|| match request {
         Navigation::Definition => {
-            let span = analyzed.analysis.definition_at(&analyzed.pkg, file, offset)?;
+            let span = analyzed.definition_at(file, offset)?;
             let uri = crate::source_uri(&loaded, &uris, &doc, span.file);
             Some(json!({"uri":uri,"range":range(sources, span)}))
         }
         Navigation::Hover => {
-            let (span, value) = onsa_driver::interface::hover(sources, &analyzed, file, offset)?;
+            let (span, value) = analyzed.hover(sources, file, offset)?;
             Some(json!({"contents":{"kind":"plaintext","value":value},"range":range(sources, span)}))
         }
     })

@@ -13,6 +13,8 @@ impl<'a> Parser<'a> {
             pos: self.pos,
             last_end: self.last_end,
             events: self.events.len(),
+            items: self.items.len(),
+            item_starts: self.item_starts.len(),
             diagnostics: self.diagnostics.len(),
             open: self.open.clone(),
             closed: self.closed.clone(),
@@ -28,11 +30,23 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// A trial must fail at the same token as in the ordinary reading. In
+    /// particular a recovered block must not make a type argument succeed.
+    pub(super) fn trial<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> (Snapshot, T) {
+        let s = self.snapshot();
+        let recover = std::mem::take(&mut self.recover);
+        let result = read(self);
+        self.recover = recover;
+        (s, result)
+    }
+
     /// Undo the reading since `s`.
     pub(super) fn restore(&mut self, s: Snapshot) {
         self.pos = s.pos;
         self.last_end = s.last_end;
         self.events.truncate(s.events);
+        self.items.truncate(s.items);
+        self.item_starts.truncate(s.item_starts);
         self.diagnostics.truncate(s.diagnostics);
         self.open = s.open;
         self.closed = s.closed;

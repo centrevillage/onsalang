@@ -97,6 +97,16 @@ impl Ast {
         PatId(self.pats.len() as u32 - 1)
     }
 
+    /// A statement skipped in the partial reading of a body (§18.1).
+    pub fn error_stmt(&self, id: StmtId) -> bool {
+        matches!(self.stmt(id).kind, StmtKind::Expr(e) if matches!(self.expr(e).kind, ExprKind::Error))
+    }
+
+    /// A skipped final expression leaves the block's value unknown.
+    pub fn error_tail(&self, b: &Block) -> bool {
+        b.tail.is_none() && b.stmts.last().is_some_and(|&s| self.error_stmt(s))
+    }
+
     /// The operand of `e` when `e` is an `as` or an `at` expression (`x as T`,
     /// `x at k`): the forms of one strength between the prefix and the binary
     /// operators (§3.1), which are parenthesized as an operand of a binary

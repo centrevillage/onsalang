@@ -277,8 +277,12 @@ impl<'a> Checker<'a> {
 
     /// At the end of the body: apply the integer default, then check every item.
     pub(crate) fn check_deferred_end(&mut self) {
-        let i32_ = self.a.types.int(IntKind::I32);
-        self.infer.default_int_literals(i32_);
+        // A skipped statement may have supplied the only constraint.
+        // Leave such locals open for hover in a recovered body (§18.3).
+        if !self.a.failed.contains_key(&self.def) {
+            let i32_ = self.a.types.int(IntKind::I32);
+            self.infer.default_int_literals(i32_);
+        }
         let mut items = std::mem::take(&mut self.deferred);
         items.append(&mut self.deferred_end);
         items.extend(self.waits.items.drain(..).flatten());

@@ -141,8 +141,12 @@ impl<'a> Lower<'a> {
 
     /// A body, a value: lowered when the node was finished, else an error.
     pub(super) fn read_expr(&mut self, n: NodeId) -> ExprId {
-        if self.cst.is_complete(n) {
-            if self.cst.kind(n) == NodeKind::Block { self.block(n) } else { self.expr(n) }
+        // At EOF, an unclosed unit or E0006 the partial reading has undone
+        // the interrupted statement. Only the preceding statements remain.
+        if self.cst.recovering(n) || self.cst.is_complete(n) && self.cst.kind(n) == NodeKind::Block {
+            self.block(n)
+        } else if self.cst.is_complete(n) {
+            self.expr(n)
         } else {
             let span = self.span(n);
             self.add_expr(n, span, ExprKind::Error)

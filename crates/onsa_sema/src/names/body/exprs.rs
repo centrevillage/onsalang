@@ -238,6 +238,9 @@ impl Walker<'_> {
     }
 
     pub(super) fn stmt(&mut self, s: StmtId) -> W {
+        if self.ast.error_stmt(s) {
+            return Ok(());
+        }
         // A flow body holds `let`s at its top level only, which `walk_flow`
         // walks itself; any other statement is its E0806 (§11.2).
         if self.flow {

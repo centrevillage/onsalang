@@ -385,10 +385,10 @@ impl<'a> Parser<'a> {
             matches!(self.tokens[b].kind, TokenKind::KwPub | TokenKind::KwPriv | TokenKind::KwRt).then_some(b)
         };
         let first = std::iter::successors(modifier(at), |&k| modifier(k)).last()?;
-        let trial = self.snapshot();
         // What is in it is read as at the head (S-990, S-834): `pub @fp(1) fn h` and `pub @fp(strict) fn h`
         // have the candidate, and the value's E0005 is left at the attribute moved.
-        let reads = self.parse_attr().is_ok() && self.diagnostics.len() == trial.diagnostics;
+        let (trial, attr) = self.trial(Self::parse_attr);
+        let reads = attr.is_ok() && self.diagnostics.len() == trial.diagnostics;
         self.restore(trial);
         let span = Span::new(self.file, self.tokens[at].span.start, self.tokens[last].span.end);
         let gone = Edit::delete(Span::new(self.file, span.start, self.with_blank_after(last).end));
