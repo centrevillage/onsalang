@@ -200,7 +200,7 @@ pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む
 - 関数は flow のシグネチャにある入力と出力だけを引数に取る（§11.6 の数の規則を、`sample` の入出力、イベントの入出力、`param` の入力、`init` の入力の全てに当てる）。シグネチャと違う呼び出しは C のコンパイルの誤りになる。
   `param` の入力の無い flow は `_params`・`_params_default` を持たず、`_process` は `params` を取らない。`init` の入力の無い flow は `_config` を持たず、`_init` と `_new` は `cfg` を取らない。`bulk` の引数は、シグネチャでなくターゲットの設定で決まるので、常に置く。
   表とマクロ（`_param_info`（長さ 0）・`<P>_PARAM_COUNT`・`_param_index`（常に -1）、`_host_info`、イベントの表）は全ての flow に置くので、ラッパーはどの flow にも表を読む同じ形で書ける。`<p>_params`・`<p>_config` はフィールドのある flow だけに出るので、予約のメンバは要らない。
-- Config は `const <p>_config* cfg` で受け取る（`params` と同じ形。ホストはフィールドを名前で設定するので、引数の取り違えが起きない）。`BULK_SIZE` が 0 なら `bulk` に NULL を渡してよい。
+- Config は `const <p>_config* cfg` で受け取る（`params` と同じ形。ホストはフィールドを名前で設定するので、引数の取り違えが起きない）。引数の順は `_init(s, bulk, cfg, sample_rate)`、`_new(cfg, sample_rate)` である。`BULK_SIZE` が 0 なら `bulk` に NULL を渡してよい。
   どちらも、要るときに NULL でないことはホストの責務で、生成したコードは検査しない。
   Config にフィールドを足すと、構造体を組み立てるホストのコードはそのまま通り、新しいフィールドは 0 になるので、ホストのコードを見直す。
 - `_new` は状態と bulk の領域（`<P>_BULK_ALIGN` に揃える）を確保して `_init` を呼び、`_free` は両方を解放する。`BULK_SIZE` が 0 なら `BULK_ALIGN` は 1 である。
