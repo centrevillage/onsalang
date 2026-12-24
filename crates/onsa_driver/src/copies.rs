@@ -37,13 +37,8 @@ pub fn noted_copies(m: &Module, sources: &SourceMap) -> Vec<NotedCopy> {
     let exported = || m.exports.flows.iter().map(|&(_, i)| &m.flows[i]);
     let of_flow: HashMap<FnId, &FlowMeta> =
         exported().flat_map(|fl| fl.fns.generated().map(move |f| (f, fl))).collect();
-    let process: HashMap<FnId, &FlowMeta> = exported()
-        .flat_map(|fl| {
-            let f = &fl.fns;
-            let fns = f.process.into_iter().chain(f.process_body).chain(f.c_output.map(|o| o.body));
-            fns.chain(f.process_inplace).map(move |g| (g, fl))
-        })
-        .collect();
+    let process: HashMap<FnId, &FlowMeta> =
+        exported().flat_map(|fl| fl.fns.processes().chain(fl.fns.process_inplace).map(move |g| (g, fl))).collect();
     let mut lines: BTreeMap<_, NotedCopy> = BTreeMap::new();
     for (site, runs) in m.moves.iter().zip(onsa_core::lower::moves::runs(m)) {
         let bytes = onsa_core::size_align(m, site.ty).0;

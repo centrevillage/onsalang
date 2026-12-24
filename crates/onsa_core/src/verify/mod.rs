@@ -194,7 +194,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     for fl in &m.flows {
         ranges(m, fl)?;
         fl.fns.generated().for_each(|f| made.get_mut(f.0 as usize).into_iter().for_each(|x| *x = true));
-        for f in fl.fns.process.into_iter().chain(fl.fns.process_body).chain(fl.fns.c_output.map(|o| o.body)) {
+        for f in fl.fns.processes() {
             if let Some(p) = process.get_mut(f.0 as usize) {
                 // Only the bodies run slow stages for an event output.
                 // out_per_frame is present exactly for FlowInfo::emit.

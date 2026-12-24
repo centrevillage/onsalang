@@ -1,0 +1,98 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.7"]
+
+// M11-02 U2/i-handover: an arm of an `if` or a `match` names the old value `a` (or a part of it) by a local of its own and gives
+// `a` to a function that returns a new value, which reads that local in another argument. §12.7: the argument is the value of `a` from
+// before the call, so the other argument reads the old value, and the arm not taken changes nothing (§3.5). Every value is worked out by hand.
+// `f2(m, o)` gives `m` with element 0 set to 100 and element 1 set to `o[0]`; `upd(s, v)` gives `s` with its row all 9 and `buf[0]` set to `v[0] + v[3]`.
+
+rt fn f2(m: [U32; 4], o: [U32; 4]) -> [U32; 4] {
+  var n = m
+  n[0] = 100
+  n[1] = o[0]
+  n
+}
+
+struct R { row: [U32; 4], buf: [U32; 8] }
+
+rt fn upd(s: R, v: [U32; 4]) -> R {
+  var n = s
+  n.row = [9, 9, 9, 9]
+  n.buf[0] = v[0] +% v[3]
+  n
+}
+
+// Of x = 1: [100, 1, 3, 4] gives 100 + 7 = 107; of x = 2: 100 + 14 = 114; of x = 3 the old [3, 2, 3, 4] gives 3 + 14 = 17.
+rt fn copied(x: U32) -> U32 {
+  var st: [U32; 4] = [x, 2, 3, 4]
+  let a = st
+  let line = if x > 2 { a } else {
+    let o = a
+    f2(a, o)
+  }
+  st = line
+  st[0] +% st[1] *% 7
+}
+
+rt fn in_tuple(x: U32) -> U32 {
+  var st: [U32; 4] = [x, 2, 3, 4]
+  let a = st
+  let line = if x > 2 { a } else {
+    let p = (a, x)
+    f2(a, p.0)
+  }
+  st = line
+  st[0] +% st[1] *% 7
+}
+
+rt fn in_match(x: U32) -> U32 {
+  var st: [U32; 4] = [x, 2, 3, 4]
+  let a = st
+  let line = match x {
+    3 => a,
+    _ => {
+      let o = a
+      f2(a, o)
+    },
+  }
+  st = line
+  st[0] +% st[1] *% 7
+}
+
+// Of x = 1: buf[0] = 1 + 4 = 5 and row[0] = 9 give 14; of x = 5: 9 + 9 = 18; of x = 200 the old value gives 0 + 200 = 200.
+rt fn field(x: U32) -> U32 {
+  var st = R { row: [x, 2, 3, 4], buf: [0; 8] }
+  let a = st
+  let line = if x > 100 { a } else {
+    let r = a.row
+    upd(a, r)
+  }
+  st = line
+  st.buf[0] +% st.row[0]
+}
+
+test "a local of the arm names the old value" {
+  assert copied(1) == 107
+  assert copied(2) == 114
+  assert copied(3) == 17
+}
+
+test "a field of a tuple of the arm names the old value" {
+  assert in_tuple(1) == 107
+  assert in_tuple(2) == 114
+  assert in_tuple(3) == 17
+}
+
+test "a local of a match arm names the old value" {
+  assert in_match(1) == 107
+  assert in_match(2) == 114
+  assert in_match(3) == 17
+}
+
+test "a local of the arm names a field of the old value" {
+  assert field(1) == 14
+  assert field(5) == 18
+  assert field(200) == 200
+}

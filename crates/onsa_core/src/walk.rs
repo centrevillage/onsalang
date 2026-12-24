@@ -752,6 +752,11 @@ pub fn built_decls<'a>(b: &'a Block, f: &mut dyn FnMut(Met<'a>)) {
     decls_block(b, true, f);
 }
 
+/// [`walk_decls`] of an expression.
+pub fn expr_decls<'a>(e: &'a Expr, f: &mut dyn FnMut(Met<'a>)) {
+    decls_child(Child::Expr(e, Eval::Always, Role::Read), false, f);
+}
+
 /// The expressions a walk meets, to `f`.
 fn exprs<'f>(f: &'f mut dyn FnMut(&Expr)) -> impl FnMut(Met<'_>) + 'f {
     move |m| {

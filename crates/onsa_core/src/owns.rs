@@ -66,7 +66,25 @@ fn read(b: &Block) -> bool {
 
 /// The shared and the `&mut` versions of [`ends`] and [`tail`], from one text (D-15).
 macro_rules! tails {
-    ($ends:ident, $end:ident, $tail:ident, $leaving:ident, $left:ident, $iter:ident, $deref:ident $(, $m:tt)?) => {
+    ($tails:ident, $ends:ident, $end:ident, $tail:ident, $leaving:ident, $left:ident, $iter:ident, $deref:ident $(, $m:tt)?) => {
+        /// The values `e` may give, each to `f`: of a block, an `if`, a `switch`
+        /// and an `Exits`, of their tails ([`ends`]); of a panic, none; else `e`.
+        /// The one reading of the copies counted (`lower::moves`), the NRVO
+        /// (`lower::result`), what a value made in place reads
+        /// (`paths::built_reads`) and the reuse of a value's tails (`lower::homes`,
+        /// the interpreter's homes).
+        pub fn $tails<'e>(e: &'e $($m)? Expr, f: &mut dyn FnMut(&'e $($m)? Expr)) {
+            match &e.kind {
+                ExprKind::Panic { .. } => {}
+                _ if forks(e) => {
+                    let mut blocks = Vec::new();
+                    $ends(e, &mut blocks);
+                    blocks.into_iter().filter_map($tail).for_each(f);
+                }
+                _ => f(e),
+            }
+        }
+
         /// The blocks whose values are the tails of `e`, of a block, an `if`
         /// and a `switch`, each its value no other of those, nor a panic (no
         /// value); of an `Exits`, the blocks that end in its `Leave`s
@@ -106,25 +124,8 @@ macro_rules! tails {
     };
 }
 
-tails!(ends, end, tail, leaving, left, iter, as_deref);
-tails!(ends_mut, end_mut, tail_mut, leaving_mut, left_mut, iter_mut, as_deref_mut, mut);
-
-/// The values `e` may give, each to `f`: of a block, an `if`, a `switch`
-/// and an `Exits`, of their tails ([`ends`]); of a panic, none; else `e`.
-/// The one reading of the copies counted (`lower::moves`), the NRVO
-/// (`lower::result`) and what a value made in place reads
-/// (`paths::built_reads`).
-pub(crate) fn tails<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e Expr)) {
-    match &e.kind {
-        ExprKind::Panic { .. } => {}
-        _ if forks(e) => {
-            let mut blocks = Vec::new();
-            ends(e, &mut blocks);
-            blocks.into_iter().filter_map(tail).for_each(f);
-        }
-        _ => f(e),
-    }
-}
+tails!(tails, ends, end, tail, leaving, left, iter, as_deref);
+tails!(tails_mut, ends_mut, end_mut, tail_mut, leaving_mut, left_mut, iter_mut, as_deref_mut, mut);
 
 /// Whether `e` gives the value of one of its blocks, or of a `Leave` of it.
 pub(crate) fn forks(e: &Expr) -> bool {

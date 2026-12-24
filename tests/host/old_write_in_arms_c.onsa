@@ -1,0 +1,749 @@
+// onsa.toml
+// [package]
+// name = "old_write_in_arms_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "owa_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§11.3", "§11.5", "§11.6", "§12.7"]
+//
+// # M11-02 U2/t (R-656, the second shape): a flow chooses with `if` or `match` whether to give the old value of a delay back as it is or to write it through a function.
+// # The compiler may let the writing arm write into the place of the state, but only when the result stays the same (§12.7). Every read of the old value gives the value from before the write, the arm that is
+// # not taken writes nothing (§3.5: only the taken arm is evaluated) and `prev~` gives the value of the sample before, the default at first (§11.4).
+// # All values are worked out by hand from these rules. The input is 4, 6, 2, 8, 1, 7, 3, 5; x % 3 is 1, 0, 2, 2, 1, 1, 0, 2, so every arm is taken, also two writes in a row and a keep after a write.
+// # `push` writes slot w and moves w over 4 slots. `code` gives the whole state: w * 100000000 + buf[0] + 100 * buf[1] + 10000 * buf[2] + 1000000 * buf[3], so a write that is lost, doubled or put in the wrong slot shows.
+// # `between`, `match_w` and `match_elem` end with one digit for the arm of a `match` that stands after the write; `read_after` and `read_after_match` end with a digit of an old element read after the choice.
+// # Each flow is rendered once in a test and run at the C boundary in two calls of 4 frames (the gate also runs the host steps in the WASM build).
+// [[test.host]]
+// name = "c: keep_first"
+// target = "host"
+// flow = "old_write_in_arms_c.keep_first"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200000204, 300080204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1080204, 101080207, 101080207, 201080507] },
+// ]
+// [[test.host]]
+// name = "c: keep_last"
+// target = "host"
+// flow = "old_write_in_arms_c.keep_last"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200000204, 300080204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1080204, 101080207, 101080207, 201080507] },
+// ]
+// [[test.host]]
+// name = "c: both_write"
+// target = "host"
+// flow = "old_write_in_arms_c.both_write"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 200005604, 300025604, 8025604] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [108025601, 208020701, 308530701, 5530701] },
+// ]
+// [[test.host]]
+// name = "c: nested_else"
+// target = "host"
+// flow = "old_write_in_arms_c.nested_else"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200005204, 300585204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1585204, 101585207, 101585207, 201585507] },
+// ]
+// [[test.host]]
+// name = "c: nested_then"
+// target = "host"
+// flow = "old_write_in_arms_c.nested_then"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200005204, 300585204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1585204, 101585207, 101585207, 201585507] },
+// ]
+// [[test.host]]
+// name = "c: by_int"
+// target = "host"
+// flow = "old_write_in_arms_c.by_int"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200005204, 300585204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1585204, 101585207, 101585207, 201585507] },
+// ]
+// [[test.host]]
+// name = "c: by_enum"
+// target = "host"
+// flow = "old_write_in_arms_c.by_enum"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200005204, 300585204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1585204, 101585207, 101585207, 201585507] },
+// ]
+// [[test.host]]
+// name = "c: by_bind"
+// target = "host"
+// flow = "old_write_in_arms_c.by_bind"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200005204, 300585204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1585204, 101585207, 101585207, 201585507] },
+// ]
+// [[test.host]]
+// name = "c: other_arm"
+// target = "host"
+// flow = "old_write_in_arms_c.other_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 0, 0, 0] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [100000001, 200000701, 0, 0] },
+// ]
+// [[test.host]]
+// name = "c: chain"
+// target = "host"
+// flow = "old_write_in_arms_c.chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [200005404, 200005404, 52025404, 152025408] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [352510108, 7510108, 107510153, 207510553] },
+// ]
+// [[test.host]]
+// name = "c: between"
+// target = "host"
+// flow = "old_write_in_arms_c.between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [1000000046, 2000006045, 3000206047, 80206047] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1080206016, 2080207016, 3080307015, 50307017] },
+// ]
+// [[test.host]]
+// name = "c: match_elem"
+// target = "host"
+// flow = "old_write_in_arms_c.match_elem"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [47, 600047, 200047, 200087] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [201087, 70201087, 30201087, 30205085] },
+// ]
+// [[test.host]]
+// name = "c: match_w"
+// target = "host"
+// flow = "old_write_in_arms_c.match_w"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [1000000045, 2000006046, 3000206047, 80206047] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1080206015, 2080207016, 3080307017, 50307017] },
+// ]
+// [[test.host]]
+// name = "c: read_in_arm"
+// target = "host"
+// flow = "old_write_in_arms_c.read_in_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200000204, 300080204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1080204, 101080208, 101080208, 201080608] },
+// ]
+// [[test.host]]
+// name = "c: read_before_tail"
+// target = "host"
+// flow = "old_write_in_arms_c.read_before_tail"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200000204, 300080204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1080204, 101080208, 101080208, 201080608] },
+// ]
+// [[test.host]]
+// name = "c: closure_in_arm"
+// target = "host"
+// flow = "old_write_in_arms_c.closure_in_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200000204, 300080204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1080204, 101080208, 101080208, 201080608] },
+// ]
+// [[test.host]]
+// name = "c: read_cond"
+// target = "host"
+// flow = "old_write_in_arms_c.read_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 200000604, 200000604, 300080604] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [300080604, 7080604, 7080604, 7080604] },
+// ]
+// [[test.host]]
+// name = "c: read_after"
+// target = "host"
+// flow = "old_write_in_arms_c.read_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [1000000040, 1000000040, 2000002040, 3000802040] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [10802040, 1010802074, 1010802072, 2010805072] },
+// ]
+// [[test.host]]
+// name = "c: read_after_match"
+// target = "host"
+// flow = "old_write_in_arms_c.read_after_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [1000000040, 1000000040, 2000052040, 3005852040] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [15852040, 1015852074, 1015852072, 2015855072] },
+// ]
+// [[test.host]]
+// name = "c: generic"
+// target = "host"
+// flow = "old_write_in_arms_c.generic"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [4, 4, 20004, 20008] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [20108, 7020108, 7020108, 7020508] },
+// ]
+// [[test.host]]
+// name = "c: through_fn"
+// target = "host"
+// flow = "old_write_in_arms_c.through_fn"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200000204, 300080204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [1080204, 101080207, 101080207, 201080507] },
+// ]
+// [[test.host]]
+// name = "c: replicas"
+// target = "host"
+// flow = "old_write_in_arms_c.replicas"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [4, 6, 2, 8], status = 0, output = [100000004, 100000004, 200005204, 300585204] },
+//   { call = "process", params = {}, frames = 4, input = [1, 7, 3, 5], status = 0, output = [300520755, 58520755, 158520704, 158520704] },
+// ]
+// [[test.host]]
+// name = "c: assign_loop"
+// target = "host"
+// fn = "old_write_in_arms_c.assign_loop"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 200000204 },
+//   { call = "fn", args = { k = 8 }, status = 0, result = 201080507 },
+// ]
+// [[test.host]]
+// name = "c: keep_loop"
+// target = "host"
+// fn = "old_write_in_arms_c.keep_loop"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 2000052040 },
+//   { call = "fn", args = { k = 8 }, status = 0, result = 2015855078 },
+// ]
+
+const N: U32 = 64
+const IN: [U32; 8] = [4, 6, 2, 8, 1, 7, 3, 5]
+
+pub struct Line: Default {
+  buf: [U32; N],
+  w: U32,
+}
+
+enum Op {
+  Hold,
+  Put,
+  Flip,
+}
+
+enum Cmd {
+  Hold,
+  Put(U32),
+  Flip(U32),
+}
+
+rt fn push(l: Line, x: U32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 4
+  n
+}
+
+rt fn read(l: Line, d: U32) -> U32 {
+  l.buf[d]
+}
+
+/// The whole state in one number: w, then slots 3, 2, 1, 0 (two decimal digits each).
+rt fn code(l: Line) -> U32 {
+  l.w * 100000000 + l.buf[0] + 100 * l.buf[1] + 10000 * l.buf[2] + 1000000 * l.buf[3]
+}
+
+rt fn put(m: [U32; 4], i: U32, x: U32) -> [U32; 4] {
+  var n = m
+  n[i] = x
+  n
+}
+
+rt fn put_of[T: Copy](m: [T; 4], i: U32, v: T) -> [T; 4] {
+  var n = m
+  n[i] = v
+  n
+}
+
+rt fn code4(m: [U32; 4]) -> U32 {
+  m[0] + 100 * m[1] + 10000 * m[2] + 1000000 * m[3]
+}
+
+rt fn op_of(x: U32) -> Op {
+  match x % 3 {
+    0 => Op.Hold,
+    1 => Op.Put,
+    _ => Op.Flip,
+  }
+}
+
+rt fn cmd_of(x: U32) -> Cmd {
+  match x % 3 {
+    0 => Cmd.Hold,
+    1 => Cmd.Put(x),
+    _ => Cmd.Flip(50 + x),
+  }
+}
+
+rt fn apply(f: rt fn!(U32) -> U32, i: U32) -> U32 {
+  f.(i)
+}
+
+rt fn step(l: Line, x: U32) -> Line {
+  if x % 3 == 0 { l } else { push(l, x) }
+}
+
+/// The arm that writes has a statement before the call.
+rt fn step_let(l: Line, x: U32) -> Line {
+  if x % 3 == 0 {
+    l
+  } else {
+    let v = read(l, 3) + x
+    push(l, v)
+  }
+}
+
+/// The arm that writes reads the old value through a closure that captures it.
+rt fn step_closure(l: Line, x: U32) -> Line {
+  if x % 3 == 0 { l } else { push(l, apply(fn(j: U32) -> U32 { l.buf[j] }, 3) + x) }
+}
+
+@export
+pub flow keep_first(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x % 3 == 0 { old } else { push(old, x) }
+  code(line)
+}
+
+@export
+pub flow keep_last(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x % 3 != 0 { push(old, x) } else { old }
+  code(line)
+}
+
+@export
+pub flow both_write(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x % 3 == 0 { push(old, 50 + x) } else { push(old, x) }
+  code(line)
+}
+
+@export
+pub flow nested_else(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x % 3 == 0 {
+    old
+  } else if x % 3 == 1 {
+    push(old, x)
+  } else {
+    push(old, 50 + x)
+  }
+  code(line)
+}
+
+@export
+pub flow nested_then(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x % 3 != 0 {
+    if x % 3 == 1 { push(old, x) } else { push(old, 50 + x) }
+  } else {
+    old
+  }
+  code(line)
+}
+
+@export
+pub flow by_int(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = match x % 3 {
+    0 => old,
+    1 => push(old, x),
+    _ => push(old, 50 + x),
+  }
+  code(line)
+}
+
+@export
+pub flow by_enum(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = match op_of(x) {
+    Op.Hold => old,
+    Op.Put => push(old, x),
+    Op.Flip => push(old, 50 + x),
+  }
+  code(line)
+}
+
+@export
+pub flow by_bind(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = match cmd_of(x) {
+    Cmd.Hold => old,
+    Cmd.Put(v) => push(old, v),
+    Cmd.Flip(v) => push(old, v),
+  }
+  code(line)
+}
+
+@export
+pub flow other_arm(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = match x % 3 {
+    0 => Line.default(),
+    1 => push(old, x),
+    _ => old,
+  }
+  code(line)
+}
+
+@export
+pub flow chain(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let a = if x % 3 == 0 { old } else { push(old, x) }
+  let line = if x > 4 { a } else { push(a, 50 + x) }
+  code(line)
+}
+
+@export
+pub flow between(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = push(old, x)
+  let y = match x % 3 {
+    0 => 5,
+    1 => 6,
+    _ => 7,
+  }
+  code(line) * 10 + y
+}
+
+@export
+pub flow match_elem(x: U32 at sample) -> U32 at sample {
+  let old: [U32; 4] = prev~(^new)
+  let new = put(old, x % 4, x)
+  let y = match old[x % 4] {
+    1 => 5,
+    2 => 6,
+    _ => 7,
+  }
+  code4(new) * 10 + y
+}
+
+@export
+pub flow match_w(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = push(old, x)
+  let y = match old.w {
+    0 => 5,
+    1 => 6,
+    _ => 7,
+  }
+  code(line) * 10 + y
+}
+
+@export
+pub flow read_in_arm(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x % 3 == 0 { old } else { push(old, read(old, 3) + x) }
+  code(line)
+}
+
+@export
+pub flow read_before_tail(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_let(old, x)
+  code(line)
+}
+
+@export
+pub flow closure_in_arm(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_closure(old, x)
+  code(line)
+}
+
+@export
+pub flow read_cond(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = if read(old, 1) > x { old } else { push(old, x) }
+  code(line)
+}
+
+@export
+pub flow read_after(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x % 3 == 0 { old } else { push(old, x) }
+  let z = read(old, old.w)
+  code(line) * 10 + (z % 10)
+}
+
+@export
+pub flow read_after_match(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = match x % 3 {
+    0 => old,
+    1 => push(old, x),
+    _ => push(old, 50 + x),
+  }
+  let z = read(old, old.w)
+  code(line) * 10 + (z % 10)
+}
+
+@export
+pub flow generic(x: U32 at sample) -> U32 at sample {
+  let old: [U32; 4] = prev~(^new)
+  let new = if x % 3 == 0 { old } else { put_of(old, x % 4, x) }
+  code4(new)
+}
+
+@export
+pub flow through_fn(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line = step(old, x)
+  code(line)
+}
+
+@export
+pub flow replicas(x: U32 at sample) -> U32 at sample {
+  let ys: [U32; 2] = par~ r in 0 ..< 2 {
+    by_int~(x + r)
+  }
+  ys[x % 2]
+}
+
+/// The same choice assigned back to the place that the arms read.
+@export
+pub fn assign_loop(k: U32) -> U32 {
+  var a = Line.default()
+  for i in 0 ..< k {
+    let x = IN[i]
+    a = if x % 3 == 0 { a } else { push(a, x) }
+  }
+  code(a)
+}
+
+/// The value of before the choice is read after it: the write of an arm must not change it.
+@export
+pub fn keep_loop(k: U32) -> U32 {
+  var a = Line.default()
+  var acc: U32 = 0
+  for i in 0 ..< k {
+    let x = IN[i]
+    let b = match x % 3 {
+      0 => a,
+      1 => push(a, x),
+      _ => push(a, 50 + x),
+    }
+    acc = acc + read(a, a.w)
+    a = b
+  }
+  code(a) * 10 + (acc % 10)
+}
+
+test "keep_first" {
+  let o = keep_first.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200000204, 300080204, 1080204, 101080207, 101080207, 201080507]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "keep_last" {
+  let o = keep_last.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200000204, 300080204, 1080204, 101080207, 101080207, 201080507]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "both_write" {
+  let o = both_write.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 200005604, 300025604, 8025604, 108025601, 208020701, 308530701, 5530701]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "nested_else" {
+  let o = nested_else.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200005204, 300585204, 1585204, 101585207, 101585207, 201585507]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "nested_then" {
+  let o = nested_then.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200005204, 300585204, 1585204, 101585207, 101585207, 201585507]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "by_int" {
+  let o = by_int.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200005204, 300585204, 1585204, 101585207, 101585207, 201585507]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "by_enum" {
+  let o = by_enum.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200005204, 300585204, 1585204, 101585207, 101585207, 201585507]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "by_bind" {
+  let o = by_bind.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200005204, 300585204, 1585204, 101585207, 101585207, 201585507]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "other_arm" {
+  let o = other_arm.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 0, 0, 0, 100000001, 200000701, 0, 0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "chain" {
+  let o = chain.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [200005404, 200005404, 52025404, 152025408, 352510108, 7510108, 107510153, 207510553]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "between" {
+  let o = between.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [1000000046, 2000006045, 3000206047, 80206047, 1080206016, 2080207016, 3080307015, 50307017]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "match_elem" {
+  let o = match_elem.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [47, 600047, 200047, 200087, 201087, 70201087, 30201087, 30205085]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "match_w" {
+  let o = match_w.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [1000000045, 2000006046, 3000206047, 80206047, 1080206015, 2080207016, 3080307017, 50307017]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "read_in_arm" {
+  let o = read_in_arm.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200000204, 300080204, 1080204, 101080208, 101080208, 201080608]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "read_before_tail" {
+  let o = read_before_tail.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200000204, 300080204, 1080204, 101080208, 101080208, 201080608]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "closure_in_arm" {
+  let o = closure_in_arm.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200000204, 300080204, 1080204, 101080208, 101080208, 201080608]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "read_cond" {
+  let o = read_cond.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 200000604, 200000604, 300080604, 300080604, 7080604, 7080604, 7080604]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "read_after" {
+  let o = read_after.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [1000000040, 1000000040, 2000002040, 3000802040, 10802040, 1010802074, 1010802072, 2010805072]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "read_after_match" {
+  let o = read_after_match.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [1000000040, 1000000040, 2000052040, 3005852040, 15852040, 1015852074, 1015852072, 2015855072]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "generic" {
+  let o = generic.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [4, 4, 20004, 20008, 20108, 7020108, 7020108, 7020508]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "through_fn" {
+  let o = through_fn.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200000204, 300080204, 1080204, 101080207, 101080207, 201080507]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "replicas" {
+  let o = replicas.render([4, 6, 2, 8, 1, 7, 3, 5], 8.0)
+  let want: [U32; 8] = [100000004, 100000004, 200005204, 300585204, 300520755, 58520755, 158520704, 158520704]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "assign_loop" {
+  assert assign_loop(3) == 200000204
+  assert assign_loop(8) == 201080507
+}
+
+test "keep_loop" {
+  assert keep_loop(3) == 2000052040
+  assert keep_loop(8) == 2015855078
+}

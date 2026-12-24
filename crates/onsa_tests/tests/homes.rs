@@ -231,6 +231,53 @@ fn host_and_prev_homes() {
 #[path = "homes/reuse.rs"]
 mod reuse;
 
+/// §12.7, V-38. A tail of a choice may write the old state in place through the
+/// reusable argument of its call only: another argument that reads the state
+/// there overlaps the value made.
+#[test]
+fn arm_tail_overlap() {
+    use onsa_core::{Expr, ExprKind, StmtKind};
+    let text = r#"
+struct S { buf: [U32; 64], row: [U32; 16] }
+rt fn upd(s: S, v: [U32; 16]) -> S {
+  var n = s
+  n.buf[0] = v[0]
+  n
+}
+pub flow f(x: U32 at sample) -> U32 at sample {
+  let old: S = prev~(^line, S { buf: [0; 64], row: [1; 16] })
+  let r = old.row
+  let line = if x > 2 { old } else { upd(old, r) }
+  line.buf[0] +% x
+}
+"#;
+    let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("t.onsa", text)).unwrap();
+    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    let mut m = onsa_driver::lower_evaluated(&a, onsa_driver::Purpose::Check).unwrap();
+    let i = m.fns.iter().position(|f| f.name == "t.f.__tick").unwrap();
+    let f = &mut m.fns[i];
+    let line = local(f, "line");
+    assert!(!f.homes_of(line).is_empty(), "{}", onsa_core::dump_item(&m, "t.f.__tick"));
+    let stmts = &mut f.body.as_mut().unwrap().stmts;
+    let Some(StmtKind::Let(_, value)) =
+        stmts.iter_mut().map(|s| &mut s.kind).find(|k| matches!(k, StmtKind::Let(l, _) if *l == line))
+    else {
+        panic!()
+    };
+    let mut calls = 0;
+    onsa_core::owns::tails_mut(value, &mut |t| {
+        if let ExprKind::Call { args, .. } = &mut t.kind {
+            let (old, v) = (&args[0].expr, &args[1].expr);
+            let row = ExprKind::Field { base: Box::new(old.clone()), index: 1 };
+            args[1].expr = Expr::new(v.ty, v.span, row);
+            calls += 1;
+        }
+    });
+    assert_eq!(calls, 1);
+    let err = onsa_core::verify::verify_form(&m, m.form).unwrap_err();
+    assert_eq!((err.rule, err.message.as_str()), (onsa_core::Rule::V38, "overlap during construction"));
+}
+
 #[test]
 fn overwritten_copies() {
     onsa_diag::stack::run(|| {

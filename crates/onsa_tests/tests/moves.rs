@@ -680,13 +680,140 @@ pub flow cin(x: U32 at sample) -> U32 at sample {
     assert!(inner.locals.iter().all(|l| l.name != "__t"), "{}", onsa_core::dump_item(&m, "t.inner"));
 }
 
+/// R-656: a choice whose every tail keeps the old state or writes it in place
+/// copies none of it, but where the old value is read after the choice (1).
+#[test]
+fn arms_that_write_in_place() {
+    let m = source(
+        r#"
+struct Line: Default { buf: [U32; 64], w: U32 }
+enum K { Up, Down }
+struct L2 { buf: [U32; 64], k: K }
+enum E { A([U32; 4]), B }
+struct S { e: E, buf: [U32; 64] }
+rt fn push(l: Line, x: U32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 64
+  n
+}
+rt fn read(l: Line, d: U32) -> U32 { l.buf[(l.w + 64 - d) % 64] }
+rt fn push2(l: L2, x: U32) -> L2 {
+  var n = l
+  n.buf[0] = x
+  n
+}
+rt fn upd(s: S, v: [U32; 4]) -> S {
+  var n = s
+  n.buf[0] = v[0]
+  n
+}
+rt fn put(m: [U32; 4], i: U32, x: U32) -> [U32; 4] {
+  var n = m
+  n[i] = x
+  n
+}
+pub flow swapped(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2 { push(old, x) } else { old }
+  read(line, 3)
+}
+pub flow both(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2 { push(old, x) } else { push(old, 0) }
+  read(line, 3)
+}
+pub flow nested(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2 { old } else if x > 1 { push(old, x) } else { push(old, 1) }
+  read(line, 3)
+}
+pub flow int_match(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = match x % 3 { 0 => old, 1 => push(old, x), _ => push(old, 1) }
+  read(line, 3)
+}
+pub flow enum_match(x: U32 at sample) -> U32 at sample {
+  let old: L2 = prev~(^line, L2 { buf: [0; 64], k: K.Up })
+  let line = match old.k { K.Up => push2(old, x), K.Down => old }
+  line.buf[3]
+}
+pub flow payload(x: U32 at sample) -> U32 at sample {
+  let old: S = prev~(^line, S { e: E.B, buf: [0; 64] })
+  let line = match old.e { E.A(v) => upd(old, v), E.B => old }
+  line.buf[0] +% x
+}
+pub flow match_after(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  let y = match x % 3 { 0 => 1, 1 => 2, _ => 3 }
+  read(line, 3) +% y
+}
+pub flow mat(x: U32 at sample) -> U32 at sample {
+  let old: [U32; 4] = prev~(^new, [0; 4])
+  let k = x % 16
+  let new = put(old, x % 4, x)
+  let y = match old[k] { 1 => 5, 2 => 6, _ => 7 }
+  y +% new[x % 4]
+}
+pub flow field_match(x: U32 at sample) -> U32 at sample {
+  let old: Line = prev~(^line)
+  let line: Line = match old.w { 0 => push(old, x), _ => old }
+  read(line, 3)
+}
+pub flow arm_read(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2 { old } else { push(old, read(old, 3)) }
+  read(line, 3)
+}
+pub flow cond_read(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if read(old, 7) > 2 { old } else { push(old, x) }
+  read(line, 3)
+}
+pub flow read_after(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2 { old } else { push(old, x) }
+  read(line, 3) +% read(old, 5)
+}
+pub flow write_after(x: U32 at sample) -> U32 at sample {
+  let a1: [U32; 4] = prev~(^za1, [1, 2, 3, 4])
+  let q3 = if x > 14 { put(a1, 1, x) } else { a1 }
+  let b7 = put(a1, x % 4, x +% 1)
+  let za1 = b7
+  b7[x % 4] +% q3[2] +% a1[1]
+}
+"#,
+    );
+    for (name, n) in [
+        ("swapped", 0),
+        ("both", 0),
+        ("nested", 0),
+        ("int_match", 0),
+        ("enum_match", 0),
+        ("payload", 0),
+        ("match_after", 0),
+        ("mat", 0),
+        ("field_match", 0),
+        ("arm_read", 0),
+        ("cond_read", 0),
+        ("read_after", 1),
+        // A later direct writer is tried after the arm form saves nothing.
+        ("write_after", 3),
+    ] {
+        let kinds = kinds(&m, &format!("t.{name}.__tick"));
+        let copies = kinds.iter().filter(|k| !matches!(k, MoveKind::Payload)).count();
+        assert_eq!(copies, n, "{name}\n{}", onsa_core::dump(&m));
+    }
+}
+
 /// X-33. Count sites under the sample root, including those inside helpers.
 #[test]
 fn remaining_sample_copies() {
     let issues = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../issues/R");
     for (case, expected) in [
         ("R-656/let_order", &[("good", 0), ("bad", 0)][..]),
-        ("R-656/branch", &[("two_taps", 0), ("two_taps_if", 2)]),
+        ("R-656/branch", &[("two_taps", 0), ("two_taps_if", 0)]),
         ("R-664", &[("lent", 0), ("taken", 3)]),
         ("R-667", &[("both2", 1)]),
     ] {

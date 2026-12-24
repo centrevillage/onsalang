@@ -716,7 +716,8 @@ fn reuse_call() {
     let step = call(a, vec![(Mode::Borrow, local_at(a, 1))]);
     let wrapped = Expr::new(a, at(), ExprKind::Block(block(vec![], step)));
     nested.fns[0].body.as_mut().unwrap().stmts[1] = bind(2, wrapped);
-    bad(&nested, "construction");
+    // The call at a tail of the value reuses its argument as a direct one does (M11-02 U2).
+    check(&nested).unwrap();
     let mut stale = m.clone();
     stale.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 1)));
     bad(&stale, "read after write");

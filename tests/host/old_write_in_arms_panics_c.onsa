@@ -1,0 +1,702 @@
+// onsa.toml
+// [package]
+// name = "old_write_in_arms_panics_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "owp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§9.2", "§11.3", "§12.7", "§14.2"]
+//
+// # M11-02 U2/t (R-656, the second shape): the panics of a flow that chooses with `if` or `match` whether to keep the old value of a delay or to write it through a function.
+// # A compiler that writes into the place of the state (§12.7 allows it only when the result stays the same) must report the same panic: only the taken arm is evaluated, the first expression that panics
+// # in the order of evaluation is the one reported (§3.5: the condition before the arm, the arguments before the call, the flow body from the top, §11.3), and the call gives status 1 (§9.2, §14.2).
+// # The input is a code: c = i + 100 * j + 10000 * s. `i` is the index of the write, `j` of the other read or write, `s` chooses the arm; 64 is out of range (N = 64).
+// # Each panic is after one call that wrote the state. A test block sees only the line of `render`; the host steps see the line of the panic inside the functions.
+// # The exact `span` and `calls` are in crates/onsa_cli/tests/cli/old_write_in_arms.rs.
+// [[test.host]]
+// name = "c: p_if write: the writing arm"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [10064], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_swapped write: the writing arm"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_swapped"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [10064], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_match arm 1: arm 1"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [10064], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_match arm 2: arm 2"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [26400], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_nested arm 1: the second of three tails"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [10064], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_nested arm 2: the third of three tails"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [26400], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_bind write: a bound value as the index"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_bind"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [10064], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_field write: a field of a struct"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_field"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [10064], status = 1, output = [0], panic_line = 332 },
+// ]
+// [[test.host]]
+// name = "c: p_cond read: the read in the condition"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [6400], status = 1, output = [0], panic_line = 327 },
+// ]
+// [[test.host]]
+// name = "c: p_cond both: the condition comes before the arm"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0], panic_line = 327 },
+// ]
+// [[test.host]]
+// name = "c: p_cond_direct read: the read in the condition"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_cond_direct"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [6400], status = 1, output = [0], panic_line = 424 },
+// ]
+// [[test.host]]
+// name = "c: p_cond_direct both: the condition comes before the arm"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_cond_direct"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0], panic_line = 424 },
+// ]
+// [[test.host]]
+// name = "c: p_after read: the read after the choice, after a write"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [16400], status = 1, output = [0], panic_line = 327 },
+// ]
+// [[test.host]]
+// name = "c: p_after read, kept: the read after the choice, nothing written"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [6400], status = 1, output = [0], panic_line = 327 },
+// ]
+// [[test.host]]
+// name = "c: p_after both: the arm comes before the read"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [16464], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_after_match read: the read after the match"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_after_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [16400], status = 1, output = [0], panic_line = 449 },
+// ]
+// [[test.host]]
+// name = "c: p_after_match both: the arm comes before the read"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_after_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10000] },
+//   { call = "process", params = {}, frames = 1, input = [16464], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_arg write: the writing arm"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_arg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [0] },
+//   { call = "process", params = {}, frames = 1, input = [10064], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_arg read: the read in the arguments of the write"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_arg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [0] },
+//   { call = "process", params = {}, frames = 1, input = [16400], status = 1, output = [0], panic_line = 327 },
+// ]
+// [[test.host]]
+// name = "c: p_arg both: the arguments are evaluated before the call"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_arg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [0] },
+//   { call = "process", params = {}, frames = 1, input = [16464], status = 1, output = [0], panic_line = 327 },
+// ]
+// [[test.host]]
+// name = "c: p_elem read: the subject of a match after the write"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_elem"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10005] },
+//   { call = "process", params = {}, frames = 1, input = [6400], status = 1, output = [0], panic_line = 469 },
+// ]
+// [[test.host]]
+// name = "c: p_elem both: the write comes first"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_elem"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [10000], status = 0, output = [10005] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_between division: an arm between the write and the read"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [0], status = 0, output = [0] },
+//   { call = "process", params = {}, frames = 1, input = [16400], status = 1, output = [0], panic_line = 485 },
+// ]
+// [[test.host]]
+// name = "c: p_between read: the read after the match"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [0], status = 0, output = [0] },
+//   { call = "process", params = {}, frames = 1, input = [26400], status = 1, output = [0], panic_line = 327 },
+// ]
+// [[test.host]]
+// name = "c: p_between write: the write comes first"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [0], status = 0, output = [0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0], panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_if: the arm that is not taken is not evaluated"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10000, 64], status = 0, output = [10000, 10000] },
+// ]
+// [[test.host]]
+// name = "c: p_swapped: the arm that is not taken is not evaluated"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_swapped"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10000, 64], status = 0, output = [10000, 10000] },
+// ]
+// [[test.host]]
+// name = "c: p_match: the arm that is not taken is not evaluated"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [10000, 6464, 16400], status = 0, output = [10000, 10000, 16400] },
+// ]
+// [[test.host]]
+// name = "c: p_nested: the arm that is not taken is not evaluated"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [10000, 6464, 16400], status = 0, output = [10000, 10000, 16400] },
+// ]
+// [[test.host]]
+// name = "c: p_bind: the arm that is not taken is not evaluated"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_bind"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10000, 64], status = 0, output = [10000, 10000] },
+// ]
+// [[test.host]]
+// name = "c: p_field: the arm that is not taken is not evaluated"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_field"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10000, 64], status = 0, output = [10000, 10000] },
+// ]
+// [[test.host]]
+// name = "c: p_arg: the arm that is not taken is not evaluated"
+// target = "host"
+// flow = "old_write_in_arms_panics_c.p_arg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10000, 6464], status = 0, output = [0, 0] },
+// ]
+
+const N: U32 = 64
+
+struct Line: Default {
+  buf: [U32; N],
+  w: U32,
+}
+
+enum Cmd {
+  Hold,
+  At(U32),
+}
+
+rt fn put(m: [U32; N], i: U32, x: U32) -> [U32; N] {
+  var n = m
+  n[i] = x
+  n
+}
+
+rt fn get(m: [U32; N], i: U32) -> U32 {
+  m[i]
+}
+
+rt fn put_at(l: Line, i: U32, x: U32) -> Line {
+  var n = l
+  n.buf[i] = x
+  n.w = n.w +% 1
+  n
+}
+
+rt fn cmd(s: U32, i: U32) -> Cmd {
+  if s == 0 { Cmd.Hold } else { Cmd.At(i) }
+}
+
+@export
+pub flow p_if(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = if s == 0 { old } else { put(old, i, c) }
+  new[0]
+}
+
+@export
+pub flow p_swapped(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = if s != 0 { put(old, i, c) } else { old }
+  new[0]
+}
+
+@export
+pub flow p_match(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = match s {
+    0 => old,
+    1 => put(old, i, c),
+    _ => put(old, j, c),
+  }
+  new[0]
+}
+
+@export
+pub flow p_nested(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = if s == 0 {
+    old
+  } else if s == 1 {
+    put(old, i, c)
+  } else {
+    put(old, j, c)
+  }
+  new[0]
+}
+
+@export
+pub flow p_bind(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = match cmd(s, i) {
+    Cmd.Hold => old,
+    Cmd.At(k) => put(old, k, c),
+  }
+  new[0]
+}
+
+@export
+pub flow p_field(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let s = c / 10000
+  let old: Line = prev~(^line)
+  let line = if s == 0 { old } else { put_at(old, i, c) }
+  line.buf[0]
+}
+
+@export
+pub flow p_cond(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let old: [U32; N] = prev~(^new)
+  let new = if get(old, j) != 0 { old } else { put(old, i, c) }
+  new[0]
+}
+
+@export
+pub flow p_cond_direct(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let old: [U32; N] = prev~(^new)
+  let new = if old[j] != 0 { old } else { put(old, i, c) }
+  new[0]
+}
+
+@export
+pub flow p_after(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = if s == 0 { old } else { put(old, i, c) }
+  let y = get(old, j)
+  y + new[0]
+}
+
+@export
+pub flow p_after_match(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = match s {
+    0 => old,
+    _ => put(old, i, c),
+  }
+  let y = old[j]
+  y + new[0]
+}
+
+@export
+pub flow p_arg(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = if s == 0 { old } else { put(old, i, get(old, j)) }
+  new[0]
+}
+
+@export
+pub flow p_elem(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let old: [U32; N] = prev~(^new)
+  let new = put(old, i, c)
+  let y: U32 = match old[j] {
+    0 => 5,
+    _ => 7,
+  }
+  y + new[0]
+}
+
+@export
+pub flow p_between(c: U32 at sample) -> U32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let s = c / 10000
+  let old: [U32; N] = prev~(^new)
+  let new = put(old, i, c)
+  let q: U32 = match s {
+    0 => 0,
+    _ => 1000 / (s - 1),
+  }
+  let r = get(old, j)
+  q + r + new[0]
+}
+
+test "p_if write: the writing arm" {
+  let c: [U32; 2] = [10000, 10064]
+  let o = p_if.render(c, 8.0) //~ PANIC "p_if write: the writing arm"
+  assert o.out[0] == 0
+}
+
+test "p_swapped write: the writing arm" {
+  let c: [U32; 2] = [10000, 10064]
+  let o = p_swapped.render(c, 8.0) //~ PANIC "p_swapped write: the writing arm"
+  assert o.out[0] == 0
+}
+
+test "p_match arm 1: arm 1" {
+  let c: [U32; 2] = [10000, 10064]
+  let o = p_match.render(c, 8.0) //~ PANIC "p_match arm 1: arm 1"
+  assert o.out[0] == 0
+}
+
+test "p_match arm 2: arm 2" {
+  let c: [U32; 2] = [10000, 26400]
+  let o = p_match.render(c, 8.0) //~ PANIC "p_match arm 2: arm 2"
+  assert o.out[0] == 0
+}
+
+test "p_nested arm 1: the second of three tails" {
+  let c: [U32; 2] = [10000, 10064]
+  let o = p_nested.render(c, 8.0) //~ PANIC "p_nested arm 1: the second of three tails"
+  assert o.out[0] == 0
+}
+
+test "p_nested arm 2: the third of three tails" {
+  let c: [U32; 2] = [10000, 26400]
+  let o = p_nested.render(c, 8.0) //~ PANIC "p_nested arm 2: the third of three tails"
+  assert o.out[0] == 0
+}
+
+test "p_bind write: a bound value as the index" {
+  let c: [U32; 2] = [10000, 10064]
+  let o = p_bind.render(c, 8.0) //~ PANIC "p_bind write: a bound value as the index"
+  assert o.out[0] == 0
+}
+
+test "p_field write: a field of a struct" {
+  let c: [U32; 2] = [10000, 10064]
+  let o = p_field.render(c, 8.0) //~ PANIC "p_field write: a field of a struct"
+  assert o.out[0] == 0
+}
+
+test "p_cond read: the read in the condition" {
+  let c: [U32; 2] = [10000, 6400]
+  let o = p_cond.render(c, 8.0) //~ PANIC "p_cond read: the read in the condition"
+  assert o.out[0] == 0
+}
+
+test "p_cond both: the condition comes before the arm" {
+  let c: [U32; 2] = [10000, 6464]
+  let o = p_cond.render(c, 8.0) //~ PANIC "p_cond both: the condition comes before the arm"
+  assert o.out[0] == 0
+}
+
+test "p_cond_direct read: the read in the condition" {
+  let c: [U32; 2] = [10000, 6400]
+  let o = p_cond_direct.render(c, 8.0) //~ PANIC "p_cond_direct read: the read in the condition"
+  assert o.out[0] == 0
+}
+
+test "p_cond_direct both: the condition comes before the arm" {
+  let c: [U32; 2] = [10000, 6464]
+  let o = p_cond_direct.render(c, 8.0) //~ PANIC "p_cond_direct both: the condition comes before the arm"
+  assert o.out[0] == 0
+}
+
+test "p_after read: the read after the choice, after a write" {
+  let c: [U32; 2] = [10000, 16400]
+  let o = p_after.render(c, 8.0) //~ PANIC "p_after read: the read after the choice, after a write"
+  assert o.out[0] == 0
+}
+
+test "p_after read, kept: the read after the choice, nothing written" {
+  let c: [U32; 2] = [10000, 6400]
+  let o = p_after.render(c, 8.0) //~ PANIC "p_after read, kept: the read after the choice, nothing written"
+  assert o.out[0] == 0
+}
+
+test "p_after both: the arm comes before the read" {
+  let c: [U32; 2] = [10000, 16464]
+  let o = p_after.render(c, 8.0) //~ PANIC "p_after both: the arm comes before the read"
+  assert o.out[0] == 0
+}
+
+test "p_after_match read: the read after the match" {
+  let c: [U32; 2] = [10000, 16400]
+  let o = p_after_match.render(c, 8.0) //~ PANIC "p_after_match read: the read after the match"
+  assert o.out[0] == 0
+}
+
+test "p_after_match both: the arm comes before the read" {
+  let c: [U32; 2] = [10000, 16464]
+  let o = p_after_match.render(c, 8.0) //~ PANIC "p_after_match both: the arm comes before the read"
+  assert o.out[0] == 0
+}
+
+test "p_arg write: the writing arm" {
+  let c: [U32; 2] = [10000, 10064]
+  let o = p_arg.render(c, 8.0) //~ PANIC "p_arg write: the writing arm"
+  assert o.out[0] == 0
+}
+
+test "p_arg read: the read in the arguments of the write" {
+  let c: [U32; 2] = [10000, 16400]
+  let o = p_arg.render(c, 8.0) //~ PANIC "p_arg read: the read in the arguments of the write"
+  assert o.out[0] == 0
+}
+
+test "p_arg both: the arguments are evaluated before the call" {
+  let c: [U32; 2] = [10000, 16464]
+  let o = p_arg.render(c, 8.0) //~ PANIC "p_arg both: the arguments are evaluated before the call"
+  assert o.out[0] == 0
+}
+
+test "p_elem read: the subject of a match after the write" {
+  let c: [U32; 2] = [10000, 6400]
+  let o = p_elem.render(c, 8.0) //~ PANIC "p_elem read: the subject of a match after the write"
+  assert o.out[0] == 0
+}
+
+test "p_elem both: the write comes first" {
+  let c: [U32; 2] = [10000, 6464]
+  let o = p_elem.render(c, 8.0) //~ PANIC "p_elem both: the write comes first"
+  assert o.out[0] == 0
+}
+
+test "p_between division: an arm between the write and the read" {
+  let c: [U32; 2] = [0, 16400]
+  let o = p_between.render(c, 8.0) //~ PANIC "p_between division: an arm between the write and the read"
+  assert o.out[0] == 0
+}
+
+test "p_between read: the read after the match" {
+  let c: [U32; 2] = [0, 26400]
+  let o = p_between.render(c, 8.0) //~ PANIC "p_between read: the read after the match"
+  assert o.out[0] == 0
+}
+
+test "p_between write: the write comes first" {
+  let c: [U32; 2] = [0, 6464]
+  let o = p_between.render(c, 8.0) //~ PANIC "p_between write: the write comes first"
+  assert o.out[0] == 0
+}
+
+test "p_if: the arm that is not taken is not evaluated" {
+  let c: [U32; 2] = [10000, 64]
+  let o = p_if.render(c, 8.0)
+  let want: [U32; 2] = [10000, 10000]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_swapped: the arm that is not taken is not evaluated" {
+  let c: [U32; 2] = [10000, 64]
+  let o = p_swapped.render(c, 8.0)
+  let want: [U32; 2] = [10000, 10000]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_match: the arm that is not taken is not evaluated" {
+  let c: [U32; 3] = [10000, 6464, 16400]
+  let o = p_match.render(c, 8.0)
+  let want: [U32; 3] = [10000, 10000, 16400]
+  for n in 0 ..< 3 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_nested: the arm that is not taken is not evaluated" {
+  let c: [U32; 3] = [10000, 6464, 16400]
+  let o = p_nested.render(c, 8.0)
+  let want: [U32; 3] = [10000, 10000, 16400]
+  for n in 0 ..< 3 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_bind: the arm that is not taken is not evaluated" {
+  let c: [U32; 2] = [10000, 64]
+  let o = p_bind.render(c, 8.0)
+  let want: [U32; 2] = [10000, 10000]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_field: the arm that is not taken is not evaluated" {
+  let c: [U32; 2] = [10000, 64]
+  let o = p_field.render(c, 8.0)
+  let want: [U32; 2] = [10000, 10000]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_arg: the arm that is not taken is not evaluated" {
+  let c: [U32; 2] = [10000, 6464]
+  let o = p_arg.render(c, 8.0)
+  let want: [U32; 2] = [0, 0]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}

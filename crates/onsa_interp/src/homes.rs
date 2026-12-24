@@ -167,14 +167,16 @@ impl Bind<'_> {
                 emit(Alias(l, h.at.clone()));
                 if !self.f.same_storage(&Place::Local(l), x) {
                     let mut value = x.clone();
-                    if let ExprKind::Call { callee: Callee::Fn(g), args } = &mut value.kind
-                        && let Some(i) = self.m.fn_(*g).reuse_index()
-                        && self.f.same_storage(&Place::Local(l), &args[i].expr)
-                    {
-                        args[i].mode = Mode::Inout;
-                        let next = FnId((self.m.fns.len() + self.clones.len()) as u32);
-                        *g = *self.clones.entry(*g).or_insert(next);
-                    }
+                    owns::tails_mut(&mut value, &mut |t| {
+                        if let ExprKind::Call { callee: Callee::Fn(g), args } = &mut t.kind
+                            && let Some(i) = self.m.fn_(*g).reuse_index()
+                            && self.f.same_storage(&Place::Local(l), &args[i].expr)
+                        {
+                            args[i].mode = Mode::Inout;
+                            let next = FnId((self.m.fns.len() + self.clones.len()) as u32);
+                            *g = *self.clones.entry(*g).or_insert(next);
+                        }
+                    });
                     emit(Assign(Place::Local(l), value));
                 }
             } else {

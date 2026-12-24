@@ -103,8 +103,8 @@ impl Homes<'_> {
         f.homes_of(l).iter().map(|x| self.slots[&(l, x.part)].clone()).collect()
     }
     fn to(&mut self, p: Place, v: &Expr, assign: bool) {
+        let direct_let = !assign && self.slots.contains_key(&(p.root(), None));
         crate::owns::tails(v, &mut |e| {
-            let direct_let = !assign && std::ptr::eq(e, v) && self.slots.contains_key(&(p.root(), None));
             self.dest.insert(e, (p.clone(), assign, direct_let));
         });
     }

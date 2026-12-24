@@ -204,6 +204,12 @@ impl FlowFns {
         std::iter::once(self.init).chain(self.process).chain(self.render).chain(self.constructors.iter().copied())
     }
 
+    /// The generated `process` of the flow: `process`, `process_body` and the body of an event
+    /// output.
+    pub fn processes(&self) -> impl Iterator<Item = FnId> {
+        self.process.into_iter().chain(self.process_body).chain(self.c_output.map(|o| o.body))
+    }
+
     pub fn c_process(&self) -> Option<FnId> {
         self.c_output.map(|o| o.body).or(self.process_body).or(self.process)
     }
