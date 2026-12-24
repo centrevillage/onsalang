@@ -74,7 +74,7 @@ class RealSteps(unittest.TestCase):
         self.assertEqual(sorted(gate_steps.static_names()), sorted(
             ["pending", "ignores", "gap-marks", "diag-registry", "diag-negatives", "builtin-names", "spec-examples",
              "spec-sections", "default-inits", "docs", "docs-fmt", "docs-due", "cargo-features", "cross-check", "evalorder",
-             "precision-tables"]))  # fmt: skip
+             "precision-tables", "notices"]))  # fmt: skip
         self.assertEqual({s.name: s.narrows for s in steps if s.narrows},
                          {"fuzz": ("tools/fuzz.py", "tools/batch.py", "tools/narrowing.py"),
                           **{n: ("tools/fmt_props.py", "tools/batch.py", "tools/narrowing.py")
@@ -84,7 +84,9 @@ class RealSteps(unittest.TestCase):
                 self.assertTrue((gate.TOOLS / Path(p).relative_to("tools")).is_file(), p)
         self.assertEqual({s.name: s.touches for s in steps if s.touches},
                          {"heavy": ("crates/", "std/", "runtime/", "tests/", "Cargo.toml", "Cargo.lock",
-                                    "rust-toolchain.toml", "tools/heavy.py"), "gate-selftest": ("tools/",)})
+                                    "rust-toolchain.toml", "tools/heavy.py"), "gate-selftest": ("tools/",),
+                          "notices": ("Cargo.lock", "std/math/NOTICE", "runtime/third_party/clap/LICENSE",
+                                      "tools/rust-library.txt", "tools/notices.py", "THIRD-PARTY-NOTICES.txt")})
         # the self-test is not run by a diff of the table of the allowed names alone (X-1 U10)
         self.assertEqual({s.name: s.touches_except for s in steps if s.touches_except},
                          {"heavy": ("crates/onsa_lsp/", "crates/onsa_web/", "crates/onsa_backend_js/",

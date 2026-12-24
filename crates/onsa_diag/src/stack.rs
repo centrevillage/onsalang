@@ -175,8 +175,8 @@ mod tests {
 
     #[test]
     fn web_stack_matches_linker() {
-        let config = include_str!("../../../.cargo/config.toml");
-        assert!(config.lines().any(|l| l.starts_with("web = ") && l.ends_with(&format!("-zstack-size={WEB_STACK}\""))));
+        let script = include_str!("../../../.cargo/web-rustc.sh");
+        assert!(script.contains(&format!("-Clink-arg=-zstack-size={WEB_STACK}\n")));
     }
 
     /// `n` frames of at least 1 K each, then the stack left.

@@ -1,2 +1,4 @@
 [alias]
-web = "rustc -p onsa_web --profile web --target wasm32-unknown-unknown --crate-type cdylib -- -Clink-arg=-zstack-size=16777216"
+# Run cargo web from the workspace root (--config paths are relative to it).
+# Spell lto=true as 'fat' so Cargo rebuilds dependencies made without remapping.
+web = "rustc -p onsa_web --profile web --target wasm32-unknown-unknown --crate-type cdylib --config build.rustc-wrapper='.cargo/web-rustc.sh' --config build.rustc='.cargo/web-rustc.sh' --config profile.web.lto='fat'"

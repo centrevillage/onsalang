@@ -1,3 +1,5 @@
+// Copyright (c) 2026 centrevillage
+// SPDX-License-Identifier: MIT
 // Pass the map from the compiler unchanged. Each end supplies WebAssembly.Memory
 // as memory, byte addresses state and bulk, and plan.id as id. The id identifies
 // layout: edits to just an rt fn or const can keep the same id and the map still applies.

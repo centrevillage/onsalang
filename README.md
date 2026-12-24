@@ -4,6 +4,7 @@
 
 - 最新の仕様: [`spec/`](spec/README.md)
 - 過去の草案と資料（Onsa 0.2、Kumi 0.1、Ori 0.1、変更点、レビュー、実装の計画）: [`history/`](history/README.md)
+- 使用許諾: [`LICENSE`](LICENSE)（MIT。コンパイラの出力に入る部分は MIT-0 でも使える）。コンパイラを配るときは [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt) も添える。変更の出し方は [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 
 ## 文書の地図
 

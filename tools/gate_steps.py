@@ -55,6 +55,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import notices
 import repo
 
 TOOLS = Path(__file__).resolve().parent
@@ -167,6 +168,8 @@ STEPS = [
     # Every member selected alone resolves the features of the libraries as the workspace: no second build of
     # the crates above them (X-22, the crate onsa_workspace_hack).
     Step("cargo-features", (*PY, str(TOOLS / "cargo_features.py")), static=True),
+    Step("notices", (*PY, str(TOOLS / "notices.py"), "--check"), static=True,
+         touches=("Cargo.lock", *notices.FIXED, "tools/notices.py", notices.OUTPUT)),
     # The cases of the evaluation order that tools/evalorder.py writes from its seeds, with the values of its oracle of §3.5 (W8-03 C1b):
     # as the seeds write them, so that no hand changes an expected value.
     Step("evalorder", (*PY, str(TOOLS / "evalorder.py"), "check"), static=True),

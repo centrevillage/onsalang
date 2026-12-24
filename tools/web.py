@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import fuzz
 import repo
@@ -18,6 +19,14 @@ def main():
         print("web: cannot find the target directory (cargo metadata)", file=sys.stderr)
         return 1
     wasm = target / "wasm32-unknown-unknown/web/onsa_web.wasm"
+    # Setting both RUSTC and RUSTC_WRAPPER can bypass the remapping script (R-663).
+    data = wasm.read_bytes()
+    homes = [Path(os.environ[k]) for k in ("CARGO_HOME", "RUSTUP_HOME") if os.environ.get(k)]
+    for path in (root, Path.home(), *homes):
+        path = root / path
+        if os.fsencode(path) in data or os.fsencode(path.resolve()) in data:
+            print(f"web: absolute path in {wasm}: {path}", file=sys.stderr)
+            return 1
     # Below the 984 KiB that an engine gives a request, so that the watch on deep sources comes first (M7-01 U3).
     small = ["--no-liftoff", "--stack-size=900"]
     if subprocess.run(["node", *small, scripts / "web.mjs", wasm], cwd=root).returncode:

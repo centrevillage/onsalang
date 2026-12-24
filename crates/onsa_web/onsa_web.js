@@ -1,3 +1,5 @@
+// Copyright (c) 2026 centrevillage
+// SPDX-License-Identifier: MIT
 // See src/lib.rs for the contract. Use in a Worker (Chrome limits synchronous module creation to 8 MiB on the main thread).
 export class Compiler {
   #module;

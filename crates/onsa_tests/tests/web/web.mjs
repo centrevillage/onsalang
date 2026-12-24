@@ -18,7 +18,32 @@ if (!wasmPath) {
 }
 const js = pathToFileURL(resolve(jsPath)).href;
 const { Compiler } = await import(js);
-const module = new WebAssembly.Module(readFileSync(wasmPath));
+const bytes = readFileSync(wasmPath);
+const module = new WebAssembly.Module(bytes);
+
+// wasm-ld puts __stack_pointer first, a mutable i32 initialized with i32.const.
+function stackPointer() {
+  let pos = 8;
+  function leb() {
+    let value = 0, shift = 0;
+    do {
+      value |= (bytes[pos] & 127) << shift;
+      shift += 7;
+    } while (bytes[pos++] & 128);
+    return value;
+  }
+  while (pos < bytes.length) {
+    const section = bytes[pos++], size = leb();
+    if (section === 6) {
+      if (leb() && bytes[pos++] === 0x7f && bytes[pos++] === 1 && bytes[pos++] === 0x41) return leb();
+      break;
+    }
+    pos += size;
+  }
+  throw new Error('missing __stack_pointer initializer');
+}
+const stack = stackPointer();
+if (stack !== 16 << 20) throw new Error('expected a 16 MiB stack, got ' + stack);
 const compiler = new Compiler(module);
 const table = JSON.parse(readFileSync(beside('web_cases.json'), 'utf8'));
 
