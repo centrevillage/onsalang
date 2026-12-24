@@ -1,0 +1,15 @@
+[package]
+name = "demo"
+edition = "2026"
+
+[export]
+prefix = "gen_"
+
+[targets.c]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "poison"
+
+[targets.c.memory]
+bulk = true

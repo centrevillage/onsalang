@@ -264,6 +264,9 @@
 [same_spelling."crates/onsa_cli/src/lib.rs"]
 "core" = { count = 2, note = "onsa dump の引数 --core の名前（clap の conflicts_with。モジュール std.core とは別）" }
 
+[same_spelling."crates/onsa_cli/src/sources.rs"]
+"impulse" = { count = 1, note = "onsa probe の --in の源（tools §6。std.dsp.test.impulse とは別）" }
+
 [same_spelling."crates/onsa_core/src/export.rs"]
 "cfg" = { count = 1, note = "C と WASM の init の引数名（§14.2、§14.4）" }
 "events" = { count = 1, note = "C と WASM の process の引数名（§14.2、§14.4）" }

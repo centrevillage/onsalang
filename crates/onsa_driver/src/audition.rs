@@ -1,5 +1,8 @@
 //! Build just the named flow for audition (§18.2).
+mod host;
+
 use crate::build::{build_error, locator};
+use crate::flow_plan::{self, probes};
 use crate::manifest::table::{SOURCE, WASM};
 use crate::{Analyzed, BuildError, Loaded, LowerError, ManifestTarget, Purpose, Spanned, TargetSettings};
 use onsa_backend_c::{CUnit, EmitOptions};
@@ -35,6 +38,20 @@ pub fn audition_with_probes(
     form: AuditionForm,
     probes: bool,
 ) -> Result<Audition, BuildError> {
+    let prepared = prepare(loaded, analyzed, flow, form, probes)?;
+    emit(loaded, &loaded.name, form, prepared)
+}
+
+const PREFIX: &str = "play_";
+type Prepared = (Module, ExportPlan, TargetSettings);
+
+fn prepare(
+    loaded: &Loaded,
+    analyzed: &Analyzed,
+    flow: &str,
+    form: AuditionForm,
+    probes: bool,
+) -> Result<Prepared, BuildError> {
     let error = |e| build_error(loaded, e);
     crate::guard(|| {
         // SPEC-GAP(S-1509): require a clean package, then check only the selected boundary.
@@ -55,7 +72,6 @@ pub fn audition_with_probes(
         }
 
         // SPEC-GAP(S-1509): strict, hosted defaults, independent of the manifest targets.
-        const PREFIX: &str = "play_";
         let (kind, platform) = match form {
             AuditionForm::C => (SOURCE, Some(Spanned::new(crate::host_triple()))),
             AuditionForm::Wasm => (WASM, None),
@@ -65,11 +81,20 @@ pub fn audition_with_probes(
         let module = crate::lower_evaluated(analyzed, Purpose::Audition(&settings, id, probes)).map_err(error)?;
         let names = ExportNames::from_core(&module, Some(PREFIX), settings.provides_alloc);
         let plan = export::plan(&module, settings.panic, names);
+        Ok((module, plan, settings))
+    })
+    .map_err(|e| error(LowerError::Internal(e)))?
+}
+
+fn emit(loaded: &Loaded, package: &str, form: AuditionForm, prepared: Prepared) -> Result<Audition, BuildError> {
+    let (module, plan, settings) = prepared;
+    let error = |e| build_error(loaded, e);
+    crate::guard(|| {
         let diagnostics = |ds| error(LowerError::reported(ds));
         let (table, files) = match form {
             AuditionForm::C => {
                 let opts = EmitOptions {
-                    package: loaded.name.clone(),
+                    package: package.into(),
                     prefix: plan.export_prefix.clone(),
                     locate: Some(locator(&loaded.sources)),
                     cflags: settings.platform.cflags,
@@ -89,4 +114,70 @@ pub fn audition_with_probes(
         Ok(Audition { module, plan, table, files })
     })
     .map_err(|e| error(LowerError::Internal(e)))?
+}
+
+pub struct Probe<'a> {
+    pub table: Vec<probes::ProbeBody>,
+    pub path: &'a str,
+    pub misses: Vec<(&'a str, Vec<probes::ProbeBody>)>,
+    prepared: Prepared,
+}
+
+impl Probe<'_> {
+    pub fn emit(self, loaded: &Loaded) -> Result<Audition, BuildError> {
+        // A single file's stem need not be safe in a C include directive.
+        emit(loaded, host::PACKAGE, AuditionForm::C, self.prepared)
+    }
+}
+
+/// Try each split before emitting C. Keep missed paths for the CLI to
+/// report with the signal list, which can be too large for a String.
+pub fn probe_loaded<'a>(loaded: &mut Loaded, name: &'a str) -> Result<Probe<'a>, BuildError> {
+    let analyzed = crate::graph::analyze_clean(loaded)?;
+    let internal = |e| build_error(loaded, LowerError::Internal(e));
+    crate::guard(|| {
+        let mut selected: Option<Probe> = None;
+        let mut hits = vec![];
+        let mut errors = vec![];
+        let mut diagnostic = None;
+        for end in name.match_indices('.').map(|(i, _)| i).chain([name.len()]) {
+            let (flow, rest) = name.split_at(end);
+            let path = rest.strip_prefix('.').unwrap_or_default();
+            let prepared = match prepare(loaded, &analyzed, flow, AuditionForm::C, true) {
+                Ok(p) => p,
+                Err(BuildError::Usage(e)) => {
+                    // Keep the short-name candidates and paths outside the selected module.
+                    if errors.is_empty() || crate::graph::find_flow(&analyzed, flow, None).is_ok() {
+                        errors.push(e);
+                    }
+                    continue;
+                }
+                Err(e @ BuildError::Diagnostics { .. }) => {
+                    diagnostic = Some(e);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            let root = prepared.1.flows[0].flow;
+            let (_, table) =
+                flow_plan::with_probes(&analyzed, &prepared.0, root, Some(&loaded.sources)).map_err(internal)?;
+            match probes::resolve(&table, path) {
+                Ok(_) => hits.push(format!("{flow} / {path}")),
+                Err(e) if e.ambiguous() => hits.push(format!("{flow} / {e}")),
+                Err(_) if !hits.is_empty() => continue,
+                Err(_) => {
+                    if let Some(first) = &mut selected {
+                        first.misses.push((path, table));
+                        continue;
+                    }
+                }
+            }
+            selected = Some(Probe { table, path, prepared, misses: vec![] });
+        }
+        if hits.len() > 1 {
+            return Err(BuildError::Usage(format!("ambiguous probe: {}", hits.join(", "))));
+        }
+        selected.ok_or_else(|| diagnostic.unwrap_or_else(|| BuildError::Usage(errors.join("\n"))))
+    })
+    .map_err(internal)?
 }

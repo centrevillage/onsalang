@@ -1,0 +1,4 @@
+@export
+pub flow f(sa_handler: F32 at sample, sa_sigaction: F32 at sample, sv_onstack: F32 at sample, w_termsig: F32 at sample, w_retcode: F32 at sample) -> F32 at sample {
+  sa_handler + sa_sigaction + sv_onstack + w_termsig + w_retcode
+}

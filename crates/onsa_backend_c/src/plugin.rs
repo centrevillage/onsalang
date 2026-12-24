@@ -83,13 +83,17 @@ fn parameter_table(e: &FlowExport) -> String {
     if crate::export::parameters(e).next().is_none() {
         return format!("NULL, sizeof({})", e.name(Params));
     }
-    let mut table = String::from("(const onsa__param[]){\n");
+    format!("(const onsa__param[]){{\n{}  }}, sizeof({})", parameter_rows(e), e.name(Params))
+}
+
+/// Initializers shared by the plugin wrapper and the probe host.
+pub fn parameter_rows(e: &FlowExport) -> String {
+    let mut table = String::new();
     for (i, (_, p)) in crate::export::parameters(e).enumerate() {
         let g = onsa_core::params::grid(p);
         let [base, inc, scale, last] = [g.base, g.inc, g.scale, g.last].map(f64_lit);
         let _ = writeln!(table, "    {{ &{}[{i}], {base}, {inc}, {scale}, {last} }},", e.name(ParamInfo));
     }
-    let _ = write!(table, "  }}, sizeof({})", e.name(Params));
     table
 }
 

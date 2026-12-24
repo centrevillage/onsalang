@@ -16,6 +16,7 @@ use onsa_syntax::ast::ItemKind;
 use crate::build::{BuildError, BuildReport, TargetSettings, compile};
 use crate::{Analyzed, Loaded};
 
+pub(super) const HEADER: &str = include_str!("../../../runtime/c/plugin/onsa__plugin.h");
 const WRAPPER: &str = "onsa__clap.c";
 
 /// §14.3: check each named flow once, using the same ports and evaluated
@@ -108,7 +109,7 @@ pub(super) fn clap_files(
         category: &p.category.value,
     });
     let mut files = vec![
-        ("onsa__plugin.h".into(), include_str!("../../../runtime/c/plugin/onsa__plugin.h").into()),
+        ("onsa__plugin.h".into(), HEADER.into()),
         ("onsa__glue.h".into(), glue(header, plan, plugins)),
         (WRAPPER.into(), include_str!("../../../runtime/c/plugin/onsa__clap.c").into()),
     ];

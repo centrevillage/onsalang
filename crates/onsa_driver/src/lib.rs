@@ -26,7 +26,7 @@ mod testing;
 pub mod verify;
 mod wasm;
 
-pub use audition::{Audition, AuditionForm, audition, audition_with_probes};
+pub use audition::{Audition, AuditionForm, Probe, audition, audition_with_probes, probe_loaded};
 pub use build::{
     BuildError, BuildOptions, BuildOutput, BuildReport, Harness, ResolvedTarget, TargetSettings, build, build_analyzed,
     build_resolved, resolve_target,

@@ -4,13 +4,13 @@ use onsa_core::{FloatKind, FlowMeta, IntKind, TypeDefKind, target::PlacedField};
 use onsa_diag::SourceMap;
 use onsa_sema::Clock;
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct ProbeBody {
     signals: Vec<Signal>,
     parts: Vec<Component>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 struct Component {
     name: String,
     body: usize,
@@ -35,7 +35,7 @@ impl ProbeBody {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub(super) struct Signal {
     names: Vec<String>,
     ty: String,
@@ -45,7 +45,7 @@ pub(super) struct Signal {
     storage: Storage,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(untagged)]
 enum Storage {
     Saved { offset: u32, size: u32, mark: u32, shape: Vec<Shape> },
@@ -176,7 +176,13 @@ fn index(word: &str, count: u32) -> Option<u32> {
 
 // Stream the choices: an array may have millions of addressable elements.
 #[derive(Debug)]
-pub struct ProbeError<'a>(&'a str, Option<(&'a [Shape], usize)>, Vec<String>);
+pub struct ProbeError<'a>(&'a str, Option<(&'a [Shape], usize)>, Vec<String>, &'a [ProbeBody]);
+
+impl ProbeError<'_> {
+    pub(crate) fn ambiguous(&self) -> bool {
+        !self.2.is_empty()
+    }
+}
 
 impl std::fmt::Display for ProbeError<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -187,15 +193,39 @@ impl std::fmt::Display for ProbeError<'_> {
             }
             return Ok(());
         }
-        let Some((shape, at)) = self.1 else { return write!(f, "unknown signal `{}`", self.0) };
+        let Some((shape, at)) = self.1 else {
+            write!(f, "unknown signal `{}`, available:", self.0)?;
+            return choices(self.3, 0, "", f);
+        };
         write!(f, "expected a number or Bool at `{}`", self.0)?;
         leaves(shape, at, self.0, f)
     }
 }
 
+fn choices(table: &[ProbeBody], body: usize, prefix: &str, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    let Some(body) = table.get(body) else { return Ok(()) };
+    for s in &body.signals {
+        if let Storage::Saved { shape, .. } = &s.storage {
+            leaves(shape, 0, &format!("{prefix}{}", s.names[0]), f)?;
+        }
+    }
+    for p in &body.parts {
+        let part = format!("{prefix}{}.", p.name);
+        if let Some((n, _)) = p.replicas {
+            for i in 0..n {
+                choices(table, p.body, &format!("{part}{i}."), f)?;
+            }
+        } else {
+            choices(table, p.body, &part, f)?;
+        }
+    }
+    Ok(())
+}
+
 fn leaves(shape: &[Shape], at: usize, path: &str, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match &shape[at] {
         Shape::Leaf(_) => write!(f, " {path}")?,
+        Shape::Burst(_, _, next) => leaves(shape, *next, path, f)?,
         Shape::Fields(fields) => {
             for (name, _, next) in fields {
                 leaves(shape, *next, &format!("{path}.{name}"), f)?;
@@ -213,7 +243,7 @@ fn leaves(shape: &[Shape], at: usize, path: &str, f: &mut std::fmt::Formatter<'_
 
 /// Resolve once before processing. Both addresses are relative to the root.
 pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf<'a>, ProbeError<'a>> {
-    let unknown = || ProbeError(path, None, vec![]);
+    let unknown = || ProbeError(path, None, vec![], table);
     let mut todo = vec![(table.first().ok_or_else(unknown)?, 0, path, 0, "")];
     let mut parts = vec![];
     let mut hits = vec![];
@@ -259,7 +289,7 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf<'a>, Pr
                 result = if let Shape::Leaf(ty) = shape[at] {
                     Ok(Leaf { offset: pos, mark: base + mark, ty, stage: &s.stage, count, stride })
                 } else {
-                    Err(ProbeError(path, Some((shape, at)), vec![]))
+                    Err(ProbeError(path, Some((shape, at)), vec![], table))
                 };
                 continue;
             }
@@ -281,5 +311,5 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf<'a>, Pr
         }
         todo[start..].sort_by_key(|(_, _, tail, ..)| std::cmp::Reverse(tail.len()));
     }
-    if hits.len() > 1 { Err(ProbeError(path, None, hits)) } else { result }
+    if hits.len() > 1 { Err(ProbeError(path, None, hits, table)) } else { result }
 }

@@ -32,6 +32,7 @@ mod check_lowering_held;
 mod cli_backends;
 mod cli_backends_wasm;
 mod cli_flows;
+mod cli_probe;
 mod clock_mutations;
 mod command_paths;
 mod const_init_bindings;

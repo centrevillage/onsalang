@@ -15,6 +15,8 @@ use onsa_driver::{Outcome, Purpose, VERSION};
 
 #[expect(clippy::mutable_key_type, reason = "lsp_types::Uri orders and compares only its immutable string")]
 mod lsp;
+mod probe;
+mod sources;
 
 #[derive(Parser)]
 #[command(name = "onsa", version = VERSION.as_str(), about = "Onsa compiler")]
@@ -127,6 +129,8 @@ pub enum Command {
         #[command(flatten)]
         path: PackagePath,
     },
+    /// Inspect a signal without playing audio (spec §18.2)
+    Probe(probe::Args),
     /// Build a target of the manifest: C sources, headers, and a static library on the host (spec §15.3)
     Build {
         /// Target name from `[targets.<name>]`
@@ -304,6 +308,7 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
         }
         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
+        Command::Probe(args) => probe::run(io, args),
         Command::Build { target, out, harness, html, tuned, paths } => {
             let harness = harness.then_some(onsa_driver::Harness { tuned });
             build(io, onsa_driver::BuildOptions { target, out, harness, html }, &paths)
