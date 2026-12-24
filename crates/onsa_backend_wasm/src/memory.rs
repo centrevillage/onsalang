@@ -176,6 +176,9 @@ pub(super) struct Frame {
     pub locals: Vec<Option<u32>>,
     pub parts: Vec<(LocalId, u32, CTy)>,
     pub split: Vec<(LocalId, u32, u32, CTy)>,
+    /// The locals the body declares, its parameters and its result (R-666):
+    /// no other has storage.
+    pub declared: Vec<bool>,
     // Non-place operands of projections and calls. The two walks borrow the same Core tree.
     pub temps: HashMap<*const Expr, u32>,
 }
@@ -354,14 +357,26 @@ impl Frame {
             }
         }
         addr.propagate();
+        let mut declared = vec![false; f.locals.len()];
+        for l in f.params.iter().map(|p| p.local).chain(f.result_local()) {
+            declared[l.0 as usize] = true;
+        }
+        if let Some(body) = &f.body {
+            walk::built_decls(body, &mut |d| {
+                if let walk::Met::Decl(_, l) = d {
+                    declared[l.0 as usize] = true;
+                }
+            });
+        }
         // A dynamic index into a Span uses its data pointer, not the address of the Span.
         let mut held: Vec<_> = f
             .locals
             .iter()
             .zip(&addr.marked)
-            .map(|(l, &marked)| {
+            .zip(&declared)
+            .map(|((l, &marked), &declared)| {
                 let address = marked && !matches!(m.tys.kind(l.ty), TyKind::Span(_));
-                l.kind.holds_value() && (address || homes::uses_home(m, l.ty))
+                declared && l.kind.holds_value() && (address || homes::uses_home(m, l.ty))
             })
             .collect();
         // Exclude only parameters that already have storage. Even a
@@ -412,7 +427,7 @@ impl Frame {
             temps.insert(e, size);
             size = address(u64::from(size) + u64::from(n), f.span);
         }
-        Self { size, locals, parts, split, temps }
+        Self { size, locals, parts, split, declared, temps }
     }
 }
 

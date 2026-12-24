@@ -431,7 +431,11 @@ impl<'a> Body<'a> {
                 if let Some(src) = code.locals[i].replace(dst) {
                     code.copy(dst, src, size_align(m, l.ty).0, f.span);
                 }
-            } else if code.locals[i].is_none() && l.kind.holds_value() {
+            } else if code.locals[i].is_none()
+                && l.kind.holds_value()
+                && (frame.declared[i] || !homes::uses_home(m, l.ty))
+            {
+                // A large local the body does not declare has no storage (R-666).
                 code.locals[i] = code.fresh(l.ty, f.span)?;
             }
         }

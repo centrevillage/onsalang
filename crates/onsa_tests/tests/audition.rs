@@ -605,15 +605,19 @@ fn stopped(loaded: &Loaded, a: &Analyzed, flow: &str, form: AuditionForm) -> Vec
     }
 }
 
-/// R-660 (§4.1, §12.5, §14.4, §18.1). Each array is 1 GiB and neither lives in
-/// the state. Only the WASM build runs out of address space for its stack.
+/// R-660 (§4.1, §12.5, §14.4, §18.1). Each array is 1 GiB and none lives in
+/// the state. The one stage that declares them needs 5 GiB of stack (R-666):
+/// only the WASM build runs out of address space for it.
 #[test]
 fn wasm_stack_exceeds_the_address_space() {
     onsa_diag::stack::run(|| {
         let src = "flow big(x: F32 at sample) -> F32 at sample {
   let a = [x; 268435456]
   let b = [x; 268435456]
-  a[0] + b[1]
+  let c = [x; 268435456]
+  let d = [x; 268435456]
+  let e = [x; 268435456]
+  a[0] + b[1] + c[2] + d[3] + e[4]
 }";
         let (loaded, a) = clean(single("big_state", src));
         built(&loaded, &a, "big", AuditionForm::C);

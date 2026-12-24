@@ -601,17 +601,45 @@ fn chunk<'a>(bytes: &mut &'a [u8]) -> &'a [u8] {
     chunk
 }
 
-fn bodies(wasm: &[u8]) -> Vec<&[u8]> {
+fn section(wasm: &[u8], want: u8) -> &[u8] {
     let mut sections = &wasm[8..];
-    let mut code = loop {
+    loop {
         let id = sections[0];
         sections = &sections[1..];
         let section = chunk(&mut sections);
-        if id == 10 {
-            break section;
+        if id == want {
+            return section;
         }
-    };
+    }
+}
+
+fn bodies(wasm: &[u8]) -> Vec<&[u8]> {
+    let mut code = section(wasm, 10);
     (0..leb(&mut code)).map(|_| chunk(&mut code)).collect()
+}
+
+/// The initial pages of the one memory.
+fn initial_pages(wasm: &[u8]) -> usize {
+    let mut memory = section(wasm, 5);
+    assert_eq!(leb(&mut memory), 1);
+    leb(&mut &memory[1..])
+}
+
+/// Where a body enters a frame and its size: `global.get $sp; i32.const n; i32.sub`.
+fn frames(body: &[u8]) -> Vec<(usize, usize)> {
+    let at = body.windows(3).enumerate().filter(|(_, w)| *w == [0x23, 3, 0x41]);
+    at.filter_map(|(i, _)| {
+        let mut rest = &body[i + 3..];
+        let n = leb(&mut rest);
+        (rest.first() == Some(&0x6b)).then_some((i, n))
+    })
+    .collect()
+}
+
+/// The frames of at least `least` bytes of every body, by the index of the body.
+fn large_frames(wasm: &[u8], least: usize) -> Vec<(usize, usize)> {
+    let bodies = bodies(wasm).into_iter().enumerate();
+    bodies.flat_map(|(k, b)| frames(b).into_iter().filter(|f| f.1 >= least).map(move |f| (k, f.1))).collect()
 }
 
 // One parameterless flow, no math or function values. Only the three
@@ -643,7 +671,7 @@ pub flow ring(x: F32 at sample) -> F32 at sample {
         );
         let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
         let body = process(&wasm, &m.flows[plan.flows[0].flow].fns);
-        // Exclude process's own frame and the control phase before the sample loop.
+        // The sample loop: exclude the checks of the buffers and the control phase before it.
         let start = body.windows(2).position(|w| w == [0x03, 0x40]).unwrap();
         let end = body.windows(3).rposition(|w| w == [0x0c, 0, 0x0b]).unwrap();
         let body = &body[start..end];
@@ -653,6 +681,118 @@ pub flow ring(x: F32 at sample) -> F32 at sample {
         assert!(body[..i].windows(3).any(|w| w == [0x47, 0x04, 0x40]), "i32.ne; if before memory.copy");
         assert!(copies.next().is_none(), "extra memory.copy");
         assert!(!body.windows(2).any(|w| w == [0x24, 3]), "global.set $sp");
+    });
+}
+
+/// R-666 (§12.7): no function has a frame for a local it does not declare.
+/// The 4 MiB state is read in `__tick` only, and lives in a home there.
+#[test]
+fn unused_large_locals_take_no_frame() {
+    onsa_diag::stack::run(|| {
+        let source = |n: u32| {
+            format!(
+                "pub struct Mem: Default {{ layer: [[F32; {n}]; 2] }}
+rt fn put(m: Mem, i: U32, x: F32) -> Mem {{
+  var o = m
+  o.layer[0][i % {n}] = x
+  o
+}}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {{
+  let i = prev~(^i) +% 1
+  let m: Mem = prev~(^n)
+  let y = m.layer[0][(i +% 1) % {n}]
+  let n = put(m, i, x)
+  y
+}}
+"
+            )
+        };
+        let emit = |n| {
+            let (loaded, m, plan) = fixture(&source(n));
+            onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap()
+        };
+        let (large, small) = (emit(524_288), emit(4));
+        assert_eq!(large_frames(&large, 1024), []);
+        assert_eq!(initial_pages(&large), initial_pages(&small));
+    });
+}
+
+/// R-666 (§12.7): a sample stage keeps the frame of the array it declares
+/// (entered in the sample loop), the other functions have none.
+#[test]
+fn tick_keeps_the_frame_of_its_own_array() {
+    onsa_diag::stack::run(|| {
+        let (loaded, m, plan) = fixture(
+            "@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = [x; 65536]
+  let p = prev~(^p) + a[3] + a[7]
+  p
+}
+",
+        );
+        let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+        let body = process(&wasm, &m.flows[plan.flows[0].flow].fns);
+        let k = bodies(&wasm).iter().position(|b| *b == body).unwrap();
+        assert_eq!(large_frames(&wasm, 1024), [(k, 262_144)]);
+        let start = body.windows(2).position(|w| w == [0x03, 0x40]).unwrap();
+        assert!(frames(body).iter().all(|f| f.0 > start), "the frame is entered in the sample loop");
+    });
+}
+
+/// R-666 (§11.6, §12.7): the array of the `param` stage has one frame, the
+/// one of `__ctl`, entered before the loop of the samples.
+#[test]
+fn param_stage_frame_out_of_the_sample_loop() {
+    onsa_diag::stack::run(|| {
+        let (loaded, m, plan) = fixture(
+            "@export
+pub flow f(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.75) k: F32 at param) -> F32 at sample {
+  let tab = [k; 1000]
+  let c = tab[7] + tab[9]
+  x * c
+}
+",
+        );
+        let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+        let [(k, 4000)] = large_frames(&wasm, 1024)[..] else { panic!("{:?}", large_frames(&wasm, 1024)) };
+        let body = bodies(&wasm)[k];
+        let start = body.windows(2).position(|w| w == [0x03, 0x40]).unwrap();
+        assert!(frames(body).iter().all(|f| f.0 < start), "the frame is entered before the sample loop");
+        assert!(!body[start..].windows(2).any(|w| w == [0x24, 3]), "global.set $sp in the sample loop");
+    });
+}
+
+/// R-666 (§7.3, §12.7): a function value lowered in a function has a frame
+/// for its own array only, not for the locals of the function around it.
+#[test]
+fn closure_frame_of_its_own_locals() {
+    onsa_diag::stack::run(|| {
+        let (loaded, m, plan) = fixture(
+            "use std.array
+fn g(x: F32, sel: Bool) -> F32 {
+  let big = [x; 1000]
+  let h = fn(i: U32) -> F32 {
+    let inner = [F32.from(i); 500]
+    inner[2] * 2.0
+  }
+  let h2 = fn(i: U32) -> F32 { 1.0 }
+  let t: [F32; 16] = array.from_fn(if sel { h } else { h2 })
+  big[3] + t[5]
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let c = g(sample_rate(), sample_rate() > 1.0)
+  x * c
+}
+",
+        );
+        let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+        let mut sizes: Vec<_> = large_frames(&wasm, 1000).into_iter().map(|f| f.1).collect();
+        sizes.sort_unstable();
+        // `inner` in `h`; `big` and `t` in `g`.
+        assert_eq!(sizes, [2000, 4000 + 64]);
     });
 }
 
