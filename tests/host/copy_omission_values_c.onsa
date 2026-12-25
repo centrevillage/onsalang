@@ -1,0 +1,668 @@
+// onsa.toml
+// [package]
+// name = "copy_omission_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "cov_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§11.3", "§11.4", "§11.5", "§12.7"]
+//
+// # M11-02 K2/t: the lowering may leave out more copies of a large aggregate, but only when the result stays the same (§12.7). Here a function writes a struct with a big array (`push` writes slot w and moves w over 4 slots) and the
+// # source and the old value are read after that: a chain of writes, an element of a tuple, a field of an `inout` struct, a `var` written twice and written back, an arm that resets, and a statement that writes a place back while it reads the place.
+// # All values are worked out by hand from §3.5 (left to right, the arguments before the call, the destination before the right side), §11.4 (`prev~` gives the value of the sample before, the default at first) and §12.7.
+// # The input is 1, 2, .., 8. `code` gives the whole state as one number; a probe of one element of the old value is added as 100000 * element (all sums are exact in F32).
+// # Each flow is rendered once in a test and run at the C boundary in two calls of 4 frames (the gate also runs the host steps in the WASM build).
+// [[test.host]]
+// name = "c: chain"
+// target = "host"
+// flow = "copy_omission_values_c.chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20011.0, 2211.0, 122233.0, 204433.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [324455.0, 406655.0, 526677.0, 608877.0] },
+// ]
+// [[test.host]]
+// name = "c: chain_let"
+// target = "host"
+// flow = "copy_omission_values_c.chain_let"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20081.0, 7281.0, 827263.0, 705463.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [625445.0, 503645.0, 423627.0, 301827.0] },
+// ]
+// [[test.host]]
+// name = "c: tup_lit"
+// target = "host"
+// flow = "copy_omission_values_c.tup_lit"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20002.0, 40042.0, 60642.0, 8642.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [28650.0, 48730.0, 69530.0, 17530.0] },
+// ]
+// [[test.host]]
+// name = "c: tup_read"
+// target = "host"
+// flow = "copy_omission_values_c.tup_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [414325.0, 424365.0, 434765.0, 408765.0] },
+// ]
+// [[test.host]]
+// name = "c: read_tup"
+// target = "host"
+// flow = "copy_omission_values_c.read_tup"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [414325.0, 424365.0, 434765.0, 408765.0] },
+// ]
+// [[test.host]]
+// name = "c: tup_two"
+// target = "host"
+// flow = "copy_omission_values_c.tup_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [810001.0, 720021.0, 630321.0, 504321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [414325.0, 324365.0, 234765.0, 108765.0] },
+// ]
+// [[test.host]]
+// name = "c: pair_of"
+// target = "host"
+// flow = "copy_omission_values_c.pair_of"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [114325.0, 224365.0, 334765.0, 408765.0] },
+// ]
+// [[test.host]]
+// name = "c: inout_field"
+// target = "host"
+// flow = "copy_omission_values_c.inout_field"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [114325.0, 224365.0, 334765.0, 408765.0] },
+// ]
+// [[test.host]]
+// name = "c: inout_twice"
+// target = "host"
+// flow = "copy_omission_values_c.inout_twice"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20081.0, 7281.0, 127263.0, 205463.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [325445.0, 403645.0, 523627.0, 601827.0] },
+// ]
+// [[test.host]]
+// name = "c: var_once"
+// target = "host"
+// flow = "copy_omission_values_c.var_once"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [114325.0, 224365.0, 334765.0, 408765.0] },
+// ]
+// [[test.host]]
+// name = "c: var_twice"
+// target = "host"
+// flow = "copy_omission_values_c.var_twice"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20081.0, 7281.0, 127263.0, 205463.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [325445.0, 403645.0, 523627.0, 601827.0] },
+// ]
+// [[test.host]]
+// name = "c: reset_arm"
+// target = "host"
+// flow = "copy_omission_values_c.reset_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 0.0, 10004.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20054.0, 0.0, 10007.0, 20087.0] },
+// ]
+// [[test.host]]
+// name = "c: reset_inout"
+// target = "host"
+// flow = "copy_omission_values_c.reset_inout"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 0.0, 10004.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20054.0, 0.0, 10007.0, 20087.0] },
+// ]
+// [[test.host]]
+// name = "c: back_elem"
+// target = "host"
+// flow = "copy_omission_values_c.back_elem"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 1201.0, 21213.0, 3413.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [23435.0, 5635.0, 25657.0, 7857.0] },
+// ]
+// [[test.host]]
+// name = "c: back_slot"
+// target = "host"
+// flow = "copy_omission_values_c.back_slot"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 20213.0, 2413.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [22435.0, 4635.0, 24657.0, 6857.0] },
+// ]
+// [[test.host]]
+// name = "c: back_array"
+// target = "host"
+// flow = "copy_omission_values_c.back_array"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 1201.0, 21213.0, 3413.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [23435.0, 5635.0, 25657.0, 7857.0] },
+// ]
+// [[test.host]]
+// name = "c: back_self"
+// target = "host"
+// flow = "copy_omission_values_c.back_self"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20011.0, 30111.0, 1111.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [11112.0, 21122.0, 31222.0, 2222.0] },
+// ]
+// [[test.host]]
+// name = "c: back_flow"
+// target = "host"
+// flow = "copy_omission_values_c.back_flow"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 1201.0, 21213.0, 3413.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [23435.0, 5635.0, 25657.0, 7857.0] },
+// ]
+// [[test.host]]
+// name = "c: closure"
+// target = "host"
+// flow = "copy_omission_values_c.closure"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [114325.0, 224365.0, 334765.0, 408765.0] },
+// ]
+// [[test.host]]
+// name = "c: replicas"
+// target = "host"
+// flow = "copy_omission_values_c.replicas"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 11.0, 111.0, 1111.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [101111.0, 101111.0, 101111.0, 101111.0] },
+// ]
+
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+pub struct Rack {
+  line: Line,
+  n: U32,
+}
+
+pub rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 4
+  n
+}
+
+pub rt fn read(l: Line, i: U32) -> F32 {
+  l.buf[i]
+}
+
+/// The whole state as one number: w * 10000 + buf[0] + 10 * buf[1] + 100 * buf[2] + 1000 * buf[3].
+pub rt fn code(l: Line) -> F32 {
+  F32.from(l.w) * 10000.0 + l.buf[0] + 10.0 * l.buf[1] + 100.0 * l.buf[2] + 1000.0 * l.buf[3]
+}
+
+rt fn both[T: Copy](a: T, b: T) -> (T, T) {
+  (a, b)
+}
+
+rt fn push_first(t: Line, b: [F32; N]) -> Line {
+  push(t, b[0])
+}
+
+rt fn apply(f: rt fn!(U32) -> F32, i: U32) -> F32 {
+  f.(i)
+}
+
+/// A field of an `inout` struct is written from its own value; a copy made before the write is read after it.
+rt fn bump(inout s: Rack, x: F32) -> F32 {
+  let t = s.line
+  s.line = push(s.line, x)
+  read(t, t.w)
+}
+
+rt fn bump_twice(inout s: Rack, x: F32) {
+  s.line = push(s.line, x)
+  s.line = push(s.line, 9.0 - x)
+}
+
+rt fn bump_reset(inout s: Rack, x: F32) -> F32 {
+  let t = s.line
+  s.line = if U32.trunc(x) % 3 == 0 { Line.default() } else { push(s.line, x) }
+  read(t, t.w)
+}
+
+rt fn bump_closure(inout s: Rack, x: F32) -> F32 {
+  let t = s.line
+  s.line = push(s.line, x)
+  apply(fn(i: U32) -> F32 { t.buf[i] }, t.w)
+}
+
+/// A `var` copy of the place is written, then written back; the place is read between the two.
+rt fn replace(inout l: Line, x: F32) -> F32 {
+  var n = l
+  n = push(n, x)
+  let r = l.buf[l.w]
+  l = n
+  r
+}
+
+rt fn replace_twice(inout l: Line, x: F32) -> F32 {
+  var n = l
+  n = push(n, x)
+  n = push(n, 9.0 - x)
+  let r = l.buf[l.w]
+  l = n
+  r
+}
+
+/// The statement that writes back reads the old value of the place it writes.
+rt fn elem_write_back(inout l: Line, x: F32) {
+  let t = push(l, x)
+  l = push(t, l.buf[0])
+}
+
+rt fn slot_write_back(inout l: Line, x: F32) {
+  let t = push(l, x)
+  l = push(t, read(l, l.w))
+}
+
+rt fn array_write_back(inout l: Line, x: F32) {
+  let t = push(l, x)
+  l = push_first(t, l.buf)
+}
+
+rt fn self_write_back(inout s: Rack) {
+  s.line = push(s.line, s.line.buf[s.line.w] + 1.0)
+}
+
+rt fn field_step(l: Line, x: F32) -> (Line, F32) {
+  var s = Rack { line: l, n: 0 }
+  let r = bump(inout s, x)
+  (s.line, r)
+}
+
+rt fn field_twice_step(l: Line, x: F32) -> Line {
+  var s = Rack { line: l, n: 0 }
+  bump_twice(inout s, x)
+  s.line
+}
+
+rt fn field_reset_step(l: Line, x: F32) -> (Line, F32) {
+  var s = Rack { line: l, n: 0 }
+  let r = bump_reset(inout s, x)
+  (s.line, r)
+}
+
+rt fn closure_step(l: Line, x: F32) -> (Line, F32) {
+  var s = Rack { line: l, n: 0 }
+  let r = bump_closure(inout s, x)
+  (s.line, r)
+}
+
+rt fn replace_step(l: Line, x: F32) -> (Line, F32) {
+  var m = l
+  let r = replace(inout m, x)
+  (m, r)
+}
+
+rt fn replace_twice_step(l: Line, x: F32) -> (Line, F32) {
+  var m = l
+  let r = replace_twice(inout m, x)
+  (m, r)
+}
+
+rt fn back_elem_step(l: Line, x: F32) -> Line {
+  var m = l
+  elem_write_back(inout m, x)
+  m
+}
+
+rt fn back_slot_step(l: Line, x: F32) -> Line {
+  var m = l
+  slot_write_back(inout m, x)
+  m
+}
+
+rt fn back_array_step(l: Line, x: F32) -> Line {
+  var m = l
+  array_write_back(inout m, x)
+  m
+}
+
+rt fn back_self_step(l: Line) -> Line {
+  var s = Rack { line: l, n: 0 }
+  self_write_back(inout s)
+  s.line
+}
+
+@export
+pub flow chain(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = push(push(old, x), x)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow chain_let(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let mid = push(old, x)
+  let line = push(mid, 9.0 - x)
+  100000.0 * read(mid, mid.w) + code(line)
+}
+
+@export
+pub flow tup_lit(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, g) = (push(old, x), 2.0)
+  g * code(line)
+}
+
+@export
+pub flow tup_read(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = (push(old, x), read(old, 3))
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow read_tup(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (r, line) = (read(old, 3), push(old, x))
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow tup_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^a)
+  let (a, b) = (push(old, x), push(old, 9.0 - x))
+  100000.0 * read(b, old.w) + code(a)
+}
+
+@export
+pub flow pair_of(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, prior) = both(push(old, x), old)
+  100000.0 * read(prior, old.w) + code(line)
+}
+
+@export
+pub flow inout_field(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = field_step(old, x)
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow inout_twice(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = field_twice_step(old, x)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow var_once(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = replace_step(old, x)
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow var_twice(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = replace_twice_step(old, x)
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow reset_arm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x == 3.0 || x == 6.0 { Line.default() } else { push(old, x) }
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow reset_inout(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = field_reset_step(old, x)
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow back_elem(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_elem_step(old, x)
+  code(line)
+}
+
+@export
+pub flow back_slot(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_slot_step(old, x)
+  code(line)
+}
+
+@export
+pub flow back_array(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_array_step(old, x)
+  code(line)
+}
+
+@export
+pub flow back_self(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_self_step(old)
+  code(line) + 0.0 * x
+}
+
+@export
+pub flow back_flow(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = push(push(old, x), old.buf[0])
+  code(line)
+}
+
+@export
+pub flow closure(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = closure_step(old, x)
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow replicas(x: F32 at sample) -> F32 at sample {
+  let ys: [F32; 2] = par~ r in 0 ..< 2 {
+    tup_read~(x + F32.from(r))
+  }
+  ys[1] - ys[0]
+}
+
+test "chain: the second write takes the result of the first" {
+  let o = chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20011.0, 2211.0, 122233.0, 204433.0, 324455.0, 406655.0, 526677.0, 608877.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "chain_let: a chain through a name that is read after the second write" {
+  let o = chain_let.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20081.0, 7281.0, 827263.0, 705463.0, 625445.0, 503645.0, 423627.0, 301827.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "tup_lit: the write is an element of a tuple" {
+  let o = tup_lit.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20002.0, 40042.0, 60642.0, 8642.0, 28650.0, 48730.0, 69530.0, 17530.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "tup_read: a later element of the tuple reads the old value" {
+  let o = tup_read.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 414325.0, 424365.0, 434765.0, 408765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "read_tup: an earlier element of the tuple reads the old value" {
+  let o = read_tup.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 414325.0, 424365.0, 434765.0, 408765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "tup_two: two elements write from the same old value" {
+  let o = tup_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [810001.0, 720021.0, 630321.0, 504321.0, 414325.0, 324365.0, 234765.0, 108765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pair_of: a generic function takes the write and the old value" {
+  let o = pair_of.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 114325.0, 224365.0, 334765.0, 408765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "inout_field: a field of an inout struct written from its own value" {
+  let o = inout_field.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 114325.0, 224365.0, 334765.0, 408765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "inout_twice: the field is written twice" {
+  let o = inout_twice.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20081.0, 7281.0, 127263.0, 205463.0, 325445.0, 403645.0, 523627.0, 601827.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "var_once: a var copy is written and written back" {
+  let o = var_once.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 114325.0, 224365.0, 334765.0, 408765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "var_twice: the var copy is written twice and written back" {
+  let o = var_twice.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20081.0, 7281.0, 127263.0, 205463.0, 325445.0, 403645.0, 523627.0, 601827.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "reset_arm: one arm resets the value" {
+  let o = reset_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 0.0, 10004.0, 20054.0, 0.0, 10007.0, 20087.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "reset_inout: one arm resets a field of an inout struct" {
+  let o = reset_inout.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 0.0, 10004.0, 20054.0, 0.0, 10007.0, 20087.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "back_elem: the write-back statement reads an element of the destination" {
+  let o = back_elem.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 1201.0, 21213.0, 3413.0, 23435.0, 5635.0, 25657.0, 7857.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "back_slot: the write-back statement reads the slot that the new value has written" {
+  let o = back_slot.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 20213.0, 2413.0, 22435.0, 4635.0, 24657.0, 6857.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "back_array: the write-back statement passes the array of the destination" {
+  let o = back_array.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 1201.0, 21213.0, 3413.0, 23435.0, 5635.0, 25657.0, 7857.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "back_self: the written place is the source and is read for the value to write" {
+  let o = back_self.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20011.0, 30111.0, 1111.0, 11112.0, 21122.0, 31222.0, 2222.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "back_flow: the second write takes an element of the old value" {
+  let o = back_flow.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 1201.0, 21213.0, 3413.0, 23435.0, 5635.0, 25657.0, 7857.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "closure: a closure reads the copy after the write" {
+  let o = closure.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 114325.0, 224365.0, 334765.0, 408765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "replicas: each replica of a par~ has its own state" {
+  let o = replicas.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 11.0, 111.0, 1111.0, 101111.0, 101111.0, 101111.0, 101111.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}

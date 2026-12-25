@@ -44,6 +44,7 @@ mod const_values_folded;
 mod const_values_repeat;
 mod conversion_flow_commands;
 mod copy_notes;
+mod copy_omission_positions;
 mod decided_notes;
 mod declaration_headings;
 mod declaration_order;

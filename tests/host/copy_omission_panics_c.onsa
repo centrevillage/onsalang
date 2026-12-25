@@ -1,0 +1,420 @@
+// onsa.toml
+// [package]
+// name = "copy_omission_panics_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "cop_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§9.2", "§11.3", "§11.4", "§12.7", "§18.1"]
+//
+// # M11-02 K2/t: a panic around a write of a large aggregate must be the same as in the written order (§3.5, §9.2), also when the lowering leaves a copy out (§12.7). §9.2 does not promise the places written before the panic,
+// # so nothing is read after it: the call that panics gives zeros and status 1. The values before the panic, the line and the message (§18.1) are worked out by hand. The `span` and the `calls` are in
+// # `crates/onsa_cli/tests/cli/copy_omission_positions.rs`.
+// [[test.host]]
+// name = "c: p_between: the assert between the write and the write-back"
+// target = "host"
+// flow = "copy_omission_panics_c.p_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 2.0], status = 0, output = [10001.0, 20021.0] },
+//   { call = "process", params = {}, frames = 1, input = [101.0], status = 1, output = [0.0], panic_message = "assert x < 100.0", panic_line = 145 },
+// ]
+// [[test.host]]
+// name = "c: p_between_old: the assert reads the old slot"
+// target = "host"
+// flow = "copy_omission_panics_c.p_between_old"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert read(s.line, s.line.w) != 3.0", panic_line = 153 },
+// ]
+// [[test.host]]
+// name = "c: p_after: the panic after the write"
+// target = "host"
+// flow = "copy_omission_panics_c.p_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "after the write", panic_line = 161 },
+// ]
+// [[test.host]]
+// name = "c: p_after_old: the condition of the panic reads the copy made before the write"
+// target = "host"
+// flow = "copy_omission_panics_c.p_after_old"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "the old slot is 3", panic_line = 169 },
+// ]
+// [[test.host]]
+// name = "c: p_arm_flow: the panic arm instead of the write"
+// target = "host"
+// flow = "copy_omission_panics_c.p_arm_flow"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "the arm of the flow", panic_line = 250 },
+// ]
+// [[test.host]]
+// name = "c: p_arm_fn: the panic arm of a place"
+// target = "host"
+// flow = "copy_omission_panics_c.p_arm_fn"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "the arm of a place", panic_line = 174 },
+// ]
+// [[test.host]]
+// name = "c: p_arm_match: the panic arm of a match"
+// target = "host"
+// flow = "copy_omission_panics_c.p_arm_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "the arm 7", panic_line = 265 },
+// ]
+// [[test.host]]
+// name = "c: p_tup: the second element of the tuple panics after the write"
+// target = "host"
+// flow = "copy_omission_panics_c.p_tup"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "the second element", panic_line = 274 },
+// ]
+// [[test.host]]
+// name = "c: p_tup_read: the read of the old value in a tuple is out of range"
+// target = "host"
+// flow = "copy_omission_panics_c.p_tup_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 2.0], status = 0, output = [10001.0, 20021.0] },
+//   { call = "process", params = {}, frames = 1, input = [64.0], status = 1, output = [0.0], panic_line = 134 },
+// ]
+// [[test.host]]
+// name = "c: p_back: the read in the write-back statement is out of range"
+// target = "host"
+// flow = "copy_omission_panics_c.p_back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 2.0], status = 0, output = [20001.0, 201.0] },
+//   { call = "process", params = {}, frames = 1, input = [64.0], status = 1, output = [0.0], panic_line = 134 },
+// ]
+
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+pub struct Rack {
+  line: Line,
+  n: U32,
+}
+
+pub rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 4
+  n
+}
+
+pub rt fn read(l: Line, i: U32) -> F32 {
+  l.buf[i]
+}
+
+/// The whole state as one number: w * 10000 + buf[0] + 10 * buf[1] + 100 * buf[2] + 1000 * buf[3].
+pub rt fn code(l: Line) -> F32 {
+  F32.from(l.w) * 10000.0 + l.buf[0] + 10.0 * l.buf[1] + 100.0 * l.buf[2] + 1000.0 * l.buf[3]
+}
+
+/// An `assert` stands between the write and the write-back.
+rt fn guard_between(inout s: Rack, x: F32) {
+  let n = push(s.line, x)
+  assert x < 100.0
+  s.line = n
+}
+
+/// The `assert` reads the old value of the place.
+rt fn guard_old(inout s: Rack, x: F32) {
+  var n = s.line
+  n = push(n, x)
+  assert read(s.line, s.line.w) != 3.0
+  s.line = n
+}
+
+/// The panic comes after the write-back.
+rt fn guard_after(inout s: Rack, x: F32) {
+  s.line = push(s.line, x)
+  if x > 6.0 {
+    panic("after the write")
+  }
+}
+
+rt fn guard_after_old(inout s: Rack, x: F32) {
+  let t = s.line
+  s.line = push(s.line, x)
+  if t.buf[t.w] == 3.0 {
+    panic("the old slot is 3")
+  }
+}
+
+rt fn guard_arm(inout s: Rack, x: F32) {
+  s.line = if x > 6.0 { panic("the arm of a place") } else { push(s.line, x) }
+}
+
+/// The write-back statement reads the place it writes; the read can be out of range.
+rt fn back_read(inout l: Line, x: F32) {
+  let t = push(l, x)
+  l = push(t, read(l, U32.trunc(x)))
+}
+
+rt fn between_step(l: Line, x: F32) -> Line {
+  var s = Rack { line: l, n: 0 }
+  guard_between(inout s, x)
+  s.line
+}
+
+rt fn between_old_step(l: Line, x: F32) -> Line {
+  var s = Rack { line: l, n: 0 }
+  guard_old(inout s, x)
+  s.line
+}
+
+rt fn after_step(l: Line, x: F32) -> Line {
+  var s = Rack { line: l, n: 0 }
+  guard_after(inout s, x)
+  s.line
+}
+
+rt fn after_old_step(l: Line, x: F32) -> Line {
+  var s = Rack { line: l, n: 0 }
+  guard_after_old(inout s, x)
+  s.line
+}
+
+rt fn arm_step(l: Line, x: F32) -> Line {
+  var s = Rack { line: l, n: 0 }
+  guard_arm(inout s, x)
+  s.line
+}
+
+rt fn back_read_step(l: Line, x: F32) -> Line {
+  var m = l
+  back_read(inout m, x)
+  m
+}
+
+@export
+pub flow p_between(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = between_step(old, x)
+  code(line)
+}
+
+@export
+pub flow p_between_old(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = between_old_step(old, x)
+  code(line)
+}
+
+@export
+pub flow p_after(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = after_step(old, x)
+  code(line)
+}
+
+@export
+pub flow p_after_old(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = after_old_step(old, x)
+  code(line)
+}
+
+@export
+pub flow p_arm_flow(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = if x > 6.0 { panic("the arm of the flow") } else { push(old, x) }
+  code(line)
+}
+
+@export
+pub flow p_arm_fn(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = arm_step(old, x)
+  code(line)
+}
+
+@export
+pub flow p_arm_match(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = match U32.trunc(x) {
+    7 => panic("the arm 7"),
+    _ => push(old, x),
+  }
+  code(line)
+}
+
+@export
+pub flow p_tup(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, g) = (push(old, x), if x > 6.0 { panic("the second element") } else { 1.0 })
+  g * code(line)
+}
+
+@export
+pub flow p_tup_read(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = (push(old, x), read(old, U32.trunc(x)))
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow p_back(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_read_step(old, x)
+  code(line)
+}
+
+test "p_between: values" {
+  let o = p_between.render([1.0, 2.0], 8.0)
+  let want: [F32; 2] = [10001.0, 20021.0]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_between: the assert between the write and the write-back" {
+  let o = p_between.render([1.0, 2.0, 101.0], 8.0) //~ PANIC "p_between: the assert between the write and the write-back"
+  assert o.out[0] == 0.0
+}
+
+test "p_between_old: values" {
+  let o = p_between_old.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_between_old: the assert reads the old slot" {
+  let o = p_between_old.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_between_old: the assert reads the old slot"
+  assert o.out[0] == 0.0
+}
+
+test "p_after: values" {
+  let o = p_after.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_after: the panic after the write" {
+  let o = p_after.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_after: the panic after the write"
+  assert o.out[0] == 0.0
+}
+
+test "p_after_old: values" {
+  let o = p_after_old.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_after_old: the condition of the panic reads the copy made before the write" {
+  let o = p_after_old.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_after_old: the condition of the panic reads the copy made before the write"
+  assert o.out[0] == 0.0
+}
+
+test "p_arm_flow: values" {
+  let o = p_arm_flow.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_arm_flow: the panic arm instead of the write" {
+  let o = p_arm_flow.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_arm_flow: the panic arm instead of the write"
+  assert o.out[0] == 0.0
+}
+
+test "p_arm_fn: values" {
+  let o = p_arm_fn.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_arm_fn: the panic arm of a place" {
+  let o = p_arm_fn.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_arm_fn: the panic arm of a place"
+  assert o.out[0] == 0.0
+}
+
+test "p_arm_match: values" {
+  let o = p_arm_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_arm_match: the panic arm of a match" {
+  let o = p_arm_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_arm_match: the panic arm of a match"
+  assert o.out[0] == 0.0
+}
+
+test "p_tup: values" {
+  let o = p_tup.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_tup: the second element of the tuple panics after the write" {
+  let o = p_tup.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_tup: the second element of the tuple panics after the write"
+  assert o.out[0] == 0.0
+}
+
+test "p_tup_read: values" {
+  let o = p_tup_read.render([1.0, 2.0], 8.0)
+  let want: [F32; 2] = [10001.0, 20021.0]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_tup_read: the read of the old value in a tuple is out of range" {
+  let o = p_tup_read.render([1.0, 2.0, 64.0], 8.0) //~ PANIC "p_tup_read: the read of the old value in a tuple is out of range"
+  assert o.out[0] == 0.0
+}
+
+test "p_back: values" {
+  let o = p_back.render([1.0, 2.0], 8.0)
+  let want: [F32; 2] = [20001.0, 201.0]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_back: the read in the write-back statement is out of range" {
+  let o = p_back.render([1.0, 2.0, 64.0], 8.0) //~ PANIC "p_back: the read in the write-back statement is out of range"
+  assert o.out[0] == 0.0
+}
