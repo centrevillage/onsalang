@@ -46,7 +46,6 @@ mod old_reads;
 mod ord;
 pub(crate) mod result;
 mod roots;
-mod save_fields;
 pub use roots::{Fragment, RootOutcome, lower_roots};
 mod storage;
 mod types;
@@ -514,7 +513,6 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         }
         // What the normalization makes of a block folds too (R-540).
         fold::fold_normal(&mut module);
-        save_fields::module(&mut module);
         module.form = Form::Normal;
         // Again on the normal form, which knows the facts of the conditions
         // (`bounds::Tables`; W8-20): the locals it fixed are not read again.
@@ -578,10 +576,15 @@ pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
         for i in crate::writes::order_by(module, calls) {
             // Prefer a dead copy to a conditional one, before callers
             // choose their homes. Prove again with the final homes below.
-            let f = &module.fns[i];
+            // A trial of its own old reads first, kept where it then takes `reuse`.
+            let g = old_reads::callee(module, i, &mut tables);
+            let f = g.as_ref().unwrap_or(&module.fns[i]);
             if let Some(b) = homes::reuse(module, f)
                 && !crate::bounds::collect_no_fill(module, f, &mut tables).contains(&f.result_local().unwrap())
             {
+                if let Some(g) = g {
+                    module.fns[i] = g;
+                }
                 module.fns[i].reuse = Some(b);
             }
         }

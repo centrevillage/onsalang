@@ -232,7 +232,7 @@ fn saved_fields() {
             ("twice", 2, true),
             ("early", 0, false),
             ("eight", 8, true),
-            ("nine", 0, false),
+            ("nine", 9, true),
             ("push_e", 0, false),
             ("changed", 0, false),
             ("consume", 0, false),

@@ -65,8 +65,8 @@ struct LocalInfo {
 struct Slot {
     // Whole locals copied into this field at tuple tails.
     copies: Vec<LocalId>,
-    // The place passed to the reusable parameter of a call at the tails (`writer`), and whether they fork.
-    reuse: Option<(Place, bool)>,
+    // The place passed to the reusable parameter of a call at the tails (`writer`).
+    reuse: Option<Place>,
     last: usize,
     previous: Option<usize>,
     home: Option<Home>,
@@ -130,7 +130,7 @@ pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
         ResultBy::Unnamed => (super::result::returned(body, None).tails, HashSet::new()),
         ResultBy::Fields => return None,
     };
-    let (b, whole) = f.params.iter().filter(|p| super::save_fields::reusable(m, f, p)).find_map(|p| {
+    let (b, whole) = f.params.iter().filter(|p| reusable(m, f, p)).find_map(|p| {
         let fits = tails.iter().map(|t| fit(m, &Place::Local(p.local), &defined, t)).collect::<Option<Vec<_>>>()?;
         tails.iter().zip(&fits).any(|(t, &w)| w || reuse_call(m, t).is_some()).then_some((p.local, fits))
     })?;
@@ -141,7 +141,7 @@ pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
     };
     let fed = |t: &Expr| {
         let Some((Place::Local(t), _)) = reuse_call(m, t) else { return false };
-        matches!(&s.locals[t.0 as usize].slot.reuse, Some((Place::Local(a), _)) if *a == b)
+        matches!(&s.locals[t.0 as usize].slot.reuse, Some(Place::Local(a)) if *a == b)
     };
     let mut text = 0;
     walk::walk_block(body, &mut |e| text += usize::from(matches!(e.kind, ExprKind::Local(l) if l == b)));
@@ -235,6 +235,12 @@ fn finish(s: &mut Scan<'_>) {
     }
 }
 
+/// Whether the result of `f` may be built where `p` is (V-40): Copy, no view, `p` borrowed by address.
+pub(super) fn reusable(m: &Module, f: &FnDef, p: &Param) -> bool {
+    let facts = m.facts(f.ret);
+    f.sret && facts.copy && !facts.views && p.mode == Mode::Borrow && p.ty == f.ret && p.mode.by_address(&m.tys, p.ty)
+}
+
 /// The locals `e` defines that may name storage of another (`writer`).
 fn defined(m: &Module, e: &Expr) -> HashSet<LocalId> {
     let mut defined = HashSet::new();
@@ -255,18 +261,18 @@ fn defined(m: &Module, e: &Expr) -> HashSet<LocalId> {
     defined
 }
 
-/// The place `a` (a local or fields of one) whose storage the value `e` may take, and whether
-/// `e` forks: of its tails (`owns::tails`), one at least is a direct call that passes `a` to its
+/// The place `a` (a local or fields of one) whose storage the value `e` may take: of its tails
+/// (`owns::tails`), one at least is a direct call that passes `a` to its
 /// reusable parameter and reads the root of `a` nowhere else; each other reads `a` whole, or is
 /// such a call, or reads its root nowhere. No tail reads a local `e` defines that may name storage
 /// of another, but as that argument: its window, closed in its block, would miss the write
 /// (`let o = a` in an arm).
-pub(super) fn writer(m: &Module, e: &Expr) -> Option<(Place, bool)> {
+pub(super) fn writer(m: &Module, e: &Expr) -> Option<Place> {
     let defined = defined(m, e);
     let mut tails = vec![];
     crate::owns::tails(e, &mut |t| tails.push(t));
     let a = tails.iter().find_map(|t| reuse_call(m, t).map(|x| x.0))?;
-    tails.into_iter().all(|t| fit(m, &a, &defined, t).is_some()).then(|| (a, crate::owns::forks(e)))
+    tails.into_iter().all(|t| fit(m, &a, &defined, t).is_some()).then_some(a)
 }
 
 /// Of a tail `t` of a writer of `a` (`writer`): `Some(true)` if it reads `a` whole or is such a
@@ -299,7 +305,7 @@ fn reuse_call<'e>(m: &Module, t: &'e Expr) -> Option<(Place, impl Iterator<Item 
 /// The local whose storage the value `e` may take (`writer`), for the rewrite of its old reads.
 pub(super) fn old_local(m: &Module, e: &Expr) -> Option<LocalId> {
     match writer(m, e)? {
-        (Place::Local(a), _) => Some(a),
+        Place::Local(a) => Some(a),
         _ => None,
     }
 }
@@ -418,7 +424,7 @@ impl Scan<'_> {
     // authorizes a later read home (End.copy); in buf = put(buf, ...) it is
     // the destination itself. No other argument may see it.
     fn reuse_candidate(&self, slot: &Slot, dest: &Path, def: Point) -> Option<Path> {
-        let (place, _) = slot.reuse.as_ref()?;
+        let place = slot.reuse.as_ref()?;
         let path = Path::one(Path::of_place(&self.aliases, place))?;
         let old = &self.locals[path.root.0 as usize].slot;
         let mut at = place.clone();
@@ -618,8 +624,8 @@ impl Scan<'_> {
 
     // The writer of the value `e` of the statement at `start` (`writer`), no read of the root
     // of its place logged but those of the text, as through an alias.
-    fn writer(&self, e: &Expr, start: usize) -> Option<(Place, bool)> {
-        writer(self.m, e).filter(|(a, _)| {
+    fn writer(&self, e: &Expr, start: usize) -> Option<Place> {
+        writer(self.m, e).filter(|a| {
             let a = a.root();
             self.f.locals[a.0 as usize].kind == LocalKind::Value && self.logged(start, a) == uses(e, a)
         })
@@ -628,7 +634,7 @@ impl Scan<'_> {
     // The local the value `e` of the statement at `start` copies back whole: each tail reads
     // it whole or passes it to the reusable parameter of a direct call (`writer`).
     fn closes(&self, e: &Expr, start: usize) -> Option<LocalId> {
-        let (Place::Local(a), _) = self.writer(e, start)? else { return None };
+        let Place::Local(a) = self.writer(e, start)? else { return None };
         let mut all = true;
         crate::owns::tails(e, &mut |t| {
             all &= t.as_place().is_some_and(|p| p.same_path(&Place::Local(a)))
@@ -641,7 +647,7 @@ impl Scan<'_> {
     // (`writer`): at each tail, its element reads it whole or passes it to the reusable parameter
     // of a direct call, and no other element reads its root (a10); the test of an arm may (b07).
     // Each read is counted once for all the fields (a long tuple).
-    fn fields(&self, e: &Expr, start: usize) -> Vec<Option<(Place, bool)>> {
+    fn fields(&self, e: &Expr, start: usize) -> Vec<Option<Place>> {
         let (mut tails, mut all) = (vec![], true);
         crate::owns::tails(e, &mut |t| match &t.kind {
             ExprKind::Tuple(xs) => tails.push(xs),
@@ -682,7 +688,7 @@ impl Scan<'_> {
                     && reads(root) == tails.len()
                     && defs == if defined.contains(&root) { tails.len() } else { 0 }
                     && tails.iter().all(|xs| own(&xs[k]));
-                ok.then(|| (a, crate::owns::forks(e)))
+                ok.then_some(a)
             })
             .collect()
     }

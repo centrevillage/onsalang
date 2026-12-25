@@ -2340,7 +2340,7 @@ fn build_notes_the_large_copies_by_stage() {
 }
 
 /// M11-02 K4: the copies of one run of each root, of the forms whose old value a writer's call
-/// may read first (the old reads and `save_fields`), each in a module of its own
+/// may read first (the old reads, of a caller and of a callee), each in a module of its own
 /// source as the design measured it: below the body or in nested blocks (a loop, an arm, the
 /// variable of a `for`, a `let` index in a `while`), indices proved by a condition or an `assert`
 /// only, an index written later, constant indices out of range (alone, and in a module that
@@ -2763,8 +2763,8 @@ const K4_CALLEE_COPIES: &[(&str, usize)] = &[
     ("f_push_n", 0),
     ("f_eight", 0),
     ("run_pc", 0),
-    ("f_nine", 2),
-    ("d4", 2),
+    ("f_nine", 0),
+    ("d4", 0),
     ("f_push_g", 2),
     ("f_push_i", 2),
     ("fa", 2),

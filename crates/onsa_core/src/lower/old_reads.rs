@@ -1,6 +1,6 @@
 //! Read the old value before a reusable call (R-656, R-667). Keep a
 //! failing read at its original site, including the call itself (§18.1).
-use super::{build::*, homes, save_fields};
+use super::{build::*, homes};
 use crate::bounds::{self, Base, Env};
 use crate::ir::*;
 use crate::walk::{self, ChildMut, Eval, Met, Of, PartMut, Role, Scope};
@@ -31,7 +31,7 @@ pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) -> boo
         // each old value, a few rounds; at last drop every writer of the old values whose
         // first writer saved nothing.
         for round in 0..4 {
-            let (f, done, waits) = rewrite(m, i, &was, &skip, tables);
+            let (f, done, waits) = rewrite(m, i, &was, &skip, tables, None);
             if waits {
                 m.old_reads.remove(&FnId(i as u32));
                 pending = true;
@@ -58,6 +58,20 @@ pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) -> boo
         }
     }
     pending
+}
+
+/// A trial: the callee's copy `let r = b` of its reusable parameter as a writer, if each use after it
+/// is a leaf of no check; kept where `homes::reuse` then holds (V-40). No call: no leaf's function.
+pub(super) fn callee(m: &Module, i: usize, tables: &mut Option<bounds::Tables>) -> Option<FnDef> {
+    let f = &m.fns[i];
+    let Some(ResultLocal { local: r, by: ResultBy::Let }) = f.ret_local else { return None };
+    let b = f.body.as_ref()?.stmts.iter().find_map(|s| match &s.kind {
+        StmtKind::Let(l, Expr { kind: ExprKind::Local(b), .. }) if *l == r => Some(*b),
+        _ => None,
+    })?;
+    f.params.iter().find(|p| p.local == b && homes::reusable(m, f, p))?;
+    let (f, done, _) = rewrite(m, i, f, &[], tables, Some((r, b)));
+    (!done.is_empty()).then_some(f)
 }
 
 /// Of each `Let` in `b` of a writer of an old local, the local and the old one.
@@ -89,6 +103,7 @@ fn rewrite(
     was: &FnDef,
     skip: &[bool],
     tables: &mut Option<bounds::Tables>,
+    callee: Option<(LocalId, LocalId)>,
 ) -> (FnDef, Vec<Done>, bool) {
     let mut f = was.clone();
     let parts = Parts { tys: &m.tys, types: &m.types };
@@ -105,9 +120,8 @@ fn rewrite(
     let value = f.locals.iter().map(|l| l.kind == LocalKind::Value).collect();
     let (result, body) = (f.result_local(), f.body.as_mut().unwrap());
     let writers = (0..n).map(|_| None).collect();
-    let inits = vec![None; n];
-    let mut scan =
-        Scan { m, env, ready, writers, waits: Default::default(), fixed, value, inits, skip, result, at: [0; 3] };
+    let (inits, waits) = (vec![None; n], Default::default());
+    let mut scan = Scan { m, env, ready, writers, waits, fixed, value, inits, skip, result, callee, at: [0; 3] };
     scan.block(body, Role::Dest);
     let (mut done, mut lets) = (vec![], vec![vec![]; n]);
     let waits = scan.waits.get();
@@ -121,7 +135,7 @@ fn rewrite(
             .chain(own)
             .filter(|(p, v)| !was.same_storage(p, v))
             .collect();
-        if saves.is_empty() {
+        if saves.is_empty() || callee.is_some() && (!w.other.is_empty() || w.leaves.is_empty()) {
             continue;
         }
         done.push((w.new, LocalId(id), saves, !w.other.is_empty()));
@@ -169,6 +183,8 @@ struct Scan<'m, 'a> {
     inits: Vec<Option<Expr>>,
     skip: &'m [bool],
     result: Option<LocalId>,
+    /// The result's local and the parameter it copies, the only writer then (`callee`).
+    callee: Option<(LocalId, LocalId)>,
     /// The number of the statement walked, of its block, and of the blocks so far.
     at: [usize; 3],
 }
@@ -205,11 +221,14 @@ impl<'a> Scan<'_, 'a> {
         match &s.kind {
             StmtKind::Let(new, e) => {
                 let i = new.0 as usize;
-                if let Some(old) = homes::old_local(self.m, e).filter(|_| !self.skip[i])
+                let old = match self.callee {
+                    Some((r, b)) => (r == *new && matches!(e.kind, ExprKind::Local(l) if l == b)).then_some(b),
+                    None => homes::old_local(self.m, e)
+                        .filter(|&old| !self.skip[i] && self.result != Some(old) && self.fixed[i]),
+                };
+                if let Some(old) = old
                     && let Some((_, span, b)) = self.ready[old.0 as usize]
                     && b == block
-                    && self.result != Some(old)
-                    && self.fixed[i]
                 {
                     let value = Expr::new(e.ty, span, ExprKind::Local(old));
                     let mut calls = true;
@@ -255,7 +274,8 @@ impl<'a> Scan<'_, 'a> {
     }
 
     fn expr(&mut self, e: &'a mut Expr, role: Role, statement: bool) {
-        if save_fields::scalar(&self.m.tys, e, role)
+        if matches!(role, Role::Read | Role::Dest)
+            && self.m.tys.is_scalar(e.ty)
             && let Some((old, guard, read, key)) = self.leaf(e)
             && (statement || guard.is_none())
         {
@@ -333,8 +353,8 @@ impl<'a> Scan<'_, 'a> {
             };
         }
         let guard = balanced(LogicOp::And, checks, e.span);
-        if guard.is_some() && e.ty == Types::CHAR {
-            return None; // A failed check reads 0, of no `Char`.
+        if guard.is_some() && (e.ty == Types::CHAR || self.callee.is_some()) {
+            return None; // A failed check reads 0, of no `Char`; a callee's leaf has no check.
         }
         Some(match guard {
             Some(cond) if !site => (old, None, guarded(&self.m.tys, cond, read), steps),
