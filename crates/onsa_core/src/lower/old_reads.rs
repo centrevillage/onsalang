@@ -164,7 +164,7 @@ struct Writer<'a> {
     at: usize,
     new: LocalId,
     value: Expr,
-    leaves: Vec<(&'a mut Expr, Option<Expr>, Expr)>,
+    leaves: Vec<(&'a mut Expr, Option<Expr>, Expr, Vec<Step>)>,
     other: Vec<&'a mut LocalId>,
 }
 
@@ -198,11 +198,11 @@ impl<'a> Scan<'_, 'a> {
     fn expr(&mut self, e: &'a mut Expr, role: Role, statement: bool) {
         if save_fields::scalar(&self.m.tys, e, role)
             && e.ty != Types::CHAR
-            && let Some((old, checks, read)) = self.leaf(e)
+            && let Some((old, checks, read, key)) = self.leaf(e)
             && (statement || checks.is_empty())
         {
             let guard = balanced(LogicOp::And, checks, e.span);
-            self.writers[old.0 as usize].as_mut().unwrap().leaves.push((e, guard, read));
+            self.writers[old.0 as usize].as_mut().unwrap().leaves.push((e, guard, read, key));
         } else if let Expr { kind: ExprKind::Local(l), .. } = e {
             self.other(l);
         } else {
@@ -210,10 +210,10 @@ impl<'a> Scan<'_, 'a> {
         }
     }
 
-    /// Of a leaf: its old local, the checks of its indices, and the read, a place of the caller
-    /// (§12.5), each index `Known` where proved, else under its check where a local, as a later pass
-    /// of the bounds would mark it; a constant one not proved before evaluation waits for it.
-    fn leaf(&self, e: &Expr) -> Option<(LocalId, Vec<Expr>, Expr)> {
+    /// Of a leaf: its old local, the checks of its indices, the read, a place of the caller (§12.5),
+    /// each index `Known` where proved, else under its check where a local, as a later pass of the
+    /// bounds would mark it (a constant one not proved before evaluation waits for it), its steps.
+    fn leaf(&self, e: &Expr) -> Option<(LocalId, Vec<Expr>, Expr, Vec<Step>)> {
         let (mut read, call) = match &e.kind {
             ExprKind::Call { callee: Callee::Fn(g), args } => {
                 let f = self.m.fn_(*g);
@@ -243,16 +243,20 @@ impl<'a> Scan<'_, 'a> {
             }
             put(&mut read, &actual, e.span);
         }
-        let mut checks = vec![];
+        let (mut checks, mut steps) = (vec![], vec![]);
         let mut next = Some(&mut read);
         while let Some(x) = next.take() {
             next = match &mut x.kind {
-                ExprKind::Field { base, .. } => Some(base),
+                ExprKind::Field { base, index } => {
+                    steps.push((0, (*index).into(), false));
+                    Some(base)
+                }
                 ExprKind::Index { base: array, index, bounds } => {
                     let TyKind::Array(_, n) = *self.m.tys.kind(array.ty) else { return None };
                     if !ready(index) {
                         return None;
                     }
+                    let unchecked = checks.len();
                     if self.env.proved(index, array.ty, Base::Expr(array)) {
                         *bounds = Bounds::Known;
                     } else if matches!(index.kind, ExprKind::Const(c) if self.m.const_value(c).is_none()) {
@@ -266,24 +270,44 @@ impl<'a> Scan<'_, 'a> {
                         let local = matches!(index.kind, ExprKind::Local(_));
                         *bounds = if local { Bounds::Known } else { Bounds::Checked };
                     }
+                    steps.push(step(index, checks.len() > unchecked)?);
                     Some(array)
                 }
                 _ => None,
             };
         }
-        Some((old, checks, read))
+        Some((old, checks, read, steps))
+    }
+}
+
+/// A step of a leaf below its old local: a field (0), or an index by its kind and number and
+/// whether under its check. Reads of the same steps share one temporary.
+type Step = (u8, i128, bool);
+
+fn step(index: &Expr, checked: bool) -> Option<Step> {
+    match index.kind {
+        ExprKind::Lit(Lit::Int(v)) => Some((1, v, checked)),
+        ExprKind::Const(c) => Some((2, c.0.into(), checked)),
+        ExprKind::Local(l) => Some((3, l.0.into(), checked)),
+        _ => None,
     }
 }
 
 impl Writer<'_> {
     fn commit(self, m: &Module, old: LocalId, bind: &mut dyn FnMut(Expr) -> LocalId) {
-        if !self.other.is_empty() {
-            let copy = bind(self.value);
+        let copy = (!self.other.is_empty()).then(|| bind(self.value));
+        if let Some(copy) = copy {
             self.other.into_iter().for_each(|l| *l = copy);
-            self.leaves.into_iter().for_each(|(e, ..)| rename(e, old, copy));
-            return;
         }
-        for (e, guard, mut before) in self.leaves {
+        // One temporary for the reads of a leaf, so that a check of one holds at the others.
+        let mut shared = std::collections::HashMap::new();
+        let mut share = |key, value| *shared.entry(key).or_insert_with(|| bind(value));
+        for (e, guard, mut before, key) in self.leaves {
+            // A split reads a leaf under its check in the copy, the others before the write.
+            if let (Some(copy), Some(_)) = (copy, &guard) {
+                rename(e, old, copy);
+                continue;
+            }
             if let Some(cond) = &guard {
                 let zero = if e.ty == Types::BOOL {
                     bool_lit(e.span, false)
@@ -292,7 +316,7 @@ impl Writer<'_> {
                 };
                 before = choose(cond.clone(), before, zero);
             }
-            let saved = Expr::new(e.ty, e.span, ExprKind::Local(bind(before)));
+            let saved = Expr::new(e.ty, e.span, ExprKind::Local(share(key, before)));
             *e = if let Some(cond) = guard {
                 // Only a failing check reaches the original site, independent of the contents.
                 rename(e, old, self.new);
