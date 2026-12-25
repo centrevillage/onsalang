@@ -840,7 +840,7 @@ const K2_COPIES: &[(&str, usize)] = &[
     ("k14", 3),
     ("k15", 0),
     ("k16", 0),
-    ("k17", 2),
+    ("k17", 1),
     ("k17_loop", 2),
     ("k18", 0),
     ("k19", 1),
@@ -1318,7 +1318,7 @@ pub flow frame(x: [F32; 64] at sample) -> [F32; 64] at sample { x }
         ]
     );
     assert_eq!(kinds(&m, "t.frame.render"), []);
-    assert_eq!(kinds(&m, "t.frame.process"), [MoveKind::Copy]);
+    assert_eq!(kinds(&m, "t.frame.process"), []);
 }
 
 #[test]
@@ -1386,7 +1386,7 @@ pub flow ev(e: U32 at event) -> F32 at sample {
   v at sample
 }
 @export
-pub flow frame(x: [F32; 300] at sample) -> [F32; 300] at sample { x }
+pub flow frame(x: [F32; 150] at sample, y: [F32; 150] at sample) -> [F32; 150] at sample { y }
 @export
 pub flow seed(x: F32 at sample) -> F32 at sample {
   let a = prev~([x; 512], ROW)
@@ -1428,7 +1428,7 @@ fn build_notes_the_large_copies_by_stage() {
             ("t.onsa", 4, 11, 2048, Some(ClockStage::Event(EventSrc::input(0))), vec!["t.ev"]),
             ("t.onsa", 4, 11, 2048, Some(ClockStage::Tick(Ratio(-2))), vec!["t.slow"]),
             ("t.onsa", 4, 11, 2048, Some(ClockStage::SAMPLE), vec!["t.both"]),
-            ("t.onsa", 26, 1, 1200, None, vec!["t.frame"]),
+            ("t.onsa", 26, 1, 2400, None, vec!["t.frame"]),
         ]
     );
     let lines: Vec<String> = noted.iter().map(onsa_driver::copies::NotedCopy::shown).collect();
@@ -1440,8 +1440,13 @@ fn build_notes_the_large_copies_by_stage() {
     let src = note("src");
     assert_eq!(src[1..], lines, "{src:?}");
     assert!(src[0].contains("kind = \"source\""), "{src:?}");
+    // The copy in `process` is of the spans of the inputs, as wide as a pointer of the target.
+    let (frame, rest) = lines.split_last().unwrap();
+    assert_eq!(frame, "t.onsa:26:1: the value here (2.3 KiB) is copied in flow `t.frame`, in `process` (§12.7)");
     let wasm = note("w");
-    assert!(wasm.ends_with(&lines), "{wasm:?}");
+    let (last, wasm) = wasm.split_last().unwrap();
+    assert_eq!(last, "t.onsa:26:1: the value here (1.2 KiB) is copied in flow `t.frame`, in `process` (§12.7)");
+    assert!(wasm.ends_with(rest), "{wasm:?}");
     // R-667: `prev~(^line)` of 256 KiB, copied every sample.
     let issue = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../issues/R/R-667");
     let mut loaded = onsa_driver::load(Some(&issue)).unwrap();

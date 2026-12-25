@@ -193,8 +193,12 @@ fn finish(s: &mut Scan<'_>) {
     for (l, part, p, back, chain) in std::mem::take(&mut s.backs).into_iter().rev() {
         // An ordinary copy Let can pass on a later window.
         if chain {
-            if let Some(h) = &s.locals[p.root().0 as usize].slot.home {
+            let n = p.root();
+            if let Some(h) = &s.locals[n.0 as usize].slot.home {
                 s.try_home(l, part, h.at.clone(), Some(back));
+            } else if s.spent(l, n, back) {
+                // No copy back (k17): the writer takes the storage of its argument.
+                s.try_home(n, None, Place::Local(l), None);
             }
         } else {
             s.try_home(l, part, p, Some(back));
@@ -549,7 +553,8 @@ impl Scan<'_> {
                 _ => {}
             }
         }
-        if back.is_some() && !same {
+        // A writer with no copy back (`spent`) writes its argument, the destination, at its Let.
+        if (back.is_some() || reuse.is_some()) && !same {
             // The only read in the initializer may be the old value
             // itself, copied to this very field in one of the arms.
             // A later use would put at least this copy in previous.
@@ -693,6 +698,16 @@ impl Scan<'_> {
                 ok.then(|| (a, crate::owns::forks(e)))
             })
             .collect()
+    }
+
+    // Of the reuse chain `let n = push(a, x)`, whether `a` is a local of a Let in the block of
+    // the Let of `n` (not a parameter, the result or hoisted) that nothing reads after it.
+    fn spent(&self, a: LocalId, n: LocalId, def: Point) -> bool {
+        let x = &self.locals[a.0 as usize];
+        self.locals[n.0 as usize].copy.is_none()
+            && !x.fixed
+            && x.def.is_some_and(|d| d.block == def.block)
+            && x.slot.last < def.end
     }
 
     // The uses of `a` logged from `start`.
