@@ -272,6 +272,13 @@ impl Cx<'_> {
                 f.same_fields(p, v, |x| {
                     self.placed.insert(x);
                 });
+                // A call that builds an element where its `reuse` argument is (M11-02 K2c).
+                for (i, x) in v.literal_fields().into_iter().flatten() {
+                    let field = Place::Field(Box::new(p.clone()), i);
+                    if self.copied(x, None).is_some() && self.copied(x, Some(&field)).is_none() {
+                        self.placed.insert(x);
+                    }
+                }
             }
         }
         let itself = |v: &&Expr| dest.is_some_and(|p| f.same_storage(p, v));

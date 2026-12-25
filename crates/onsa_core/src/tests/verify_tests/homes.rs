@@ -822,6 +822,36 @@ fn reuse_place_argument() {
     bad(&m, "construction");
 }
 
+/// M11-02 K2c: an element of a split tuple made where its `reuse` argument is (`(push(l, x), 1)`);
+/// the exception is of that argument only: not of another element, another argument, or a call
+/// that does not reuse it.
+#[test]
+fn reuse_element() {
+    let (mut m, a) = start();
+    let pair = m.tys.intern(TyKind::Tuple([a, Types::U32].into()));
+    let tuple = |args: Vec<Expr>, second: Expr| {
+        let first = call(a, args.into_iter().map(|x| (Mode::Borrow, x)).collect());
+        bind(1, Expr::new(pair, at(), ExprKind::Tuple(vec![first, second])))
+    };
+    let back = put(root(0), get(a, local_at(pair, 1), 0));
+    let homes = vec![Home { save: None, local: LocalId(1), part: Some(0), at: root(0) }];
+    tick(&mut m, &[a, pair], homes, vec![tuple(vec![local_at(a, 0)], one()), back]);
+    m.fns.push(reusable(a));
+    check(&m).unwrap();
+    let mut other = m.clone();
+    other.fns[0].body.as_mut().unwrap().stmts[0] =
+        tuple(vec![local_at(a, 0)], known_at(Types::U32, local_at(a, 0), int(0)));
+    bad(&other, "construction");
+    let mut not_reused = m.clone();
+    not_reused.fns[1].reuse = None;
+    bad(&not_reused, "construction");
+    let update = &mut m.fns[1];
+    update.locals.push(Local::value("other", a));
+    update.params.push(Param { local: LocalId(2), mode: Mode::Borrow, ty: a });
+    m.fns[0].body.as_mut().unwrap().stmts[0] = tuple(vec![local_at(a, 0), local_at(a, 0)], one());
+    bad(&m, "construction");
+}
+
 #[test]
 fn reuse_needs_identical_storage() {
     let (mut m, a) = start();

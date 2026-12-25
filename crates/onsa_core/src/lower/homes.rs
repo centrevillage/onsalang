@@ -7,7 +7,7 @@ use crate::{
     paths::{self, Path},
     walk::{self, Child, Eval, Of, Part, Role},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 type BlockId = *const Block;
 
@@ -205,14 +205,9 @@ fn finish(s: &mut Scan<'_>) {
     }
 }
 
-/// The place `a` (a local or fields of one) whose storage the value `e` may take, and whether
-/// `e` forks: of its tails (`owns::tails`), one at least is a direct call that passes `a` to its
-/// reusable parameter and reads the root of `a` nowhere else; each other reads `a` whole, or is
-/// such a call, or reads its root nowhere. No tail reads a local `e` defines that may name storage
-/// of another, but as that argument: its window, closed in its block, would miss the write
-/// (`let o = a` in an arm).
-pub(super) fn writer(m: &Module, e: &Expr) -> Option<(Place, bool)> {
-    let mut defined = std::collections::HashSet::new();
+/// The locals `e` defines that may name storage of another (`writer`).
+fn defined(m: &Module, e: &Expr) -> HashSet<LocalId> {
+    let mut defined = HashSet::new();
     walk::expr_decls(e, &mut |x| {
         if let walk::Met::Decl(s, l) = x
             && match &s.kind {
@@ -227,6 +222,17 @@ pub(super) fn writer(m: &Module, e: &Expr) -> Option<(Place, bool)> {
             defined.insert(l);
         }
     });
+    defined
+}
+
+/// The place `a` (a local or fields of one) whose storage the value `e` may take, and whether
+/// `e` forks: of its tails (`owns::tails`), one at least is a direct call that passes `a` to its
+/// reusable parameter and reads the root of `a` nowhere else; each other reads `a` whole, or is
+/// such a call, or reads its root nowhere. No tail reads a local `e` defines that may name storage
+/// of another, but as that argument: its window, closed in its block, would miss the write
+/// (`let o = a` in an arm).
+pub(super) fn writer(m: &Module, e: &Expr) -> Option<(Place, bool)> {
+    let defined = defined(m, e);
     let reads = |x: &Expr, a: LocalId| {
         let mut n = (0, false);
         walk::walk_expr(x, &mut |v| match v.kind {
@@ -639,6 +645,56 @@ impl Scan<'_> {
         all.then_some(a)
     }
 
+    // Of the tuple `e` of the statement at `start`, the place each field may take the storage of
+    // (`writer`): at each tail, its element reads it whole or passes it to the reusable parameter
+    // of a direct call, and no other element reads its root (a10); the test of an arm may (b07).
+    // Each read is counted once for all the fields (a long tuple).
+    fn fields(&self, e: &Expr, start: usize) -> Vec<Option<(Place, bool)>> {
+        let (mut tails, mut all) = (vec![], true);
+        crate::owns::tails(e, &mut |t| match &t.kind {
+            ExprKind::Tuple(xs) => tails.push(xs),
+            _ => all = false,
+        });
+        let Some(first) = tails.first().filter(|_| all) else { return vec![] };
+        let defined = defined(self.m, e);
+        // The reads of each local: in the text, logged, by the elements.
+        let (mut text, mut logged, mut elems) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let count = |x: &Expr, n: &mut HashMap<LocalId, usize>| {
+            walk::walk_expr(x, &mut |v| {
+                if let ExprKind::Local(l) = v.kind {
+                    *n.entry(l).or_default() += 1;
+                }
+            });
+        };
+        count(e, &mut text);
+        tails.iter().flat_map(|xs| xs.iter()).for_each(|x| count(x, &mut elems));
+        for x in &self.log[start..] {
+            if let Access::Use(Some(p), _) = x {
+                *logged.entry(p.root).or_default() += 1;
+            }
+        }
+        let reads = |l| elems.get(&l).copied().unwrap_or(0);
+        let defs: usize = defined.iter().map(|&l| reads(l)).sum();
+        (0..first.len())
+            .map(|k| {
+                let a = tails.iter().find_map(|xs| reuse_call(self.m, &xs[k]).map(|x| x.0))?;
+                let root = a.root();
+                let own = |x: &Expr| {
+                    x.as_place().is_some_and(|p| p.same_path(&a))
+                        || reuse_call(self.m, x).is_some_and(|(b, _)| b.same_path(&a))
+                };
+                // Each element `k` reads the root once, as `writer`, and no other element reads it or
+                // a local of `defined` (nor another argument of the call).
+                let ok = self.f.locals[root.0 as usize].kind == LocalKind::Value
+                    && logged.get(&root) == text.get(&root)
+                    && reads(root) == tails.len()
+                    && defs == if defined.contains(&root) { tails.len() } else { 0 }
+                    && tails.iter().all(|xs| own(&xs[k]));
+                ok.then(|| (a, crate::owns::forks(e)))
+            })
+            .collect()
+    }
+
     // The uses of `a` logged from `start`.
     fn logged(&self, start: usize, a: LocalId) -> usize {
         self.log[start..].iter().filter(|x| matches!(x, Access::Use(Some(p), _) if p.root == a)).count()
@@ -724,6 +780,7 @@ impl Scan<'_> {
                             }
                         }
                         let reuse = self.writer(e, start);
+                        let fields = self.fields(e, start);
                         let x = &mut self.locals[l.0 as usize];
                         x.fixed |= x.def.is_some();
                         let point =
@@ -759,6 +816,9 @@ impl Scan<'_> {
                                     x.whole = true;
                                 }
                             });
+                            for (slot, w) in x.parts.iter_mut().zip(fields) {
+                                slot.reuse = w;
+                            }
                             for (k, slot) in (0..).zip(&x.parts) {
                                 if let Some(&from) = slot.copies.first()
                                     && slot.copies.len() == tails

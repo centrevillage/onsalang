@@ -385,16 +385,10 @@ impl<'a> V<'a> {
             hit |= to.iter().any(|d| paths::meets(Some(d), r.as_ref()));
         };
         let fields = e.literal_fields();
-        // A `reuse` argument of the storage of the output, by another name.
-        if let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind
-            && let Some(i) = self.m.fn_(*g).reuse_index()
-            && let Some(a) = args.get(i)
-            && f.same_storage(&p, &a.expr)
-            && !a.expr.read_place().is_some_and(|q| p.same_path(&q))
-        {
+        if let Some((a, args)) = reused(self.m, f, &p, e) {
             // Skip only this argument, even when another has identical text.
             paths::addressed(self.aliases, e, args, &self.m.tys, &views, &mut |x, _, path| {
-                if !std::ptr::eq(x, &a.expr) {
+                if !std::ptr::eq(x, a) {
                     check(path);
                 }
             });
@@ -411,7 +405,16 @@ impl<'a> V<'a> {
                 copies.push(d)
             } else {
                 writes.push(Place::Field(Box::new(target.clone()), i));
-                paths::reads(self.aliases, Child::Expr(x, Eval::Always, Role::Dest), &self.m.tys, &views, &mut check)
+                let mut read = |c| paths::reads(self.aliases, c, &self.m.tys, &views, &mut check);
+                match reused(self.m, f, &d, x) {
+                    // As of a tail: all but this argument, of the storage of this field (M11-02 K2c).
+                    Some((a, _)) => walk::expr_children(x, &mut |c| {
+                        if !matches!(c, Child::Expr(y, ..) if std::ptr::eq(y, a)) {
+                            read(c)
+                        }
+                    }),
+                    None => read(Child::Expr(x, Eval::Always, Role::Dest)),
+                }
             }
         }
         if hit {
@@ -428,4 +431,11 @@ impl<'a> V<'a> {
         }
         Ok(())
     }
+}
+
+/// Of `e`, a direct call, its `reuse` argument of the storage of `d` by another name, and its arguments.
+fn reused<'e>(m: &Module, f: &FnDef, d: &Place, e: &'e Expr) -> Option<(&'e Expr, &'e [Arg])> {
+    let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind else { return None };
+    let a = &args.get(m.fn_(*g).reuse_index()?)?.expr;
+    (f.same_storage(d, a) && !a.read_place().is_some_and(|q| d.same_path(&q))).then_some((a, &args[..]))
 }
