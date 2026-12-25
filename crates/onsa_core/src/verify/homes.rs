@@ -1,6 +1,9 @@
-//! V-38. A home is an alias for reads. A write borrows its storage
-//! until a copy back in the same block. No join of windows is needed.
-use super::{R, Rule, V, scope::Jump};
+//! V-38. A local with a home and the root of its place are names of V-21
+//! (`aliased.rs`): a write through a home loses the root there, until a
+//! write through the root or a copy of the same storage there; the roots
+//! kept are lost nowhere at an exit. The shape, the overlaps of a call
+//! and of a construction, and `save` are checked here.
+use super::{R, Rule, V};
 use crate::{
     ir::*,
     paths::{self, Path, Step},
@@ -43,19 +46,6 @@ struct Pending<'a> {
     block: &'a Block,
 }
 
-pub(super) struct HomeBlock<'a> {
-    pub(super) loops: usize,
-    pub(super) exits: usize,
-    pub(super) windows: usize,
-    pub(super) block: &'a Block,
-}
-
-impl HomeBlock<'_> {
-    fn same_block(&self, other: &Block) -> bool {
-        std::ptr::eq(self.block, other)
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Homes<'a> {
     reads: HashMap<LocalId, &'a Expr>,
@@ -65,14 +55,11 @@ pub(super) struct Homes<'a> {
     slots: HashMap<Key, Path>,
     pub(super) reused: Option<LocalId>,
     split: HashSet<LocalId>,
-    dest: HashMap<*const Expr, (Place, bool, bool)>,
-    // Check every tail before closing windows at the result Let itself.
-    result_let: Option<LocalId>,
-    // Locals with a non-copy tail, until their Let.
-    written: HashSet<Key>,
-    open: HashMap<LocalId, Vec<(Key, usize, Place)>>,
-    // Per block: enclosing loops and Exits, and windows still open here.
-    pub(super) blocks: Vec<HomeBlock<'a>>,
+    dest: HashMap<*const Expr, Place>,
+    // Homes no write goes through.
+    readonly: HashSet<Key>,
+    // The blocks around, of `save`.
+    pub(super) blocks: Vec<&'a Block>,
 }
 
 impl Homes<'_> {
@@ -102,10 +89,9 @@ impl Homes<'_> {
     pub(super) fn named(&self, f: &FnDef, l: LocalId) -> Vec<Path> {
         f.homes_of(l).iter().map(|x| self.slots[&(l, x.part)].clone()).collect()
     }
-    fn to(&mut self, p: Place, v: &Expr, assign: bool) {
-        let direct_let = !assign && self.slots.contains_key(&(p.root(), None));
+    fn to(&mut self, p: Place, v: &Expr) {
         crate::owns::tails(v, &mut |e| {
-            self.dest.insert(e, (p.clone(), assign, direct_let));
+            self.dest.insert(e, p.clone());
         });
     }
 }
@@ -163,9 +149,16 @@ impl<'a> V<'a> {
             return Err(self.home_error("missing or duplicate saved read"));
         }
         if let (Some(l), Some(v)) = (f.result_local(), &body.value) {
-            h.to(Place::Local(l), v, false);
+            h.to(Place::Local(l), v);
         }
         self.homes = h;
+        // The roots of no `let` are named at the entry.
+        let by_let = matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Let, .. }));
+        for l in f.params.iter().map(|p| p.local).chain(f.result_local().filter(|_| !by_let)) {
+            if self.aliased.root_name(l) {
+                self.alias_named(l, &Place::Local(l));
+            }
+        }
         Ok(())
     }
     // Open the interval before evaluating even the call arguments.
@@ -180,9 +173,9 @@ impl<'a> V<'a> {
             return Err(self.home_error("jump before saved read"));
         }
         if let StmtKind::Let(l, e) = &s.kind {
-            let current = self.homes.blocks.last().unwrap();
+            let current = *self.homes.blocks.last().unwrap();
             if let Some(saved) = self.homes.pending.remove(l) {
-                if !current.same_block(saved.block) || !std::ptr::eq(self.homes.reads[l], e) {
+                if !std::ptr::eq(current, saved.block) || !std::ptr::eq(self.homes.reads[l], e) {
                     return Err(self.home_error("saved read outside call block"));
                 }
                 self.homes.saved_base = Some(saved.base);
@@ -220,7 +213,7 @@ impl<'a> V<'a> {
                     && f.same_storage(&Place::Local(*l), base)
                     && let std::collections::hash_map::Entry::Vacant(entry) = self.homes.pending.entry(y)
                 {
-                    entry.insert(Pending { old, base, index: i, block: current.block });
+                    entry.insert(Pending { old, base, index: i, block: current });
                 } else {
                     return Err(self.home_error("invalid saved element for reuse"));
                 }
@@ -233,79 +226,81 @@ impl<'a> V<'a> {
         if !self.homes.reads.is_empty() {
             self.saved_stmt(f, s)?;
         }
+        // The `Let` of a name writes at its tails ([`V::home_tail`]).
         match (&s.kind, f.result_local()) {
-            (StmtKind::Let(l, v), Some(r)) if *l == r && self.homes.open.get(&r).is_some_and(|ws| !ws.is_empty()) => {
-                let h = &mut self.homes;
-                if !matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Let, .. }))
-                    || self.lets[r.0 as usize].is_some()
-                    || h.result_let.is_some()
-                    || h.open[&r].iter().any(|w| w.1 != h.blocks.len())
-                {
-                    return Err(self.home_error("result let outside home window"));
-                }
-                h.result_let = Some(r);
-                let before = h.dest.len();
-                h.to(Place::Local(r), v, true);
-                if h.dest.len() == before {
-                    return Err(self.home_error("no value to close home window"));
-                }
-            }
             (StmtKind::Let(l, v), result) if !f.homes_of(*l).is_empty() => {
                 for x in f.homes_of(*l) {
                     let r = x.at.root();
                     if !self.visible[r.0 as usize] && result != Some(r) {
                         return Err(self.home_error("home not visible"));
                     }
+                    if self.read_only(&x.at)? {
+                        self.homes.readonly.insert((x.local, x.part));
+                    }
                 }
-                self.homes.to(Place::Local(*l), v, false);
+                self.homes.to(Place::Local(*l), v);
             }
-            (StmtKind::Assign(p, v), _) => self.homes.to(p.clone(), v, true),
-            (StmtKind::Return(Some(v)), Some(l)) => self.homes.to(Place::Local(l), v, false),
+            (StmtKind::Let(l, v), _) if self.aliased.root_name(*l) => self.homes.to(Place::Local(*l), v),
+            (StmtKind::Assign(p, v), _) => self.homes.to(p.clone(), v),
+            (StmtKind::Return(Some(v)), Some(l)) => self.homes.to(Place::Local(l), v),
             _ => {}
         }
         Ok(())
     }
-    pub(super) fn home_exit(&self) -> R<()> {
+    pub(super) fn home_exit(&mut self) -> R<()> {
         if !self.homes.pending.is_empty() {
             return Err(self.home_error("missing saved element"));
         }
         if self.f.is_some_and(|f| f.homes.iter().any(|h| self.lets[h.local.0 as usize].is_none())) {
             return Err(self.home_error("home without let"));
         }
-        Ok(())
+        self.alias_exit(false)
     }
-    pub(super) fn home_jump(&self, j: Option<Jump>, exits: usize) -> R<()> {
-        if self.homes.blocks.iter().any(|b| {
-            b.windows > 0
-                && match j {
-                    None => true,
-                    Some(Jump::Leave) => b.exits >= exits,
-                    Some(Jump::Break(i) | Jump::Continue(i)) => i < b.loops,
+    /// Whether the place of a home is read only: of a root not written, under
+    /// a payload, or at the variable of a `for` (V-28).
+    fn read_only(&self, at: &Place) -> R<bool> {
+        let mut readonly = self.writable(at.root()).is_err();
+        let mut p = at;
+        loop {
+            p = match p {
+                Place::Local(_) => return Ok(readonly),
+                Place::Field(b, _) => b,
+                Place::Payload(b, ..) => {
+                    readonly = true;
+                    b
                 }
-        }) {
-            return Err(self.home_error("exit from home window"));
+                Place::Index(b, j, _, Bounds::Known) if j.ty == Types::U32 => {
+                    match j.kind {
+                        ExprKind::Local(k) if self.local_ty(k)? == Types::U32 && self.env.looped(k) => readonly = true,
+                        ExprKind::Lit(Lit::Int(_)) => {}
+                        _ => return Err(self.home_error("invalid home index")),
+                    }
+                    self.place_here(p, walk::PlaceRole::Alias)?;
+                    b
+                }
+                _ => return Err(self.home_error("invalid home step")),
+            };
         }
-        Ok(())
     }
-    // Keep the logical root until we know which name the use goes through.
-    pub(super) fn home_use(&self, p: &mut Path, write: bool) -> R<()> {
+    // Keep the logical root until we know which name the use goes through:
+    // whether it is through a home.
+    pub(super) fn home_use(&self, p: &mut Path, write: bool) -> R<bool> {
         let h = &self.homes;
         if !h.on() {
-            return Ok(());
+            return Ok(false);
         }
         if write && h.pending.values().any(|v| v.index == Some(p.root)) {
             return Err(self.home_error("write to saved index"));
         }
         if let Some(key) = h.resolve(p) {
-            if write && !h.open.get(&p.root).is_some_and(|ws| ws.iter().any(|w| w.0 == key)) {
-                return Err(self.home_error("home not writable outside window"));
+            if write && h.readonly.contains(&key) {
+                return Err(self.home_error("home not writable"));
             }
+            return Ok(true);
         } else if h.split.contains(&p.root) && p.steps.is_empty() {
             return Err(self.home_error("whole tuple use"));
-        } else if h.open.get(&p.root).is_some_and(|ws| ws.iter().any(|w| !paths::disjoint(p, &h.slots[&w.0]))) {
-            return Err(self.home_error("raw use in home window"));
         }
-        Ok(())
+        Ok(false)
     }
     pub(super) fn home_let(&mut self, l: LocalId) -> R<()> {
         if let Some(b) = self.f.filter(|f| f.result_local() == Some(l)).and_then(|f| f.reuse)
@@ -315,54 +310,13 @@ impl<'a> V<'a> {
         }
         let Some(f) = self.f.filter(|_| self.homes.on()) else { return Ok(()) };
         let local = Place::Local(l);
-        if self.homes.result_let == Some(l) {
-            let h = &mut self.homes;
-            h.result_let = None;
-            h.blocks.last_mut().unwrap().windows -= h.open.remove(&l).unwrap().len();
-        } else if f.homes_of(l).is_empty() {
+        if f.homes_of(l).is_empty() && !self.aliased.root_name(l) {
             self.alias_assigned(&local)?;
-        } else if self.lets[l.0 as usize].is_some() {
+        } else if !f.homes_of(l).is_empty() && self.lets[l.0 as usize].is_some() {
             return Err(self.home_error("second home let"));
         }
-        for x in f.homes_of(l) {
-            if let Some(y) = x.save {
-                self.homes.stale.insert(self.homes.pending[&y].old);
-            }
-            let key = (l, x.part);
-            let r = x.at.root();
-            let mut readonly = self.writable(r).is_err();
-            let mut p = &x.at;
-            loop {
-                p = match p {
-                    Place::Local(_) => break,
-                    Place::Field(b, _) => b,
-                    Place::Payload(b, ..) => {
-                        readonly = true;
-                        b
-                    }
-                    Place::Index(b, j, _, Bounds::Known) if j.ty == Types::U32 => {
-                        match j.kind {
-                            ExprKind::Local(k) if self.local_ty(k)? == Types::U32 && self.env.looped(k) => {
-                                readonly = true
-                            }
-                            ExprKind::Lit(Lit::Int(_)) => {}
-                            _ => return Err(self.home_error("invalid home index")),
-                        }
-                        self.place_here(p, walk::PlaceRole::Alias)?;
-                        b
-                    }
-                    _ => return Err(self.home_error("invalid home step")),
-                };
-            }
-            if self.homes.written.remove(&key) {
-                if readonly {
-                    return Err(self.home_error("home not writable"));
-                }
-                self.alias_assigned(&x.at)?;
-                let h = &mut self.homes;
-                h.open.entry(r).or_default().push((key, h.blocks.len(), x.at.clone()));
-                h.blocks.last_mut().unwrap().windows += 1;
-            }
+        for y in f.homes_of(l).iter().filter_map(|x| x.save) {
+            self.homes.stale.insert(self.homes.pending[&y].old);
         }
         self.alias_named(l, &local);
         Ok(())
@@ -410,7 +364,7 @@ impl<'a> V<'a> {
     }
     pub(super) fn home_tail(&mut self, e: &Expr) -> R<()> {
         let Some(f) = self.f.filter(|_| self.homes.on()) else { return Ok(()) };
-        let Some((target, assign, direct_let)) = self.homes.dest.remove(&std::ptr::from_ref(e)) else { return Ok(()) };
+        let Some(target) = self.homes.dest.remove(&std::ptr::from_ref(e)) else { return Ok(()) };
         let p = crate::alias::resolve(self.aliases, &target);
         let mut to = Path::of_place(self.aliases, &target);
         let h = &mut self.homes;
@@ -431,12 +385,12 @@ impl<'a> V<'a> {
             hit |= to.iter().any(|d| paths::meets(Some(d), r.as_ref()));
         };
         let fields = e.literal_fields();
+        // A `reuse` argument of the storage of the output, by another name.
         if let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind
-            && direct_let
             && let Some(i) = self.m.fn_(*g).reuse_index()
             && let Some(a) = args.get(i)
-            && matches!(a.expr.kind, ExprKind::Local(_))
             && f.same_storage(&p, &a.expr)
+            && !a.expr.read_place().is_some_and(|q| p.same_path(&q))
         {
             // Skip only this argument, even when another has identical text.
             paths::addressed(self.aliases, e, args, &self.m.tys, &views, &mut |x, _, path| {
@@ -456,9 +410,7 @@ impl<'a> V<'a> {
             if f.same_storage(&d, x) {
                 copies.push(d)
             } else {
-                if assign {
-                    writes.push(Place::Field(Box::new(target.clone()), i));
-                }
+                writes.push(Place::Field(Box::new(target.clone()), i));
                 paths::reads(self.aliases, Child::Expr(x, Eval::Always, Role::Dest), &self.m.tys, &views, &mut check)
             }
         }
@@ -467,35 +419,10 @@ impl<'a> V<'a> {
         }
         if f.same_storage(&p, e) {
             copies.push(p.clone());
-        } else if assign && !has_fields {
+        } else if !has_fields {
             writes.push(target);
         }
-        if !assign {
-            for x in f.homes_of(p.root()) {
-                let dest = x.part.map_or_else(|| p.clone(), |i| Place::Field(Box::new(p.clone()), i));
-                if !copies.iter().any(|d| d.same_path(&dest)) {
-                    h.written.insert((x.local, x.part));
-                }
-            }
-        }
-        if h.result_let == Some(p.root()) {
-            // A whole copy cannot close a window on a field or vice versa.
-            if h.open[&p.root()].iter().any(|(_, _, at)| !copies.iter().any(|d| d.same_text(at))) {
-                return Err(self.home_error("result tail does not close home window"));
-            }
-            copies.clear();
-        }
-        for d in copies {
-            if let Some(ws) = h.open.get_mut(&d.root()) {
-                let mut closed = 0;
-                ws.retain(|(_, depth, at)| {
-                    let close = *depth == h.blocks.len() && d.same_text(at);
-                    closed += usize::from(close);
-                    !close
-                });
-                h.blocks.last_mut().unwrap().windows -= closed;
-            }
-        }
+        copies.iter().for_each(|d| self.alias_copied(d));
         for d in writes {
             self.alias_assigned(&d)?;
         }

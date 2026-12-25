@@ -13,8 +13,8 @@
 //! says what it meets of the flow of control ([`Event`], R-554), and
 //! whether a path reaches the node (`Reach`): where none does, no use is
 //! checked and no write remembered. A path from a mark has a [`Diff`]: the
-//! places it added to what an alias remembers and those it removed (no
-//! write removes one yet, M11-02). The paths that meet are merged: a place
+//! places it added to what an alias remembers and those it removed (of
+//! the names of V-38, below). The paths that meet are merged: a place
 //! added on one is added, one removed on all is removed (a path no path
 //! reaches is merged with none). The
 //! arms of a node begin with the state before them, and past them that
@@ -36,7 +36,8 @@
 //! added that the turn did not remove before it: so the one comparison of
 //! the back edge with the uses is that of every later turn, with no fixed
 //! point. A jump out of a loop it is in (out of its condition, or past its
-//! body), in a later turn, has the diff of its back edge merged too.
+//! body), and its condition, in a later turn, have the places its back edge
+//! added too. An unknown view of a function with homes is a use of each name of V-38.
 //! A write looks at the aliases of its root alone (`Aliased::roots`), as
 //! others are of places apart, and of those the live ones: an alias leaves
 //! `roots` at its last use (counted by `alias::Table::uses`), or, of one in
@@ -47,6 +48,13 @@
 //! the loop, each once), and of each jump and arm a copy of the writes of
 //! its path; of a function with no alias, the state is empty and no path
 //! is made.
+//! Of V-38 (`homes.rs`), a local with a home and the root of its place are
+//! aliases too, its names: a root is lost by a write through a home alone,
+//! and a name is never forgotten; a name written through, or copied to from the
+//! same storage (`same_storage`), no longer remembers the places under
+//! that place (none, of a place with an index), and the root of a write
+//! through a name is no use of it. The roots of the `inout` parameters and
+//! of the result are used whole at a `Return` and at the end of the body.
 
 use std::collections::HashMap;
 
@@ -55,7 +63,7 @@ use onsa_diag::Span;
 use super::scope::{Event, Jump};
 use super::{R, Rule, V};
 use crate::ir::*;
-use crate::paths::{Path, disjoint};
+use crate::paths::{Path, Step, disjoint};
 use crate::walk::expr_written;
 
 /// Places written not through an alias: each with the alias, and the
@@ -85,6 +93,11 @@ pub(super) struct Aliased {
     /// By `LocalId`: the number of its alias, if it is one; by number, the local.
     slot: Vec<Option<usize>>,
     locals: Vec<LocalId>,
+    /// By alias, of a name of V-38: of the root of the place of a home
+    /// (`true`), or of a local with a home.
+    name: Vec<Option<bool>>,
+    /// The roots of the `inout` parameters and of the result (`true`).
+    kept: Vec<(usize, bool)>,
     named: Vec<Named>,
     /// By alias: its uses not walked yet.
     left: Vec<u32>,
@@ -190,33 +203,55 @@ fn merge(sum: &mut Option<Diff>, d: Diff) {
     }
 }
 
+/// Of the paths out of a loop, `sum`, those of a later turn too: with the
+/// places its back edge added (not removed: the back edge leaves not), each
+/// out of those removed, as `apply` removes after it adds.
+fn grow(sum: &mut Option<Diff>, back: &[(usize, Path, Option<Span>)]) {
+    if let Some(s) = sum {
+        add(&mut s.add, back);
+        s.rm.retain(|(k, p, _)| !back.iter().any(|(j, q, _)| j == k && q == p));
+    }
+}
+
 impl Aliased {
     /// The state of `f`, of its uses in `t`: empty when it has no local of
     /// `LocalKind::Alias`.
     pub(super) fn of(f: &FnDef, t: &crate::alias::Table) -> Aliased {
         let mut a = Aliased::default();
         if !f.homes.is_empty() || f.locals.iter().any(|l| !l.kind.holds_value()) {
+            let roots: std::collections::HashSet<_> = f.homes.iter().map(|h| h.at.root()).collect();
             for (i, l) in f.locals.iter().enumerate() {
                 let id = LocalId(i as u32);
+                let name = if roots.contains(&id) { Some(true) } else { (!f.homes_of(id).is_empty()).then_some(false) };
                 let alias = !l.kind.holds_value()
+                    || name.is_some()
                     || !f.homes.is_empty()
-                        && (!f.homes_of(id).is_empty()
-                            || t.views(id)
-                                .is_some_and(|ps| ps.iter().flatten().any(|p| !f.homes_of(p.root).is_empty())));
+                        && t.views(id).is_some_and(|ps| ps.iter().flatten().any(|p| !f.homes_of(p.root).is_empty()));
                 a.slot.push(alias.then_some(a.locals.len()));
                 if alias {
                     a.locals.push(id);
+                    a.name.push(name);
                 }
             }
             let n = a.locals.len();
             (a.named, a.lost) = (vec![Named::default(); n], vec![Vec::new(); n]);
-            a.left = a.locals.iter().map(|&l| t.uses(l)).collect();
+            // A name is never forgotten: a write after its last use is lost at an exit or an unknown view.
+            let uses = |(&l, n): (&LocalId, &Option<bool>)| if n.is_some() { u32::MAX } else { t.uses(l) };
+            a.left = a.locals.iter().zip(&a.name).map(uses).collect();
+            let inout = f.params.iter().filter(|p| p.mode == Mode::Inout).map(|p| (p.local, false));
+            let kept = inout.chain(f.result_local().map(|r| (r, true)));
+            a.kept = kept.filter_map(|(l, r)| a.slot(l).filter(|&k| a.name[k] == Some(true)).map(|k| (k, r))).collect();
         }
         a
     }
 
     fn slot(&self, l: LocalId) -> Option<usize> {
         self.slot.get(l.0 as usize).copied().flatten()
+    }
+
+    /// Whether `l` is the root of the place of a home (V-38).
+    pub(super) fn root_name(&self, l: LocalId) -> bool {
+        self.slot(l).is_some_and(|k| self.name[k] == Some(true))
     }
 
     /// The state as it was at `mark` of `log`.
@@ -243,6 +278,17 @@ impl Aliased {
             let p = self.lost[k].remove(i);
             self.log.push(Change { k, p, at: None, rm: Some(i) });
         }
+    }
+
+    /// Of name `k`, the places it lost under `w` no longer: none of a `w`
+    /// with an index, whose path is of any element.
+    fn restore_under(&mut self, k: usize, w: &Path) {
+        if w.steps.contains(&Step::Index) {
+            return;
+        }
+        let under = |q: &&Path| q.root == w.root && q.steps.starts_with(&w.steps);
+        let under: Vec<Path> = self.lost[k].iter().filter(under).cloned().collect();
+        under.iter().for_each(|q| self.restore(k, q));
     }
 
     fn apply(&mut self, d: &Diff) {
@@ -419,9 +465,9 @@ impl V<'_> {
                 }
             }
             for &(t, j) in &l.outs {
-                merge(a.loops[t].sum(j), back.clone());
+                grow(a.loops[t].sum(j), &back.add);
             }
-            merge(&mut out, back);
+            grow(&mut out, &back.add);
         }
         a.undo(l.mark);
         if reached {
@@ -447,7 +493,7 @@ impl V<'_> {
         let Some(k) = a.slot(l) else { return };
         let mut path = match self.aliases.views(l) {
             Some(ps) => ps.iter().flatten().cloned().collect(),
-            None if l == p.root() => self.homes.named(self.f.unwrap(), l),
+            None if l == p.root() && !self.f.unwrap().homes_of(l).is_empty() => self.homes.named(self.f.unwrap(), l),
             None => Path::of_place(self.aliases, p),
         };
         if self.homes.on() {
@@ -465,7 +511,10 @@ impl V<'_> {
             }
         }
         let via = a.slot(p.root()).filter(|&j| j != k);
-        a.named[k] = Named { path, via, depth: a.loops.len() };
+        // A root named again (a `let` in an arm) keeps the loops of its first name.
+        let (old, depth) = (&a.named[k], a.loops.len());
+        let depth = if a.name[k] == Some(true) && !old.path.is_empty() { old.depth.min(depth) } else { depth };
+        a.named[k] = Named { path, via, depth };
     }
 
     /// Before the parts of a `Field` or an `Index` of place `path`: of the
@@ -482,9 +531,11 @@ impl V<'_> {
     /// not in, a use of that loop. Its last use forgets it, there or when
     /// the outermost loop its `Alias` is not in is left.
     /// A target is checked at evaluation and again at the write, where
-    /// alone the use ends (`finish`).
+    /// alone the use ends (`finish`); of a name of V-38, the root of a write
+    /// (`write`) is no use of what it lost. A use of a root not through a
+    /// home (through a view of it) is one of the root too.
     /// `saved` marks the base of the one element read checked at the reuse call.
-    pub(super) fn alias_used(&mut self, l: LocalId, finish: bool, saved: bool) -> R<()> {
+    pub(super) fn alias_used(&mut self, l: LocalId, finish: bool, saved: bool, write: bool) -> R<()> {
         let mut chain = self.aliased.chain.take();
         if let Some(b) = self.homes.reused {
             let paths = chain.get_or_insert_with(|| Path::of_place(self.aliases, &Place::Local(l)));
@@ -502,12 +553,22 @@ impl V<'_> {
                 }
             }
         }
+        let mut raw = Vec::new();
         if self.homes.on() {
             if let Some(ps) = self.aliases.views(l) {
-                if ps.contains(&None)
-                    && (!self.homes.stale.is_empty() || self.homes.blocks.iter().any(|b| b.windows > 0))
-                {
-                    return Err(self.err(Rule::V38, "unknown view in home window"));
+                let lost =
+                    || self.aliased.lost.iter().zip(&self.aliased.name).any(|(w, n)| n.is_some() && !w.is_empty());
+                if ps.contains(&None) {
+                    if !self.homes.stale.is_empty() || lost() {
+                        return Err(self.err(Rule::V38, "unknown view while a home is lost"));
+                    }
+                    // A use of each name: in a loop, of its later turns.
+                    for k in 0..self.aliased.name.len() {
+                        if self.aliased.name[k].is_some() {
+                            let at = self.aliased.named[k].path.clone();
+                            self.alias_lost(k, &at)?;
+                        }
+                    }
                 }
                 chain = Some(ps.iter().flatten().cloned().collect());
             }
@@ -516,39 +577,27 @@ impl V<'_> {
                 if !saved && self.homes.stale.contains(&p.root) {
                     return Err(self.err(Rule::V38, "extra use after saved reuse"));
                 }
-                // The target is checked again after its value, which can close a window.
-                if finish {
-                    self.home_use(p, false)?;
-                } else {
-                    self.homes.resolve(p);
+                let home = if finish { self.home_use(p, false)? } else { self.homes.resolve(p).is_some() };
+                let a = &self.aliased;
+                if !home && a.root_name(p.root) && a.slot(p.root) != a.slot(l) {
+                    raw.push((a.slot(p.root).unwrap(), p.clone()));
                 }
             }
         }
-        let Some(k) = self.aliased.slot(l) else { return Ok(()) };
-        let (a, dead) = (&mut self.aliased, self.reach.dead);
-        let depth = a.named[k].depth;
-        let at = chain.unwrap_or_else(|| a.named[k].path.clone());
         // The whole argument at the call already checked the saved read.
-        if !dead && !saved {
-            if a.lost[k].iter().any(|w| at.iter().any(|at| !disjoint(w, at))) {
-                if self.homes.on() {
-                    return Err(self.err(Rule::V38, "home read after write"));
-                }
-                let msg = format!("the alias {} used after a place it names was written not through it", l.0);
-                return Err(self.err(Rule::V21, msg));
-            }
-            let n = a.loops.len();
-            if let Some(inner) = a.loops.last_mut().filter(|_| depth < n) {
-                for at in at {
-                    if !inner.uses.contains(&(k, at.clone())) {
-                        inner.uses.push((k, at));
-                    }
-                }
-            }
+        for (k, p) in raw.into_iter().filter(|_| !saved && !write) {
+            self.alias_lost(k, &[p])?;
+        }
+        let Some(k) = self.aliased.slot(l) else { return Ok(()) };
+        let at = chain.unwrap_or_else(|| self.aliased.named[k].path.clone());
+        if !(saved || write && self.aliased.name[k].is_some()) {
+            self.alias_lost(k, &at)?;
         }
         if !finish {
             return Ok(());
         }
+        let depth = self.aliased.named[k].depth;
+        let a = &mut self.aliased;
         let Some(left) = a.left[k].checked_sub(1) else {
             return Err(self.err(Rule::V21, format!("the alias {} used more often than counted", l.0)));
         };
@@ -562,16 +611,69 @@ impl V<'_> {
         Ok(())
     }
 
+    /// A use of alias `k` at `at`, reached: at no place it lost (an error
+    /// of V-38 of a function with homes); in a loop its `Alias` is not in, a
+    /// use of that loop.
+    fn alias_lost(&mut self, k: usize, at: &[Path]) -> R<()> {
+        let a = &mut self.aliased;
+        if self.reach.dead {
+            return Ok(());
+        }
+        if a.lost[k].iter().any(|w| at.iter().any(|at| !disjoint(w, at))) {
+            if self.homes.on() {
+                return Err(self.err(Rule::V38, "home read after write"));
+            }
+            let msg = format!("the alias {} used after a place it names was written not through it", a.locals[k].0);
+            return Err(self.err(Rule::V21, msg));
+        }
+        let (n, depth) = (a.loops.len(), a.named[k].depth);
+        if let Some(inner) = a.loops.last_mut().filter(|_| depth < n) {
+            for at in at {
+                if !inner.uses.contains(&(k, at.clone())) {
+                    inner.uses.push((k, at.clone()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// V-38, at a `Return` (`value`: of a value) or the end of the body,
+    /// reached: the names kept lost no place, and in a loop are used there
+    /// (but the result of a value, which the value writes).
+    pub(super) fn alias_exit(&mut self, value: bool) -> R<()> {
+        for (k, result) in self.aliased.kept.clone() {
+            let at = self.aliased.named[k].path.clone();
+            if !(result && value) && self.alias_lost(k, &at).is_err() {
+                return Err(self.err(Rule::V38, "home lost at exit"));
+            }
+        }
+        Ok(())
+    }
+
     /// The write of place `p` of an assignment.
     pub(super) fn alias_assigned(&mut self, p: &Place) -> R<()> {
         if self.aliased.lost.is_empty() {
             return Ok(());
         }
         for mut path in Path::of_place(self.aliases, p) {
-            self.home_use(&mut path, true)?;
-            self.alias_write(p.root(), &path);
+            let home = self.home_use(&mut path, true)?;
+            self.alias_write(p.root(), &path, home);
         }
         Ok(())
+    }
+
+    /// A copy to place `p` of the value its storage holds (`same_storage`),
+    /// reached: the name of V-38 `p` is lost no place under it.
+    pub(super) fn alias_copied(&mut self, p: &Place) {
+        if self.aliased.lost.is_empty() || self.reach.dead {
+            return;
+        }
+        for mut path in Path::of_place(self.aliases, p) {
+            let l = self.homes.resolve(&mut path).map_or(path.root, |key| key.0);
+            if let Some(k) = self.aliased.slot(l).filter(|&k| self.aliased.name[k].is_some()) {
+                self.aliased.restore_under(k, &path);
+            }
+        }
     }
 
     /// The places the `inout` arguments of call `e` write, by the table the
@@ -620,23 +722,31 @@ impl V<'_> {
     /// those after `mark`.
     pub(super) fn alias_written(&mut self, mark: usize) -> R<()> {
         for (root, mut path) in self.aliased.pending.split_off(mark) {
-            self.home_use(&mut path, true)?;
-            self.alias_write(root, &path);
+            let home = self.home_use(&mut path, true)?;
+            self.alias_write(root, &path, home);
         }
         Ok(())
     }
 
     /// A write of `path` through the root `root`, reached: an alias it is
     /// not through, of a place that may overlap (of the same root), is lost.
-    fn alias_write(&mut self, root: LocalId, path: &Path) {
+    /// Of V-38, a root is lost by a write through a home alone (`home`); a
+    /// name written through is lost no place under `path`.
+    fn alias_write(&mut self, root: LocalId, path: &Path, home: bool) {
         let (a, at) = (&mut self.aliased, self.at);
         if self.reach.dead {
             return;
         }
         for i in 0..a.roots.get(&path.root).map_or(0, Vec::len) {
             let k = a.roots[&path.root][i];
-            if a.named[k].path.iter().any(|named| !disjoint(named, path)) && !a.through(root, k) {
+            if !a.named[k].path.iter().any(|named| !disjoint(named, path)) {
+                continue;
+            }
+            let lost = if a.name[k] == Some(true) { home } else { !a.through(root, k) };
+            if lost {
                 a.remember(k, path, at);
+            } else if a.name[k].is_some() {
+                a.restore_under(k, path);
             }
         }
     }

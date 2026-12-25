@@ -243,11 +243,7 @@ impl<'a> V<'a> {
                     self.start_expr(&mut stack, v)?;
                 }
                 Step::Stood(saved) => self.stood(saved),
-                Step::CloseBlock => {
-                    if self.homes.blocks.pop().is_some_and(|b| b.windows > 0) {
-                        return Err(self.err(Rule::V38, "block exit with open home window"));
-                    }
-                }
+                Step::CloseBlock => _ = self.homes.blocks.pop(),
                 Step::Child(c) => self.child(&mut stack, c)?,
                 Step::LeaveBlock(opens, saved) => {
                     self.opens -= opens;
@@ -283,9 +279,6 @@ impl<'a> V<'a> {
     /// one of no owned local) leaves out each event of it, or none.
     fn event(&mut self, e: Event) -> R<()> {
         self.reach.step(e);
-        if let Event::Jump(j) = e {
-            self.home_jump(Some(j), self.reach.exits.len())?;
-        }
         self.alias_event(e)?;
         self.owned_event(e)
     }
@@ -322,12 +315,7 @@ impl<'a> V<'a> {
     fn start_block(&mut self, stack: &mut Stack<'a>, b: &'a Block, dest: bool) {
         let end = std::mem::take(&mut self.end) && b.value.is_none();
         if self.homes.on() {
-            self.homes.blocks.push(super::homes::HomeBlock {
-                loops: self.reach.depth(),
-                exits: self.reach.exits.len(),
-                windows: 0,
-                block: b,
-            });
+            self.homes.blocks.push(b);
         }
         stack.steps.push(Step::CloseBlock);
         let base = stack.steps.len();
@@ -372,7 +360,7 @@ impl<'a> V<'a> {
         let way = match s.kind.way() {
             None => None,
             Some(Way::Return) => {
-                self.home_jump(None, 0)?;
+                self.alias_exit(matches!(s.kind, StmtKind::Return(Some(_))))?;
                 self.owned_exit()?;
                 Some(Event::Stop)
             }
@@ -392,7 +380,7 @@ impl<'a> V<'a> {
         if let StmtKind::Assign(p, _) = &s.kind {
             self.owned_place(Of::Stmt(s), p, PlaceRole::Write)?;
             self.alias_chain(|t| Some(Path::of_place(t, p)));
-            self.alias_used(p.root(), true, false)?;
+            self.alias_used(p.root(), true, false, true)?;
         }
         // With homes each assignment tail records its non-copy writes.
         if let Some(p) = stmt_written(s)
@@ -443,7 +431,7 @@ impl<'a> V<'a> {
         match e.kind {
             ExprKind::Local(l) => {
                 let saved = self.homes.saved_base.is_some_and(|base| std::ptr::eq(base, e));
-                self.alias_used(l, true, saved)?;
+                self.alias_used(l, true, saved, false)?;
                 self.owned_read(e, l)?;
             }
             ExprKind::Payload { .. } => {
@@ -476,7 +464,7 @@ impl<'a> V<'a> {
         self.place_here(p, role)?;
         self.place_end(p)?;
         match p {
-            Place::Local(l) => self.alias_used(*l, role != PlaceRole::Write, false),
+            Place::Local(l) => self.alias_used(*l, role != PlaceRole::Write, false, role == PlaceRole::Write),
             Place::Field(..) | Place::Index(..) | Place::Payload(..) | Place::Pick { .. } => Ok(()),
         }
     }

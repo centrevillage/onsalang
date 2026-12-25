@@ -179,6 +179,10 @@ fn call_arguments() {
     tick(&mut m, &[a, a], vec![home(1, root(0))], vec![bind(1, local_at(a, 0)), read(call(Types::UNIT, args))]);
     callee(&mut m, &[(Mode::Inout, a), (Mode::Borrow, a)], Types::UNIT);
     bad(&m, "argument");
+    // Through the home, against the root.
+    let args = vec![(Mode::Inout, local_at(a, 1)), (Mode::Borrow, local_at(a, 0))];
+    m.fns[0].body.as_mut().unwrap().stmts[1] = read(call(Types::UNIT, args));
+    bad(&m, "argument");
 }
 #[test]
 fn copies_and_parts() {
@@ -188,7 +192,7 @@ fn copies_and_parts() {
     check(&m).unwrap();
     let b = &mut m.fns[0].body.as_mut().unwrap().stmts;
     b.push(put(known_place(root(1), int(0)), one()));
-    bad(&m, "writable");
+    bad(&m, "home lost at exit");
 }
 #[test]
 fn lost_inout() {
@@ -252,22 +256,34 @@ fn yes() -> Expr {
 
 #[test]
 fn window_jump() {
-    for jump in [StmtKind::Break(0), StmtKind::Continue(0), StmtKind::Return(None)] {
+    // A jump past the copy back: lost at the exit, or (of a `continue`) at a read of the next turn.
+    for (jump, why) in [(StmtKind::Break(0), "exit"), (StmtKind::Continue(0), "read"), (StmtKind::Return(None), "exit")]
+    {
         let (mut m, a) = start();
         let arm = Block { stmts: vec![st(at(), jump)], value: None };
         let branch = st(at(), StmtKind::If(yes(), arm, Block::default()));
-        let body = Block { stmts: vec![bind(1, fresh(a)), branch, put(root(0), local_at(a, 1))], value: None };
+        let mut stmts = vec![bind(1, fresh(a)), branch, put(root(0), local_at(a, 1))];
+        if why == "read" {
+            stmts.insert(0, read(local_at(a, 0)));
+        }
+        let body = Block { stmts, value: None };
         tick(&mut m, &[a, a], vec![home(1, root(0))], vec![st(at(), StmtKind::While(yes(), body))]);
-        bad(&m, "exit");
+        bad(&m, why);
     }
 }
 #[test]
 fn nested_writeback() {
     let (mut m, a) = start();
     let arm = Block { stmts: vec![put(root(0), local_at(a, 1))], value: None };
-    let branch = st(at(), StmtKind::If(yes(), arm.clone(), arm));
+    let branch = st(at(), StmtKind::If(yes(), arm.clone(), arm.clone()));
     tick(&mut m, &[a, a], vec![home(1, root(0))], vec![bind(1, fresh(a)), branch]);
-    bad(&m, "window");
+    check(&m).unwrap();
+    // One arm copies back: lost past the join.
+    let b = &mut m.fns[0].body.as_mut().unwrap().stmts;
+    b[1] = st(at(), StmtKind::If(yes(), arm, Block::default()));
+    bad(&m, "home lost at exit");
+    m.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 0)));
+    bad(&m, "home read after write");
 }
 #[test]
 fn outside_window() {
@@ -277,21 +293,21 @@ fn outside_window() {
     tick(&mut m, &[a, a], vec![home(1, root(0))], body);
     check(&m).unwrap();
     m.fns[0].body.as_mut().unwrap().stmts.push(write);
-    bad(&m, "writable");
+    bad(&m, "home lost at exit");
 }
 #[test]
 fn raw_read() {
     let (mut m, a) = start();
     let body = vec![bind(1, fresh(a)), read(local_at(a, 0)), put(root(0), local_at(a, 1))];
     tick(&mut m, &[a, a], vec![home(1, root(0))], body);
-    bad(&m, "window");
+    bad(&m, "home read after write");
 }
 #[test]
 fn root_let() {
     let (mut m, a) = start();
     let body = vec![bind(2, fresh(a)), bind(1, fresh(a)), bind(2, fresh(a)), put(root(2), local_at(a, 1))];
     tick(&mut m, &[a, a, a], vec![home(1, root(2))], body);
-    bad(&m, "window");
+    bad(&m, "home read after write");
 }
 fn returning(m: &mut Module, a: CTy, value: Expr) {
     let g = &mut m.fns[0];
@@ -337,8 +353,11 @@ fn result_let_needs_every_tail() {
     };
     result_let(&mut m, a, choice(local_at(a, 1)));
     check(&m).unwrap();
+    // A tail that is no copy writes the result: the homes on it are lost.
     m.fns[0].body.as_mut().unwrap().stmts[2] = bind(3, choice(fresh(a)));
-    bad(&m, "window");
+    check(&m).unwrap();
+    m.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 2)));
+    bad(&m, "home read after write");
 }
 
 #[test]
@@ -348,7 +367,10 @@ fn nested_result_let() {
     let inner = block(vec![bind(3, local_at(a, 1))], local_at(a, 3));
     returning(&mut m, a, Expr::new(a, at(), ExprKind::Block(inner)));
     m.fns[0].ret_local.as_mut().unwrap().by = ResultBy::Let;
-    bad(&m, "window");
+    check(&m).unwrap();
+    let inner = block(vec![bind(3, fresh(a)), read(local_at(a, 1))], local_at(a, 3));
+    m.fns[0].body.as_mut().unwrap().value = Some(Box::new(Expr::new(a, at(), ExprKind::Block(inner))));
+    bad(&m, "home read after write");
 }
 
 #[test]
@@ -365,12 +387,17 @@ fn result_let_needs_the_same_field() {
         then: block(vec![], literal(local_at(a, 1))),
         else_: block(vec![], literal(fresh(a))),
     };
-    m.fns[0].body.as_mut().unwrap().stmts[2] = bind(3, Expr::new(pair, at(), mixed));
-    bad(&m, "window");
-    m.fns[0].body.as_mut().unwrap().stmts[2] = bind(3, local_at(pair, 2));
-    bad(&m, "window");
+    // A tail that is no copy of the field writes it: lost at a later read.
+    for value in [Expr::new(pair, at(), mixed), local_at(pair, 2)] {
+        m.fns[0].body.as_mut().unwrap().stmts[2] = bind(3, value);
+        check(&m).unwrap();
+        m.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 1)));
+        bad(&m, "read");
+        m.fns[0].body.as_mut().unwrap().stmts.pop();
+    }
     m.fns[0].homes.push(home(2, root(3)));
-    bad(&m, "window");
+    m.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 1)));
+    bad(&m, "read");
 }
 #[test]
 fn choose() {
@@ -406,7 +433,7 @@ fn window_leave() {
     let arm = Block { stmts: vec![bind(1, fresh(a)), st(at(), StmtKind::Leave(None))], value: None };
     let exits = Expr::new(Types::UNIT, at(), ExprKind::Exits { arms: vec![arm] });
     tick(&mut m, &[a, a], vec![home(1, root(0))], vec![read(exits)]);
-    bad(&m, "exit from home window");
+    bad(&m, "home lost at exit");
 }
 #[test]
 fn writeback_keeps_home() {
@@ -467,7 +494,7 @@ fn window_view() {
     let view = Expr::new(span, at(), ExprKind::SpanOf(Box::new(local_at(a, 0))));
     let body = vec![bind(2, view), bind(1, fresh(a)), read(local_at(span, 2)), put(root(0), local_at(a, 1))];
     tick(&mut m, &[a, a, span], vec![home(1, root(0))], body);
-    bad(&m, "window");
+    bad(&m, "home read after write");
 }
 #[test]
 fn stale_view() {
@@ -522,7 +549,7 @@ fn another_window_stays_open() {
     let homes = vec![home(1, field(root(0), 0)), home(2, field(root(0), 1))];
     let body = vec![bind(1, fresh(a)), bind(2, fresh(a)), put(field(root(0), 0), local_at(a, 1))];
     tick(&mut m, &[pair, a, a], homes, body);
-    bad(&m, "open home window");
+    bad(&m, "home lost at exit");
 }
 
 #[test]
@@ -775,14 +802,23 @@ fn reuse_unknown_view() {
 }
 
 #[test]
-fn reuse_whole_local_only() {
+fn reuse_place_argument() {
     let (mut m, a) = start();
     let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
     let dest = field(root(0), 0);
-    let arg = get(a, local_at(pair, 0), 0);
-    let body = vec![bind(1, call(a, vec![(Mode::Borrow, arg)])), put(dest.clone(), local_at(a, 1))];
+    let arg = || get(a, local_at(pair, 0), 0);
+    let body = vec![bind(1, call(a, vec![(Mode::Borrow, arg())])), put(dest.clone(), local_at(a, 1))];
     tick(&mut m, &[pair, a], vec![home(1, dest)], body);
     m.fns.push(reusable(a));
+    check(&m).unwrap();
+    let mut stale = m.clone();
+    stale.fns[0].body.as_mut().unwrap().stmts.insert(1, read(arg()));
+    bad(&stale, "home read after write");
+    // Another borrow of the place overlaps the output.
+    let update = &mut m.fns[1];
+    update.locals.push(Local::value("other", a));
+    update.params.push(Param { local: LocalId(2), mode: Mode::Borrow, ty: a });
+    m.fns[0].body.as_mut().unwrap().stmts[0] = bind(1, call(a, vec![(Mode::Borrow, arg()), (Mode::Borrow, arg())]));
     bad(&m, "construction");
 }
 
@@ -1015,4 +1051,410 @@ fn saved_element() {
     recorded(narrow, 0);
     bad(&wrong, "saved");
     recorded(wrong, 0);
+}
+
+fn repeat(stmts: Vec<Stmt>) -> Stmt {
+    let body = Block { stmts, value: None };
+    st(at(), StmtKind::ForRange { local: LocalId(2), lo: int(0), hi: int(2), inclusive: false, body })
+}
+fn when(stmts: Vec<Stmt>) -> Stmt {
+    st(at(), StmtKind::If(yes(), Block { stmts, value: None }, Block::default()))
+}
+fn stop(m: &mut Module) -> Stmt {
+    m.messages.push("stop".into());
+    read(Expr::new(Types::UNIT, at(), ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: vec![] }))
+}
+
+#[test]
+fn exits_copy_back() {
+    let (mut m, a) = start();
+    let leave = || st(at(), StmtKind::Leave(None));
+    let back = || put(root(0), local_at(a, 1));
+    let exits = |first| {
+        let arms = vec![Block { stmts: vec![when(first)], value: None }, Block { stmts: vec![back()], value: None }];
+        read(Expr::new(Types::UNIT, at(), ExprKind::Exits { arms }))
+    };
+    tick(&mut m, &[a, a], vec![home(1, root(0))], vec![bind(1, fresh(a)), exits(vec![back(), leave()])]);
+    check(&m).unwrap();
+    // The path that leaves does not copy back, the one that falls through the last arm does.
+    m.fns[0].body.as_mut().unwrap().stmts[1] = exits(vec![leave()]);
+    bad(&m, "home lost at exit");
+}
+
+#[test]
+fn loop_turns() {
+    let (mut m, a) = start();
+    // The update in a loop, `for … { l = push(l, y) }` (M11-02 K1): its turn copies back.
+    let update = || bind(1, call(a, vec![(Mode::Borrow, local_at(a, 0))]));
+    let back = || put(root(0), local_at(a, 1));
+    tick(&mut m, &[a, a, Types::U32], vec![home(1, root(0))], vec![repeat(vec![update(), back()])]);
+    m.fns.push(reusable(a));
+    check(&m).unwrap();
+    // A turn, or its `continue`, that does not: lost at the call of the next turn.
+    let skip = when(vec![st(at(), StmtKind::Continue(0))]);
+    for stmts in [vec![update()], vec![update(), skip, back()]] {
+        m.fns[0].body.as_mut().unwrap().stmts[0] = repeat(stmts);
+        bad(&m, "read");
+    }
+}
+
+#[test]
+fn return_in_loop() {
+    let (mut m, a) = start();
+    // A `return` of a later turn, after the turn before lost the root.
+    let ret = when(vec![st(at(), StmtKind::Return(None))]);
+    let body = Block { stmts: vec![ret, bind(1, fresh(a))], value: None };
+    tick(&mut m, &[a, a], vec![home(1, root(0))], vec![st(at(), StmtKind::While(yes(), body))]);
+    bad(&m, "loop");
+    // The `return` of a value writes the result: of no use of the turn before.
+    let (mut m, a) = start();
+    let ret = when(vec![st(at(), StmtKind::Return(Some(local_at(a, 1))))]);
+    tick(&mut m, &[a, a, Types::U32, a], vec![home(1, root(3))], vec![repeat(vec![bind(1, fresh(a)), ret])]);
+    returning(&mut m, a, fresh(a));
+    check(&m).unwrap();
+}
+
+#[test]
+fn panic_asks_nothing() {
+    let (mut m, a) = start();
+    let early = when(vec![st(at(), StmtKind::Return(None))]);
+    tick(&mut m, &[a, a], vec![home(1, root(0))], vec![bind(1, fresh(a)), early, put(root(0), local_at(a, 1))]);
+    bad(&m, "home lost at exit");
+    let s = stop(&mut m);
+    m.fns[0].body.as_mut().unwrap().stmts[1] = when(vec![s.clone()]);
+    check(&m).unwrap();
+    m.fns[0].body.as_mut().unwrap().stmts[2] = s;
+    check(&m).unwrap();
+}
+
+#[test]
+fn roots_are_not_forgotten() {
+    // After the last use of a root: the write through a home loses it for a view of it, and at the exit.
+    let (mut m, a) = start();
+    let span = m.tys.intern(TyKind::Span(Types::U32));
+    let view = Expr::new(span, at(), ExprKind::SpanOf(Box::new(local_at(a, 3))));
+    let body = vec![bind(3, fresh(a)), bind(2, view), bind(1, fresh(a)), read(local_at(span, 2))];
+    tick(&mut m, &[a, a, span, a], vec![home(1, root(3))], body);
+    bad(&m, "home read after write");
+    let (mut m, a) = start();
+    tick(&mut m, &[a, a], vec![home(1, root(0))], vec![bind(1, call(a, vec![(Mode::Borrow, local_at(a, 0))]))]);
+    m.fns.push(reusable(a));
+    bad(&m, "home lost at exit");
+}
+
+#[test]
+fn reuse_argument_lost() {
+    let (mut m, a) = start();
+    let update = |l| call(a, vec![(Mode::Borrow, local_at(a, l))]);
+    let choice = ExprKind::IfExpr {
+        cond: Box::new(yes()),
+        then: block(vec![], local_at(a, 1)),
+        else_: block(vec![], update(1)),
+    };
+    let body = vec![bind(1, local_at(a, 0)), bind(2, Expr::new(a, at(), choice)), put(root(0), local_at(a, 2))];
+    tick(&mut m, &[a, a, a], vec![home(1, root(0)), home(2, root(0))], body);
+    m.fns.push(reusable(a));
+    check(&m).unwrap();
+    // The argument read after the arm that reuses it.
+    let mut wrong = m.clone();
+    wrong.fns[0].body.as_mut().unwrap().stmts.insert(2, read(local_at(a, 1)));
+    bad(&wrong, "home read after write");
+    // Lost before the call.
+    let mut wrong = m.clone();
+    wrong.fns[0].body.as_mut().unwrap().stmts.insert(1, put(root(0), fresh(a)));
+    bad(&wrong, "home read after write");
+    // The same name: no reuse, as of V-13 with no home.
+    let b = &mut m.fns[0].body.as_mut().unwrap().stmts;
+    b.truncate(1);
+    b.push(put(root(0), update(0)));
+    m.fns[0].homes.pop();
+    let err = check(&m).unwrap_err();
+    assert!(err.rule == Rule::V38 && err.message.contains("construction"), "{err}");
+}
+
+#[test]
+fn writes_through_names() {
+    let (mut m, a) = start();
+    let alias = st(at(), StmtKind::Alias(LocalId(2), root(0)));
+    let step = |l| read(call(Types::UNIT, vec![(Mode::Inout, local_at(a, l))]));
+    let body = vec![bind(1, local_at(a, 0)), alias, step(2), read(local_at(a, 0))];
+    tick(&mut m, &[a, a, a], vec![home(1, root(0))], body);
+    m.fns[0].locals[2].kind = LocalKind::Alias { write: true };
+    callee(&mut m, &[(Mode::Inout, a)], Types::UNIT);
+    // Through an alias of the root: the root is not lost.
+    check(&m).unwrap();
+    // Through the home, not copied back.
+    m.fns[0].body.as_mut().unwrap().stmts[2] = step(1);
+    bad(&m, "home read after write");
+    // An output on the place of an `inout` argument.
+    let (mut m, a) = start();
+    let body = vec![bind(1, call(a, vec![(Mode::Inout, local_at(a, 0))])), put(root(0), local_at(a, 1))];
+    tick(&mut m, &[a, a], vec![home(1, root(0))], body);
+    callee(&mut m, &[(Mode::Inout, a)], a);
+    bad(&m, "construction");
+}
+
+#[test]
+fn index_not_restored() {
+    // The path of an index is of any element: a copy back there restores nothing.
+    let (mut m, a) = start();
+    let rows = m.tys.intern(TyKind::Array(a, 2));
+    let body = vec![bind(1, fresh(a)), put(known_place(root(0), int(1)), local_at(a, 1))];
+    tick(&mut m, &[rows, a], vec![home(1, known_place(root(0), int(0)))], body);
+    bad(&m, "home lost at exit");
+}
+
+#[test]
+fn field_copy_back_keeps_whole() {
+    let (mut m, a) = start();
+    let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
+    let body = vec![bind(1, local_at(pair, 0)), put(field(root(0), 0), get(a, local_at(pair, 1), 0))];
+    tick(&mut m, &[pair, pair], vec![home(1, root(0))], body);
+    check(&m).unwrap();
+    m.fns[0].body.as_mut().unwrap().stmts[0] = bind(1, fresh_pair(pair, a));
+    bad(&m, "home lost at exit");
+}
+fn fresh_pair(pair: CTy, a: CTy) -> Expr {
+    Expr::new(pair, at(), ExprKind::Tuple(vec![fresh(a), fresh(a)]))
+}
+
+#[test]
+fn arms_undo() {
+    // An arm that loses and copies back, then one that reads: each from the state before them.
+    let (mut m, a) = start();
+    let then = Block { stmts: vec![bind(1, fresh(a)), put(root(0), local_at(a, 1))], value: None };
+    let other = |stmts| Block { stmts, value: None };
+    let branch = |e| st(at(), StmtKind::If(yes(), then.clone(), e));
+    let body = vec![branch(other(vec![read(local_at(a, 0)), bind(2, local_at(a, 0))])), read(local_at(a, 0))];
+    tick(&mut m, &[a, a, a], vec![home(1, root(0)), home(2, root(0))], body);
+    check(&m).unwrap();
+    let lose = other(vec![read(local_at(a, 0)), bind(2, fresh(a))]);
+    m.fns[0].body.as_mut().unwrap().stmts[0] = branch(lose);
+    bad(&m, "home read after write");
+}
+
+#[test]
+fn unknown_view_while_lost() {
+    let (mut m, a) = start();
+    let sig = FnSig { params: vec![], ret: Types::UNIT };
+    let c = m.tys.intern(TyKind::Closure(Box::new(sig)));
+    let caps = (0..9).map(|i| local_at(a, i)).collect();
+    let mut body: Vec<_> = (1..9).map(|i| bind(i, fresh(a))).collect();
+    body.push(bind(10, Expr::new(c, at(), ExprKind::Closure { fn_: FnId(1), caps })));
+    body.push(bind(9, fresh(a)));
+    body.push(put(root(0), local_at(a, 9)));
+    body.push(read(local_at(c, 10)));
+    tick(&mut m, &[&[a; 10][..], &[c]].concat(), vec![home(9, root(0))], body);
+    callee(&mut m, &[(Mode::Borrow, a); 9], Types::UNIT);
+    m.fns[1].env = 9;
+    m.fill_all_facts();
+    check(&m).unwrap();
+    m.fns[0].body.as_mut().unwrap().stmts.swap(10, 11);
+    bad(&m, "unknown view");
+}
+
+fn arms2(then: Vec<Stmt>, else_: Vec<Stmt>) -> Stmt {
+    st(at(), StmtKind::If(yes(), Block { stmts: then, value: None }, Block { stmts: else_, value: None }))
+}
+fn times(var: u32, body: Vec<Stmt>) -> Stmt {
+    let body = Block { stmts: body, value: None };
+    st(at(), StmtKind::ForRange { local: LocalId(var), lo: int(0), hi: int(2), inclusive: false, body })
+}
+fn one_elem(l: u32) -> Stmt {
+    put(known_place(root(l), int(0)), one())
+}
+
+#[test]
+fn t_unknown_view_in_a_loop() {
+    // A later turn reads through the closure the root its body lost.
+    let (mut m, a) = start();
+    let c = m.tys.intern(TyKind::Closure(Box::new(FnSig { params: vec![], ret: Types::UNIT })));
+    let caps = (0..9).map(|i| local_at(a, i)).collect();
+    let mut body: Vec<_> = (1..9).map(|i| bind(i, fresh(a))).collect();
+    body.push(bind(9, local_at(a, 0)));
+    body.push(bind(10, Expr::new(c, at(), ExprKind::Closure { fn_: FnId(1), caps })));
+    let kind = ExprKind::Call { callee: Callee::Value(Box::new(local_at(c, 10))), args: vec![] };
+    let run = read(Expr::new(Types::UNIT, at(), kind));
+    body.push(times(11, vec![run, one_elem(9)]));
+    body.push(put(root(0), local_at(a, 9)));
+    tick(&mut m, &[&[a; 10][..], &[c, Types::U32]].concat(), vec![home(9, root(0))], body);
+    callee(&mut m, &[(Mode::Borrow, a); 9], Types::UNIT);
+    m.fns[1].env = 9;
+    m.fill_all_facts();
+    bad(&m, "used in a loop");
+}
+
+#[test]
+fn t_let_of_a_root_in_an_arm() {
+    // A `let` of a root in an arm keeps it of before the loop.
+    let (mut m, a) = start();
+    let maybe = arms2(vec![bind(1, fresh(a))], vec![]);
+    let body =
+        vec![bind(1, fresh(a)), bind(2, local_at(a, 1)), times(3, vec![maybe, read(local_at(a, 1)), one_elem(2)])];
+    tick(&mut m, &[a, a, a, Types::U32], vec![home(2, root(1))], body);
+    bad(&m, "used in a loop");
+}
+
+#[test]
+fn t_restored_on_every_path_out_of_loops() {
+    // The back edge removes none of the places restored on the paths that leave.
+    let (mut m, a) = start();
+    let inner = st(
+        at(),
+        StmtKind::While(yes(), Block { stmts: vec![arms2(vec![st(at(), StmtKind::Break(1))], vec![])], value: None }),
+    );
+    let outer =
+        st(at(), StmtKind::While(yes(), Block { stmts: vec![put(root(0), local_at(a, 1)), inner], value: None }));
+    tick(&mut m, &[a, a], vec![home(1, root(0))], vec![bind(1, fresh(a)), outer, read(local_at(a, 0))]);
+    check(&m).unwrap();
+    let arm = arms2(vec![put(root(0), local_at(a, 1)), st(at(), StmtKind::Break(0))], vec![]);
+    let w = st(at(), StmtKind::While(yes(), Block { stmts: vec![arm], value: None }));
+    m.fns[0].body.as_mut().unwrap().stmts[1] = w;
+    check(&m).unwrap();
+}
+
+#[test]
+fn t_undo_keeps_positions() {
+    // An arm undone puts a place it restored back where it was.
+    let (mut m, a) = start();
+    let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
+    let homes = vec![home(1, field(root(0), 0)), home(2, field(root(0), 1))];
+    let arm = vec![one_elem(2), put(field(root(0), 0), local_at(a, 1)), put(field(root(0), 1), local_at(a, 2))];
+    let other = vec![read(get(a, local_at(pair, 0), 0))];
+    let body = vec![
+        bind(1, get(a, local_at(pair, 0), 0)),
+        bind(2, get(a, local_at(pair, 0), 1)),
+        one_elem(1),
+        arms2(arm, other),
+        put(field(root(0), 0), local_at(a, 1)),
+        put(field(root(0), 1), local_at(a, 2)),
+    ];
+    tick(&mut m, &[pair, a, a], homes, body);
+    bad(&m, "home read after write");
+}
+
+#[test]
+fn t_home_restored_by_its_own_write() {
+    // A home lost by a write of its root is restored by its own write.
+    let (mut m, a) = start();
+    let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
+    let body = vec![
+        bind(1, get(a, local_at(pair, 0), 0)),
+        put(field(root(0), 0), fresh(a)),
+        put(root(1), fresh(a)),
+        read(local_at(a, 1)),
+        put(field(root(0), 0), local_at(a, 1)),
+    ];
+    tick(&mut m, &[pair, a], vec![home(1, field(root(0), 0))], body);
+    check(&m).unwrap();
+}
+
+#[test]
+fn t_restore_is_of_one_root() {
+    // A split tuple names two roots: a write of part 0 restores not part 1.
+    let (mut m, a) = start();
+    let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
+    let homes = (0..2).map(|i| Home { save: None, local: LocalId(2), part: Some(i), at: root(i) }).collect();
+    let value = Expr::new(pair, at(), ExprKind::Tuple(vec![local_at(a, 0), local_at(a, 1)]));
+    let body = vec![
+        bind(1, fresh(a)),
+        bind(2, value),
+        put(root(0), fresh(a)),
+        put(root(1), fresh(a)),
+        put(field(root(2), 0), fresh(a)),
+        put(root(0), get(a, local_at(pair, 2), 0)),
+        read(get(a, local_at(pair, 2), 1)),
+    ];
+    tick(&mut m, &[a, a, pair], homes, body);
+    bad(&m, "home read after write");
+}
+
+#[test]
+fn t_loop_variable_home_is_read_only() {
+    // A home at an element of a loop variable index is not written through.
+    let (mut m, a) = start();
+    let rows = m.tys.intern(TyKind::Array(a, 2));
+    let all = Expr::new(rows, at(), ExprKind::Array(vec![fresh(a), fresh(a)]));
+    let elem = known_at(a, local_at(rows, 0), local_at(Types::U32, 2));
+    let at_i = known_place(root(0), local_at(Types::U32, 2));
+    let body = vec![bind(0, all), times(2, vec![bind(1, elem), one_elem(1)])];
+    let mut g = f(
+        "local_rows",
+        vec![],
+        Types::UNIT,
+        vec![Local::value("x0", rows), Local::value("x1", a), Local::value("x2", Types::U32)],
+        body,
+        unit(),
+    );
+    g.homes = vec![home(1, at_i)];
+    m.fns.push(g);
+    m.fill_all_facts();
+    bad(&m, "home not writable");
+}
+
+#[test]
+fn t_write_through_a_view_of_a_lost_root() {
+    // A write through a view of a lost root is no use of it.
+    let (mut m, a) = start();
+    let span = m.tys.intern(TyKind::Span(Types::U32));
+    let view = Expr::new(span, at(), ExprKind::SpanOf(Box::new(local_at(a, 0))));
+    let other = Expr::new(span, at(), ExprKind::SpanOf(Box::new(local_at(a, 3))));
+    let body =
+        vec![bind(3, fresh(a)), bind(2, view), bind(1, fresh(a)), put(root(2), other), put(root(0), local_at(a, 1))];
+    tick(&mut m, &[a, a, span, a], vec![home(1, root(0))], body);
+    check(&m).unwrap();
+}
+
+/// h = x9 at x0; the closure captures x1..x9 (9 places: an unknown view). `tail` runs it.
+fn unknown_view_of_a_name(tail: impl Fn(CTy, Stmt, Stmt) -> Vec<Stmt>) -> Module {
+    let (mut m, a) = start();
+    let c = m.tys.intern(TyKind::Closure(Box::new(FnSig { params: vec![], ret: Types::UNIT })));
+    let caps = (1..10).map(|i| local_at(a, i)).collect();
+    let mut body: Vec<_> = (1..9).map(|i| bind(i, fresh(a))).collect();
+    body.push(bind(9, local_at(a, 0)));
+    body.push(bind(10, Expr::new(c, at(), ExprKind::Closure { fn_: FnId(1), caps })));
+    let kind = ExprKind::Call { callee: Callee::Value(Box::new(local_at(c, 10))), args: vec![] };
+    let run = read(Expr::new(Types::UNIT, at(), kind));
+    body.extend(tail(a, run, put(root(0), fresh(a))));
+    tick(&mut m, &[&[a; 10][..], &[c, Types::U32]].concat(), vec![home(9, root(0))], body);
+    callee(&mut m, &[(Mode::Borrow, a); 9], Types::UNIT);
+    m.fns[1].env = 9;
+    m
+}
+
+// Fails today: x9 is forgotten after the capture, so `lost()` is false.
+#[test]
+fn unknown_view_of_a_forgotten_name() {
+    let m = unknown_view_of_a_name(|_, run, w| vec![run.clone(), w, run]);
+    bad(&m, "unknown view");
+}
+
+// Fails today: the unknown view is a use of the roots only, not of x9.
+#[test]
+fn unknown_view_of_a_name_in_the_next_turn() {
+    let m = unknown_view_of_a_name(|a, run, w| {
+        vec![times(11, vec![run, w]), put(root(9), fresh(a)), put(root(0), local_at(a, 9))]
+    });
+    bad(&m, "home read");
+}
+
+// Passes today; kills "grow without the retain".
+#[test]
+fn back_edge_of_an_inner_loop_loses_what_the_break_restored() {
+    let (mut m, a) = start();
+    let w = |stmts| st(at(), StmtKind::While(yes(), Block { stmts, value: None }));
+    let inner = w(vec![arms2(vec![st(at(), StmtKind::Break(1))], vec![]), one_elem(1)]);
+    let outer = w(vec![put(root(0), fresh(a)), inner]);
+    let body = vec![bind(1, local_at(a, 0)), one_elem(1), outer, read(local_at(a, 0))];
+    tick(&mut m, &[a, a], vec![home(1, root(0))], body);
+    bad(&m, "read after write");
+}
+
+// Passes today; kills "a root's first naming taken as outside every loop".
+#[test]
+fn root_first_named_in_a_loop() {
+    let (mut m, a) = start();
+    let turn = vec![bind(2, fresh(a)), bind(1, local_at(a, 2)), read(local_at(a, 2)), one_elem(1)];
+    tick(&mut m, &[a, a, a, Types::U32], vec![home(1, root(2))], vec![times(3, turn)]);
+    check(&m).unwrap();
 }
