@@ -24,6 +24,8 @@
 // # `cond_index`: the condition and the index read `old.w` after the write. `assert_after` (the asserts are in functions, §11.2): `after_write` asserts `old.w < 4` after the write, then indexes by it;
 // # it adds the slot the write filled, the input x, so it gives TBL[w] + x. `split`: `split_write` asserts before the write and after it also passes the whole old value to `last`,
 // # the slot written 1 sample before (the input before, 0.0 for the first sample), so it gives TBL[w] + x_before + x.
+// # `two_keys` (M11-02 K4f): after the write, reads of the old buffer by `old.w` (the input of 4 samples before, 0.0 before that)
+// # and by `(old.w + 2) % 4` through a function (the input of 2 samples before), so it gives 100 * x[n-4] + 10 * x[n-2] + x[n].
 // # Each flow is rendered once in a test and run at the C boundary in two calls of 4 frames.
 // [[test.host]]
 // name = "cond_index"
@@ -51,6 +53,15 @@
 //   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
 //   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11.0, 23.0, 35.0, 47.0] },
 //   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [19.0, 31.0, 43.0, 55.0] },
+// ]
+// [[test.host]]
+// name = "two_keys"
+// target = "host"
+// flow = "old_read_same_leaf_c.two_keys"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 13.0, 24.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [135.0, 246.0, 357.0, 468.0] },
 // ]
 
 const N: U32 = 64
@@ -102,6 +113,30 @@ rt fn split_write(p: Line, x: F32) -> F32 {
   y + s.buf[(s.w + 3) % 4]
 }
 
+rt fn other_slot(w: U32) -> U32 {
+  (w + 2) % 4
+}
+
+/// After the write, reads of the old buffer by two indices of no range known before it.
+rt fn two_keys_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let i = old.w
+  let j = other_slot(old.w)
+  let line = push(old, x)
+  let a = old.buf[i]
+  let b = old.buf[j]
+  s = line
+  a * 100.0 + b * 10.0 + s.buf[i]
+}
+
+@export
+pub flow two_keys(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  two_keys_of(st, x)
+}
+
 @export
 pub flow assert_after(x: F32 at sample) -> F32 at sample {
   let st: Line = prev~(^next)
@@ -135,6 +170,14 @@ test "assert_after: an assert on the old field after the write proves the index"
 test "split: an assert before the write, the index and a whole use after it" {
   let o = split.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
   let want: [F32; 8] = [11.0, 23.0, 35.0, 47.0, 19.0, 31.0, 43.0, 55.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "two_keys: two indices read two slots of the old value" {
+  let o = two_keys.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 13.0, 24.0, 135.0, 246.0, 357.0, 468.0]
   for n in 0 ..< 8 {
     assert o.out[n] == want[n]
   }

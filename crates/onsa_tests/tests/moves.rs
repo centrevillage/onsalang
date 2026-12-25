@@ -2345,7 +2345,8 @@ fn build_notes_the_large_copies_by_stage() {
 /// variable of a `for`, a `let` index in a `while`), indices proved by a condition or an `assert`
 /// only, an index written later, constant indices out of range (alone, and in a module that
 /// waits for another), the budget of the saved reads, and the reads of a callee's argument
-/// (fields, a `Char`, nine of them, an element, a function, a checked index, a wrapper).
+/// (fields, a `Char`, nine of them, an element, a function, a checked index, a wrapper). K4f: reads
+/// in a loop that runs no time (of a caller and of a callee), two indices, and a `Char` element.
 #[test]
 fn copies_of_the_reads_of_an_old_value() {
     let (budget, mut got, mut all) = (budget_src(30), vec![], vec![]);
@@ -2357,6 +2358,7 @@ fn copies_of_the_reads_of_an_old_value() {
         (K4_CALLEE, K4_CALLEE_COPIES),
         (K4_MISS, K4_MISS_COPIES),
         (K4_MISS_PAIR, K4_MISS_PAIR_COPIES),
+        (K4F, K4F_COPIES),
         (&budget, &[("run", 0)]),
     ] {
         let m = source(src);
@@ -2981,5 +2983,100 @@ pub fn rare2(p: U32, c: Bool) -> U32 {
  let y2 = o2[1] + o2[2]
  d = b2
  y + z + a[p] + y2 + d[p]
+}
+"#;
+
+const K4F_COPIES: &[(&str, usize)] =
+    &[("e_sum", 1), ("e_let", 0), ("e_const", 0), ("e_callee", 2), ("two", 0), ("rd", 1)];
+
+/// M11-02 K4f: a site that runs no time proves any index, not one read before the write.
+const K4F: &str = r#"
+const N: U32 = 8
+rt fn put(m: [F32; N], i: U32, x: F32) -> [F32; N] {
+  var n = m
+  n[i] = x
+  n
+}
+@export
+pub fn e_sum(i: U32, k: U32) -> F32 {
+  var s = [2.0; N]
+  let old = s
+  let new = put(old, i, 1.0)
+  var y: F32 = 5.0
+  let n: U32 = 1
+  for j in 1 ..< n {
+    y = y + old[k] + F32.from(j)
+  }
+  s = new
+  y * 10.0 + s[i]
+}
+@export
+pub fn e_let(i: U32, k: U32) -> F32 {
+  var s = [2.0; N]
+  let old = s
+  let new = put(old, i, 1.0)
+  var y: F32 = 5.0
+  let a: U32 = 0
+  for _ in a ..< k % 1 {
+    let v = old[k]
+    y = y + v
+  }
+  s = new
+  y * 10.0 + s[i]
+}
+@export
+pub fn e_const(i: U32, k: U32) -> F32 {
+  var s = [2.0; N]
+  let old = s
+  let new = put(old, i, 1.0)
+  var y: F32 = 5.0
+  let a: U32 = 8
+  for _ in a ..< k % 4 {
+    let v = old[64]
+    y = y + v
+  }
+  s = new
+  y * 10.0 + s[i]
+}
+rt fn clear_at(b: [F32; N], k: U32, z: U32) -> [F32; N] {
+  var r = b
+  var y: F32 = 0.0
+  let a: U32 = 0
+  for _ in a ..< z % 1 {
+    y = y + b[k]
+  }
+  r[0] = y
+  r
+}
+@export
+pub fn e_callee(k: U32, z: U32) -> F32 {
+  var s = [2.0; N]
+  s = clear_at(s, k, z)
+  s[0] + s[1]
+}
+@export
+pub fn two(i: U32, j: U32, k: U32) -> F32 {
+  var s = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+  let old = s
+  let new = put(old, i, 100.0)
+  let a = old[j]
+  let b = old[k]
+  s = new
+  a * 10.0 + b + s[i]
+}
+pub struct L { c: [Char; 4], w: U32 }
+rt fn put_w(l: L, x: U32) -> L {
+  var n = l
+  n.w = x
+  n
+}
+@export
+pub fn rd(k: U32) -> U32 {
+  var s = L { c: ['a', 'b', 'c', 'd'], w: 0 }
+  let old = s
+  let new = put_w(old, 1)
+  let a = old.c[k]
+  s = new
+  if s.w == 1 && a == 'c' { 1 } else { 0 }
 }
 "#;

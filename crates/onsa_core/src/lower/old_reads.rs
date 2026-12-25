@@ -288,7 +288,8 @@ impl<'a> Scan<'_, 'a> {
     }
 
     /// Of a leaf: its old local, the checks of its indices at its site, the read, a place of the
-    /// caller (§12.5), each index `Known` where proved, else under its check where a local, as a
+    /// caller (§12.5), each index `Known` where proved at a site that runs (of one that does not,
+    /// anything is: not before the writer), else under its check where a local, as a
     /// later pass of the bounds would mark it (a constant one not proved before evaluation waits for
     /// it), its steps. Of one `Known` at its site only under a condition, the check guards the read.
     fn leaf(&self, e: &Expr) -> Option<(LocalId, Option<Expr>, Expr, Vec<Step>)> {
@@ -335,7 +336,7 @@ impl<'a> Scan<'_, 'a> {
                         return None;
                     }
                     let unchecked = checks.len();
-                    if self.env.proved(index, array.ty, Base::Expr(array)) {
+                    if self.env.runs() && self.env.proved(index, array.ty, Base::Expr(array)) {
                         *bounds = Bounds::Known;
                     } else if matches!(index.kind, ExprKind::Const(c) if self.m.const_value(c).is_none()) {
                         self.waits.set(true);

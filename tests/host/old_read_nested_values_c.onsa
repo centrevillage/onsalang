@@ -24,7 +24,8 @@
 // # written with the input n, and the old slot holds the input of 4 samples before (0.0 before that). The digits of
 // # an output are the values read, the last digit the slot written now (the input). `guard_index` gives 64 (out of
 // # range) at w == 3, so a read that is not under its condition panics. `g_untaken` reads `old.buf[64]` in an arm
-// # that is never taken. The callee group (`back`, `elsewhere`, `through_value`, `rot_*`) reads fields of the borrowed
+// # that is never taken; `g_empty` reads out of range (64 and w + 64) in a loop that runs no time, so nothing panics and
+// # it gives the input (§3.5). The callee group (`back`, `elsewhere`, `through_value`, `rot_*`) reads fields of the borrowed
 // # argument after writing `n`, the copy of it, and the result is written back, read beside the argument, and made
 // # through a function value. Each flow is rendered once in a test and run at the C boundary in two calls of 4 frames.
 // [[test.host]]
@@ -179,6 +180,15 @@
 //   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
 //   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
 //   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 26.0, 37.0, 48.0] },
+// ]
+// [[test.host]]
+// name = "c: g_empty"
+// target = "host"
+// flow = "old_read_nested_values_c.g_empty"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5.0, 6.0, 7.0, 8.0] },
 // ]
 // [[test.host]]
 // name = "c: back"
@@ -557,6 +567,21 @@ rt fn g_untaken_of(p: Line, x: F32) -> F32 {
   y * 10.0 + s.buf[old.w]
 }
 
+rt fn g_empty_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let k = old.w + N
+  let new = push(old, x)
+  var y: F32 = 0.0
+  let n: U32 = 1
+  for j in 1 ..< n {
+    let v = old.buf[k]
+    y = y + v + old.buf[k] + old.buf[64] + F32.from(j)
+  }
+  s = new
+  y * 10.0 + s.buf[old.w]
+}
+
 @export
 pub flow in_for(x: F32 at sample) -> F32 at sample {
   let st: Line = prev~(^next)
@@ -674,6 +699,13 @@ pub flow g_untaken(x: F32 at sample) -> F32 at sample {
   let st: Line = prev~(^next)
   let next = push(st, x)
   g_untaken_of(st, x)
+}
+
+@export
+pub flow g_empty(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_empty_of(st, x)
 }
 
 @export
@@ -842,6 +874,14 @@ test "g_range" {
 test "g_untaken" {
   let o = g_untaken.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
   let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 15.0, 26.0, 37.0, 48.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_empty" {
+  let o = g_empty.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
   for n in 0 ..< 8 {
     assert o.out[n] == want[n]
   }
