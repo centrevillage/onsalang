@@ -314,3 +314,104 @@ fn probes_add_no_copies() {
         }
     });
 }
+
+// Large aggregate signals (`[F32; 48000]`, a struct that holds one, the same in a part) beside small ones.
+const LARGE: &str = r#"struct Zline {
+  buf: [F32; 48000],
+  w: U32,
+}
+
+flow zchild(v: F32 at sample) -> F32 at sample {
+  let zz_inner: [F32; 48000] = [v; 48000]
+  let zz_held = prev~(zz_inner)
+  zz_held[3]
+}
+
+@export
+pub flow big(x: F32 at sample) -> F32 at sample {
+  let zz_fill: [F32; 48000] = [x; 48000]
+  let zz_buf = prev~(zz_fill)
+  let zz_line = Zline { buf: zz_fill, w: 7 }
+  let zz_small = [x, x * 2.0, x * 3.0, x * 4.0]
+  let c = zchild~(x)
+  let y = zz_buf[5] + x + c + zz_line.buf[1] + zz_small[3]
+  y
+}
+"#;
+
+/// The JSON of the custom section `onsa` of a `.wasm` (§14.4).
+fn section(wasm: &[u8]) -> Value {
+    let leb = |at: &mut usize| {
+        let (mut n, mut shift) = (0, 0);
+        loop {
+            let byte = wasm[*at];
+            *at += 1;
+            n |= usize::from(byte & 127) << shift;
+            shift += 7;
+            if byte < 128 {
+                return n;
+            }
+        }
+    };
+    let mut at = 8;
+    while at < wasm.len() {
+        let id = wasm[at];
+        at += 1;
+        let len = leb(&mut at);
+        let end = at + len;
+        if id == 0 {
+            let mut name = at;
+            let len = leb(&mut name);
+            if &wasm[name..name + len] == b"onsa" {
+                return serde_json::from_slice(&wasm[name + len..end]).unwrap();
+            }
+        }
+        at = end;
+    }
+    panic!("no custom section `onsa`");
+}
+
+/// S-1540: `probes` keeps no large aggregate signal. The table gives it the `reason` "large" and neither a
+/// field nor a mark, and the memory of the state (fast and bulk, §14.4) grows by the small signals only.
+#[test]
+fn probes_keep_no_large_signal() {
+    onsa_diag::stack::run(|| {
+        let ask = |probes: bool| {
+            let files = json!({"m.onsa": LARGE, "onsa.toml": MANIFEST});
+            let a = answer(&json!({"cmd": "audition", "files": files, "flow": "big", "probes": probes}).to_string());
+            let got = object(&a);
+            assert_eq!(got["exit"], 0, "{}", a.json);
+            let blob = got["files"].as_object().unwrap().values().next().unwrap().as_u64().unwrap();
+            let table = section(&a.blobs[blob as usize]);
+            let flow = &table["flows"][0];
+            let memory = flow["size"].as_u64().unwrap() + flow["bulk_size"].as_u64().unwrap();
+            (got, memory)
+        };
+        let (_, plain) = ask(false);
+        let (got, probed) = ask(true);
+        // The delayed arrays are 192000 bytes each: one more of them would not stay below this.
+        assert!(plain >= 2 * 192_000, "the delays are in the state: {plain}");
+        assert!(probed.saturating_sub(plain) < 4096, "no large signal is kept: {plain} then {probed}");
+
+        let parts = got["probes"][0]["parts"].as_array().unwrap();
+        let part = parts.iter().find(|p| p["name"] == "c").unwrap_or_else(|| panic!("no part c: {parts:?}"));
+        let child = part["body"].as_u64().unwrap() as usize;
+        let signal = |body: usize, name: &str| {
+            let signals = got["probes"][body]["signals"].as_array().unwrap();
+            let found = signals.iter().find(|s| s["names"] == json!([name]));
+            found.unwrap_or_else(|| panic!("no signal {name}: {signals:?}")).clone()
+        };
+        for (body, name) in [(0, "zz_fill"), (0, "zz_buf"), (0, "zz_line"), (child, "zz_inner"), (child, "zz_held")] {
+            let s = signal(body, name);
+            assert_eq!(s["reason"], "large", "{name}: {s}");
+            for key in ["offset", "mark", "shape"] {
+                assert!(s.get(key).is_none(), "{name} has no {key}: {s}");
+            }
+        }
+        for (body, name) in [(0, "x"), (0, "y"), (0, "zz_small"), (child, "v")] {
+            let s = signal(body, name);
+            assert!(s.get("reason").is_none(), "{name}: {s}");
+            assert!(s["offset"].is_u64() && s["mark"].is_u64() && s["shape"].is_array(), "{name}: {s}");
+        }
+    });
+}

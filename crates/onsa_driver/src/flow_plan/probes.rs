@@ -48,8 +48,18 @@ pub(super) struct Signal {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 enum Storage {
-    Saved { offset: u32, size: u32, mark: u32, shape: Vec<Shape> },
-    Missing { reason: &'static str },
+    Saved {
+        offset: u32,
+        size: u32,
+        mark: u32,
+        shape: Vec<Shape>,
+    },
+    Missing {
+        reason: &'static str,
+        // Of a large signal: to name it and its parts like a kept one.
+        #[serde(skip)]
+        shape: Vec<Shape>,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -137,7 +147,9 @@ pub(super) fn signals(
                         shape: shape(m, types, slot.ty, burst),
                     }
                 }
-                Err(reason) => Storage::Missing { reason },
+                Err((reason, ty)) => {
+                    Storage::Missing { reason, shape: ty.map_or_else(Vec::new, |(t, burst)| shape(m, types, t, burst)) }
+                }
             };
             Signal {
                 names: v.names.clone(),
@@ -170,11 +182,22 @@ fn index(word: &str, count: u32) -> Option<u32> {
 
 // Stream the choices: an array may have millions of addressable elements.
 #[derive(Debug)]
-pub struct ProbeError<'a>(&'a str, Option<(&'a [Shape], usize)>, Vec<String>, &'a [ProbeBody]);
+pub struct ProbeError<'a>(&'a str, Miss<'a>, Vec<String>, &'a [ProbeBody]);
+
+#[derive(Debug, Clone, Copy)]
+enum Miss<'a> {
+    Unknown,
+    Aggregate(&'a [Shape], usize),
+    Missing(&'static str),
+}
 
 impl ProbeError<'_> {
     pub(crate) fn ambiguous(&self) -> bool {
         !self.2.is_empty()
+    }
+
+    pub(crate) fn missing(&self) -> bool {
+        matches!(self.1, Miss::Missing(_))
     }
 }
 
@@ -187,12 +210,17 @@ impl std::fmt::Display for ProbeError<'_> {
             }
             return Ok(());
         }
-        let Some((shape, at)) = self.1 else {
-            write!(f, "unknown signal `{}`, available:", self.0)?;
-            return choices(self.3, 0, "", f);
-        };
-        write!(f, "expected a number or Bool at `{}`", self.0)?;
-        leaves(shape, at, self.0, f)
+        match self.1 {
+            Miss::Unknown => {
+                write!(f, "unknown signal `{}`, available:", self.0)?;
+                choices(self.3, 0, "", f)
+            }
+            Miss::Missing(reason) => write!(f, "`{}` is not retained (reason: {reason})", self.0),
+            Miss::Aggregate(shape, at) => {
+                write!(f, "expected a number or Bool at `{}`", self.0)?;
+                leaves(shape, at, self.0, f)
+            }
+        }
     }
 }
 
@@ -237,7 +265,7 @@ fn leaves(shape: &[Shape], at: usize, path: &str, f: &mut std::fmt::Formatter<'_
 
 /// Resolve once before processing. Both addresses are relative to the root.
 pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf, ProbeError<'a>> {
-    let unknown = || ProbeError(path, None, vec![], table);
+    let unknown = || ProbeError(path, Miss::Unknown, vec![], table);
     let mut todo = vec![(table.first().ok_or_else(unknown)?, 0, path, 0, "")];
     let mut parts = vec![];
     let mut hits = vec![];
@@ -249,19 +277,23 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf, ProbeE
         }
         let mut words = rest.split('.');
         let first = words.next().unwrap();
-        if let Some(s) = body.signals.iter().find(|s| s.names[0] == first)
-            && let Storage::Saved { offset, size, mark, shape } = &s.storage
-        {
-            let (mut at, count, stride) = match shape[0] {
-                Shape::Burst(n, w, t) => (t, n, w),
-                _ => (0, 1, *size),
+        // A signal not kept is named like a kept one, its value path winning
+        // locally. Without a shape, only the signal itself is a path.
+        if let Some(s) = body.signals.iter().find(|s| s.names[0] == first) {
+            let (shape, saved, reason) = match &s.storage {
+                Storage::Saved { offset, size, mark, shape } => (&shape[..], Some((*offset, *size, *mark)), ""),
+                Storage::Missing { reason, shape } => (&shape[..], None, *reason),
             };
-            let mut pos = base + offset;
+            let (mut at, count, stride) = match shape.first() {
+                Some(&Shape::Burst(n, w, t)) => (t, n, w),
+                _ => (0, 1, saved.map_or(0, |s| s.1)),
+            };
+            let mut pos = base + saved.map_or(0, |s| s.0);
             let mut value = true;
             for word in words {
-                let next = match &shape[at] {
-                    Shape::Fields(fs) => fs.iter().find(|f| f.0 == word).map(|f| (f.1, f.2)),
-                    Shape::Array(n, w, t) => index(word, *n).map(|i| (i * w, *t)),
+                let next = match shape.get(at) {
+                    Some(Shape::Fields(fs)) => fs.iter().find(|f| f.0 == word).map(|f| (f.1, f.2)),
+                    Some(Shape::Array(n, w, t)) => index(word, *n).map(|i| (i * w, *t)),
                     _ => None,
                 };
                 let Some((delta, t)) = next else {
@@ -275,10 +307,12 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf, ProbeE
                 // Two instances can even share the same declaration span.
                 parts.push(rest);
                 hits.push(parts.join(" / "));
-                result = if let Shape::Leaf(ty) = shape[at] {
-                    Ok(Leaf { offset: pos, mark: base + mark, ty, stage: s.stage.clone(), count, stride })
-                } else {
-                    Err(ProbeError(path, Some((shape, at)), vec![], table))
+                result = match (saved, shape.get(at)) {
+                    (None, _) => Err(ProbeError(path, Miss::Missing(reason), vec![], table)),
+                    (Some((_, _, mark)), Some(&Shape::Leaf(ty))) => {
+                        Ok(Leaf { offset: pos, mark: base + mark, ty, stage: s.stage.clone(), count, stride })
+                    }
+                    _ => Err(ProbeError(path, Miss::Aggregate(shape, at), vec![], table)),
                 };
                 continue;
             }
@@ -300,5 +334,5 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf, ProbeE
         }
         todo[start..].sort_by_key(|(_, _, tail, ..)| std::cmp::Reverse(tail.len()));
     }
-    if hits.len() > 1 { Err(ProbeError(path, None, hits, table)) } else { result }
+    if hits.len() > 1 { Err(ProbeError(path, Miss::Unknown, hits, table)) } else { result }
 }

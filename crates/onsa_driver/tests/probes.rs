@@ -192,24 +192,55 @@ fn check_stores(
     assert_eq!(dump(&plain), dump(&saved));
 }
 
+// Signals at the threshold of S-1540 are kept: enough of them still exceed the limit.
 #[test]
 fn probe_limits() {
     let (a, mut t) = analyze(
-        "@export\npub flow f(x: F32 at sample) -> F32 at sample {
-      let xs = [x; 268435456]
-      let ys = [x; 268435456]
-      xs[0] + ys[0]
-    }",
+        "flow g(x: F32 at sample) -> F32 at sample {
+      let xs = [x; 16384]
+      xs[0]
+    }
+    @export
+    pub flow f(x: F32 at sample) -> F32 at sample { (par~ i in 0 ..< 70000 { g~(x) })[0] }",
     );
     let lower =
         |t: &TargetSettings, on| onsa_driver::lower_evaluated(&a, Purpose::Audition(t, a.analysis.exports[0], on));
     lower(&t, false).unwrap();
     let Err(LowerError::Diagnostics(ds)) = lower(&t, true) else { panic!() };
     let d = ds.iter().find(|d| d.code == onsa_diag::Code::E0409).unwrap();
-    assert!(d.notes.iter().any(|n| n.message.contains("`xs`")), "{d:?}");
+    assert!(d.notes.iter().any(|n| n.message.contains("par_0")), "{d:?}");
     assert!(d.notes.iter().all(|n| !n.message.contains("_probe_")));
     t.bulk = true;
     assert!(matches!(lower(&t, true), Err(LowerError::Internal(_))));
+}
+
+// S-1540: a signal of more leaves than the threshold has a reason and no field.
+#[test]
+fn probe_large() {
+    let src = "@export\npub flow f(x: F32 at sample) -> F32 at sample {
+  let big = prev~([x; 16385])
+  let edge = prev~([x; 16384])
+  big[0] + edge[0]
+}";
+    let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).unwrap();
+    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    let build = |on| {
+        let out = onsa_driver::audition_with_probes(&loaded, &a, "f", onsa_driver::AuditionForm::Wasm, on).unwrap();
+        onsa_driver::flow_plan::with_probes(&a, &out.module, out.plan.flows[0].flow, Some(&loaded.sources)).unwrap()
+    };
+    let (plain, _) = build(false);
+    let (saved, table) = build(true);
+    let json = serde_json::to_value(&table).unwrap();
+    let signal =
+        |name: &str| json[0]["signals"].as_array().unwrap().iter().find(|s| s["names"][0] == name).unwrap().clone();
+    assert_eq!(signal("big")["reason"], "large");
+    assert!(signal("big").get("offset").is_none());
+    assert_eq!(signal("edge")["size"], 65536);
+    let grown = saved.bodies[0].fast - plain.bodies[0].fast;
+    assert!((65536..65536 + 1024).contains(&grown), "{grown}");
+    let e = onsa_driver::flow_plan::probes::resolve(&table, "big.5").unwrap_err().to_string();
+    assert!(e.contains("not retained") && e.contains("large") && !e.contains("available"), "{e}");
+    assert!(onsa_driver::flow_plan::probes::resolve(&table, "edge.5").is_ok());
 }
 
 // A shared child grows even in unselected parents. Only the selected

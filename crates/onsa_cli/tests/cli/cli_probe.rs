@@ -807,3 +807,87 @@ fn a_missing_signal_lists_both_readings_of_the_flow() {
     assert!(out.stderr.contains("first") && out.stderr.contains("second"), "{}", out.stderr);
     ok(&run(d.root(), &["probe", "a.b.second", "--seconds", SHORT]));
 }
+
+/// Large aggregate signals (`[F32; 48000]`, a struct that holds one, the same in a part) beside small ones.
+const LARGE: &str = "\
+pub struct Zline {
+  buf: [F32; 48000],
+  w: U32,
+}
+
+flow zchild(v: F32 at sample) -> F32 at sample {
+  let zz_inner: [F32; 48000] = [v; 48000]
+  let zz_held = prev~(zz_inner)
+  zz_held[3]
+}
+
+flow big(x: F32 at sample) -> F32 at sample {
+  let zz_fill: [F32; 48000] = [x; 48000]
+  let zz_buf = prev~(zz_fill)
+  let zz_line = Zline { buf: zz_fill, w: 7 }
+  let zz_small = [x, x * 2.0, x * 3.0, x * 4.0]
+  let c = zchild~(x)
+  let y = zz_buf[5] + x + c + zz_line.buf[1] + zz_small[3]
+  y
+}
+";
+
+/// S-1540, tools §6: a large aggregate signal, its fields and its elements too, is a mistake of the use that names it and
+/// does not list its values. The words are not promised, so only the code, the name and that nothing is listed are read.
+#[test]
+fn a_large_aggregate_signal_and_its_insides_are_mistakes_of_the_use() {
+    let d = single("probe_large", LARGE);
+    for (signal, name) in [
+        ("big.zz_buf", "zz_buf"),
+        ("big.zz_buf.5", "zz_buf"),
+        ("big.zz_fill", "zz_fill"),
+        ("big.zz_line", "zz_line"),
+        ("big.zz_line.w", "zz_line"),
+        ("big.zz_line.buf.5", "zz_line"),
+        ("big.c.zz_held", "zz_held"),
+        ("big.c.zz_held.5", "zz_held"),
+    ] {
+        let out = probe(&d, signal, &["--seconds", SHORT]);
+        let head: String = out.stderr.chars().take(400).collect();
+        assert_eq!(out.code, 2, "{signal}: {head}");
+        assert!(out.stderr.contains(name), "{signal}: the name is shown: {head}");
+        assert!(out.stderr.len() < 4096, "{signal}: the values are not listed ({} bytes): {head}", out.stderr.len());
+    }
+}
+
+/// S-1540: the small signals beside large ones are read as before. `zz_buf` and `c` are 0.0 at the first frame and then
+/// 0.5, so `y` is 0.0 + 0.5 + 0.0 + 0.5 + 2.0 and then 0.5 + 0.5 + 0.5 + 0.5 + 2.0.
+#[test]
+fn small_signals_beside_large_ones_keep_their_values() {
+    let d = single("probe_large_small", LARGE);
+    let args = ["--in", "x=0.5", "--seconds", SHORT];
+    let mut y = strs(&["3.0"]);
+    y.extend(repeat("4.0", 11));
+    assert_eq!(csv(&d, "big.y", "y", &args), y);
+    assert_eq!(csv(&d, "big.zz_small.2", "zz_small.2", &args), repeat("1.5", 12));
+}
+
+/// S-1540: a path through a large signal is that signal's, even when a part has the same path (its `w` here); a name with
+/// two readings, one in a large signal, is ambiguous; a misspelt name inside a part lists the signals.
+#[test]
+fn a_large_signal_wins_its_paths_and_a_misspelt_name_lists_the_signals() {
+    let big = "struct Big {\n  buf: [F32; 48000],\n  w: F32,\n}\n";
+    let d = single(
+        "probe_large_part",
+        &format!(
+            "{big}flow child(x: F32 at sample) -> Big at sample {{\n  let w = x * 10.0\n  let gain = x\n  Big {{ buf: [w; 48000], w: gain }}\n}}\nflow f(x: F32 at sample) -> F32 at sample {{\n  let c = child~(x)\n  c.w\n}}\n"
+        ),
+    );
+    let out = probe(&d, "f.c.w", &["--seconds", SHORT]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+    assert!(out.stderr.contains("large"), "{}", out.stderr);
+    let out = probe(&d, "f.c.gian", &["--seconds", SHORT]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+    assert!(out.stderr.contains("c.gain") && !out.stderr.contains("large"), "{}", out.stderr);
+    let d = Dir::pkg("probe_large_two");
+    d.write("a.onsa", &format!("{big}flow b(x: F32 at sample) -> F32 at sample {{\n  let second = Big {{ buf: [x; 48000], w: x }}\n  second.w\n}}\n"));
+    d.write("z.onsa", "struct T { w: F32 }\nflow k(x: F32 at sample) -> F32 at sample {\n  let second = T { w: x }\n  second.w\n}\nflow a(x: F32 at sample) -> F32 at sample {\n  let b = k~(x)\n  b\n}\n");
+    let out = run(d.root(), &["probe", "a.b.second.w", "--seconds", SHORT]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+    assert!(out.stderr.contains("ambiguous") && out.stderr.contains("a.b /"), "{}", out.stderr);
+}

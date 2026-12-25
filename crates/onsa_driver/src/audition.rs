@@ -200,8 +200,9 @@ pub fn probe_loaded<'a>(loaded: &mut Loaded, name: &'a str) -> Result<Probe<'a>,
                     hits.push(format!("{flow} / {path}"));
                     (Some(leaf), vec![])
                 }
-                Err(e) if e.ambiguous() => {
-                    hits.push(format!("{flow} / {e}"));
+                // A signal not kept is found too: another split naming it is ambiguous.
+                Err(e) if e.ambiguous() || e.missing() => {
+                    hits.push(if e.missing() { format!("{flow} / {path}") } else { format!("{flow} / {e}") });
                     (None, vec![(path, table)])
                 }
                 Err(_) if !hits.is_empty() => continue,

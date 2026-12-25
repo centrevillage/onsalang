@@ -20,7 +20,7 @@
 //! - `build` requires `target`, accepts boolean `html`
 //!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
 //! - `audition` requires `flow` and returns one .wasm in `files` (§14.4) and a `plan`.
-//!   Optional boolean `probes` defaults to false. True retains the signals and returns `probes` below.
+//!   Optional boolean `probes` defaults to false. True retains signals (not all, see below) and returns `probes` below.
 //!   It may also return `copies` below, with the lines `build` gives them in `note`.
 //! - `map` takes `old` and `new`, the two opaque `plan` values from `audition` passed back unchanged.
 //!   Within each plan, `map` checks only shape (fields and types), indices and cycles,
@@ -57,7 +57,9 @@
 //! Each has `signals` and `parts`. All offsets and sizes are bytes relative to the containing state.
 //! A part gives its §11.6 `name`, child `body` index, `offset` and `replicas` (null or [count, stride]).
 //! A signal gives `names` (binding path), `ty`, local `stage` (clock text or "constant") and §18.1 `span`.
-//! It has `offset`, `size`, `mark` (Bool offset) and `shape`, or a `reason` ("function" or "zero size").
+//! It has `offset`, `size`, `mark` (Bool offset) and `shape`, or a `reason` ("function", "zero size" or "large").
+//! More `reason` values may come. A large signal is above a threshold that is not promised.
+//! Retaining a signal costs a copy of its size at each step of its stage.
 //! Read only when the mark is true. The last computed value survives reset. Maps work in either
 //! direction with ordinary builds and leave retained values and marks as initialized.
 //!

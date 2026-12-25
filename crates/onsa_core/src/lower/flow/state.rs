@@ -29,7 +29,9 @@ pub(super) fn decls(info: &FlowInfo, inputs: &[Input]) -> Decls {
 /// The types of the state of a flow and what is known of their fields ([`FlowMeta::states`]).
 pub(crate) type States = Vec<(TypeId, Vec<StateField>)>;
 
-pub type Probe = (Signal, Result<(u32, u32, bool), &'static str>);
+/// Why a signal is not kept; of a large one, also its type and whether it is a burst (S-1540).
+pub type Missing = (&'static str, Option<(CTy, bool)>);
+pub type Probe = (Signal, Result<(u32, u32, bool), Missing>);
 
 #[derive(Default)]
 pub(crate) struct Probes {
@@ -58,19 +60,18 @@ pub(super) fn state_fields(
     let fd = lw.a.def(flow.flow).as_flow().unwrap();
     for mut signal in info.signals(lw.a, fd) {
         let clock = info.clocks.locals.get(&signal.local).copied();
-        let pair = probe_ty(lw, clock, &signal)?.map(|ty| {
+        let port = signal.port.filter(|(_, c)| c.burst());
+        let burst = port.is_some() || clock.is_some_and(Clock::burst);
+        let pair = probe_ty(lw, clock, &signal, burst)?.map(|ty| {
             let i = fields.len() as u32;
             fields.push((format!("_probe_{i}"), ty, value));
             fields.push((format!("_computed_{i}"), Types::BOOL, mark));
             probes.fields.insert(signal.local, (i, i + 1));
             // A converter reads [T; N] at sample. Its caller names T at sample * N.
-            let burst = if let Some((ty, c)) = signal.port.filter(|(_, c)| c.burst()) {
+            if let Some((ty, c)) = port {
                 signal.ty = ty;
                 signal.stage = c.stage();
-                true
-            } else {
-                clock.is_some_and(Clock::burst)
-            };
+            }
             (i, i + 1, burst)
         });
         probes.signals.push((signal, pair));
@@ -79,9 +80,13 @@ pub(super) fn state_fields(
     Ok(fields)
 }
 
-fn probe_ty(lw: &mut Lowerer, clock: Option<Clock>, signal: &Signal) -> R<Result<CTy, &'static str>> {
+/// The most leaves (§12.5) of a signal a check build keeps (S-1540). Not
+/// promised: the table says `"large"` of a larger one, which is not kept.
+const PROBE_LEAVES: u32 = 16_384;
+
+fn probe_ty(lw: &mut Lowerer, clock: Option<Clock>, signal: &Signal, burst: bool) -> R<Result<CTy, Missing>> {
     if signal.holds_fn {
-        return Ok(Err("function"));
+        return Ok(Err(("function", None)));
     }
     let ty = lw.core_ty(signal.ty, &[], signal.span)?;
     // Opaque types have size zero. Empty records and arrays still
@@ -89,9 +94,14 @@ fn probe_ty(lw: &mut Lowerer, clock: Option<Clock>, signal: &Signal) -> R<Result
     if let TyKind::Struct(id) | TyKind::Enum(id) = *lw.m.tys.kind(ty)
         && matches!(lw.m.ty(id).kind, TypeDefKind::Opaque)
     {
-        return Ok(Err("zero size"));
+        return Ok(Err(("zero size", None)));
     }
-    Ok(Ok(burst_ty(clock, ty, &mut lw.m.tys)))
+    let ty = burst_ty(clock, ty, &mut lw.m.tys);
+    lw.m.fill_facts(ty);
+    if lw.m.facts(ty).leaves > PROBE_LEAVES {
+        return Ok(Err(("large", Some((ty, burst)))));
+    }
+    Ok(Ok(ty))
 }
 
 /// The Core fields of a struct of the state, the `State` of the flow or the
