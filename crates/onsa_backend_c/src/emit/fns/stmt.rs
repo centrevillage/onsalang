@@ -369,15 +369,18 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let f = self.cx.fn_name(*g).to_string();
                 (Head::Fn(f), m.fn_(*g).params.iter().map(|p| (p.mode, p.ty)).collect())
             }
-            Callee::Value(x) => match self.kind(x.ty) {
-                // The text of `expr` is a whole operand: a name, a postfix form, in parentheses.
-                TyKind::FnPtr(sig) => (Head::Fn(self.expr(x)?), sig.params.clone()),
-                TyKind::Closure(sig) => (Head::Pair(self.once(x)?, sig), sig.params.clone()),
-                _ => onsa_diag::internal::bug(
-                    Some(span),
-                    "internal C backend error: a call of a value of no function type",
-                ),
-            },
+            Callee::Value(x) => {
+                let (head, sig) = match self.kind(x.ty) {
+                    // The text of `expr` is a whole operand: a name, a postfix form, in parentheses.
+                    TyKind::FnPtr(sig) => (Head::Fn(self.expr(x)?), sig),
+                    TyKind::Closure(sig) => (Head::Pair(self.once(x)?, sig), sig),
+                    _ => onsa_diag::internal::bug(
+                        Some(span),
+                        "internal C backend error: a call of a value of no function type",
+                    ),
+                };
+                (head, sig.params.iter().map(|&(md, t)| (m.passes(md, t), t)).collect())
+            }
         };
         let out = args.iter().zip(params).map(|(a, (mode, ty))| self.passed(mode, ty, &a.expr, a.mode));
         Ok((head, out.collect::<R<_>>()?))

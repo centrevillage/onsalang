@@ -135,8 +135,8 @@ impl<'a> V<'a> {
     /// That the signature of `f` of its parameters `own` (but those of its
     /// environment, [`FnDef::env_split`]) is `s`.
     fn signature(&self, f: &FnDef, own: &[Param], s: &FnSig) -> R<()> {
-        let params =
-            own.len() == s.params.len() && own.iter().zip(&s.params).all(|(p, &(m, t))| (p.mode, p.ty) == (m, t));
+        let params = own.len() == s.params.len()
+            && own.iter().zip(&s.params).all(|(p, &(m, t))| (p.mode, p.ty) == (self.m.passes(m, t), t));
         match params && f.ret == s.ret {
             true => Ok(()),
             false => Err(self.err(Rule::V32, format!("the signature of `{}` is not the one of its value", f.name))),

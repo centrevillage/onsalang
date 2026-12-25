@@ -1036,12 +1036,14 @@ impl<'a> Lowerer<'a> {
     pub(crate) fn fill_fn(
         &mut self,
         fid: FnId,
-        params: Vec<Param>,
+        mut params: Vec<Param>,
         ret: CTy,
         rt: bool,
-        locals: Vec<Local>,
-        body: Option<Block>,
+        mut locals: Vec<Local>,
+        mut body: Option<Block>,
     ) -> &mut FnDef {
+        let span = self.m.fns[fid.0 as usize].span;
+        self.pass_params((fid, span), &mut params, &mut locals, body.as_mut());
         let sret = self.m.tys.sret(ret);
         let fd = &mut self.m.fns[fid.0 as usize];
         fd.params = params;
@@ -1051,6 +1053,44 @@ impl<'a> Lowerer<'a> {
         fd.locals = locals;
         fd.body = body;
         fd
+    }
+
+    /// [`Module::passes`] in lowering, the facts of `ty` filled first.
+    pub(crate) fn passes(&mut self, mode: Mode, ty: CTy) -> Mode {
+        if mode == Mode::Move {
+            self.m.fill_facts(ty);
+        }
+        self.m.passes(mode, ty)
+    }
+
+    /// The parameters of the function `fid` at `span` as Core passes them ([`Self::passes`]):
+    /// of a body, one written `move` and borrowed so is a new local, which its head copies to
+    /// the local of its name where it is written (`let h = h0`; a `move _` has none), as `move`
+    /// gives the callee a value of its own (§5.2, R-664).
+    pub(crate) fn pass_params(
+        &mut self,
+        (fid, span): (FnId, Span),
+        params: &mut [Param],
+        locals: &mut Vec<Local>,
+        body: Option<&mut Block>,
+    ) {
+        let mut heads = Vec::new();
+        for (i, p) in params.iter_mut().enumerate() {
+            let mode = self.passes(p.mode, p.ty);
+            let name = locals[p.local.0 as usize].name.clone();
+            if mode == p.mode || body.is_none() || name == "_" {
+                p.mode = mode;
+                continue;
+            }
+            let at = self.m.written.get(&fid).and_then(|w| w.params.get(i)).copied().unwrap_or(span);
+            let h0 = LocalId(locals.len() as u32);
+            locals.push(Local::value(format!("{name}0"), p.ty));
+            heads.push(build::stmt(at, StmtKind::Let(p.local, Expr::new(p.ty, at, ExprKind::Local(h0)))));
+            *p = Param { local: h0, mode, ty: p.ty };
+        }
+        if let Some(b) = body {
+            b.stmts.splice(0..0, heads);
+        }
     }
 
     /// The Core constant of the constant `d` at the arguments of its `impl`,

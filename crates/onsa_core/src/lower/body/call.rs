@@ -180,8 +180,8 @@ pub(super) fn lower_call(
             };
             // An array or a `Buf` receiver of a member of `Span[T]` is
             // converted as the types stage recorded it (§5.3).
-            let self_mode = core_mode(f.self_mode.unwrap_or(ast::Mode::Borrow));
             let recv = lower_expr(lw, cx, base)?;
+            let self_mode = lw.passes(core_mode(f.self_mode.unwrap_or(ast::Mode::Borrow)), recv.ty);
             let recv = w.put(lw, cx, (base, recv), Slot::of(self_mode));
             if f.target {
                 return lower_target_call(lw, cx, e, (def, f), &gargs, (Some((recv, self_mode)), w), args, ty);
@@ -317,6 +317,7 @@ fn lower_value_call(
         TyKind::FnPtr(s) | TyKind::Closure(s) => s.params.clone(),
         _ => return Err(internal(span, "a call of a value of no function type")),
     };
+    let params: Vec<_> = params.into_iter().map(|(m, t)| (lw.passes(m, t), t)).collect();
     let f = w.put(lw, cx, (callee, f), Slot::Borrow);
     let args = lower_args(lw, cx, args, &params, &mut w)?;
     Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { callee: Callee::Value(Box::new(f)), args })))
@@ -325,7 +326,8 @@ fn lower_value_call(
 fn sig_params(lw: &mut Lowerer, f: &SFnDef, gargs: &[GenericArg], span: Span) -> R<Vec<(Mode, CTy)>> {
     let mut out = Vec::new();
     for p in &f.params {
-        out.push((core_mode(p.mode), lw.core_ty(p.ty, gargs, span)?));
+        let ty = lw.core_ty(p.ty, gargs, span)?;
+        out.push((lw.passes(core_mode(p.mode), ty), ty));
     }
     Ok(out)
 }

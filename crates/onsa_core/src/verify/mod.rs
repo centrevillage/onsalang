@@ -210,6 +210,11 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         }
     }
     for (i, (f, &process)) in m.fns.iter().zip(&process).enumerate() {
+        // V-12: Core borrows a Copy aggregate of no view a parameter takes by `move` (`Module::passes`).
+        if let Some(p) = f.params.iter().find(|p| m.passes(p.mode, p.ty) != p.mode) {
+            let message = format!("a `move` parameter of `{}`, which Core borrows", crate::dump::type_name(m, p.ty));
+            return Err(VerifyError { rule: Rule::V12, fn_name: f.name.clone(), span: Some(f.span), message });
+        }
         if let Some(b) = f.reuse {
             homes::check_reuse(m, form, f, b)?;
         }

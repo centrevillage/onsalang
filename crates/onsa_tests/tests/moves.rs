@@ -270,7 +270,9 @@ fn one_copy_a_choice_at_the_places_a_value_is_put() {
         // A view and the elements of a loop read the constant where it is.
         ("t.take_table", &[]),
         ("t.for_table", &[]),
-        ("t.eat_big", &[MoveArg]),
+        // A Copy aggregate taken by `move` is borrowed, copied at the head of the callee where it
+        // is written; `t` is read only (R-664).
+        ("t.eat_big", &[]),
         // `?`: one tail, a payload (the arm that returns gives none).
         ("t.tryit", &[Payload]),
         // The local arm is built in the result. The borrowed arm is `reuse`'s,
@@ -2030,7 +2032,7 @@ fn remaining_sample_copies() {
     for (case, expected) in [
         ("R-656/let_order", &[("good", 0), ("bad", 0)][..]),
         ("R-656/branch", &[("two_taps", 0), ("two_taps_if", 0)]),
-        ("R-664", &[("lent", 0), ("taken", 3)]),
+        ("R-664", &[("lent", 0), ("taken", 0)]),
         ("R-667", &[("both2", 1)]),
     ] {
         let m = lower(onsa_driver::load(Some(&issues.join(case))).unwrap());
@@ -3078,5 +3080,1469 @@ pub fn rd(k: U32) -> U32 {
   let a = old.c[k]
   s = new
   if s.w == 1 && a == 'c' { 1 } else { 0 }
+}
+"#;
+
+/// M11-02 U3: the copies of one run of each root for the forms of a Copy aggregate taken by
+/// `move` (R-664): returned written, returned in an arm or a literal, in a tuple or a field,
+/// two `move`s, a wrapper, a chain of `move self`, a function value, `map_err`, `unwrap`, a
+/// `Buf` in a struct (Affine), the ways a writer avoids a copy, and the same forms borrowed.
+#[test]
+fn copies_of_copy_aggregates_taken_by_move() {
+    let (mut got, mut all) = (vec![], vec![]);
+    for (src, want) in [
+        (U3_NOW, U3_NOW_COPIES),
+        (U3_FV, U3_FV_COPIES),
+        (U3_S127, U3_S127_COPIES),
+        (U3_WK, U3_WK_COPIES),
+        (U3_S1, U3_S1_COPIES),
+        (U3_S1_SKIP, U3_S1_SKIP_COPIES),
+        (U3_MEMO_A, U3_MEMO_A_COPIES),
+        (U3_MEMO_C, U3_MEMO_C_COPIES),
+        (U3_MEMO_E, U3_MEMO_E_COPIES),
+    ] {
+        let m = source(src);
+        got.extend(want.iter().map(|&(name, _)| (name, run_copies(&m, name))));
+        all.extend_from_slice(want);
+    }
+    assert_eq!(got, all);
+}
+
+const U3_NOW_COPIES: &[(&str, usize)] = &[
+    ("g_ret", 0),
+    ("g_tup", 2),
+    ("g_pair", 2),
+    ("g_two", 1),
+    ("g_cond", 0),
+    ("g_arm", 3),
+    ("g_lit", 3),
+    ("g_id", 0),
+    ("g_wrap", 2),
+    ("g_arm2", 2),
+    ("g_opt", 1),
+    ("c_ret", 0),
+    ("c_lit", 3),
+    ("c_arm", 3),
+    ("c_pair", 2),
+    ("c_pair2", 1),
+    ("c_cond", 0),
+    ("c_rec", 3),
+    ("c_two", 1),
+    ("c_two2", 3),
+    ("c_id", 0),
+    ("c_wrap", 2),
+    ("c_narm", 2),
+    ("c_arm2", 2),
+    ("c_nlit", 2),
+    ("c_npair", 2),
+    ("c_other", 1),
+    ("c_lit_o", 2),
+    ("c_tup", 2),
+];
+
+const U3_NOW: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+}
+
+pub struct Pair {
+  h: T,
+  k: F32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+
+pub struct Host {
+  h: T,
+  p: Pair,
+  k: U32,
+}
+
+// writers
+rt fn w_ret(move h: T, v: F32) -> T {
+  h.push!(v)
+  h
+}
+
+rt fn w_lit(move h: T, v: F32) -> T {
+  h.push!(v)
+  T { x: h.x, pos: 0 }
+}
+
+rt fn w_arm(move h: T, v: F32, c: Bool) -> T {
+  h.push!(v)
+  if c { h } else { T.new() }
+}
+
+rt fn w_tup(move h: T, v: F32) -> (T, F32) {
+  h.push!(v)
+  (h, v)
+}
+
+rt fn w_pair(move h: T, v: F32) -> Pair {
+  h.push!(v)
+  Pair { h: h, k: v }
+}
+
+fn w_rec(move h: T, n: U32) -> T {
+  if n == 0 { return h }
+  h.push!(1.0)
+  w_rec(h, n - 1)
+}
+
+rt fn w_two(move a: T, move b: T, v: F32) -> T {
+  a.push!(b.x[0])
+  b.pos = 0
+  a.push!(b.x[b.pos] + v)
+  a
+}
+
+rt fn w_cond(move h: T, v: F32, c: Bool) -> T {
+  if c { h.push!(v) }
+  h
+}
+
+// non-writers
+rt fn n_id(move h: T) -> T { h }
+
+rt fn n_wrap(move h: T, v: F32) -> T { w_ret(h, v) }
+
+rt fn n_arm(move a: T, move b: T, c: Bool) -> T { if c { a } else { b } }
+
+rt fn n_arm2(move h: T, v: F32, c: Bool) -> T { if c { h } else { w_ret(h, v) } }
+
+rt fn n_lit(move h: T) -> T { T { x: h.x, pos: h.pos + 1 } }
+
+rt fn n_pair(move h: T, v: F32) -> Pair { Pair { h: h, k: v } }
+
+rt fn n_opt(move o: Option[T]) -> T {
+  match o {
+    Some(t) => t,
+    None => T.new(),
+  }
+}
+
+// callers: flow, from prev~
+@export
+pub flow g_ret(x: F32 at sample) -> F32 at sample {
+  let h = w_ret(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g_tup(x: F32 at sample) -> F32 at sample {
+  let (h, y) = w_tup(prev~(^h, T.new()), x)
+  h.x[h.pos] + y
+}
+
+@export
+pub flow g_pair(x: F32 at sample) -> F32 at sample {
+  let p = w_pair(prev~(^p, Pair { h: T.new(), k: 0.0 }).h, x)
+  p.k
+}
+
+@export
+pub flow g_two(x: F32 at sample) -> F32 at sample {
+  let h = w_two(prev~(^h, T.new()), T.new(), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g_cond(x: F32 at sample) -> F32 at sample {
+  let h = w_cond(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+
+@export
+pub flow g_arm(x: F32 at sample) -> F32 at sample {
+  let h = w_arm(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+
+@export
+pub flow g_lit(x: F32 at sample) -> F32 at sample {
+  let h = w_lit(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g_id(x: F32 at sample) -> F32 at sample {
+  let h = n_id(prev~(^h, T.new()))
+  h.x[h.pos] + x
+}
+
+@export
+pub flow g_wrap(x: F32 at sample) -> F32 at sample {
+  let h = n_wrap(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g_arm2(x: F32 at sample) -> F32 at sample {
+  let h = n_arm2(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+
+@export
+pub flow g_opt(x: F32 at sample) -> F32 at sample {
+  let h = n_opt(Some(prev~(^h, T.new())))
+  h.x[h.pos] + x
+}
+
+// callers: places
+pub rt fn c_ret(inout s: Host, v: F32) { s.h = w_ret(s.h, v) }
+pub rt fn c_lit(inout s: Host, v: F32) { s.h = w_lit(s.h, v) }
+pub rt fn c_arm(inout s: Host, v: F32, c: Bool) { s.h = w_arm(s.h, v, c) }
+pub rt fn c_pair(inout s: Host, v: F32) { s.p = w_pair(s.p.h, v) }
+pub rt fn c_pair2(inout s: Host, v: F32) { s.p = w_pair(s.h, v) }
+pub rt fn c_cond(inout s: Host, v: F32, c: Bool) { s.h = w_cond(s.h, v, c) }
+pub fn c_rec(inout s: Host) { s.h = w_rec(s.h, 3) }
+pub rt fn c_two(inout s: Host, o: T, v: F32) { s.h = w_two(s.h, o, v) }
+pub rt fn c_two2(inout s: Host, v: F32) { s.h = w_two(s.h, s.h, v) }
+pub rt fn c_id(inout s: Host) { s.h = n_id(s.h) }
+pub rt fn c_wrap(inout s: Host, v: F32) { s.h = n_wrap(s.h, v) }
+pub rt fn c_narm(inout s: Host, o: T, c: Bool) { s.h = n_arm(s.h, o, c) }
+pub rt fn c_arm2(inout s: Host, v: F32, c: Bool) { s.h = n_arm2(s.h, v, c) }
+pub rt fn c_nlit(inout s: Host) { s.h = n_lit(s.h) }
+pub rt fn c_npair(inout s: Host, v: F32) { s.p = n_pair(s.p.h, v) }
+pub rt fn c_other(inout s: Host, v: F32) { s.p.h = w_ret(s.h, v) }
+pub rt fn c_lit_o(inout s: Host, v: F32) { s.p.h = w_lit(s.h, v) }
+pub rt fn c_tup(inout s: Host, v: F32) -> F32 {
+  let (h, y) = w_tup(s.h, v)
+  s.h = h
+  y
+}
+"#;
+
+const U3_FV_COPIES: &[(&str, usize)] =
+    &[("fv_ret", 4), ("fv_other", 3), ("chain", 2), ("merr", 1), ("un", 0), ("un2", 0)];
+
+const U3_FV: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+}
+
+pub struct E {
+  x: [F32; N],
+  code: U32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+
+  rt fn with_pos(move self, p: U32) -> T {
+    self.pos = p % N
+    self
+  }
+
+  rt fn with_head(move self, v: F32) -> T {
+    self.x[0] = v
+    self
+  }
+
+  rt fn both(move self, v: F32) -> T { self.with_pos(3).with_head(v) }
+}
+
+pub struct Host {
+  h: T,
+  k: U32,
+}
+
+rt fn w_ret(move h: T, v: F32) -> T {
+  h.push!(v)
+  h
+}
+
+rt fn w_lit(move h: T, v: F32) -> T {
+  h.push!(v)
+  T { x: h.x, pos: 0 }
+}
+
+pub rt fn fv_ret(inout s: Host, v: F32, c: Bool) {
+  let f = if c { w_ret } else { w_lit }
+  s.h = f.(s.h, v)
+}
+
+pub rt fn fv_other(inout s: Host, o: T, v: F32, c: Bool) {
+  let f = if c { w_ret } else { w_lit }
+  s.h = f.(o, v)
+}
+
+pub rt fn chain(inout s: Host, v: F32) { s.h = s.h.both(v) }
+
+pub fn merr(r: Result[U32, E]) -> Result[U32, E] {
+  r.map_err(fn(move e: E) -> E {
+    e.code = e.code + 1
+    e
+  })
+}
+
+pub rt fn un(o: Option[T]) -> F32 {
+  let t = o.unwrap()
+  t.x[0]
+}
+
+pub rt fn un2(inout s: Host, o: Option[T]) { s.h = o.unwrap() }
+"#;
+
+const U3_S127_COPIES: &[(&str, usize)] = &[("a1", 2), ("a2", 3), ("a3", 2)];
+
+const U3_S127: &str = r#"
+const N: U32 = 8192
+
+pub struct P {
+  x: [F32; N],
+  n: U32,
+}
+
+pub struct Q {
+  b: Buf[F32],
+  x: [F32; N],
+  n: U32,
+}
+
+rt fn eat(move p: P) -> P { P { x: p.x, n: p.n + 1 } }
+
+rt fn eatw(move p: P) -> P {
+  p.n = p.n + 1
+  P { x: p.x, n: p.n }
+}
+
+fn eatq(move q: Q) -> Q {
+  q.n = q.n + 1
+  q
+}
+
+pub rt fn a1(inout p: P) { p = eat(p) }
+pub rt fn a2(inout p: P) { p = eatw(p) }
+pub fn a3(move q: Q) -> U32 uses {Alloc} {
+  q = eatq(move q)
+  q.n
+}
+"#;
+
+const U3_WK_COPIES: &[(&str, usize)] = &[
+    ("r_lit", 3),
+    ("r_arm", 3),
+    ("a_mlit", 0),
+    ("a_marm", 0),
+    ("a_ilit", 0),
+    ("a_iarm", 0),
+    ("a_blit", 0),
+    ("a_barm", 0),
+    ("r_wrap", 2),
+    ("a_wrap", 0),
+    ("r_pick", 2),
+    ("a_pick", 1),
+    ("r_eat", 2),
+    ("a_eat", 0),
+    ("f_lit", 3),
+    ("f_mlit", 0),
+    ("f_arm", 3),
+    ("f_marm", 0),
+    ("f_barm", 0),
+    ("f_mix", 3),
+];
+
+const U3_WK: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+
+pub struct Host {
+  h: T,
+  k: U32,
+}
+
+// the forms that regress: a writer with no reuse
+rt fn w_lit(move h: T, v: F32) -> T {
+  h.push!(v)
+  T { x: h.x, pos: 0 }
+}
+
+rt fn w_arm(move h: T, v: F32, c: Bool) -> T {
+  h.push!(v)
+  if c { h } else { T.new() }
+}
+
+// way 1: the same by `move`, the result written in the parameter and returned
+rt fn m_lit(move h: T, v: F32) -> T {
+  h.push!(v)
+  h.pos = 0
+  h
+}
+
+rt fn m_arm(move h: T, v: F32, c: Bool) -> T {
+  h.push!(v)
+  if !c { h = T.new() }
+  h
+}
+
+// way 2: by `inout`
+rt fn i_lit(inout h: T, v: F32) {
+  h.push!(v)
+  h.pos = 0
+}
+
+rt fn i_arm(inout h: T, v: F32, c: Bool) {
+  h.push!(v)
+  if !c { h = T.new() }
+}
+
+// way 3: the default mode and `var o = h`
+rt fn b_lit(h: T, v: F32) -> T {
+  var o = h
+  o.push!(v)
+  o.pos = 0
+  o
+}
+
+rt fn b_arm(h: T, v: F32, c: Bool) -> T {
+  var o = h
+  o.push!(v)
+  if !c { o = T.new() }
+  o
+}
+
+// the wrapper and the arms that read only
+rt fn w_ret(move h: T, v: F32) -> T {
+  h.push!(v)
+  h
+}
+rt fn wrap_m(move h: T, v: F32) -> T { w_ret(h, v) }
+rt fn wrap_b(h: T, v: F32) -> T { w_ret(h, v) }
+rt fn pick_m(move a: T, move b: T, c: Bool) -> T { if c { a } else { b } }
+rt fn pick_b(a: T, b: T, c: Bool) -> T { if c { a } else { b } }
+rt fn eat_m(move h: T) -> T { T { x: h.x, pos: h.pos + 1 } }
+rt fn eat_i(inout h: T) { h.pos = h.pos + 1 }
+
+pub rt fn r_lit(inout s: Host, v: F32) { s.h = w_lit(s.h, v) }
+pub rt fn r_arm(inout s: Host, v: F32, c: Bool) { s.h = w_arm(s.h, v, c) }
+pub rt fn a_mlit(inout s: Host, v: F32) { s.h = m_lit(s.h, v) }
+pub rt fn a_marm(inout s: Host, v: F32, c: Bool) { s.h = m_arm(s.h, v, c) }
+pub rt fn a_ilit(inout s: Host, v: F32) { i_lit(inout s.h, v) }
+pub rt fn a_iarm(inout s: Host, v: F32, c: Bool) { i_arm(inout s.h, v, c) }
+pub rt fn a_blit(inout s: Host, v: F32) { s.h = b_lit(s.h, v) }
+pub rt fn a_barm(inout s: Host, v: F32, c: Bool) { s.h = b_arm(s.h, v, c) }
+pub rt fn r_wrap(inout s: Host, v: F32) { s.h = wrap_m(s.h, v) }
+pub rt fn a_wrap(inout s: Host, v: F32) { s.h = wrap_b(s.h, v) }
+pub rt fn r_pick(inout s: Host, o: T, c: Bool) { s.h = pick_m(s.h, o, c) }
+pub rt fn a_pick(inout s: Host, o: T, c: Bool) { s.h = pick_b(s.h, o, c) }
+pub rt fn r_eat(inout s: Host) { s.h = eat_m(s.h) }
+pub rt fn a_eat(inout s: Host) { eat_i(inout s.h) }
+
+// from prev~
+@export
+pub flow f_lit(x: F32 at sample) -> F32 at sample {
+  let h = w_lit(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+@export
+pub flow f_mlit(x: F32 at sample) -> F32 at sample {
+  let h = m_lit(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+@export
+pub flow f_arm(x: F32 at sample) -> F32 at sample {
+  let h = w_arm(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+@export
+pub flow f_marm(x: F32 at sample) -> F32 at sample {
+  let h = m_arm(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+@export
+pub flow f_barm(x: F32 at sample) -> F32 at sample {
+  let h = b_arm(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+// the regressing form under a flow, for the notes of `build`
+rt fn mix(p: Host, x: F32) -> Host {
+  var q = p
+  r_lit(inout q, x)
+  q
+}
+@export
+pub flow f_mix(x: F32 at sample) -> F32 at sample {
+  let p = mix(prev~(^p, Host { h: T.new(), k: 0 }), x)
+  p.h.x[0]
+}
+"#;
+
+const U3_S1_COPIES: &[(&str, usize)] = &[
+    ("g01", 0),
+    ("g02", 0),
+    ("g03", 1),
+    ("g06", 3),
+    ("g07", 3),
+    ("g11", 2),
+    ("g16", 2),
+    ("g19", 0),
+    ("g10", 0),
+    ("c04", 1),
+    ("c05", 0),
+    ("c06", 3),
+    ("c07", 3),
+    ("c08", 0),
+    ("c09", 0),
+    ("c16", 2),
+    ("c18", 0),
+    ("c20", 2),
+    ("c21", 1),
+    ("c22", 0),
+    ("c23", 2),
+    ("c24", 1),
+    ("c25", 1),
+    ("c26", 2),
+    ("c27", 2),
+    ("c28", 0),
+    ("c29", 0),
+];
+
+const U3_S1: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+
+  rt fn with_pos(move self, p: U32) -> T {
+    self.pos = p % N
+    self
+  }
+
+  rt fn with_head(move self, v: F32) -> T {
+    self.x[0] = v
+    self
+  }
+}
+
+pub struct Host {
+  h: T,
+  k: U32,
+}
+
+rt fn f01(move h: T, v: F32) -> T {
+  h.push!(v)
+  h
+}
+
+rt fn f02(move h: T) -> F32 { h.x[3] }
+
+rt fn f03(move h: T, v: F32) -> F32 {
+  h.push!(v)
+  h.x[0]
+}
+
+rt fn f06(move h: T, v: F32) -> T {
+  h.push!(v)
+  T { x: h.x, pos: 0 }
+}
+
+rt fn f07(move h: T, v: F32, c: Bool) -> T {
+  h.push!(v)
+  if c { h } else { T.new() }
+}
+
+rt fn f11(move h: T, v: F32) -> T { f01(h, v) }
+
+rt fn f16(move h: T, v: F32) -> T {
+  T { x: h.x, pos: h.pos + 1 }
+}
+
+rt fn f19(move h: T, v: F32, c: Bool) -> T {
+  if c { return h }
+  h.push!(v)
+  h
+}
+
+rt fn f20(move a: T, move b: T, c: Bool) -> T {
+  if c { a } else { b }
+}
+
+@export
+pub flow g01(x: F32 at sample) -> F32 at sample {
+  let h = f01(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g02(x: F32 at sample) -> F32 at sample {
+  let h = prev~(^h2, T.new())
+  let h2 = f01(h, x)
+  f02(h2) + x
+}
+
+@export
+pub flow g03(x: F32 at sample) -> F32 at sample {
+  let h = f01(prev~(^h, T.new()), x)
+  f03(h, x)
+}
+
+@export
+pub flow g06(x: F32 at sample) -> F32 at sample {
+  let h = f06(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g07(x: F32 at sample) -> F32 at sample {
+  let h = f07(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+
+@export
+pub flow g11(x: F32 at sample) -> F32 at sample {
+  let h = f11(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g16(x: F32 at sample) -> F32 at sample {
+  let h = f16(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g19(x: F32 at sample) -> F32 at sample {
+  let h = f19(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+
+@export
+pub flow g10(x: F32 at sample) -> F32 at sample {
+  let h = prev~(^h, T.new()).with_pos(3).with_head(x)
+  h.x[h.pos]
+}
+
+pub rt fn c04(x: T, v: F32) -> F32 {
+  let y = f01(x, v)
+  x.x[0] + y.x[0]
+}
+
+pub rt fn c05(v: F32) -> F32 {
+  var x = T.new()
+  x = f01(x, v)
+  x = f01(x, v)
+  x.x[0]
+}
+
+pub rt fn c06(v: F32) -> F32 {
+  var x = T.new()
+  x = f06(x, v)
+  x.x[0]
+}
+
+pub rt fn c07(v: F32, c: Bool) -> F32 {
+  var x = T.new()
+  x = f07(x, v, c)
+  x.x[0]
+}
+
+pub rt fn c08(v: F32) -> F32 {
+  let y = f01(T.new(), v)
+  y.x[0]
+}
+
+pub rt fn c09(inout s: Host, v: F32) {
+  s.h = f01(s.h, v)
+}
+
+pub rt fn c16(v: F32) -> F32 {
+  var x = T.new()
+  x = f16(x, v)
+  x.x[0]
+}
+
+pub rt fn c18(v: F32, n: U32) -> F32 {
+  var x = T.new()
+  for _ in 0..<n {
+    x = f01(x, v)
+  }
+  x.x[0]
+}
+
+pub rt fn c20(inout s: Host, o: T, c: Bool) {
+  s.h = f20(s.h, o, c)
+}
+
+pub rt fn c21(inout s: Host, v: F32) -> F32 {
+  f03(s.h, v)
+}
+
+pub rt fn c22(inout s: Host) -> F32 {
+  f02(s.h)
+}
+
+pub struct Bank {
+  hs: [T; 4],
+  k: U32,
+}
+
+const K: T = T { x: [0.0; N], pos: 0 }
+
+pub rt fn c23(inout s: Bank, i: U32, v: F32) {
+  s.hs[i] = f01(s.hs[i], v)
+}
+
+pub rt fn c24(inout s: Bank, c: Bool, v: F32) -> F32 {
+  let y = f01(if c { s.hs[0] } else { s.hs[1] }, v)
+  y.x[0]
+}
+
+pub rt fn c25(v: F32) -> F32 {
+  let y = f01(K, v)
+  y.x[0]
+}
+
+pub rt fn c26(inout s: Bank, v: F32) {
+  for i in 0..<4 {
+    s.hs[i] = f01(s.hs[i], v)
+  }
+}
+
+pub rt fn c27(inout s: Host, v: F32) {
+  let old = s.h
+  s.h = f01(old, v)
+  s.k = old.pos
+}
+
+pub rt fn c28(inout s: Host, v: F32) {
+  s.h = s.h.with_pos(3).with_head(v)
+}
+
+pub rt fn c29(inout s: Host, v: F32, c: Bool) {
+  if c { s.h = f01(s.h, v) }
+}
+"#;
+
+const U3_S1_SKIP_COPIES: &[(&str, usize)] = &[
+    ("g01", 0),
+    ("g02", 0),
+    ("g03", 1),
+    ("g06", 3),
+    ("g07", 3),
+    ("g11", 0),
+    ("g16", 2),
+    ("g19", 0),
+    ("g10", 0),
+    ("c04", 1),
+    ("c05", 0),
+    ("c06", 3),
+    ("c07", 3),
+    ("c08", 0),
+    ("c09", 0),
+    ("c16", 2),
+    ("c18", 0),
+    ("c20", 1),
+    ("c21", 1),
+    ("c22", 0),
+    ("c23", 2),
+    ("c24", 1),
+    ("c25", 1),
+    ("c26", 2),
+    ("c27", 2),
+    ("c28", 0),
+    ("c29", 0),
+];
+
+const U3_S1_SKIP: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+
+  rt fn with_pos(self, p: U32) -> T {
+    var me = self
+    me.pos = p % N
+    me
+  }
+
+  rt fn with_head(self, v: F32) -> T {
+    var me = self
+    me.x[0] = v
+    me
+  }
+}
+
+pub struct Host {
+  h: T,
+  k: U32,
+}
+
+rt fn f01(h0: T, v: F32) -> T {
+  var h = h0
+  h.push!(v)
+  h
+}
+
+rt fn f02(h: T) -> F32 { h.x[3] }
+
+rt fn f03(h0: T, v: F32) -> F32 {
+  var h = h0
+  h.push!(v)
+  h.x[0]
+}
+
+rt fn f06(h0: T, v: F32) -> T {
+  var h = h0
+  h.push!(v)
+  T { x: h.x, pos: 0 }
+}
+
+rt fn f07(h0: T, v: F32, c: Bool) -> T {
+  var h = h0
+  h.push!(v)
+  if c { h } else { T.new() }
+}
+
+rt fn f11(h: T, v: F32) -> T { f01(h, v) }
+
+rt fn f16(h: T, v: F32) -> T {
+  T { x: h.x, pos: h.pos + 1 }
+}
+
+rt fn f19(h0: T, v: F32, c: Bool) -> T {
+  var h = h0
+  if c { return h }
+  h.push!(v)
+  h
+}
+
+rt fn f20(a: T, b: T, c: Bool) -> T {
+  if c { a } else { b }
+}
+
+@export
+pub flow g01(x: F32 at sample) -> F32 at sample {
+  let h = f01(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g02(x: F32 at sample) -> F32 at sample {
+  let h = prev~(^h2, T.new())
+  let h2 = f01(h, x)
+  f02(h2) + x
+}
+
+@export
+pub flow g03(x: F32 at sample) -> F32 at sample {
+  let h = f01(prev~(^h, T.new()), x)
+  f03(h, x)
+}
+
+@export
+pub flow g06(x: F32 at sample) -> F32 at sample {
+  let h = f06(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g07(x: F32 at sample) -> F32 at sample {
+  let h = f07(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+
+@export
+pub flow g11(x: F32 at sample) -> F32 at sample {
+  let h = f11(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g16(x: F32 at sample) -> F32 at sample {
+  let h = f16(prev~(^h, T.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow g19(x: F32 at sample) -> F32 at sample {
+  let h = f19(prev~(^h, T.new()), x, x > 0.5)
+  h.x[h.pos]
+}
+
+@export
+pub flow g10(x: F32 at sample) -> F32 at sample {
+  let h = prev~(^h, T.new()).with_pos(3).with_head(x)
+  h.x[h.pos]
+}
+
+pub rt fn c04(x: T, v: F32) -> F32 {
+  let y = f01(x, v)
+  x.x[0] + y.x[0]
+}
+
+pub rt fn c05(v: F32) -> F32 {
+  var x = T.new()
+  x = f01(x, v)
+  x = f01(x, v)
+  x.x[0]
+}
+
+pub rt fn c06(v: F32) -> F32 {
+  var x = T.new()
+  x = f06(x, v)
+  x.x[0]
+}
+
+pub rt fn c07(v: F32, c: Bool) -> F32 {
+  var x = T.new()
+  x = f07(x, v, c)
+  x.x[0]
+}
+
+pub rt fn c08(v: F32) -> F32 {
+  let y = f01(T.new(), v)
+  y.x[0]
+}
+
+pub rt fn c09(inout s: Host, v: F32) {
+  s.h = f01(s.h, v)
+}
+
+pub rt fn c16(v: F32) -> F32 {
+  var x = T.new()
+  x = f16(x, v)
+  x.x[0]
+}
+
+pub rt fn c18(v: F32, n: U32) -> F32 {
+  var x = T.new()
+  for _ in 0..<n {
+    x = f01(x, v)
+  }
+  x.x[0]
+}
+
+pub rt fn c20(inout s: Host, o: T, c: Bool) {
+  s.h = f20(s.h, o, c)
+}
+
+pub rt fn c21(inout s: Host, v: F32) -> F32 {
+  f03(s.h, v)
+}
+
+pub rt fn c22(inout s: Host) -> F32 {
+  f02(s.h)
+}
+
+pub struct Bank {
+  hs: [T; 4],
+  k: U32,
+}
+
+const K: T = T { x: [0.0; N], pos: 0 }
+
+pub rt fn c23(inout s: Bank, i: U32, v: F32) {
+  s.hs[i] = f01(s.hs[i], v)
+}
+
+pub rt fn c24(inout s: Bank, c: Bool, v: F32) -> F32 {
+  let y = f01(if c { s.hs[0] } else { s.hs[1] }, v)
+  y.x[0]
+}
+
+pub rt fn c25(v: F32) -> F32 {
+  let y = f01(K, v)
+  y.x[0]
+}
+
+pub rt fn c26(inout s: Bank, v: F32) {
+  for i in 0..<4 {
+    s.hs[i] = f01(s.hs[i], v)
+  }
+}
+
+pub rt fn c27(inout s: Host, v: F32) {
+  let old = s.h
+  s.h = f01(old, v)
+  s.k = old.pos
+}
+
+pub rt fn c28(inout s: Host, v: F32) {
+  s.h = s.h.with_pos(3).with_head(v)
+}
+
+pub rt fn c29(inout s: Host, v: F32, c: Bool) {
+  if c { s.h = f01(s.h, v) }
+}
+"#;
+
+const U3_MEMO_A_COPIES: &[(&str, usize)] = &[
+    ("t01", 0),
+    ("t02", 3),
+    ("t03", 0),
+    ("t08", 3),
+    ("t09", 0),
+    ("t10", 1),
+    ("t11", 1),
+    ("t13", 1),
+    ("t15", 0),
+    ("t16", 0),
+    ("t17", 0),
+    ("t19", 0),
+    ("t23", 2),
+    ("t25", 2),
+    ("caller14", 1),
+];
+
+const U3_MEMO_A: &str = r#"
+const N: U32 = 8192
+
+struct History {
+  x: [F32; N],
+  pos: U32,
+}
+
+struct Pair {
+  h: History,
+  k: F32,
+}
+
+struct P2 {
+  a: F32,
+  b: F32,
+}
+
+impl History {
+  rt fn new() -> History { History { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+
+  rt fn rewound(move self) -> History {
+    self.pos = 0
+    self
+  }
+}
+
+// f01 R-664
+rt fn by_move(move h: History, v: F32) -> History {
+  h.push!(v)
+  h
+}
+
+// f02 arms: the moved value or a new one
+rt fn arm_new(move h: History, v: F32) -> History {
+  h.push!(v)
+  if v > 0.0 { h } else { History.new() }
+}
+
+// f03 a field only
+rt fn field_only(move h: History) -> History {
+  h.pos = 0
+  h
+}
+
+// f08 result built from the fields: no reuse
+rt fn lit(move h: History) -> History {
+  h.pos = 1
+  History { x: h.x, pos: h.pos + 1 }
+}
+
+// f11 read only
+rt fn sum2(move h: History) -> F32 {
+  h.x[0] + h.x[1]
+}
+
+// f12 written, a scalar returned
+rt fn wr(move h: History, v: F32) -> F32 {
+  h.push!(v)
+  h.x[0]
+}
+
+// f13 two move params
+rt fn two(move a: History, move b: History) -> F32 {
+  a.push!(1.0)
+  a.x[0] + b.x[1]
+}
+
+// f14 move and inout of the same storage through a local
+rt fn put(inout s: Pair, move a: History) {
+  s.k = a.x[0]
+  s.h.pos = a.pos
+}
+
+rt fn caller14(inout s: Pair) {
+  let a = s.h
+  put(inout s, a)
+}
+
+// f15 an array
+rt fn arr(move a: [F32; N], v: F32) -> [F32; N] {
+  a[0] = v
+  a
+}
+
+// f17 generic
+rt fn idm[T](move v: T) -> T {
+  v
+}
+
+// f19 small
+rt fn small(move p: P2) -> P2 {
+  p.a = 1.0
+  p
+}
+
+// f23 var o = h inside
+rt fn both(move h: History, v: F32) -> History {
+  var o = h
+  o.push!(v)
+  o
+}
+
+// f24 the borrowed form of R-664 (reference)
+rt fn by_borrow(h: History, v: F32) -> History {
+  var o = h
+  o.push!(v)
+  o
+}
+
+// f25 arms: the moved value or a write of it
+rt fn arm_push(move h: History, v: F32) -> History {
+  if v > 0.0 { h } else { by_move(h, v) }
+}
+
+@export
+pub flow t01(x: F32 at sample) -> F32 at sample {
+  let h = by_move(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow t02(x: F32 at sample) -> F32 at sample {
+  let h = arm_new(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow t03(x: F32 at sample) -> F32 at sample {
+  let h = field_only(prev~(^h, History.new()))
+  h.x[h.pos] + x
+}
+
+@export
+pub flow t08(x: F32 at sample) -> F32 at sample {
+  let h = lit(prev~(^h, History.new()))
+  h.x[h.pos] + x
+}
+
+@export
+pub flow t09(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^h, History.new())
+  let h = by_move(p, x)
+  h.x[h.pos] + p.x[0]
+}
+
+@export
+pub flow t10(x: F32 at sample) -> F32 at sample {
+  let h = by_move(History.new(), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow t11(x: F32 at sample) -> F32 at sample {
+  let h = by_borrow(prev~(^h, History.new()), x)
+  sum2(h) + wr(h, x)
+}
+
+@export
+pub flow t13(x: F32 at sample) -> F32 at sample {
+  let h = by_borrow(prev~(^h, History.new()), x)
+  two(h, h)
+}
+
+@export
+pub flow t15(x: F32 at sample) -> F32 at sample {
+  let a = arr(prev~(^a, [0.0; N]), x)
+  a[1]
+}
+
+@export
+pub flow t16(x: F32 at sample) -> F32 at sample {
+  let h = by_borrow(prev~(^h, History.new()), x).rewound()
+  h.x[0]
+}
+
+@export
+pub flow t17(x: F32 at sample) -> F32 at sample {
+  let h = idm(by_borrow(prev~(^h, History.new()), x))
+  h.x[0]
+}
+
+@export
+pub flow t19(x: F32 at sample) -> F32 at sample {
+  let p = small(prev~(^p, P2 { a: 0.0, b: 0.0 }))
+  p.b + x
+}
+
+@export
+pub flow t23(x: F32 at sample) -> F32 at sample {
+  let h = both(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow t25(x: F32 at sample) -> F32 at sample {
+  let h = arm_push(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}
+"#;
+
+const U3_MEMO_C_COPIES: &[(&str, usize)] = &[
+    ("upd", 3),
+    ("upd_ro", 2),
+    ("upd_var", 4),
+    ("upd_push", 1),
+    ("drive_f", 1),
+    ("drive_c", 1),
+    ("mix", 11),
+    ("use_holder", 2),
+    ("tw", 1),
+    ("tf", 2),
+    ("tc", 2),
+    ("tr", 11),
+];
+
+const U3_MEMO_C: &str = r#"
+const N: U32 = 8192
+
+struct History {
+  x: [F32; N],
+  pos: U32,
+}
+
+struct Pair {
+  h: History,
+  k: F32,
+}
+
+struct Holder {
+  buf: Buf[F32],
+  pos: U32,
+}
+
+impl History {
+  rt fn new() -> History { History { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+
+rt fn by_move(move h: History, v: F32) -> History {
+  h.push!(v)
+  h
+}
+
+rt fn lit(move h: History) -> History {
+  h.pos = 1
+  History { x: h.x, pos: h.pos + 1 }
+}
+
+rt fn ro(move h: History) -> History {
+  History { x: h.x, pos: h.pos + 1 }
+}
+
+rt fn wrs(move h: History) -> F32 {
+  h.push!(1.0)
+  h.x[0]
+}
+
+// R2a: a place of an inout, written, no reuse
+rt fn upd(inout s: Pair) {
+  s.h = lit(s.h)
+}
+
+// R2a': read only callee
+rt fn upd_ro(inout s: Pair) {
+  s.h = ro(s.h)
+}
+
+// R2b: a var
+rt fn upd_var(h0: History) -> F32 {
+  var v = h0
+  v = lit(v)
+  v.x[0]
+}
+
+// the R-664 form on an inout
+rt fn upd_push(inout s: Pair, x: F32) {
+  s.h = by_move(s.h, x)
+}
+
+// a function value
+rt fn apply(f: rt fn(move History, F32) -> History, h: History, x: F32) -> History {
+  f.(h, x)
+}
+
+// a closure
+rt fn applyc(f: rt fn!(move History, F32) -> History, h: History, x: F32) -> History {
+  f.(h, x)
+}
+
+rt fn drive_f(h: History, x: F32) -> History {
+  apply(by_move, h, x)
+}
+
+rt fn drive_c(h: History, x: F32) -> History {
+  applyc(fn(move g: History, v: F32) -> History {
+    g.push!(v + x)
+    g
+  }, h, x)
+}
+
+rt fn mix(p: Pair, x: F32) -> Pair {
+  var q = p
+  upd(inout q)
+  upd_ro(inout q)
+  upd_push(inout q, x)
+  q.k = q.k + upd_var(q.h) + wrs(q.h)
+  q
+}
+
+// Affine: Buf in a struct (not Copy)
+fn take_holder(move b: Holder) -> Holder {
+  b.pos = 1
+  b
+}
+
+fn use_holder() -> U32 uses {Alloc} {
+  let b = Holder { buf: Buf.zeroed(4), pos: 0 }
+  let c = take_holder(move b)
+  c.pos
+}
+
+flow step(x: F32 at sample) -> F32 at sample {
+  let h = by_move(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow tw(x: F32 at sample) -> F32 at sample {
+  let n = (prev~(^n, 0) + 1) % 48
+  step~(x).when~(n == 47)
+}
+
+@export
+pub flow tf(x: F32 at sample) -> F32 at sample {
+  let h = drive_f(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow tc(x: F32 at sample) -> F32 at sample {
+  let h = drive_c(prev~(^h, History.new()), x)
+  h.x[h.pos]
+}
+
+@export
+pub flow tr(x: F32 at sample) -> F32 at sample {
+  let p = mix(prev~(^p, Pair { h: History.new(), k: 0.0 }), x)
+  p.k
+}
+"#;
+
+const U3_MEMO_E_COPIES: &[(&str, usize)] = &[("te", 3)];
+
+const U3_MEMO_E: &str = r#"
+const N: U32 = 8192
+
+struct History {
+  x: [F32; N],
+  pos: U32,
+}
+
+struct Pair {
+  h: History,
+  k: F32,
+}
+
+struct Holder {
+  buf: Buf[F32],
+  pos: U32,
+}
+
+impl History {
+  rt fn new() -> History { History { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+
+rt fn idg[T: ?Dup](move v: T) -> T {
+  v
+}
+
+rt fn outer[T: ?Dup](move a: T) -> T {
+  idg(move a)
+}
+
+rt fn opt(o: Option[History]) -> History {
+  o.unwrap()
+}
+
+@export
+pub flow te(x: F32 at sample) -> F32 at sample {
+  let h = outer(prev~(^h, History.new()))
+  let k = opt(Some(h))
+  h.x[0] + x + k.x[1]
 }
 "#;

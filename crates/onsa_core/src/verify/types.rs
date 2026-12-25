@@ -217,6 +217,9 @@ impl<'a> V<'a> {
             if a.mode != *m {
                 return Err(self.err(Rule::V01, "argument mode does not match the parameter"));
             }
+            if self.m.passes(a.mode, *pt) != a.mode {
+                return Err(self.err(Rule::V12, "a `move` argument of a type Core borrows"));
+            }
             self.same(a.expr.ty, *pt, "argument")?;
             if a.mode == Mode::Inout && !written_places(&a.expr, &mut |_| {}) {
                 return Err(self.err(Rule::V05, "inout argument is not a place"));
@@ -328,7 +331,7 @@ impl<'a> V<'a> {
             // V-01: of the signature of the type of the value; V-06 and V-37 do not look.
             ExprKind::Call { callee: Callee::Value(x), args } => {
                 let s = self.called(x)?;
-                self.args(args, &s.params)?;
+                self.args(args, &s.params.iter().map(|&(m, t)| (self.m.passes(m, t), t)).collect::<Vec<_>>())?;
                 self.same(s.ret, ty, "call result")?;
             }
             ExprKind::Prim { prim, args } => {

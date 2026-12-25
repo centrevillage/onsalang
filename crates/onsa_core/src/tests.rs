@@ -149,7 +149,7 @@ fn a_variant_constructor_value_is_lowered() {
     let enums = "pub enum Low {\n  Bad,\n}\npub enum High {\n  Wrapped(Low),\n  Other,\n}\n";
     let held = "fn read() -> Result[U32, Low] {\n  Ok(1)\n}\npub fn go() -> Result[U32, High] {\n  let conv = High.Wrapped\n  read().map_err(conv)\n}\n";
     let d = text(&format!("{enums}{held}"));
-    assert!(d.contains("fn __ctor.N6_t.High.0(move a0: t.Low)") && d.contains("= fn __ctor.N6_t.High.0"), "{d}");
+    assert!(d.contains("fn __ctor.N6_t.High.0(a00: t.Low)") && d.contains("= fn __ctor.N6_t.High.0"), "{d}");
 }
 
 pub(crate) fn failure_text(sources: &onsa_diag::SourceMap, f: &crate::LowerFailure) -> String {

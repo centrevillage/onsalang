@@ -12,7 +12,7 @@ pub struct Two {\n  n: U32,\n  h: H,\n  c: Buf[I32],\n}\n\
 pub struct W[T: ?Dup] {\n  x: T,\n}\n\
 pub enum E {\n  Nil,\n  One(U32, H),\n  Raw(Buf[F32]),\n}\n\
 pub fn take(move t: Two, move p: (U32, Buf[F32]), move e: E, move xs: [H; 2], move o: Option[H], \
-move w: W[Buf[F32]], move b: Buf[F32], move k: U32, move wu: W[U32], s: Span[F32]) -> U32 uses {Alloc} {\n  0\n}\n";
+move w: W[Buf[F32]], move b: Buf[F32], move k: U32, wu: W[U32], s: Span[F32]) -> U32 uses {Alloc} {\n  0\n}\n";
 
 fn module() -> &'static Module {
     use std::sync::OnceLock;

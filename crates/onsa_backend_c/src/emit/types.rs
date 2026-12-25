@@ -180,7 +180,7 @@ pub(super) fn fn_ptr_c(cx: &mut Cx, sig: &FnSig, env: bool, name: &str) -> Strin
     let sret = cx.m.tys.sret(sig.ret);
     let ret = result_c(cx, sig.ret, sret);
     let out = sret.then(|| format!("{}*", cx.names.name(sig.ret)));
-    let ps = sig.params.iter().map(|&(m, t)| param_c(cx, m, t).0);
+    let ps = sig.params.iter().map(|&(m, t)| param_c(cx, cx.m.passes(m, t), t).0);
     let ps: Vec<String> = out.into_iter().chain(ps).chain(env.then(|| "const void*".to_string())).collect();
     let plist = if ps.is_empty() { "void".to_string() } else { ps.join(", ") };
     format!("{ret} (*{name})({plist})")

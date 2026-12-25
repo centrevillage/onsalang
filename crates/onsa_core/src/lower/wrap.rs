@@ -41,7 +41,7 @@ impl Lowerer<'_> {
         let TyKind::FnPtr(sig) = self.m.tys.kind(ty).clone() else {
             return Err(internal(span, "the wrapper of a value of no function pointer type"));
         };
-        let params: Vec<Param> = sig
+        let mut params: Vec<Param> = sig
             .params
             .iter()
             .enumerate()
@@ -56,10 +56,10 @@ impl Lowerer<'_> {
             };
             args.push(Arg { mode: p.mode, expr: Expr::new(p.ty, span, read) });
         }
-        let mut locals = params.iter().map(|p| Local::value(format!("a{}", p.local.0), p.ty)).collect();
+        let mut locals: Vec<Local> = params.iter().map(|p| Local::value(format!("a{}", p.local.0), p.ty)).collect();
         let value = body(self, args, sig.ret, &mut locals)?;
         // A body of `()` has none, as one lowered (`lower_block`).
-        let body = match sig.ret == Types::UNIT {
+        let mut body = match sig.ret == Types::UNIT {
             true => Block { stmts: vec![stmt(span, StmtKind::Expr(value))], value: None },
             false => Block { stmts: Vec::new(), value: Some(Box::new(value)) },
         };
@@ -74,6 +74,7 @@ impl Lowerer<'_> {
         };
         let name = format!("{}{name}", crate::names::GEN);
         let id = FnId(self.m.fns.len() as u32);
+        self.pass_params((id, span), &mut params, &mut locals, Some(&mut body));
         self.m.fns.push(FnDef {
             name,
             locals,

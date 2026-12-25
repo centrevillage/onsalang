@@ -4,7 +4,7 @@ use onsa_diag::internal::bug;
 
 use crate::IntKind;
 use crate::dump::type_name;
-use crate::ir::{CTy, Module, TyKind, TypeDefKind, TypeId};
+use crate::ir::{CTy, Mode, Module, TyKind, TypeDefKind, TypeId};
 
 /// `IntKind` of the enum tag for `n` variants.
 pub fn tag_kind(n: usize) -> IntKind {
@@ -166,6 +166,17 @@ impl Module {
         match self.facts.of.get(t.index()) {
             Some(Slot::Done(f)) => *f,
             _ => bug(None, format!("the facts of `{}` read before they are filled", type_name(self, t))),
+        }
+    }
+
+    /// The mode Core passes a parameter of `ty` written `mode` by (R-664): a Copy aggregate of
+    /// no view taken by `move` is borrowed, and a body copies it at its head
+    /// (`Lowerer::pass_params`); any other as written. The one place of it (D-15).
+    pub fn passes(&self, mode: Mode, ty: CTy) -> Mode {
+        let copied = || self.facts(ty).copy && !self.facts(ty).views;
+        match mode == Mode::Move && self.tys.is_aggregate(ty) && copied() {
+            true => Mode::Borrow,
+            false => mode,
         }
     }
 

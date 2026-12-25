@@ -706,6 +706,34 @@ fn a_borrowed_parameter_is_not_written() {
     }
 }
 
+/// V-12: Core borrows a Copy aggregate of no view taken by `move` (`Module::passes`, R-664): an
+/// argument so and a parameter so are rejected; borrowed, they pass.
+#[test]
+fn a_copy_aggregate_is_not_taken_by_move() {
+    let unit = || lit(Types::UNIT, Lit::Unit);
+    let with = |caller: Option<Mode>, callee: Mode| {
+        let mut m = base();
+        let s = m.tys.intern(TyKind::Struct(TypeId(0)));
+        if let Some(mode) = caller {
+            let value = Expr::new(s, sp(), ExprKind::Struct { ty: TypeId(0), fields: vec![(0, one())] });
+            let call = ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![Arg { mode, expr: value }] };
+            let stmts = vec![st(at(), StmtKind::Expr(Expr::new(Types::UNIT, at(), call)))];
+            m.fns.push(f("g", vec![], Types::UNIT, vec![], stmts, unit()));
+        }
+        let y = Param { local: LocalId(0), mode: callee, ty: s };
+        m.fns.push(f("callee", vec![y], Types::UNIT, vec![Local::value("y", s)], vec![], unit()));
+        m
+    };
+    assert_eq!(
+        rejected(&with(Some(Mode::Move), Mode::Move), Rule::V12, "a `move` argument of a type").span,
+        Some(at())
+    );
+    rejected(&with(None, Mode::Move), Rule::V12, "a `move` parameter of `S`, which Core borrows");
+    let mut m = with(Some(Mode::Borrow), Mode::Borrow);
+    m.fill_all_facts();
+    verify(&m).expect("borrowed");
+}
+
 /// V-07: a `break` is in the body of a loop. The condition of a `while` is
 /// outside its body (§7): there a `break` is of the loop around it, and
 /// with none it is rejected.
