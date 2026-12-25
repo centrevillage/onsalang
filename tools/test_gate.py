@@ -677,18 +677,22 @@ class GateForms(GateRun):
             self.assertIsNone(skipped([a, b], [path]), path)
 
     def test_four_sweeps_and_the_whole(self):
-        steps = [s for s in gate_steps.STEPS if s.name in ("heavy", "c-x86", "c-header-strict")]
+        names = ("heavy", "c-gcc", "c-sanitize", "c-x86", "c-header-strict")
+        steps = [s for s in gate_steps.STEPS if s.name in names]
+        ran = [["heavy", "c-x86"], ["heavy", "c-gcc", "c-header-strict"], ["heavy", "c-x86"],
+               ["heavy", "c-sanitize", "c-header-strict"]]  # c-gcc and c-sanitize once in four (X-35)
         for i in range(4):
             form = gate.Form(sweep=(i, 4))
             with mock.patch.object(gate.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
                 results = gate.run_steps(steps, {}, form=form, out=io.StringIO())
-            self.assertEqual([r.step.name for r in results if not r.skipped],
-                             ["heavy", ("c-x86", "c-header-strict")[i % 2]])
+            self.assertEqual([r.step.name for r in results if not r.skipped], ran[i])
+            gcc = next(r.skipped for r in results if r.step.name == "c-gcc")
+            self.assertEqual(gcc, None if i == 1 else "runs in the sweeps 1/4")
             self.assertEqual(run.call_args_list[0].kwargs["env"]["ONSA_HEAVY_SHARD"], f"{i % 2}/2")
-        for form in (gate.Form(), gate.Form(stage_end="W3")):
+        for form in (gate.Form(), gate.Form(stage_end="W3"), gate.Form(only=names)):
             with mock.patch.dict(os.environ, ONSA_HEAVY_SHARD="0/2"), mock.patch.object(gate.subprocess, "run") as run:
                 gate.run_steps(steps, {}, form=form, out=io.StringIO())
-                self.assertEqual(run.call_count, 3)
+                self.assertEqual(run.call_count, 5)
                 self.assertNotIn("ONSA_HEAVY_SHARD", run.call_args_list[0].kwargs["env"])
 
     def test_the_sweep(self):
@@ -701,7 +705,8 @@ class GateForms(GateRun):
         self.assertLess(out.index("=== sv"), out.index("=== b"))
         self.assertEqual(self.argv_of("fz"), ["--shard", "0/2"])
         self.assertNotIn("plain", out)
-        self.assertIn(f"sweep: next 1/4 (0/4 last at {head[:7]}, 0 commits ago; 1/4 never; 2/4 never; 3/4 never)", out)
+        self.assertIn(f"sweep: next 1/4 (0/4 last at {head[:7]}, 0 commits ago; 1/4 never; 2/4 never; 3/4 never); "
+                      "the next also runs c-header-strict, c-gcc", out)
         self.assertEqual(self.history()[-1]["form"], "sweep 0/4")
         self.run_main(["--sweep"], steps)
         self.assertEqual(self.argv_of("fz"), ["--shard", "1/2"])

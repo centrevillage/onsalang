@@ -260,17 +260,23 @@ pub fn check(item: &Item, builds: &[(String, Built)]) -> ItemRun {
         return out;
     }
     let scratch = c::scratch_dir("onsa_ccheck", item.name);
-    let results = parallel(builds.len(), |i| {
+    // The builds with the most flows to run go first, so that the last ones do not run alone (X-35).
+    let mut order: Vec<usize> = (0..builds.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(builds[i].1.conformance.then(|| builds[i].1.output.unit.flows.len())));
+    let mut results = parallel(builds.len(), |j| {
+        let i = order[j];
         let (path, b) = &builds[i];
         let id = format!("{path}[{}]", b.target);
         let dir = scratch.join(i.to_string());
-        match item.check {
+        let r = match item.check {
             Check::Unit(t) => vec![unit(path, id, b, &t, &dir, wasm)],
             Check::Headers(cs) => headers(&id, b, cs, &dir),
-        }
+        };
+        (i, r)
     });
+    results.sort_by_key(|r| r.0);
     out.notes.extend(c::keep_or_remove(&scratch, "the files"));
-    out.results = results.into_iter().flatten().collect();
+    out.results = results.into_iter().flat_map(|r| r.1).collect();
     if wasm {
         let compared: usize = out.results.iter().map(|r| r.wasm_compared).sum();
         if compared == 0 {

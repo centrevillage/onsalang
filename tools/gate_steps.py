@@ -39,7 +39,7 @@ The forms of a run (X-1; `tools/gate.py` builds the arguments):
 - the sweep (`--sweep`, the main tree only) runs `save-base`, the `static` items,
   the items with `narrows` and those with `sweep`. In a cycle of SHARDS sweeps the
   number modulo each item's shard count picks its shard (fmt 4, fuzz and heavy 2)
-  and alternates c-x86 with c-header-strict. Once all shards of a fmt item passed
+  and runs the items of ALTERNATE only in their sweeps. Once all shards of a fmt item passed
   with this syntax it takes only changed sources. An item with `touches` runs
   unless its places are unchanged since every shard's last clean PASS (`gate.read_since`);
 - `--only NAMES` runs the items named (`static`: the static items) in the form of
@@ -62,7 +62,8 @@ TOOLS = Path(__file__).resolve().parent
 PY = (sys.executable, "-B")
 SAMPLE = 0.1  # the fraction of the sample of the work check (X-1 M-1)
 SHARDS = 4  # sweeps in a cycle
-ALTERNATE = ("c-x86", "c-header-strict")
+# The items a sweep runs only in some sweeps of a cycle (zero-based; the other forms run them every time; X-35).
+ALTERNATE = {"c-x86": (0, 2), "c-header-strict": (1, 3), "c-gcc": (1,), "c-sanitize": (3,)}
 BUDGET_WORK = 300  # seconds of the items of a work check before the warning (M-8)
 BUDGET_SWEEP = 300  # seconds of the items of a sweep before the warning
 BASES_KEPT = 8  # the base binaries kept in target/base (M-3; 8 for the narrowed fuzzing of the worktrees, X-1 U4)

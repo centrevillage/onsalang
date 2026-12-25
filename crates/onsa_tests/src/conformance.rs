@@ -26,7 +26,7 @@ mod wasm;
 pub(crate) use wasm::emit_wasm;
 pub use wasm::lower_wasm;
 
-use driver::{c_build, c_exec};
+use driver::{Package, c_build, c_exec};
 use shape::{BLOCK, FRAMES, SAMPLE_RATE, STIMULI, Shape, Signal};
 use std::path::Path;
 
@@ -351,6 +351,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path, wasm: Option<&[u8]
     };
     let reached = onsa_core::reach::flow_fp(module);
     let mut batch = Vec::new();
+    let mut package = None;
     for api in &out.unit.flows {
         let Some((i, meta)) = module.flows.iter().enumerate().find(|(_, m)| m.name == api.flow) else {
             outcome.problems.push(format!("exported flow `{}` is not in the module", api.flow));
@@ -366,7 +367,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path, wasm: Option<&[u8]
         };
         let mut runs = Vec::new();
         let record = wasm.and(Some(&mut runs));
-        match compare_flow(out, api, (i, &reached), &shape, t, fp, (dir, &mut outcome.sorted, record)) {
+        match compare_flow(out, api, (i, &reached), &shape, t, fp, (dir, &mut outcome.sorted, &mut package, record)) {
             Ok(line) => {
                 outcome.compared += 1;
                 if wasm.is_some() {
@@ -402,14 +403,15 @@ fn compare_flow(
     shape: &Shape,
     t: &Toolchain,
     fp: FpMode,
-    (dir, sorted, mut record): (&Path, &mut Vec<String>, Option<&mut Vec<wasm::Stimulus>>),
+    (dir, sorted, package, mut record): (&Path, &mut Vec<String>, &mut Package, Option<&mut Vec<wasm::Stimulus>>),
 ) -> Result<String, String> {
     let meta = &out.module.flows[i];
-    let normal = c_build(out, api, shape, t, (dir, sorted), None)?;
+    let normal = c_build(out, api, shape, t, (dir, sorted, package), None)?;
     let trans = !reached[i].transcendentals.is_empty();
     let relaxed = reached[i].relaxed;
-    let soft =
-        (trans && !relaxed).then(|| c_build(out, api, shape, t, (dir, sorted), Some((i, reached)))).transpose()?;
+    let soft = (trans && !relaxed)
+        .then(|| c_build(out, api, shape, t, (dir, sorted, package), Some((i, reached))))
+        .transpose()?;
     let (mut exact, mut finite) = (0, 0);
     let mut panics = 0u32;
     let count = STIMULI + u32::from(!trans && fp != FpMode::Strict);

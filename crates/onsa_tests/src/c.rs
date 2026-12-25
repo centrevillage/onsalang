@@ -135,25 +135,76 @@ pub fn compile_driver(
     sorted: Option<&mut Vec<String>>,
 ) -> Result<std::path::PathBuf, String> {
     write_files(dir, &out.files)?;
-    let sources = sources(out)?;
-    let d = dir.join(driver_file);
-    std::fs::write(&d, driver).map_err(|e| format!("cannot write {}: {e}", d.display()))?;
-    let exe = dir.join("run");
-    let mut cmd = command(t, &out.settings.platform.cflags, dir);
-    cmd.args(extra).arg(format!("-DONSA_PANIC_HANDLER={panic_handler}"));
+    let sources: Vec<_> = sources(out)?.iter().map(|s| dir.join(s)).collect();
+    link(t, out, (dir, &sources), (dir, driver_file, driver), (panic_handler, extra), sorted)
+}
+
+/// Compile the C sources of the build `out` (written into `dir`) to objects once, as [`compile_driver`]
+/// would with `panic_handler` and no `extra`: the driver of each flow is linked with them ([`link`]).
+pub fn compile_package(
+    t: &Toolchain,
+    out: &onsa_driver::BuildOutput,
+    dir: &Path,
+    panic_handler: &str,
+    sorted: &mut Vec<String>,
+) -> Result<Vec<std::path::PathBuf>, String> {
+    write_files(dir, &out.files)?;
+    let compile = |s: &str| {
+        let o = dir.join(format!("{s}.o"));
+        let mut cmd = driver_command(t, out, dir, panic_handler, &[]);
+        cmd.arg("-c").arg(dir.join(s)).arg("-o").arg(&o);
+        compile_sorted(cmd, &format!("{} -c {s}", t.cc), t, Some(&mut *sorted)).map(|()| o)
+    };
+    sources(out)?.into_iter().map(compile).collect()
+}
+
+/// The compile command of a driver before its inputs: the toolchain over the target's flags with the
+/// headers of `include`, `extra`, the panic handler, and [`SANITIZED_DEFINE`] under the sanitizers.
+fn driver_command(
+    t: &Toolchain,
+    out: &onsa_driver::BuildOutput,
+    include: &Path,
+    panic: &str,
+    extra: &[&str],
+) -> Command {
+    let mut cmd = command(t, &out.settings.platform.cflags, include);
+    cmd.args(extra).arg(format!("-DONSA_PANIC_HANDLER={panic}"));
     if t.runner == Runner::Sanitized {
         cmd.arg(format!("-D{SANITIZED_DEFINE}"));
     }
-    cmd.args(sources.iter().map(|s| dir.join(s))).arg(&d).arg("-o").arg(&exe).arg("-lm");
-    let what = format!("{} ({driver_file})", t.cc);
+    cmd
+}
+
+/// Write the driver as `dir/<driver_file>` and compile it with `inputs` (the package's sources or the
+/// objects of [`compile_package`], its headers in `include`) into `dir/run`, as [`compile_driver`].
+pub fn link(
+    t: &Toolchain,
+    out: &onsa_driver::BuildOutput,
+    (include, inputs): (&Path, &[std::path::PathBuf]),
+    (dir, driver_file, driver): (&Path, &str, &str),
+    (panic_handler, extra): (&str, &[&str]),
+    sorted: Option<&mut Vec<String>>,
+) -> Result<std::path::PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let d = dir.join(driver_file);
+    std::fs::write(&d, driver).map_err(|e| format!("cannot write {}: {e}", d.display()))?;
+    let exe = dir.join("run");
+    let mut cmd = driver_command(t, out, include, panic_handler, extra);
+    cmd.args(inputs).arg(&d).arg("-o").arg(&exe).arg("-lm");
+    compile_sorted(cmd, &format!("{} ({driver_file})", t.cc), t, sorted)?;
+    Ok(exe)
+}
+
+/// Run a compile; with `sorted`, the warnings [`sort`] sorts go there, each with `what`.
+fn compile_sorted(mut cmd: Command, what: &str, t: &Toolchain, sorted: Option<&mut Vec<String>>) -> Result<(), String> {
     match sorted {
         Some(s) if t.sorts => {
-            let report = run(cmd.arg(SORT_FLAG), &what)?;
-            s.extend(sort(&report).map_err(|e| format!("{what}: {e}"))?.into_iter().map(|at| format!("{what}: {at}")))
+            let report = run(cmd.arg(SORT_FLAG), what)?;
+            s.extend(sort(&report).map_err(|e| format!("{what}: {e}"))?.into_iter().map(|at| format!("{what}: {at}")));
+            Ok(())
         }
-        _ => compile(&mut cmd, &what)?,
+        _ => compile(&mut cmd, what),
     }
-    Ok(exe)
 }
 
 /// The kinds of scratch directories of this crate (the drivers' runs, and

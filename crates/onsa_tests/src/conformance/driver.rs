@@ -168,15 +168,22 @@ pub(super) fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String
     d
 }
 
-/// Compile the program of one flow; its path.
+/// The objects of the package's C (`c::compile_package`), made by the first flow of a build that needs them.
+pub(super) type Package = Option<Result<Vec<std::path::PathBuf>, String>>;
+
+const PANIC_HANDLER: &str = "onsa_conformance_panic";
+
+/// Compile the program of one flow; its path. The package's C is the same for every flow of a build: compiled
+/// once into `package`, then linked with each driver (X-35). The test build (`soft`) is compiled whole.
 pub(super) fn c_build(
     out: &BuildOutput,
     api: &FlowApi,
     shape: &Shape,
     t: &Toolchain,
-    (dir, sorted): (&Path, &mut Vec<String>),
+    (dir, sorted, package): (&Path, &mut Vec<String>, &mut Package),
     soft: Option<(usize, &[FlowFp])>,
 ) -> Result<std::path::PathBuf, String> {
+    let pkg = dir.join("onsa-package"); // not a C name: never the directory of a flow
     let mut dir = dir.join(&api.symbol);
     let mut extra = Vec::new();
     let test;
@@ -209,7 +216,11 @@ pub(super) fn c_build(
         (out, api)
     };
     let driver = c_driver(api, shape, out.settings.panic);
-    c::compile_driver(t, out, &dir, "driver.c", &driver, "onsa_conformance_panic", &extra, Some(sorted))
+    if soft.is_some() {
+        return c::compile_driver(t, out, &dir, "driver.c", &driver, PANIC_HANDLER, &extra, Some(sorted));
+    }
+    let objects = package.get_or_insert_with(|| c::compile_package(t, out, &pkg, PANIC_HANDLER, sorted)).clone()?;
+    c::link(t, out, (&pkg, &objects), (&dir, "driver.c", &driver), (PANIC_HANDLER, &[]), Some(sorted))
 }
 
 /// Run the program with `input` on stdin, within [`c::RUN_TIMEOUT`].

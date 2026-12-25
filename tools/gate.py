@@ -30,8 +30,8 @@ summary. Exit 0 if every item passes, 1 if one fails, 2 on a usage error.
 --sweep         the main tree only: saves the base binaries, runs the static
                 items, the self-test (unless `tools/` is as at its last clean PASS)
                 and the next of four sweeps. Each runs a quarter of fmt-props and
-                fmt-cst, half of fuzz and of the flow_ref inputs of heavy, and
-                alternates c-x86 with c-header-strict. Heavy skips after both
+                fmt-cst, half of fuzz and of the flow_ref inputs of heavy, and the
+                C items of `gate_steps.ALTERNATE` in their sweeps. Heavy skips after both
                 shards pass with its inputs unchanged. A fmt item takes only
                 changed sources once all four shards passed with this syntax.
                 Its last line is `gate (sweep k/4): ...`.
@@ -300,10 +300,9 @@ def _skipped(step, entry, form, named=None):
     if step.touches and form.work and named is None and form.changed is not None and _untouched(step, form.changed):
         return f"the diff does not touch {_places(step)}"
     if form.sweep is not None:
-        pair = gate_steps.ALTERNATE
-        chosen = pair[form.sweep[0] % len(pair)]
-        if step.name in pair and step.name != chosen:
-            return f"alternates with {chosen}"
+        sweeps = gate_steps.ALTERNATE.get(step.name)
+        if sweeps is not None and form.sweep[0] not in sweeps:
+            return "runs in the sweeps " + ", ".join(f"{k}/{form.sweep[1]}" for k in sweeps)
         return form.since.get(step.name, (None, None, None))[1]
     return None
 
@@ -497,9 +496,8 @@ examples:
   tools/gate.sh --work X-1/U3     the work check of the unit U3 of X-1, before its report
   tools/gate.sh --quick           in the middle of a work (not the verdict)
 A sweep warns over {gate_steps.BUDGET_SWEEP} seconds. In {gate_steps.SHARDS} sweeps, fmt-props and fmt-cst run four shards each,
-fuzz and the generated flow_ref inputs of heavy run two each, and c-x86 alternates with
-c-header-strict. After every shard passes, fmt checks only changed sources if the syntax side
-is unchanged, and heavy skips if its inputs are unchanged. Whole runs and --stage-end do not split.
+fuzz and the generated flow_ref inputs of heavy run two each, and the C items of
+gate_steps.ALTERNATE run only in their sweeps. After every shard passes, fmt checks only changed sources if the syntax side is unchanged, and heavy skips if its inputs are unchanged. Whole runs and --stage-end do not split.
 A worktree keeps its runs in its target/gate/history.jsonl: `tools/work.py patch` reads the last
 work check there and says whether the parent need run it again.
 In the main tree, the summary shows `fuzz new: …` (the inputs in target/fuzz/new/ that tests/fuzz/
@@ -698,7 +696,9 @@ def _history(root, form, results, failed, tree=(None, False, None)):
         rows, bad = gate_runs.read_history(root)
     except OSError as e:
         return notes + [f"history: cannot read it ({e})"]
-    notes.append(gate_runs.sweep_line(root, rows, bad, gate_steps.SHARDS))
+    nxt = gate_runs.next_shard(rows, gate_steps.SHARDS)
+    runs = ", ".join(n for n, ks in gate_steps.ALTERNATE.items() if nxt in ks)
+    notes.append(f"{gate_runs.sweep_line(root, rows, bad, gate_steps.SHARDS)}; the next also runs {runs}")
     notes.append(gate_runs.auto_line(root, rows, gate_steps.SHARDS))
     warning = gate_runs.debug_dir_warning(Path(root) / "target", gate_steps.DEBUG_DIR_LIMIT)
     return notes + ([warning] if warning else [])

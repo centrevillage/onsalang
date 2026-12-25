@@ -93,8 +93,13 @@ class RealSteps(unittest.TestCase):
                                     "crates/onsa_backend_wasm/"),
                           "gate-selftest": ("tools/builtin_names.toml",)})  # fmt: skip
         # every shard of an item comes in a cycle of the sweeps, as often as the others
-        for k in [len(gate_steps.ALTERNATE), *(s.shards for s in steps if s.shards)]:
+        for k in [s.shards for s in steps if s.shards]:
             self.assertEqual(gate_steps.SHARDS % k, 0)
+        # the items of ALTERNATE are sweep items, in sweeps of a cycle; c-x86 or c-header-strict in each (X-35)
+        self.assertTrue(set(gate_steps.ALTERNATE) <= {s.name for s in steps if s.sweep})
+        self.assertTrue(all(0 <= k < gate_steps.SHARDS for ks in gate_steps.ALTERNATE.values() for k in ks))
+        self.assertEqual(sorted(gate_steps.ALTERNATE["c-x86"] + gate_steps.ALTERNATE["c-header-strict"]),
+                         list(range(gate_steps.SHARDS)))
         for s in steps:
             for p in s.touches_except:
                 if not p.startswith("tools/"):
