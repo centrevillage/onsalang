@@ -14,9 +14,6 @@ const MAX_LEAVES: usize = 8;
 // The copy that initializes the result. At the end of normalization
 // result::place has not recorded the NRVO local yet.
 pub(super) fn reuse_copy(m: &Module, f: &FnDef) -> Option<(LocalId, LocalId, usize)> {
-    if !f.sret || !m.facts(f.ret).copy || m.facts(f.ret).views {
-        return None;
-    }
     let r = match f.ret_local {
         Some(ResultLocal { local, by: ResultBy::Let }) => local,
         Some(_) => return None,
@@ -28,7 +25,14 @@ pub(super) fn reuse_copy(m: &Module, f: &FnDef) -> Option<(LocalId, LocalId, usi
         _ => None,
     })?;
     let p = f.params.iter().find(|p| p.local == b)?;
-    (p.mode == Mode::Borrow && p.ty == f.ret && p.mode.by_address(&m.tys, p.ty)).then_some((r, b, k))
+    reusable(m, f, p).then_some((r, b, k))
+}
+
+/// Whether the result of `f` may be built where `p` is (V-40): of a Copy type of no view, `p`
+/// borrowed of that type, by address.
+pub(super) fn reusable(m: &Module, f: &FnDef, p: &Param) -> bool {
+    let facts = m.facts(f.ret);
+    f.sret && facts.copy && !facts.views && p.mode == Mode::Borrow && p.ty == f.ret && p.mode.by_address(&m.tys, p.ty)
 }
 
 pub(super) fn module(m: &mut Module) {

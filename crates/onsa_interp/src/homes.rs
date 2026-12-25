@@ -74,9 +74,16 @@ pub fn with_homes(m: &Module) -> Module {
         let i = f.reuse_index().unwrap();
         f.params[i].mode = Mode::Inout;
         let (r, b) = (f.result_local().unwrap(), f.reuse.unwrap());
-        for s in &mut f.body.as_mut().unwrap().stmts {
-            if matches!(s.kind, StmtKind::Let(l, _) if l == r) {
-                s.kind = StmtKind::Alias(r, Place::Local(b));
+        // With a home at the result, its Let is that of its slots (`result` above).
+        let homed = f.homes.iter().any(|h| h.at.root() == r);
+        let stmts = &mut f.body.as_mut().unwrap().stmts;
+        if let Some(k) = stmts.iter().position(|s| matches!(s.kind, StmtKind::Let(l, _) if l == r)) {
+            let span = stmts[k].span;
+            if let StmtKind::Let(_, e) = std::mem::replace(&mut stmts[k].kind, StmtKind::Alias(r, Place::Local(b)))
+                && !homed
+                && !matches!(e.kind, ExprKind::Local(l) if l == b)
+            {
+                stmts.insert(k + 1, Stmt { span, kind: StmtKind::Assign(Place::Local(r), e) });
             }
         }
         assert_eq!(out.fns.len(), id.0 as usize);

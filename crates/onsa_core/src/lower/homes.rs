@@ -90,6 +90,10 @@ struct Scan<'a> {
     saves: Vec<(LocalId, LocalId, LocalId)>,
     budget: usize,
     exits: usize,
+    // Of the statements whose value is the result's, where the first starts.
+    first: Option<usize>,
+    // The parameter `reuse` and the result's local, one root to compare (`Scan::root`).
+    reused: Option<(LocalId, LocalId)>,
 }
 
 pub(super) fn collect(m: &Module, f: &FnDef, pending_save: &mut bool) -> Vec<Home> {
@@ -98,10 +102,11 @@ pub(super) fn collect(m: &Module, f: &FnDef, pending_save: &mut bool) -> Vec<Hom
         return vec![];
     }
     let mut s = scan(m, f, body);
+    s.reused = f.reuse.zip(f.result_local());
     finish(&mut s);
     *pending_save |= s.pending_save;
     // Only a later read home actually puts the argument in the output.
-    for (call, old, y) in s.saves {
+    for (call, old, y) in std::mem::take(&mut s.saves) {
         let i = call.0 as usize;
         if let Some(h) = &s.locals[i].slot.home
             && s.locals[old.0 as usize].slot.home.as_ref().is_some_and(|o| o.at.same_text(&h.at))
@@ -109,22 +114,53 @@ pub(super) fn collect(m: &Module, f: &FnDef, pending_save: &mut bool) -> Vec<Hom
             s.locals[i].slot.home.as_mut().unwrap().save = Some(y);
         }
     }
-    s.locals
-        .into_iter()
-        .flat_map(|x| x.slot.home.into_iter().chain(x.parts.into_iter().filter_map(|y| y.home)))
-        .collect()
+    homes(s).collect()
 }
 
-// V-40. Decide all callees before opening any caller's window. Treat
-// potential read homes on b as aliases even before choosing the homes.
+fn homes(s: Scan<'_>) -> impl Iterator<Item = Home> {
+    s.locals.into_iter().flat_map(|x| x.slot.home.into_iter().chain(x.parts.into_iter().filter_map(|y| y.home)))
+}
+
+// V-40. Decide all callees before opening any caller's window. `b` if each tail of the
+// value of the result fits a writer of it (`fit`), one at least reads it whole or passes it on,
+// itself or by a Let that does (`let t = push(b, x); push(t, y)`); the log reads it as the text
+// does; its read homes end, and no view nor unknown use reaches it, before the first write of the
+// result; and taking it loses none of the homes of `f` (`u03`).
 pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
-    let (r, b, _) = super::save_fields::reuse_copy(m, f)?;
     let body = f.body.as_ref()?;
-    let s = scan(m, f, body);
-    let def = s.locals[r.0 as usize].def?;
-    if !std::ptr::eq(def.block, body)
-        || s.locals[b.0 as usize].slot.last != def.start
-        || s.unknown.is_some_and(|k| k >= def.end)
+    let r = f.ret_local?;
+    let (tails, defined) = match r.by {
+        // Only the Let in the body, so `b` dies in it.
+        ResultBy::Let => {
+            let e = body.stmts.iter().find_map(|s| match &s.kind {
+                StmtKind::Let(l, e) if *l == r.local => Some(e),
+                _ => None,
+            })?;
+            let mut tails = vec![];
+            crate::owns::tails(e, &mut |t| tails.push(t));
+            (tails, defined(m, e))
+        }
+        ResultBy::Unnamed => (super::result::returned(body, None).tails, HashSet::new()),
+        ResultBy::Fields => return None,
+    };
+    let (b, whole) = f.params.iter().filter(|p| super::save_fields::reusable(m, f, p)).find_map(|p| {
+        let fits = tails.iter().map(|t| fit(m, &Place::Local(p.local), &defined, t)).collect::<Option<Vec<_>>>()?;
+        tails.iter().zip(&fits).any(|(t, &w)| w || reuse_call(m, t).is_some()).then_some((p.local, fits))
+    })?;
+    let mut s = scan(m, f, body);
+    let first = match r.by {
+        ResultBy::Let => s.locals[r.local.0 as usize].def.filter(|d| s.locals[b.0 as usize].slot.last < d.end)?.start,
+        _ => s.first?,
+    };
+    let fed = |t: &Expr| {
+        let Some((Place::Local(t), _)) = reuse_call(m, t) else { return false };
+        matches!(&s.locals[t.0 as usize].slot.reuse, Some((Place::Local(a), _)) if *a == b)
+    };
+    let mut text = 0;
+    walk::walk_block(body, &mut |e| text += usize::from(matches!(e.kind, ExprKind::Local(l) if l == b)));
+    if !tails.iter().zip(whole).any(|(t, w)| w || fed(t))
+        || s.unknown.is_some_and(|k| k >= first)
+        || s.logged(0, b) != text
     {
         return None;
     }
@@ -132,10 +168,10 @@ pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
     // same storage on through more than one copy.
     let mut shared = vec![false; f.locals.len()];
     shared[b.0 as usize] = true;
-    for (l, part, src) in s.reads {
+    for (l, part, src) in &s.reads {
         let i = l.0 as usize;
         if shared[src.root().0 as usize] && m.tys.is_aggregate(f.locals[i].ty) {
-            if s.locals[i].info(part)?.last >= def.end {
+            if s.locals[i].info(*part)?.last >= first {
                 return None;
             }
             shared[i] = true;
@@ -143,7 +179,7 @@ pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
     }
     // A place naming a view (e.g. an Alias of a span) can retain
     // the view's root in the log, unlike the reads of expressions.
-    for entry in &s.log[def.end..] {
+    for entry in &s.log[first..] {
         if let Access::Use(Some(p), _) = entry
             && let Some(ps) = s.aliases.views(p.root)
             && ps.iter().any(|q| q.as_ref().is_none_or(|q| shared[q.root.0 as usize]))
@@ -151,7 +187,12 @@ pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
             return None;
         }
     }
-    Some(b)
+    finish(&mut s);
+    let mut taken = scan(m, f, body);
+    taken.reused = Some((b, r.local));
+    finish(&mut taken);
+    let taken: HashSet<_> = homes(taken).map(|h| (h.local, h.part)).collect();
+    homes(s).all(|h| taken.contains(&(h.local, h.part))).then_some(b)
 }
 
 fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
@@ -172,6 +213,8 @@ fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
         saves: vec![],
         budget: 0,
         exits: 0,
+        first: None,
+        reused: None,
     };
     for p in &f.params {
         s.locals[p.local.0 as usize].param = Some(p.mode);
@@ -237,24 +280,29 @@ fn defined(m: &Module, e: &Expr) -> HashSet<LocalId> {
 /// (`let o = a` in an arm).
 pub(super) fn writer(m: &Module, e: &Expr) -> Option<(Place, bool)> {
     let defined = defined(m, e);
-    let reads = |x: &Expr, a: LocalId| {
+    let mut tails = vec![];
+    crate::owns::tails(e, &mut |t| tails.push(t));
+    let a = tails.iter().find_map(|t| reuse_call(m, t).map(|x| x.0))?;
+    tails.into_iter().all(|t| fit(m, &a, &defined, t).is_some()).then(|| (a, crate::owns::forks(e)))
+}
+
+/// Of a tail `t` of a writer of `a` (`writer`): `Some(true)` if it reads `a` whole or is such a
+/// call, `Some(false)` if it reads the root of `a` nowhere, else `None`.
+fn fit(m: &Module, a: &Place, defined: &HashSet<LocalId>, t: &Expr) -> Option<bool> {
+    let reads = |x: &Expr| {
         let mut n = (0, false);
         walk::walk_expr(x, &mut |v| match v.kind {
-            ExprKind::Local(l) if l == a => n.0 += 1,
+            ExprKind::Local(l) if l == a.root() => n.0 += 1,
             ExprKind::Local(l) => n.1 |= defined.contains(&l),
             _ => {}
         });
         n
     };
-    let mut tails = vec![];
-    crate::owns::tails(e, &mut |t| tails.push(t));
-    let a = tails.iter().find_map(|t| reuse_call(m, t).map(|x| x.0))?;
-    let root = a.root();
-    let fits = |t: &Expr| match reuse_call(m, t) {
-        Some((b, mut others)) if b.same_path(&a) => reads(t, root).0 == 1 && others.all(|x| !reads(x, root).1),
-        _ => t.as_place().is_some_and(|p| p.same_path(&a)) || reads(t, root) == (0, false),
-    };
-    tails.into_iter().all(fits).then(|| (a, crate::owns::forks(e)))
+    match reuse_call(m, t) {
+        Some((b, mut others)) if b.same_path(a) => (reads(t).0 == 1 && others.all(|x| !reads(x).1)).then_some(true),
+        _ if t.as_place().is_some_and(|p| p.same_path(a)) => Some(true),
+        _ => (reads(t) == (0, false)).then_some(false),
+    }
 }
 
 /// Of a direct call, the place it passes to its reusable parameter and its other arguments.
@@ -400,7 +448,7 @@ impl Scan<'_> {
         let old = &self.locals[path.root.0 as usize].slot;
         let mut at = place.clone();
         self.resolve(&mut at);
-        if Path::one(Path::of_place(&self.aliases, &at)).is_some_and(|p| p == *dest) || old.last < def.end {
+        if Path::one(Path::of_place(&self.aliases, &at)).is_some_and(|p| self.same(&p, dest)) || old.last < def.end {
             return Some((path, None));
         }
         let &Place::Local(a) = place else { return None };
@@ -511,8 +559,8 @@ impl Scan<'_> {
             match &self.log[k] {
                 Access::End(b, writes)
                     if writes.iter().any(|(q, copy)| {
-                        !paths::disjoint(&dest, q)
-                            && (*b != def.block || (*copy != Some(l) && own.is_none()) || dest != *q)
+                        !self.disjoint(&dest, q)
+                            && (*b != def.block || (*copy != Some(l) && own.is_none()) || !self.same(&dest, q))
                     }) =>
                 {
                     return false;
@@ -563,11 +611,12 @@ impl Scan<'_> {
                 .iter()
                 .copied()
                 .find(|v| self.locals[v.0 as usize].slot.previous.is_none_or(|k| k < def.start));
-            let Access::End(_, writes) = &mut self.log[def.end - 1] else { unreachable!() };
-            if self.budget < writes.len() || writes.iter().any(|(q, _)| !paths::disjoint(q, &dest)) {
+            let Access::End(_, writes) = &self.log[def.end - 1] else { unreachable!() };
+            if self.budget < writes.len() || writes.iter().any(|(q, _)| !self.disjoint(q, &dest)) {
                 return false;
             }
             self.budget -= writes.len();
+            let Access::End(_, writes) = &mut self.log[def.end - 1] else { unreachable!() };
             writes.push((dest, copy.or(arg.filter(|a| a.steps.is_empty()).map(|a| a.root))));
             self.pending_save |= pending;
             if let Some((a, Some(y))) = reuse {
@@ -587,11 +636,28 @@ impl Scan<'_> {
             steps = rest;
         }
         if !self.resolve(&mut q) {
-            return paths::disjoint(dest, p);
+            return self.disjoint(dest, p);
         }
         let Some(mut path) = Path::one(Path::of_place(&self.aliases, &q)) else { return false };
         path.steps.extend(steps);
-        paths::disjoint(dest, &path)
+        self.disjoint(dest, &path)
+    }
+
+    // The root `l` to compare: the result may be built where `reuse` is (V-40). Only to
+    // compare: a read home on `reuse` stays there (`resolve`).
+    fn root(&self, l: LocalId) -> LocalId {
+        self.reused.filter(|&(b, _)| b == l).map_or(l, |(_, r)| r)
+    }
+
+    fn same(&self, a: &Path, c: &Path) -> bool {
+        self.root(a.root) == self.root(c.root) && a.steps == c.steps
+    }
+
+    fn disjoint(&self, a: &Path, c: &Path) -> bool {
+        if a.root != c.root && self.root(a.root) == self.root(c.root) {
+            return paths::disjoint(a, &Path { root: a.root, steps: c.steps.clone() });
+        }
+        paths::disjoint(a, c)
     }
 
     // The assignment place is visited before the bindings inside its RHS.
@@ -861,6 +927,9 @@ impl Scan<'_> {
             if let Some(v) = v
                 && let Some(p) = self.targets.remove(&std::ptr::from_ref(v))
             {
+                if Some(p.root()) == self.f.result_local() {
+                    self.first = Some(self.first.map_or(start, |k| k.min(start)));
+                }
                 self.back(v, Point { block: b, start, end: self.log.len(), exits: self.exits, assign }, p, false);
             }
         });

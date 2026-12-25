@@ -306,6 +306,12 @@ fn order(m: &Module) -> Vec<usize> {
         }
         out
     };
+    order_by(m, callees)
+}
+
+/// The functions of `m`, each after those `callees` gives but those it is
+/// called back by: a depth first walk of that graph, on its own stack.
+pub(crate) fn order_by(m: &Module, callees: impl Fn(&FnDef) -> Vec<usize>) -> Vec<usize> {
     let (mut seen, mut out) = (vec![false; m.fns.len()], Vec::with_capacity(m.fns.len()));
     for r in 0..m.fns.len() {
         if std::mem::replace(&mut seen[r], true) {

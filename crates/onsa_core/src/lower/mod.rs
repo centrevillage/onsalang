@@ -559,9 +559,23 @@ fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, Lowe
 pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
     let mut tables = None;
     if module.form == Form::Normal {
-        for i in 0..module.fns.len() {
-            module.fns[i].homes.clear();
-            module.fns[i].reuse = None;
+        for f in &mut module.fns {
+            f.homes.clear();
+            f.reuse = None;
+        }
+        // Callees first: one being walked has no `reuse` yet (V-40).
+        let calls = |f: &FnDef| {
+            let mut out = vec![];
+            if let Some(b) = &f.body {
+                crate::walk::walk_block(b, &mut |e| {
+                    if let ExprKind::Call { callee: Callee::Fn(g), .. } = &e.kind {
+                        out.push(g.0 as usize);
+                    }
+                });
+            }
+            out
+        };
+        for i in crate::writes::order_by(module, calls) {
             // Prefer a dead copy to a conditional one, before callers
             // choose their homes. Prove again with the final homes below.
             let f = &module.fns[i];

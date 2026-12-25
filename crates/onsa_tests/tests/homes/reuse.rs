@@ -31,7 +31,7 @@ fn reuse_rings() {
             ("through", -1),
             ("via_view", -1),
             ("acc", -1),
-            ("wrap", -1),
+            ("wrap", 0),
             ("rebuild", -1),
         ] {
             let f = m.fn_(plain.fn_by_name(&format!("rings.{name}")).unwrap());

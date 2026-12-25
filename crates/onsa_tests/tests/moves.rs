@@ -273,15 +273,16 @@ fn one_copy_a_choice_at_the_places_a_value_is_put() {
         ("t.eat_big", &[MoveArg]),
         // `?`: one tail, a payload (the arm that returns gives none).
         ("t.tryit", &[Payload]),
-        // The local arm is built in the result. Only the borrowed arm is copied.
-        ("t.arm_local", &[Copy]),
+        // The local arm is built in the result. The borrowed arm is `reuse`'s,
+        // counted at a caller that gives two places (V-40): none here.
+        ("t.arm_local", &[]),
         // The arm that reads the place assigned is not written (R-539).
         ("t.self_arm", &[]),
         // The elements of the two `__t` the compare reads; none of the values
         // the panic shows (`Eval::Observed`).
         ("t.shown", &[Copy, Copy, Copy, Copy]),
-        // Two tails, one of them copied.
-        ("t.mixed", &[Branch]),
+        // Two tails, one of them `reuse`'s (as `t.arm_local`).
+        ("t.mixed", &[]),
         // Without the tail that reads the place assigned, one tail.
         ("t.self_mixed", &[Copy]),
         // `let q = r` copies; the tail `r` is the NRVO's.
@@ -859,7 +860,7 @@ const K2_COPIES: &[(&str, usize)] = &[
     ("a10", 2),
     ("b01", 2),
     ("b02", 2),
-    ("b03", 1),
+    ("b03", 0),
     ("b05", 2),
     ("b06", 0),
     ("b07", 0),
@@ -1179,50 +1180,50 @@ fn copies_of_callees_that_reuse() {
 }
 
 const K3_FORMS_COPIES: &[(&str, usize)] = &[
-    ("r21", 2),
+    ("r21", 1),
     ("r22", 2),
-    ("k01", 2),
-    ("k02", 2),
-    ("k03", 2),
-    ("k04", 3),
-    ("k05", 2),
-    ("k06", 2),
-    ("k07", 3),
-    ("k08", 2),
+    ("k01", 0),
+    ("k02", 0),
+    ("k03", 0),
+    ("k04", 0),
+    ("k05", 0),
+    ("k06", 0),
+    ("k07", 0),
+    ("k08", 0),
     ("k09", 3),
-    ("k10", 2),
-    ("k11", 2),
+    ("k10", 0),
+    ("k11", 0),
     ("k12", 0),
-    ("k13", 3),
-    ("k14", 3),
-    ("k15", 3),
-    ("k16", 2),
-    ("k17", 2),
-    ("k18", 2),
+    ("k13", 2),
+    ("k14", 0),
+    ("k15", 0),
+    ("k16", 0),
+    ("k17", 0),
+    ("k18", 3),
     ("k20", 2),
-    ("k31_keep_old", 2),
-    ("c01_inout", 2),
-    ("c02_field", 2),
+    ("k31_keep_old", 1),
+    ("c01_inout", 0),
+    ("c02_field", 0),
     ("c03_both", 2),
-    ("k23", 2),
+    ("k23", 0),
 ];
 
-const K3_VALUE_COPIES: &[(&str, usize)] = &[("k01", 2), ("k19", 2)];
+const K3_VALUE_COPIES: &[(&str, usize)] = &[("k01", 1), ("k19", 2)];
 
 const K3_G1_COPIES: &[(&str, usize)] = &[
-    ("j01_pick_a", 2),
-    ("j02_pick_else", 3),
-    ("j03", 3),
+    ("j01_pick_a", 1),
+    ("j02_pick_else", 4),
+    ("j03", 0),
     ("j04", 2),
     ("j05_same", 2),
     ("j05_keep", 2),
-    ("j06", 3),
-    ("j07", 2),
+    ("j06", 0),
+    ("j07", 0),
     ("j08_same", 3),
     ("j08_keep", 3),
 ];
 
-const K3_G2_COPIES: &[(&str, usize)] = &[("j01", 2), ("j02", 2), ("j03", 3), ("j04", 3)];
+const K3_G2_COPIES: &[(&str, usize)] = &[("j01", 0), ("j02", 2), ("j03", 3), ("j04", 3)];
 
 const K3_FORMS: &str = r#"
 const N: U32 = 64
