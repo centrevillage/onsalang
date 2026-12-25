@@ -105,7 +105,9 @@ fn rewrite(
                 && fixed[new.0 as usize]
             {
                 let value = Expr::new(e.ty, span, ExprKind::Local(old));
-                writer = Some((old, Writer { at: k, new: *new, value, leaves: vec![], other: vec![] }));
+                let mut calls = true;
+                crate::owns::tails(e, &mut |t| calls &= matches!(t.kind, ExprKind::Call { .. }));
+                writer = Some((old, Writer { at: k, new: *new, value, calls, leaves: vec![], other: vec![] }));
             }
             if fixed[new.0 as usize] && f.locals[new.0 as usize].kind == LocalKind::Value {
                 scan.ready[new.0 as usize] = Some((k + 1, e.span));
@@ -164,6 +166,8 @@ struct Writer<'a> {
     at: usize,
     new: LocalId,
     value: Expr,
+    /// Each tail is a call: it reaches the depth of a leaf's function before it (§12.5).
+    calls: bool,
     leaves: Vec<(&'a mut Expr, Option<Expr>, Expr, Vec<Step>)>,
     other: Vec<&'a mut LocalId>,
 }
@@ -229,7 +233,7 @@ impl<'a> Scan<'_, 'a> {
             let ExprKind::Local(l) = actual(root)?.kind else { return None };
             old = l;
         }
-        let w = self.writers[old.0 as usize].as_ref()?;
+        let w = self.writers[old.0 as usize].as_ref().filter(|w| call.is_none() || w.calls)?;
         let ready = |e: &Expr| match e.kind {
             ExprKind::Lit(_) | ExprKind::Const(_) => true,
             ExprKind::Local(i) => self.ready[i.0 as usize].is_some_and(|(k, _)| k <= w.at),

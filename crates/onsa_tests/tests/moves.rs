@@ -699,6 +699,8 @@ rt fn push(l: Line, x: U32) -> Line {
   n
 }
 rt fn read(l: Line, d: U32) -> U32 { l.buf[(l.w + 64 - d) % 64] }
+rt fn at3(l: Line) -> U32 { l.buf[3] }
+rt fn width(l: Line) -> U32 { l.w }
 rt fn push2(l: L2, x: U32) -> L2 {
   var n = l
   n.buf[0] = x
@@ -784,6 +786,21 @@ pub flow write_after(x: U32 at sample) -> U32 at sample {
   let za1 = b7
   b7[x % 4] +% q3[2] +% a1[1]
 }
+pub flow arm_leaf_fn(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2 { old } else { push(old, x) }
+  read(line, 3) +% at3(old)
+}
+pub flow both_leaf_fn(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2 { push(old, 0) } else { push(old, x) }
+  read(line, 3) +% at3(old) +% width(old)
+}
+pub flow arm_leaf(x: U32 at sample) -> U32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2 { old } else { push(old, x) }
+  read(line, 3) +% old.buf[3] +% old.w
+}
 "#,
     );
     for (name, n) in [
@@ -801,6 +818,10 @@ pub flow write_after(x: U32 at sample) -> U32 at sample {
         ("read_after", 1),
         // A later direct writer is tried after the arm form saves nothing.
         ("write_after", 3),
+        // The call of a function that reads stays a call (§12.5) after an arm that calls nothing.
+        ("arm_leaf_fn", 1),
+        ("both_leaf_fn", 0),
+        ("arm_leaf", 0),
     ] {
         let kinds = kinds(&m, &format!("t.{name}.__tick"));
         let copies = kinds.iter().filter(|k| !matches!(k, MoveKind::Payload)).count();
