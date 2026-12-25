@@ -492,6 +492,11 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
     // The comparisons the types decide and the assignments of a place to
     // itself (S-288), before the copies are counted.
     fold::fold_module(&mut module);
+    // The values an `sret` function returns made the local of its result
+    // (M11-02 U3c), before the stages that read its writes.
+    if !opts.skip_normalize {
+        result::close(&mut module);
+    }
     // The indexes proved in range, on the Core folded (§9.2); its own phase.
     let mut fixed = {
         let _bounds = onsa_diag::timing::phase(onsa_diag::timing::Phase::Bounds);

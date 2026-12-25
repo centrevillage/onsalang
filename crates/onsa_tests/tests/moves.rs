@@ -3171,15 +3171,15 @@ const U3_NOW_COPIES: &[(&str, usize)] = &[
     ("g_pair", 2),
     ("g_two", 1),
     ("g_cond", 0),
-    ("g_arm", 3),
-    ("g_lit", 3),
+    ("g_arm", 0),
+    ("g_lit", 0),
     ("g_id", 0),
     ("g_wrap", 2),
     ("g_arm2", 2),
     ("g_opt", 1),
     ("c_ret", 0),
-    ("c_lit", 3),
-    ("c_arm", 3),
+    ("c_lit", 0),
+    ("c_arm", 0),
     ("c_pair", 2),
     ("c_pair2", 1),
     ("c_cond", 0),
@@ -3190,10 +3190,10 @@ const U3_NOW_COPIES: &[(&str, usize)] = &[
     ("c_wrap", 2),
     ("c_narm", 2),
     ("c_arm2", 2),
-    ("c_nlit", 2),
+    ("c_nlit", 0),
     ("c_npair", 2),
     ("c_other", 1),
-    ("c_lit_o", 2),
+    ("c_lit_o", 1),
     ("c_tup", 2),
 ];
 
@@ -3382,7 +3382,7 @@ pub rt fn c_tup(inout s: Host, v: F32) -> F32 {
 "#;
 
 const U3_FV_COPIES: &[(&str, usize)] =
-    &[("fv_ret", 4), ("fv_other", 3), ("chain", 2), ("merr", 1), ("un", 0), ("un2", 0)];
+    &[("fv_ret", 3), ("fv_other", 2), ("chain", 2), ("merr", 1), ("un", 0), ("un2", 0)];
 
 const U3_FV: &str = r#"
 const N: U32 = 8192
@@ -3460,7 +3460,7 @@ pub rt fn un(o: Option[T]) -> F32 {
 pub rt fn un2(inout s: Host, o: Option[T]) { s.h = o.unwrap() }
 "#;
 
-const U3_S127_COPIES: &[(&str, usize)] = &[("a1", 2), ("a2", 3), ("a3", 2)];
+const U3_S127_COPIES: &[(&str, usize)] = &[("a1", 0), ("a2", 0), ("a3", 2)];
 
 const U3_S127: &str = r#"
 const N: U32 = 8192
@@ -3497,8 +3497,8 @@ pub fn a3(move q: Q) -> U32 uses {Alloc} {
 "#;
 
 const U3_WK_COPIES: &[(&str, usize)] = &[
-    ("r_lit", 3),
-    ("r_arm", 3),
+    ("r_lit", 0),
+    ("r_arm", 0),
     ("a_mlit", 0),
     ("a_marm", 0),
     ("a_ilit", 0),
@@ -3509,14 +3509,14 @@ const U3_WK_COPIES: &[(&str, usize)] = &[
     ("a_wrap", 0),
     ("r_pick", 2),
     ("a_pick", 1),
-    ("r_eat", 2),
+    ("r_eat", 0),
     ("a_eat", 0),
-    ("f_lit", 3),
+    ("f_lit", 0),
     ("f_mlit", 0),
-    ("f_arm", 3),
+    ("f_arm", 0),
     ("f_marm", 0),
     ("f_barm", 0),
-    ("f_mix", 3),
+    ("f_mix", 0),
 ];
 
 const U3_WK: &str = r#"
@@ -3661,19 +3661,19 @@ const U3_S1_COPIES: &[(&str, usize)] = &[
     ("g01", 0),
     ("g02", 0),
     ("g03", 1),
-    ("g06", 3),
-    ("g07", 3),
+    ("g06", 0),
+    ("g07", 0),
     ("g11", 2),
-    ("g16", 2),
+    ("g16", 0),
     ("g19", 0),
     ("g10", 0),
     ("c04", 1),
     ("c05", 0),
-    ("c06", 3),
-    ("c07", 3),
+    ("c06", 0),
+    ("c07", 0),
     ("c08", 0),
     ("c09", 0),
-    ("c16", 2),
+    ("c16", 0),
     ("c18", 0),
     ("c20", 2),
     ("c21", 1),
@@ -3917,16 +3917,16 @@ const U3_S1_SKIP_COPIES: &[(&str, usize)] = &[
     ("g01", 0),
     ("g02", 0),
     ("g03", 1),
-    ("g06", 3),
-    ("g07", 3),
+    ("g06", 0),
+    ("g07", 0),
     ("g11", 0),
     ("g16", 2),
     ("g19", 0),
     ("g10", 0),
     ("c04", 1),
     ("c05", 0),
-    ("c06", 3),
-    ("c07", 3),
+    ("c06", 0),
+    ("c07", 0),
     ("c08", 0),
     ("c09", 0),
     ("c16", 2),
@@ -4178,9 +4178,9 @@ pub rt fn c29(inout s: Host, v: F32, c: Bool) {
 
 const U3_MEMO_A_COPIES: &[(&str, usize)] = &[
     ("t01", 0),
-    ("t02", 3),
+    ("t02", 0),
     ("t03", 0),
-    ("t08", 3),
+    ("t08", 0),
     ("t09", 0),
     ("t10", 1),
     ("t11", 1),
@@ -4401,18 +4401,18 @@ pub flow t25(x: F32 at sample) -> F32 at sample {
 "#;
 
 const U3_MEMO_C_COPIES: &[(&str, usize)] = &[
-    ("upd", 3),
-    ("upd_ro", 2),
-    ("upd_var", 4),
+    ("upd", 0),
+    ("upd_ro", 0),
+    ("upd_var", 1),
     ("upd_push", 1),
     ("drive_f", 1),
     ("drive_c", 1),
-    ("mix", 11),
+    ("mix", 3),
     ("use_holder", 2),
     ("tw", 1),
     ("tf", 2),
     ("tc", 2),
-    ("tr", 11),
+    ("tr", 3),
 ];
 
 const U3_MEMO_C: &str = r#"
@@ -4602,4 +4602,411 @@ pub flow te(x: F32 at sample) -> F32 at sample {
   let k = opt(Some(h))
   h.x[0] + x + k.x[1]
 }
+"#;
+
+/// M11-02 U3c: the copies of one run of each root for the forms of a callee that takes an aggregate
+/// by `move`, writes it and returns a new value, an arm or a literal of its own fields (the table of
+/// the design, stage 2, and the forms of the memo: a reset arm, a literal reading its own fields, a
+/// new aggregate field, a `match`, an early return, `var n = l`), and the forms it leaves (a read of
+/// another parameter, two `move`s, an arm not written, a literal of new fields, a local not a parameter).
+#[test]
+fn copies_of_callees_that_write_a_move_and_return_a_new_value() {
+    let (mut got, mut all) = (vec![], vec![]);
+    for (src, want) in [
+        (U3C_MEMO, U3C_MEMO_COPIES),
+        (U3C_MEMO_E, U3C_MEMO_E_COPIES),
+        (U3C_P1, U3C_P1_COPIES),
+        (U3C_P3, U3C_P3_COPIES),
+        (U3C_P4, U3C_P4_COPIES),
+        (U3C_K1, U3C_K1_COPIES),
+    ] {
+        let m = source(src);
+        got.extend(want.iter().map(|&(name, _)| (name, run_copies(&m, name))));
+        all.extend_from_slice(want);
+    }
+    assert_eq!(got, all);
+}
+
+const U3C_MEMO_COPIES: &[(&str, usize)] = &[
+    ("s_rst", 0),
+    ("o_rst", 1),
+    ("s_part", 0),
+    ("o_part", 1),
+    ("s_mixlit", 0),
+    ("o_mixlit", 1),
+    ("s_early", 0),
+    ("s_eat", 0),
+    ("o_eat", 1),
+    ("s_eat_small", 1),
+    ("o_eat_small", 0),
+    ("s_tup", 2),
+    ("s_barm", 0),
+    ("s_acc", 1),
+    ("s_rarm", 2),
+    ("o_rarm", 1),
+];
+
+const U3C_MEMO: &str = r#"
+const N: U32 = 8192
+pub struct T { x: [F32; N], pos: U32 }
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+pub struct U { a: [F32; N], b: [F32; N], k: U32 }
+pub struct Host { h: T, o: T, u: U, w: U, k: U32 }
+
+rt fn w_rst(move h: T, v: F32, c: Bool) -> T {
+  if c { T.new() } else {
+    h.push!(v)
+    h
+  }
+}
+rt fn w_part(move h: T, v: F32) -> T {
+  h.push!(v)
+  T { x: h.x, pos: h.pos + 1 }
+}
+rt fn w_mixlit(move u: U, v: F32) -> U {
+  u.a[0] = v
+  U { a: u.a, b: [0.0; N], k: 0 }
+}
+rt fn w_early(move h: T, v: F32, c: Bool) -> T {
+  if c { return T.new() }
+  h.push!(v)
+  h
+}
+rt fn eat(move h: T) -> T { T { x: h.x, pos: h.pos + 1 } }
+rt fn eat_small(move u: U) -> U { U { a: [0.0; N], b: [1.0; N], k: u.k + 1 } }
+rt fn w_tup(move h: T, v: F32) -> (T, F32) {
+  h.push!(v)
+  (h, v)
+}
+rt fn b_arm(l: T, v: F32, c: Bool) -> T {
+  var n = l
+  n.push!(v)
+  if c { n } else { T.new() }
+}
+rt fn acc_arm(v: F32, c: Bool) -> T {
+  var acc = T.new()
+  acc.push!(v)
+  if c { acc } else { T { x: [v; N], pos: 0 } }
+}
+rt fn r_arm(move h: T, v: F32, c: Bool) -> T {
+  let r = h
+  if c { r } else { T.new() }
+}
+
+pub rt fn s_rst(inout s: Host, v: F32, c: Bool) { s.h = w_rst(s.h, v, c) }
+pub rt fn o_rst(inout s: Host, v: F32, c: Bool) { s.o = w_rst(s.h, v, c) }
+pub rt fn s_part(inout s: Host, v: F32) { s.h = w_part(s.h, v) }
+pub rt fn o_part(inout s: Host, v: F32) { s.o = w_part(s.h, v) }
+pub rt fn s_mixlit(inout s: Host, v: F32) { s.u = w_mixlit(s.u, v) }
+pub rt fn o_mixlit(inout s: Host, v: F32) { s.w = w_mixlit(s.u, v) }
+pub rt fn s_early(inout s: Host, v: F32, c: Bool) { s.h = w_early(s.h, v, c) }
+pub rt fn s_eat(inout s: Host) { s.h = eat(s.h) }
+pub rt fn o_eat(inout s: Host) { s.o = eat(s.h) }
+pub rt fn s_eat_small(inout s: Host) { s.u = eat_small(s.u) }
+pub rt fn o_eat_small(inout s: Host) { s.w = eat_small(s.u) }
+pub rt fn s_tup(inout s: Host, v: F32) -> F32 {
+  let (h, y) = w_tup(s.h, v)
+  s.h = h
+  y
+}
+pub rt fn s_barm(inout s: Host, v: F32, c: Bool) { s.h = b_arm(s.h, v, c) }
+pub rt fn s_acc(inout s: Host, v: F32, c: Bool) { s.h = acc_arm(v, c) }
+pub rt fn s_rarm(inout s: Host, v: F32, c: Bool) { s.h = r_arm(s.h, v, c) }
+pub rt fn o_rarm(inout s: Host, v: F32, c: Bool) { s.o = r_arm(s.h, v, c) }
+"#;
+
+const U3C_MEMO_E_COPIES: &[(&str, usize)] = &[("s_mix", 0), ("s_late", 4), ("s_other", 3)];
+
+const U3C_MEMO_E: &str = r#"
+const N: U32 = 8192
+pub struct T { x: [F32; N], pos: U32 }
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+pub struct U { a: [F32; N], b: [F32; N], k: U32 }
+pub struct Host { h: T, o: T, u: U, w: U, k: U32 }
+
+rt fn push2(l: T, x: F32) -> T {
+  var n = l
+  n.push!(x)
+  n
+}
+rt fn w_mix(move h: T, v: F32, k: U32) -> T {
+  h.push!(v)
+  match k {
+    0 => h,
+    1 => T { x: h.x, pos: 0 },
+    _ => T.new(),
+  }
+}
+rt fn w_late(move h0: T, v: F32, c: Bool) -> T {
+  var h = h0
+  h.push!(v)
+  if c { h } else { T { x: h0.x, pos: 1 } }
+}
+rt fn w_other(move h: T, l: T, v: F32, c: Bool) -> T {
+  h.push!(v)
+  if c { push2(l, v) } else { h }
+}
+pub rt fn s_mix(inout s: Host, v: F32, k: U32) { s.h = w_mix(s.h, v, k) }
+pub rt fn s_late(inout s: Host, v: F32, c: Bool) { s.h = w_late(s.h, v, c) }
+pub rt fn s_other(inout s: Host, v: F32, c: Bool) { s.o = w_other(s.h, s.o, v, c) }
+"#;
+
+const U3C_P1_COPIES: &[(&str, usize)] =
+    &[("ka_o", 0), ("kb_o", 0), ("ks_o", 0), ("kc_o_h", 3), ("kc_o_l", 3), ("kc_o_2", 3), ("kd_o", 0), ("kd_o_o", 1)];
+
+const U3C_P1: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+  k: U32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0, k: 1 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+
+pub struct Host { h: T, o: T }
+
+rt fn push2(l: T, v: F32) -> T {
+  var n = l
+  n.push!(v)
+  n
+}
+
+// A: wrapped forms
+rt fn a_o(move h: T, v: F32, c: Bool) -> T {
+  h.push!(v)
+  if c { return T.new() }
+  h.push!(v)
+  T { x: h.x, pos: 0, k: h.k }
+}
+
+// B: a scalar element reads another field, a swap
+rt fn b_o(move h: T, v: F32) -> T {
+  h.push!(v)
+  T { x: h.x, pos: (h.pos + h.k) % N, k: h.k }
+}
+rt fn s_o(move h: T, v: F32) -> T {
+  h.push!(v)
+  T { x: h.x, pos: h.k, k: h.pos }
+}
+
+// C: the other tail passes another parameter of the type on
+rt fn c_o(move h: T, l: T, v: F32, c: Bool) -> T {
+  h.push!(v)
+  if c { push2(l, v) } else { h }
+}
+
+// D: a match with a guard
+rt fn d_o(move h: T, v: F32, k: U32) -> T {
+  h.push!(v)
+  match k {
+    0 => h,
+    n if n > 3 => T.new(),
+    _ => T { x: h.x, pos: 0, k: h.k },
+  }
+}
+
+pub rt fn ka_o(inout s: Host, v: F32, c: Bool) { s.h = a_o(s.h, v, c) }
+pub rt fn kb_o(inout s: Host, v: F32) { s.h = b_o(s.h, v) }
+pub rt fn ks_o(inout s: Host, v: F32) { s.h = s_o(s.h, v) }
+pub rt fn kc_o_h(inout s: Host, v: F32, c: Bool) { s.h = c_o(s.h, s.o, v, c) }
+pub rt fn kc_o_l(inout s: Host, v: F32, c: Bool) { s.o = c_o(s.h, s.o, v, c) }
+pub rt fn kc_o_2(inout s: Host, v: F32, c: Bool) { s.h = c_o(s.h, s.h, v, c) }
+pub rt fn kd_o(inout s: Host, v: F32, k: U32) { s.h = d_o(s.h, v, k) }
+pub rt fn kd_o_o(inout s: Host, v: F32, k: U32) { s.o = d_o(s.h, v, k) }
+"#;
+
+const U3C_P3_COPIES: &[(&str, usize)] =
+    &[("zp_o_h", 4), ("zp_o_l", 2), ("zq_o_h", 4), ("zq_o_l", 4), ("zt_o_h", 4), ("zt_o_l", 4)];
+
+const U3C_P3: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+
+pub struct Host { h: T, o: T }
+
+rt fn push2(l: T, v: F32) -> T {
+  var n = l
+  n.push!(v)
+  n
+}
+
+// the other tail reads another parameter whole
+rt fn p_o(move h: T, l: T, v: F32, c: Bool) -> T {
+  h.push!(v)
+  if c { h } else { l }
+}
+
+// early return of a call that passes another parameter on
+rt fn q_o(move h: T, l: T, v: F32, c: Bool) -> T {
+  if c { return push2(l, v) }
+  h.push!(v)
+  h
+}
+
+// two moves, both written
+rt fn t_o(move a: T, move b: T, v: F32, c: Bool) -> T {
+  a.push!(v)
+  b.push!(v)
+  if c { a } else { b }
+}
+
+pub rt fn zp_o_h(inout x: T, inout y: T, v: F32, c: Bool) {
+  x = p_o(x, y, v, c)
+  y.pos = 0
+}
+pub rt fn zp_o_l(inout x: T, inout y: T, v: F32, c: Bool) {
+  y = p_o(x, y, v, c)
+  x.pos = 0
+}
+pub rt fn zq_o_h(inout x: T, inout y: T, v: F32, c: Bool) {
+  x = q_o(x, y, v, c)
+  y.pos = 0
+}
+pub rt fn zq_o_l(inout x: T, inout y: T, v: F32, c: Bool) {
+  y = q_o(x, y, v, c)
+  x.pos = 0
+}
+pub rt fn zt_o_h(inout x: T, inout y: T, v: F32, c: Bool) {
+  x = t_o(x, y, v, c)
+  y.pos = 0
+}
+pub rt fn zt_o_l(inout x: T, inout y: T, v: F32, c: Bool) {
+  y = t_o(x, y, v, c)
+  x.pos = 0
+}
+"#;
+
+const U3C_P4_COPIES: &[(&str, usize)] = &[("kr_o", 2), ("kr_o_o", 1), ("kn_o", 0), ("kn_o_o", 1), ("g_r", 2)];
+
+const U3C_P4: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+
+pub struct Host { h: T, o: T }
+
+rt fn push2(l: T, v: F32) -> T {
+  var n = l
+  n.push!(v)
+  n
+}
+
+rt fn r_o(move h: T, c: Bool) -> T {
+  if c { T.new() } else { h }
+}
+rt fn n_o(move p: T) -> T {
+  T { x: p.x, pos: p.pos + 1 }
+}
+pub rt fn kr_o(inout s: Host, c: Bool) { s.h = r_o(s.h, c) }
+pub rt fn kr_o_o(inout s: Host, c: Bool) { s.o = r_o(s.h, c) }
+pub rt fn kn_o(inout s: Host) { s.h = n_o(s.h) }
+pub rt fn kn_o_o(inout s: Host) { s.o = n_o(s.h) }
+@export
+pub flow g_r(x: F32 at sample) -> F32 at sample {
+  let h = r_o(prev~(^h, T.new()), x > 0.5)
+  h.x[0]
+}
+"#;
+
+const U3C_K1_COPIES: &[(&str, usize)] = &[("c_g", 0), ("c_p", 0), ("c_l", 0), ("c_a", 0)];
+
+const U3C_K1: &str = r#"
+const N: U32 = 8192
+
+pub struct T {
+  x: [F32; N],
+  pos: U32,
+}
+
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+}
+
+pub struct Host { h: T, k: U32 }
+
+// the early return's own condition gives the fact
+pub rt fn o_g(move h: T, v: F32) -> T {
+  if h.pos >= N { return T.new() }
+  h.x[h.pos] = v
+  h.pos = h.pos + 1
+  h
+}
+
+// a local read before the early return
+pub rt fn o_p(move h: T, v: F32) -> T {
+  let p = h.pos
+  if p >= N { return T.new() }
+  h.x[p] = v
+  h
+}
+
+// early return in a loop
+pub rt fn o_l(move h: T, v: F32) -> T {
+  for _ in 0..<4 {
+    if h.pos < N {
+      if v > 0.5 { return T { x: h.x, pos: 0 } }
+      h.x[h.pos] = v
+    }
+  }
+  h
+}
+
+// if-else arms, no early return: the fact inside an arm
+pub rt fn o_a(move h: T, v: F32, c: Bool) -> T {
+  if h.pos < N {
+    h.x[h.pos] = v
+    if c { h } else { T.new() }
+  } else { T.new() }
+}
+
+pub rt fn c_g(inout s: Host, v: F32) { s.h = o_g(s.h, v) }
+pub rt fn c_p(inout s: Host, v: F32) { s.h = o_p(s.h, v) }
+pub rt fn c_l(inout s: Host, v: F32) { s.h = o_l(s.h, v) }
+pub rt fn c_a(inout s: Host, v: F32, c: Bool) { s.h = o_a(s.h, v, c) }
 "#;

@@ -118,7 +118,7 @@ macro_rules! tails {
         }
 
         /// The value of `b`: of a block of none, that of the `Leave` it ends in (`walk::left`).
-        fn $tail(b: &$($m)? Block) -> Option<&$($m)? Expr> {
+        pub(crate) fn $tail(b: &$($m)? Block) -> Option<&$($m)? Expr> {
             if b.value.is_some() { b.value.$deref() } else { crate::walk::$left(b) }
         }
     };
