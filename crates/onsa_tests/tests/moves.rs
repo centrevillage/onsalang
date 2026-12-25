@@ -4619,6 +4619,9 @@ fn copies_of_callees_that_write_a_move_and_return_a_new_value() {
         (U3C_P3, U3C_P3_COPIES),
         (U3C_P4, U3C_P4_COPIES),
         (U3C_K1, U3C_K1_COPIES),
+        (U3CF_S, U3CF_S_COPIES),
+        (U3CF_K5, U3CF_K5_COPIES),
+        (U3CF_NEST, U3CF_NEST_COPIES),
     ] {
         let m = source(src);
         got.extend(want.iter().map(|&(name, _)| (name, run_copies(&m, name))));
@@ -5009,4 +5012,444 @@ pub rt fn c_g(inout s: Host, v: F32) { s.h = o_g(s.h, v) }
 pub rt fn c_p(inout s: Host, v: F32) { s.h = o_p(s.h, v) }
 pub rt fn c_l(inout s: Host, v: F32) { s.h = o_l(s.h, v) }
 pub rt fn c_a(inout s: Host, v: F32, c: Bool) { s.h = o_a(s.h, v, c) }
+"#;
+
+/// M11-02 U3cf: of the callees of U3c, a local bound to a field of the written argument (`let d = s.front`)
+/// read by an aggregate element or a new value keeps its read home, the head copy stays (its count before
+/// U3c), and a `const` that calls one a hundred times keeps within the step limit (§12.5); a payload is
+/// a copy, and its binding closes; a `return` in the value of a `return` is made the local too.
+const U3CF_S_COPIES: &[(&str, usize)] = &[
+    ("c_echo_same", 3),
+    ("c_echo_other", 2),
+    ("c_mix_same", 2),
+    ("c_mix_other", 2),
+    ("c_same", 4),
+    ("c_other", 3),
+    ("c_step_same", 3),
+    ("c_step_other", 2),
+    ("c_pong_same", 2),
+    ("c_pong_other", 1),
+    ("c_proc_same", 2),
+    ("c_proc_other", 1),
+    ("c_arm_same", 4),
+    ("c_arm_other", 3),
+    ("run", 201),
+];
+
+const U3CF_S: &str = r#"
+struct S { front: [F32; 1024], back: [F32; 1024], pos: U32 }
+rt fn shift(x: [F32; 1024]) -> [F32; 1024] {
+  var y: [F32; 1024] = [0.0; 1024]
+  for i in 0 ..< 1023 {
+    y[i] = x[i + 1]
+  }
+  y
+}
+rt fn init_s() -> S {
+  S { front: [1.0; 1024], back: [2.0; 1024], pos: 0 }
+}
+
+// a local bound to a field of the written argument, read by an aggregate element
+rt fn echo(l: S) -> S {
+  var s = l
+  s.pos = (s.pos + 1) % 1024
+  let d = s.front
+  S { front: shift(d), back: l.front, pos: s.pos }
+}
+rt fn mix(move s: S, o: S) -> S {
+  s.pos = (s.pos + 1) % 1024
+  let d = s.front
+  let e = s.back
+  S { front: shift(e), back: shift(d), pos: o.pos }
+}
+rt fn swap(move s: S) -> S {
+  s.pos = 0
+  let a = s.front
+  let b = s.back
+  S { front: b, back: a, pos: s.pos }
+}
+rt fn step(move s: S) -> S {
+  s.pos = (s.pos + 1) % 1024
+  let d = s.front
+  S { front: shift(d), back: s.back, pos: s.pos }
+}
+rt fn pong(move s: S) -> S {
+  s.pos = (s.pos + 1) % 1024
+  let d = s.front
+  let e = s.back
+  S { front: shift(e), back: shift(d), pos: s.pos }
+}
+rt fn proc(l: S) -> S {
+  var s = l
+  s.pos = (s.pos + 1) % 1024
+  let d = s.front
+  let e = s.back
+  S { front: shift(e), back: shift(d), pos: s.pos }
+}
+rt fn arm(move s: S, c: Bool) -> S {
+  s.pos = (s.pos + 1) % 1024
+  let d = s.front
+  if c { S { front: shift(d), back: s.back, pos: s.pos } } else { s }
+}
+fn c_echo_same(inout x: S) { x = echo(x) }
+fn c_echo_other(x: S, inout y: S) { y = echo(x) }
+fn c_mix_same(inout x: S) { x = mix(x, x) }
+fn c_mix_other(x: S, inout y: S) { y = mix(x, y) }
+fn c_same(inout x: S) { x = swap(x) }
+fn c_other(x: S, inout y: S) { y = swap(x) }
+fn c_step_same(inout x: S) { x = step(x) }
+fn c_step_other(x: S, inout y: S) { y = step(x) }
+fn c_pong_same(inout x: S) { x = pong(x) }
+fn c_pong_other(x: S, inout y: S) { y = pong(x) }
+fn c_proc_same(inout x: S) { x = proc(x) }
+fn c_proc_other(x: S, inout y: S) { y = proc(x) }
+fn c_arm_same(inout x: S) { x = arm(x, true) }
+fn c_arm_other(x: S, inout y: S) { y = arm(x, true) }
+
+// in a `const`: within the step limit of the evaluation (§12.5)
+fn run() -> F32 {
+  var x = init_s()
+  for _ in 0 ..< 100 {
+    x = echo(x)
+  }
+  x.front[0]
+}
+const C: F32 = run()
+"#;
+
+const U3CF_K5_COPIES: &[(&str, usize)] = &[("c_bind", 0), ("c_loopv", 0)];
+
+const U3CF_K5: &str = r#"
+enum E { A([F32; 4]), B([F32; 4]) }
+struct T { a: [F32; 4], e: E, s: F32 }
+
+// a payload of an arm of the written argument, read by a scalar after an aggregate element
+rt fn bind(move h: T) -> T {
+  h.s = h.s + 1.0
+  match h.e {
+    E.A(v) => T { a: h.a, e: E.B([9.0; 4]), s: v[0] },
+    E.B(v) => T { a: h.a, e: E.A([8.0; 4]), s: v[1] },
+  }
+}
+rt fn loopv(move h: T) -> T {
+  h.s = h.s + 1.0
+  var acc = 0.0
+  for v in h.a {
+    acc = acc + v
+  }
+  T { a: [9.0; 4], e: h.e, s: acc }
+}
+fn c_bind(inout x: T) { x = bind(x) }
+fn c_loopv(inout x: T) { x = loopv(x) }
+"#;
+
+const U3CF_NEST_COPIES: &[(&str, usize)] = &[("c1", 0), ("c2", 0), ("c4", 0)];
+
+const U3CF_NEST: &str = r#"
+struct T { a: [F32; 4], b: [F32; 4], c: [F32; 4], s: F32 }
+rt fn mkc(v: F32) -> T {
+  T { a: [v; 4], b: [v + 1.0; 4], c: [v + 2.0; 4], s: v }
+}
+
+// a `return` in the value of a `return`
+rt fn nr(move h: T, p: Bool, q: Bool) -> T {
+  h.s = h.s + 1.0
+  return if p {
+    if q { return mkc(1.0) }
+    mkc(2.0)
+  } else {
+    h
+  }
+}
+rt fn nm(move h: T, p: Bool, q: Bool) -> T {
+  h.s = h.s + 1.0
+  return match p {
+    true => {
+      if q { return mkc(7.0) }
+      h
+    },
+    false => mkc(9.0),
+  }
+}
+rt fn nf(move h: T, p: Bool, q: Bool) -> T {
+  h.s = h.s + 1.0
+  return if p { mkc(if q { return mkc(5.0) } else { 4.0 }) } else { h }
+}
+fn c1(inout x: T, p: Bool, q: Bool) { x = nr(x, p, q) }
+fn c2(inout x: T, p: Bool, q: Bool) { x = nm(x, p, q) }
+fn c4(inout x: T, p: Bool, q: Bool) { x = nf(x, p, q) }
+"#;
+
+/// M11-02, the trial of liveness (b): the forms its two designs named, with the copies of the run of
+/// each root now (a), so that the branch of (b) reads its changes as differences.
+#[test]
+fn copies_of_the_forms_of_the_trial_of_liveness() {
+    let (mut got, mut all) = (vec![], vec![]);
+    for (src, want) in [(LIVE_P1, LIVE_P1_COPIES), (LIVE_MEMO, LIVE_MEMO_COPIES), (LIVE_P2, LIVE_P2_COPIES)] {
+        let m = source(src);
+        got.extend(want.iter().map(|&(name, _)| (name, run_copies(&m, name))));
+        all.extend_from_slice(want);
+    }
+    assert_eq!(got, all);
+}
+
+const LIVE_P1_COPIES: &[(&str, usize)] = &[
+    ("chain4", 2),
+    ("tmp_arg", 1),
+    ("chew_dead", 1),
+    ("chew_live", 1),
+    ("fv_reader", 0),
+    ("fv_reader_b", 0),
+    ("d_reader", 0),
+    ("d_reader_live", 0),
+    ("arr_read", 0),
+    ("live_other", 1),
+];
+
+const LIVE_P1: &str = r#"
+const N: U32 = 8192
+pub struct T { x: [F32; N], pos: U32 }
+impl T {
+  rt fn new() -> T { T { x: [0.0; N], pos: 0 } }
+  rt fn push(inout self, v: F32) {
+    self.x[self.pos] = v
+    self.pos = (self.pos + 1) % N
+  }
+}
+pub struct Host { h: T, o: T, k: U32 }
+rt fn push2(l: T, v: F32) -> T {
+  var n = l
+  n.push!(v)
+  n
+}
+rt fn peek(move h: T, k: U32) -> F32 { h.x[k % N] }
+rt fn chew(move h: T, v: F32) -> F32 {
+  h.push!(v)
+  h.x[0]
+}
+rt fn w_ret(move h: T, v: F32) -> T {
+  h.push!(v)
+  h
+}
+pub rt fn chain4(l: T, v: F32) -> F32 {
+  let a = push2(l, v)
+  let b = push2(a, v)
+  let c = push2(b, v)
+  let d = push2(c, v)
+  d.x[0]
+}
+pub rt fn fv_reader(inout s: Host, c: Bool) -> F32 {
+  let f = if c { peek } else { peek }
+  f.(s.h, 3)
+}
+pub fn fv_reader_b(l: T, g: fn(move T, U32) -> F32) -> F32 { g.(l, 3) }
+pub rt fn d_reader(l: T) -> F32 { peek(l, 3) }
+pub rt fn d_reader_live(inout s: Host) -> F32 { peek(s.h, 3) + s.h.x[1] }
+pub rt fn tmp_arg(v: F32) -> F32 { chew(T.new(), v) }
+pub rt fn chew_dead(inout s: Host, v: F32) -> F32 {
+  let y = chew(s.h, v)
+  s.h = T.new()
+  y
+}
+pub rt fn chew_live(inout s: Host, v: F32) -> F32 { chew(s.h, v) }
+pub rt fn loop_back(inout l: T, v: F32) -> F32 {
+  var n = l
+  var acc = 0.0
+  for _ in 0..<4 {
+    l = n
+    acc = acc + l.x[1]
+    n = push2(n, v)
+  }
+  l = n
+  acc
+}
+pub rt fn arr_read(ls: [T; 4]) -> F32 {
+  var acc = 0.0
+  for i in 0..<4 {
+    let v = ls[i]
+    acc = acc + peek(v, i)
+  }
+  acc
+}
+pub rt fn live_other(inout s: Host, v: F32) { s.o = w_ret(s.h, v) }
+pub rt fn e1(inout s: Host, v: F32, c: Bool) -> F32 {
+  let n = push2(s.h, v)
+  var g = 0.0
+  if c {
+    s.h = n
+    g = 1.0
+  } else {
+    g = n.x[3]
+    s.h = n
+  }
+  g
+}
+"#;
+
+const LIVE_MEMO_COPIES: &[(&str, usize)] =
+    &[("dead_arg", 1), ("while_upd", 2), ("swap2", 3), ("dup2", 2), ("join_read", 3)];
+
+const LIVE_MEMO: &str = r#"
+const N: U32 = 1024
+pub struct Line: Default { buf: [F32; N], w: U32 }
+pub struct Host { h: Line, o: Line }
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+rt fn read(l: Line, d: U32) -> F32 { l.buf[(l.w + N - d) % N] }
+rt fn chew(move p: Line, v: F32) -> F32 {
+  p.buf[0] = v
+  p.buf[1]
+}
+pub rt fn tmp_arg(v: F32) -> F32 { chew(Line.default(), v) }
+pub rt fn place_arg(inout s: Host, v: F32) -> F32 { chew(s.h, v) }
+pub rt fn dead_arg(v: F32) -> F32 {
+  let a = push(Line.default(), v)
+  chew(a, v)
+}
+pub rt fn chain6(l: Line, x: F32) -> F32 {
+  let a1 = push(l, x)
+  let a2 = push(a1, x)
+  let a3 = push(a2, x)
+  let a4 = push(a3, x)
+  let a5 = push(a4, x)
+  let a6 = push(a5, x)
+  read(a6, 3)
+}
+pub rt fn loop_upd(inout l: Line, x: F32) -> F32 {
+  for _ in 0..<4 { l = push(l, x) }
+  x
+}
+pub rt fn loop_late(inout l: Line, x: F32) -> F32 {
+  var n = l
+  var acc = 0.0
+  for _ in 0..<4 {
+    l = n
+    acc = acc + read(l, 3)
+    n = push(n, x)
+  }
+  l = n
+  acc
+}
+pub rt fn while_upd(inout l: Line, x: F32) -> F32 {
+  var k = 0
+  while k < 4 {
+    let n = push(l, x)
+    if read(n, 1) > 2.0 { break }
+    l = n
+    k = k + 1
+  }
+  x
+}
+pub rt fn e1(inout l: Line, x: F32, c: Bool) -> F32 {
+  let n = push(l, x)
+  if c { l = n } else { l = n }
+  x
+}
+pub rt fn e2(inout l: Line, x: F32) -> F32 {
+  let n = push(l, x)
+  if x > 3.0 {
+    l = n
+    return 0.0
+  }
+  l = n
+  x
+}
+pub rt fn swap2(inout s: Host) {
+  let t = s.h
+  s.h = s.o
+  s.o = t
+}
+pub rt fn dup2(inout s: Host, x: F32) {
+  let n = push(s.h, x)
+  s.h = n
+  s.o = n
+}
+
+// the value written back in both arms, read after the join
+pub rt fn join_read(inout l: Line, x: F32, c: Bool) -> F32 {
+  let n = push(l, x)
+  if c { l = n } else { l = n }
+  n.buf[0]
+}
+"#;
+
+const LIVE_P2_COPIES: &[(&str, usize)] =
+    &[("ret_in_loop", 2), ("ret_in_inner", 2), ("no_jump", 0), ("peek_live", 1), ("peek_dead", 1), ("two_moves", 2)];
+
+const LIVE_P2: &str = r#"
+const N: U32 = 1024
+pub struct Line: Default { buf: [F32; N], w: U32 }
+pub struct Host { h: Line, o: Line }
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+rt fn read(l: Line, d: U32) -> F32 { l.buf[(l.w + N - d) % N] }
+rt fn peek2(move h: Line, k: U32) -> F32 {
+  let n = push(h, 1.0)
+  n.buf[k % N]
+}
+rt fn chew(move p: Line, v: F32) -> F32 {
+  p.buf[0] = v
+  p.buf[1]
+}
+pub rt fn ret_in_loop(inout l: Line, x: F32) -> F32 {
+  var n = l
+  for _ in 0..<3 {
+    if n.buf[0] > 2.0 { return x }
+    n = push(n, x)
+  }
+  l = n
+  x
+}
+pub rt fn ret_in_inner(inout l: Line, x: F32) -> F32 {
+  var n = l
+  for _ in 0..<3 {
+    for _ in 0..<3 {
+      if n.buf[0] > 2.0 { return x }
+      n = push(n, x)
+    }
+  }
+  l = n
+  x
+}
+pub rt fn no_jump(inout l: Line, x: F32) -> F32 {
+  var n = l
+  for _ in 0..<3 {
+    for _ in 0..<3 { n = push(n, x) }
+  }
+  l = n
+  x
+}
+pub rt fn peek_live(inout s: Host) -> F32 { peek2(s.h, 3) + s.h.buf[1] }
+pub rt fn peek_dead(inout s: Host) -> F32 {
+  let y = peek2(s.h, 3)
+  s.h = Line.default()
+  y
+}
+pub rt fn inner_def(inout l: Line, x: F32) -> F32 {
+  let n = {
+    let a = push(l, x)
+    push(a, 1.0)
+  }
+  l = n
+  x
+}
+pub rt fn two_moves(inout s: Host, v: F32) -> F32 { chew(s.h, v) + chew(s.h, v) }
+pub rt fn while_upd(inout l: Line, x: F32) -> F32 {
+  var k = 0
+  while k < 4 {
+    let n = push(l, x)
+    if read(n, 1) > 2.0 { break }
+    l = n
+    k = k + 1
+  }
+  x
+}
 "#;

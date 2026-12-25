@@ -6,7 +6,7 @@
 
 use crate::ir::*;
 use crate::walk::{
-    Child, ChildMut, Eval, Part, PartMut, Role, Scope, block_children, block_children_mut, expr_children,
+    Child, ChildMut, Eval, Met, Part, PartMut, Role, Scope, block_children, block_children_mut, expr_children,
     expr_children_mut, place_children, place_children_mut, stmt_children, stmt_children_mut, walk_expr,
 };
 
@@ -162,16 +162,36 @@ fn closed(m: &Module, f: &FnDef) -> Option<LocalId> {
         let local = f.locals.get(l.0 as usize);
         local.is_none_or(|x| matches!(x.kind, LocalKind::Alias { .. }) || m.facts(x.ty).views)
     };
-    let kinds: Vec<Tail> = found.tails.into_iter().map(|e| tail(e, n, &apart, &m.tys, f.ret)).collect::<Option<_>>()?;
+    // Of `n` too: an aggregate bound to a place of it (`let d = n.k`; a payload is a copy, `moves`), which a
+    // write of `n` before its last read makes a copy.
+    let mut of_n = vec![false; f.locals.len()];
+    of_n[n.0 as usize] = true;
+    crate::walk::walk_decls(body, &mut |d| {
+        if let Met::Decl(Stmt { kind: StmtKind::Let(x, e), .. }, _) = d
+            && e.read_place().is_some_and(|p| m.tys.is_aggregate(e.ty) && of_n[p.root().0 as usize])
+        {
+            of_n[x.0 as usize] = true;
+        }
+    });
+    let of_n = |l: LocalId| of_n.get(l.0 as usize) == Some(&true);
+    let kinds: Vec<Tail> =
+        found.tails.into_iter().map(|e| tail(e, n, &of_n, &apart, &m.tys, f.ret)).collect::<Option<_>>()?;
     let new = |t: &Tail| matches!(t, Tail::New | Tail::Lit { agg: true });
     let written = || !crate::bounds::fixed(body, &f.locals).0[n.0 as usize];
     let some = kinds.iter().any(|t| *t != Tail::New) && kinds.iter().any(|t| *t != Tail::Whole);
     (some && (!kinds.iter().any(new) || written())).then_some(n)
 }
 
-/// What tail `e` of [`closed`] is, if one: `apart` holds of the locals of an
-/// alias or of a view.
-fn tail(e: &Expr, n: LocalId, apart: &dyn Fn(LocalId) -> bool, tys: &Types, ret: CTy) -> Option<Tail> {
+/// What tail `e` of [`closed`] is, if one: `of_n` holds of `n` and the locals
+/// bound to a place of it, `apart` of the locals of an alias or of a view.
+fn tail(
+    e: &Expr,
+    n: LocalId,
+    of_n: &dyn Fn(LocalId) -> bool,
+    apart: &dyn Fn(LocalId) -> bool,
+    tys: &Types,
+    ret: CTy,
+) -> Option<Tail> {
     if whole(e) == Some(n) {
         return Some(Tail::Whole);
     }
@@ -180,17 +200,17 @@ fn tail(e: &Expr, n: LocalId, apart: &dyn Fn(LocalId) -> bool, tys: &Types, ret:
         let passes =
             matches!(&e.kind, ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } if args.iter().any(place));
         let new = e.as_place().is_none() && !matches!(e.kind, ExprKind::Move(_) | ExprKind::Dup(_));
-        return (new && !passes && !names(e, &|l| l == n || apart(l))).then_some(Tail::New);
+        return (new && !passes && !names(e, &|l| of_n(l) || apart(l))).then_some(Tail::New);
     };
     let mut agg = false;
     for (_, x) in parts.into_iter().filter(|&(k, x)| !own(k, x, n)) {
         let ok = if tys.is_aggregate(x.ty) {
             agg = true;
-            !names(x, &|l| l == n || apart(l))
+            !names(x, &|l| of_n(l) || apart(l))
         } else {
             let mut rooted = false;
             walk_expr(x, &mut |y| rooted |= crate::effects::rooted(y, tys));
-            !(rooted || names(x, apart) || agg && names(x, &|l| l == n))
+            !(rooted || names(x, apart) || agg && names(x, of_n))
         };
         if !ok {
             return None;
@@ -276,7 +296,10 @@ fn returns_mut(c: ChildMut<'_>, f: &mut dyn FnMut(&mut Expr)) {
     match c {
         ChildMut::Expr(x, ..) => expr_children_mut(x, &mut |c| returns_mut(c, f)),
         ChildMut::Block(b, ..) => block_children_mut(b, Role::Read, &mut |p| match p {
-            PartMut::Stmt(Stmt { kind: StmtKind::Return(Some(e)), .. }) => f(e),
+            PartMut::Stmt(Stmt { kind: StmtKind::Return(Some(e)), .. }) => {
+                f(e);
+                returns_mut(ChildMut::Expr(e, Eval::Always, Role::Read), f)
+            }
             PartMut::Stmt(s) => stmt_children_mut(s, &mut |c| returns_mut(c, f)),
             PartMut::Value(v, _) => returns_mut(ChildMut::Expr(v, Eval::Always, Role::Read), f),
         }),

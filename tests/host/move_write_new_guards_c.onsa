@@ -1,0 +1,88 @@
+// onsa.toml
+// [package]
+// name = "move_write_new_guards_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "mwg_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.4", "§12.7"]
+//
+// # M11-02 U3cf: a callee that writes the local copied from its argument and returns a new value or a literal of its own fields,
+// # in two forms whose results the rewrite to the local must not change: a `return` before the copy (`early`) and a scalar element
+// # that reads a field of the argument after an aggregate element written in its place (`order`).
+// # The values are those of §5 (a `move` parameter of a Dup value is a copy) and of §3.5 (a literal reads its elements in the written order).
+// # By hand, of T0 = { a: [1; 4], b: [2; 4], s: 3 } and v(x) = 100 s + 10 a[0] + b[0]:
+// # early(x, true) is { [7; 4], [7; 4], 7 }: 777; early(x, false) is { [1; 4], [2; 4], 4 }: 412.
+// # order(x) is { a: [1; 4], b: [9; 4], s: 2 } (b[0] of the argument, read before b is 9): 219.
+// [[test.host]]
+// name = "c: a return before the copy"
+// target = "host"
+// fn = "move_write_new_guards_c.early_v"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 777.0 },
+//   { call = "fn", args = { c = false }, status = 0, result = 412.0 },
+// ]
+// [[test.host]]
+// name = "c: a scalar read of the argument after an aggregate element"
+// target = "host"
+// fn = "move_write_new_guards_c.order_v"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 219.0 },
+// ]
+
+pub struct T {
+  a: [F32; 4],
+  b: [F32; 4],
+  s: F32,
+}
+
+const T0: T = T { a: [1.0; 4], b: [2.0; 4], s: 3.0 }
+
+rt fn early(l: T, c: Bool) -> T {
+  if c { return T { a: [7.0; 4], b: [7.0; 4], s: 7.0 } }
+  var n = l
+  n.s = n.s + 1.0
+  n
+}
+
+rt fn order(move h: T) -> T {
+  h.s = h.s + 1.0
+  T { a: h.a, b: [9.0; 4], s: h.b[0] }
+}
+
+fn v(x: T) -> F32 {
+  x.s * 100.0 + x.a[0] * 10.0 + x.b[0]
+}
+
+@export
+pub fn early_v(c: Bool) -> F32 {
+  var x = T0
+  x = early(x, c)
+  v(x)
+}
+
+@export
+pub fn order_v() -> F32 {
+  var x = T0
+  x = order(x)
+  v(x)
+}
+
+test "early" {
+  assert early_v(true) == 777.0
+  assert early_v(false) == 412.0
+}
+
+test "order" {
+  assert order_v() == 219.0
+}
