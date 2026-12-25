@@ -53,6 +53,8 @@ struct LocalInfo {
     split: bool,
     fixed: bool,
     written: bool,
+    // Copied back whole by a writer of a statement's value (`Scan::closes`).
+    closed: bool,
     // The place its `Let` copies.
     copy: Option<Place>,
     slot: Slot,
@@ -774,10 +776,15 @@ impl Scan<'_> {
 
     // Whether a read home of the destination `p` of the writer `l`, a copy of a place itself, is
     // live at the Let of `l` and ends before its closing statement: it keeps `p`, and `l` its own
-    // read home (`let v1 = s; let v2 = t; s = push2(v2, push(v1, x))`).
+    // read home (`let v1 = s; let v2 = t; s = push2(v2, push(v1, x))`). So does a copy of fields
+    // closed by a writer that nothing writes: the writer copies only on the paths that read it
+    // (`let cur = v.line; clear_if(cur, on)`).
     fn kept(&self, l: LocalId, p: &Place, back: Point) -> bool {
         let x = &self.locals[l.0 as usize];
-        let (Some(d), Some(_)) = (x.def, &x.copy) else { return false };
+        let (Some(d), Some(c)) = (x.def, &x.copy) else { return false };
+        if x.closed && fields_only(c) && !x.written && !self.locals[c.root().0 as usize].written {
+            return true;
+        }
         let Some(dest) = Path::one(Path::of_place(&self.aliases, p)) else { return false };
         self.reads.iter().any(|(c, part, src)| {
             src.root() == p.root()
@@ -808,6 +815,7 @@ impl Scan<'_> {
         {
             self.backs.push((l, Some(k), p, point, false));
         } else if let Some(l) = self.closes(e, point.start) {
+            self.locals[l.0 as usize].closed = true;
             self.backs.push((l, None, p, point, false));
         } else if result_let
             || matches!(self.f.ret_local, Some(ResultLocal {local,by: ResultBy::Unnamed}) if local == p.root())

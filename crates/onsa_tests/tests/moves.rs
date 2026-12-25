@@ -1336,6 +1336,18 @@ fn copies_of_callees_that_reuse() {
     }
 }
 
+/// M11-02 K3f: a copy of a field that a writer closes, which nothing writes, keeps its read home on
+/// the field (`s26_step`): the writer copies on the paths that read it only, where a home at the
+/// result is copied before the call.
+#[test]
+fn a_copy_closed_by_a_writer_keeps_its_read_home() {
+    let m = source(K3_FORMS);
+    let f = m.fns.iter().find(|f| f.name == "t.s26_step").unwrap();
+    let cur = f.locals.iter().position(|l| l.name == "cur").unwrap();
+    let homes = f.homes_of(onsa_core::LocalId(cur as u32));
+    assert!(homes.len() == 1 && homes[0].at.root() == f.params[0].local, "{}", onsa_core::dump_item(&m, "t.s26_step"));
+}
+
 const K3_FORMS_COPIES: &[(&str, usize)] = &[
     ("r21", 1),
     ("r22", 2),
@@ -1363,6 +1375,12 @@ const K3_FORMS_COPIES: &[(&str, usize)] = &[
     ("c02_field", 0),
     ("c03_both", 2),
     ("k23", 0),
+    ("k24", 2),
+    ("k25", 2),
+    ("k26", 3),
+    ("k27", 3),
+    ("k28", 3),
+    ("c04_copy_back", 0),
 ];
 
 const K3_VALUE_COPIES: &[(&str, usize)] = &[("k01", 1), ("k19", 2)];
@@ -1668,6 +1686,97 @@ pub flow k23(x: F32 at sample) -> F32 at sample {
   let old = prev~(^line)
   let line = s23_let_if(old, x, x > 2.0)
   read(line, 1000)
+}
+rt fn push_sp(l: Line, s: Span[F32]) -> Line {
+  var n = l
+  n.buf[0] = s[1]
+  n.buf[1] = s[0]
+  n
+}
+
+rt fn rev(l: Line) -> Line {
+  var n = Line.default()
+  for i in 0 ..< 8 {
+    n.buf[i] = l.buf[7 - i]
+  }
+  n.w = l.w
+  n
+}
+
+rt fn s24_view(l: Line, k: U32) -> Line {
+  let s = l.buf.slice(0, 4)
+  if k == 0 { l } else { push_sp(l, s) }
+}
+
+rt fn s25_return_copy(l: Line, k: U32) -> Line {
+  let o = l
+  if k == 0 {
+    return rev(o)
+  }
+  l
+}
+
+pub flow k24(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s24_view(old, U32.trunc_sat(x) % 3)
+  read(line, 1000)
+}
+
+pub flow k25(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s25_return_copy(old, U32.trunc_sat(x) % 3)
+  read(line, 1000)
+}
+
+pub struct Voice: Default {
+  line: Line,
+  g: F32,
+}
+
+rt fn clear(l: Line, c: Bool) -> Line {
+  if c { Line.default() } else { l }
+}
+
+rt fn s26_step(v: Voice, c: Bool) -> Line {
+  let cur = v.line
+  clear(cur, c)
+}
+
+rt fn s27_written(v: Voice, c: Bool) -> Line {
+  var cur = v.line
+  cur.buf[1] = 1.0
+  clear(cur, c)
+}
+
+rt fn s28_indexed(a: [Line; 2], c: Bool) -> Line {
+  let cur = a[1]
+  clear(cur, c)
+}
+
+pub flow k26(x: F32 at sample) -> F32 at sample {
+  let old: Voice = prev~(^nv)
+  let line = s26_step(old, x > 2.0)
+  let nv = Voice { line: line, g: old.g + x }
+  read(line, 1000) + nv.g
+}
+
+pub flow k27(x: F32 at sample) -> F32 at sample {
+  let old: Voice = prev~(^nv)
+  let line = s27_written(old, x > 2.0)
+  let nv = Voice { line: line, g: old.g + x }
+  read(line, 1000) + nv.g
+}
+
+pub flow k28(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s28_indexed([old, old], x > 2.0)
+  read(line, 1000)
+}
+
+pub rt fn c04_copy_back(inout l: Line, c: Bool) -> F32 {
+  let cur = l
+  l = clear(cur, c)
+  1.0
 }
 "#;
 
