@@ -1,0 +1,1351 @@
+// onsa.toml
+// [package]
+// name = "move_param_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "mpv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.3", "§11.4", "§12.7"]
+//
+// # M11-02 U3/t: a `move` parameter of a Copy aggregate (a struct with an array of 64 F32) is passed by value (§5.2): the value of the caller does not change, whatever the callee writes and returns (§12.7).
+// # Each `f_*` is one form of the callee (writes and returns the argument, writes on a condition, writes nothing, returns a literal or an arm, writes through `!`, a view, `inout`, a loop, a `match`, passes its argument on and reads it,
+// # returns it in a tuple or a field). The flows call each one as the next state of the flow (`prev~`, ab_*), and read the old value after the call (§11.4);
+// # and, in cd_*, through a function value and a `fn!` closure (via_c_*) and writing back to the same `var` and to a field of an `inout` parameter while keeping the value of the caller (via_d_*). ab_* and cd_* of a form give the same outputs.
+// # `code` gives the whole state as one number (all sums are exact in F32); ab_* add 100 times the code of the old value read after the call, cd_* add the same from the value they keep and 1000000 times any difference between the two ways.
+// # The input is 1, 2, .., 8 and k = U32.trunc(x) % 3, rendered in two calls of 4 frames. The values are worked out from the value semantics of §5 and the order of §3.5.
+// # `keep` starts from the constant SEED, so that a callee that writes nothing has a state to hold.
+// # Each flow is rendered once in a test (the interpreter) and run at the C boundary (the gate also runs the host steps in the WASM build).
+// [[test.host]]
+// name = "c: ab_ret"
+// target = "host"
+// flow = "move_param_values_c.ab_ret"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [446425.0, 1456865.0, 2471265.0, 3485265.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_ret"
+// target = "host"
+// flow = "move_param_values_c.cd_ret"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [446425.0, 1456865.0, 2471265.0, 3485265.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_cond"
+// target = "host"
+// flow = "move_param_values_c.ab_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2022121.0, 2032521.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [3047521.0, 547521.0, 557527.0, 1568187.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_cond"
+// target = "host"
+// flow = "move_param_values_c.cd_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2022121.0, 2032521.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [3047521.0, 547521.0, 557527.0, 1568187.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_keep"
+// target = "host"
+// flow = "move_param_values_c.ab_keep"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1346633.0, 1346633.0, 1346633.0, 1346633.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1346633.0, 1346633.0, 1346633.0, 1346633.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_keep"
+// target = "host"
+// flow = "move_param_values_c.cd_keep"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1346633.0, 1346633.0, 1346633.0, 1346633.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1346633.0, 1346633.0, 1346633.0, 1346633.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_lit"
+// target = "host"
+// flow = "move_param_values_c.ab_lit"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [446425.0, 1456865.0, 2471265.0, 3485265.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_lit"
+// target = "host"
+// flow = "move_param_values_c.cd_lit"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [446425.0, 1456865.0, 2471265.0, 3485265.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_arms"
+// target = "host"
+// flow = "move_param_values_c.ab_arms"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 100.0, 10003.0, 1000343.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [4300.0, 10006.0, 1000676.0, 7600.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_arms"
+// target = "host"
+// flow = "move_param_values_c.cd_arms"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 100.0, 10003.0, 1000343.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [4300.0, 10006.0, 1000676.0, 7600.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_marm"
+// target = "host"
+// flow = "move_param_values_c.ab_marm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1022121.0, 2234421.0, 3246421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1457451.0, 2570751.0, 3582751.0, 1793781.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_marm"
+// target = "host"
+// flow = "move_param_values_c.cd_marm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1022121.0, 2234421.0, 3246421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1457451.0, 2570751.0, 3582751.0, 1793781.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_field"
+// target = "host"
+// flow = "move_param_values_c.ab_field"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11000.0, 1123000.0, 2336000.0, 3610000.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1025000.0, 2541000.0, 4158000.0, 5836000.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_field"
+// target = "host"
+// flow = "move_param_values_c.cd_field"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11000.0, 1123000.0, 2336000.0, 3610000.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1025000.0, 2541000.0, 4158000.0, 5836000.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_whole"
+// target = "host"
+// flow = "move_param_values_c.ab_whole"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11111.0, 1133322.0, 2255533.0, 3337744.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [459955.0, 1582166.0, 2704377.0, 3786588.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_whole"
+// target = "host"
+// flow = "move_param_values_c.cd_whole"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11111.0, 1133322.0, 2255533.0, 3337744.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [459955.0, 1582166.0, 2704377.0, 3786588.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_method"
+// target = "host"
+// flow = "move_param_values_c.ab_method"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20021.0, 2005321.0, 345343.0, 2329743.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [569765.0, 2554165.0, 794187.0, 2778587.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_method"
+// target = "host"
+// flow = "move_param_values_c.cd_method"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20021.0, 2005321.0, 345343.0, 2329743.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [569765.0, 2554165.0, 794187.0, 2778587.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_view"
+// target = "host"
+// flow = "move_param_values_c.ab_view"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11111.0, 1133322.0, 2225533.0, 347744.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1469955.0, 2562166.0, 684377.0, 1806588.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_view"
+// target = "host"
+// flow = "move_param_values_c.cd_view"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11111.0, 1133322.0, 2225533.0, 347744.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1469955.0, 2562166.0, 684377.0, 1806588.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_inout"
+// target = "host"
+// flow = "move_param_values_c.ab_inout"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 1122121.0, 2235421.0, 3337421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [548425.0, 1659865.0, 2775265.0, 3886265.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_inout"
+// target = "host"
+// flow = "move_param_values_c.cd_inout"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 1122121.0, 2235421.0, 3337421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [548425.0, 1659865.0, 2775265.0, 3886265.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_loop"
+// target = "host"
+// flow = "move_param_values_c.ab_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [14321.0, 1461853.0, 3021596.0, 4653550.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2437715.0, 4334091.0, 6342678.0, 8423476.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_loop"
+// target = "host"
+// flow = "move_param_values_c.cd_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [14321.0, 1461853.0, 3021596.0, 4653550.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2437715.0, 4334091.0, 6342678.0, 8423476.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_match"
+// target = "host"
+// flow = "move_param_values_c.ab_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20000.0, 2030200.0, 3050203.0, 3040503.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2050803.0, 3080806.0, 3071106.0, 2081406.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_match"
+// target = "host"
+// flow = "move_param_values_c.cd_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20000.0, 2030200.0, 3050203.0, 3040503.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2050803.0, 3080806.0, 3071106.0, 2081406.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_inner"
+// target = "host"
+// flow = "move_param_values_c.ab_inner"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10.0, 1030.0, 3060.0, 6100.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10150.0, 15210.0, 21280.0, 28360.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_inner"
+// target = "host"
+// flow = "move_param_values_c.cd_inner"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10.0, 1030.0, 3060.0, 6100.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10150.0, 15210.0, 21280.0, 28360.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_chain"
+// target = "host"
+// flow = "move_param_values_c.ab_chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10101.0, 1030321.0, 2052421.0, 3036521.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [456625.0, 1477165.0, 2501265.0, 3485365.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_chain"
+// target = "host"
+// flow = "move_param_values_c.cd_chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10101.0, 1030321.0, 2052421.0, 3036521.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [456625.0, 1477165.0, 2501265.0, 3485365.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_nest"
+// target = "host"
+// flow = "move_param_values_c.ab_nest"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20021.0, 2005321.0, 345343.0, 2329743.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [569765.0, 2554165.0, 794187.0, 2778587.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_nest"
+// target = "host"
+// flow = "move_param_values_c.cd_nest"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20021.0, 2005321.0, 345343.0, 2329743.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [569765.0, 2554165.0, 794187.0, 2778587.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_tup"
+// target = "host"
+// flow = "move_param_values_c.ab_tup"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10101.0, 1030321.0, 2052521.0, 3046621.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [467125.0, 1528065.0, 2591765.0, 3536265.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_tup"
+// target = "host"
+// flow = "move_param_values_c.cd_tup"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10101.0, 1030321.0, 2052521.0, 3046621.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [467125.0, 1528065.0, 2591765.0, 3536265.0] },
+// ]
+// [[test.host]]
+// name = "c: ab_hold"
+// target = "host"
+// flow = "move_param_values_c.ab_hold"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 1123121.0, 2338421.0, 3636421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [447425.0, 1559865.0, 2777265.0, 4085265.0] },
+// ]
+// [[test.host]]
+// name = "c: cd_hold"
+// target = "host"
+// flow = "move_param_values_c.cd_hold"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 1123121.0, 2338421.0, 3636421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [447425.0, 1559865.0, 2777265.0, 4085265.0] },
+// ]
+
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+impl Line {
+  pub rt fn add(inout self, x: F32) {
+    self.buf[self.w] = x
+    self.w = (self.w + 1) % 4
+  }
+}
+
+const SEED: Line = Line { buf: [3.0; N], w: 1 }
+
+struct Voice {
+  line: Line,
+  gain: F32,
+}
+
+struct Hold {
+  line: Line,
+  n: U32,
+}
+
+/// The whole state as one number: w * 10000 + buf[0] + 10 * buf[1] + 100 * buf[2] + 1000 * buf[3].
+rt fn code(l: Line) -> F32 {
+  F32.from(l.w) * 10000.0 + l.buf[0] + 10.0 * l.buf[1] + 100.0 * l.buf[2] + 1000.0 * l.buf[3]
+}
+
+rt fn via(f: rt fn(move Line, F32, U32) -> Line, l: Line, x: F32, k: U32) -> Line {
+  f.(l, x, k)
+}
+
+rt fn bang(f: rt fn!(move Line) -> Line, l: Line) -> Line {
+  f.(l)
+}
+
+rt fn bump(inout l: Line, x: F32) {
+  l.add!(x)
+  l.buf[3] = l.buf[3] + 1.0
+}
+
+rt fn raw_tup(move h: Line, x: F32) -> (Line, F32) {
+  h.add!(x)
+  (h, h.buf[0])
+}
+
+rt fn raw_hold(move h: Line, x: F32) -> Hold {
+  h.add!(x)
+  Hold { line: h, n: h.w }
+}
+
+/// The callee writes through `!` and returns the argument (the shape of R-664).
+rt fn f_ret(move h: Line, x: F32, k: U32) -> Line {
+  h.add!(x)
+  h
+}
+
+rt fn via_c_ret(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_ret, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_ret(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_ret(inout v: Voice, x: F32, k: U32) {
+  v.line = f_ret(v.line, x, k)
+}
+
+rt fn via_d_ret(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_ret(a, x, k)
+  let kept = code(a)
+  s_ret(inout v, x, k)
+  a = f_ret(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_ret(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_ret(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_ret(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_ret(old, x, U32.trunc(x) % 3)
+  let d = via_d_ret(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes only when k != 0.
+rt fn f_cond(move h: Line, x: F32, k: U32) -> Line {
+  if k != 0 {
+    h.add!(x)
+  }
+  h
+}
+
+rt fn via_c_cond(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_cond, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_cond(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_cond(inout v: Voice, x: F32, k: U32) {
+  v.line = f_cond(v.line, x, k)
+}
+
+rt fn via_d_cond(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_cond(a, x, k)
+  let kept = code(a)
+  s_cond(inout v, x, k)
+  a = f_cond(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_cond(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_cond(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_cond(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_cond(old, x, U32.trunc(x) % 3)
+  let d = via_d_cond(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes nothing.
+rt fn f_keep(move h: Line, x: F32, k: U32) -> Line {
+  h
+}
+
+rt fn via_c_keep(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_keep, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_keep(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_keep(inout v: Voice, x: F32, k: U32) {
+  v.line = f_keep(v.line, x, k)
+}
+
+rt fn via_d_keep(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_keep(a, x, k)
+  let kept = code(a)
+  s_keep(inout v, x, k)
+  a = f_keep(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_keep(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line, SEED)
+  let line = f_keep(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_keep(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line, SEED)
+  let c = via_c_keep(old, x, U32.trunc(x) % 3)
+  let d = via_d_keep(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes and returns a literal that reads the argument.
+rt fn f_lit(move h: Line, x: F32, k: U32) -> Line {
+  h.buf[h.w] = x
+  Line { buf: h.buf, w: (h.w + 1) % 4 }
+}
+
+rt fn via_c_lit(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_lit, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_lit(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_lit(inout v: Voice, x: F32, k: U32) {
+  v.line = f_lit(v.line, x, k)
+}
+
+rt fn via_d_lit(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_lit(a, x, k)
+  let kept = code(a)
+  s_lit(inout v, x, k)
+  a = f_lit(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_lit(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_lit(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_lit(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_lit(old, x, U32.trunc(x) % 3)
+  let d = via_d_lit(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes and returns by arms: the argument, a literal of its fields, a new value.
+rt fn f_arms(move h: Line, x: F32, k: U32) -> Line {
+  h.add!(x)
+  if k == 0 {
+    h
+  } else if k == 1 {
+    Line { buf: h.buf, w: 0 }
+  } else {
+    Line.default()
+  }
+}
+
+rt fn via_c_arms(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_arms, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_arms(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_arms(inout v: Voice, x: F32, k: U32) {
+  v.line = f_arms(v.line, x, k)
+}
+
+rt fn via_d_arms(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_arms(a, x, k)
+  let kept = code(a)
+  s_arms(inout v, x, k)
+  a = f_arms(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_arms(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_arms(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_arms(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_arms(old, x, U32.trunc(x) % 3)
+  let d = via_d_arms(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes and returns by the arms of a `match`, one of them a changed copy.
+rt fn f_marm(move h: Line, x: F32, k: U32) -> Line {
+  h.add!(x)
+  match k {
+    0 => h,
+    1 => Line { buf: h.buf, w: 1 },
+    _ => {
+      var t = h
+      t.buf[3] = x
+      t
+    },
+  }
+}
+
+rt fn via_c_marm(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_marm, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_marm(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_marm(inout v: Voice, x: F32, k: U32) {
+  v.line = f_marm(v.line, x, k)
+}
+
+rt fn via_d_marm(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_marm(a, x, k)
+  let kept = code(a)
+  s_marm(inout v, x, k)
+  a = f_marm(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_marm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_marm(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_marm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_marm(old, x, U32.trunc(x) % 3)
+  let d = via_d_marm(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes fields and an element.
+rt fn f_field(move h: Line, x: F32, k: U32) -> Line {
+  h.w = (h.w + 1) % 4
+  h.buf[3] = h.buf[3] + x
+  h
+}
+
+rt fn via_c_field(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_field, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_field(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_field(inout v: Voice, x: F32, k: U32) {
+  v.line = f_field(v.line, x, k)
+}
+
+rt fn via_d_field(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_field(a, x, k)
+  let kept = code(a)
+  s_field(inout v, x, k)
+  a = f_field(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_field(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_field(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_field(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_field(old, x, U32.trunc(x) % 3)
+  let d = via_d_field(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee assigns the whole argument a literal that reads it.
+rt fn f_whole(move h: Line, x: F32, k: U32) -> Line {
+  h = Line { buf: [x; N], w: (h.w + 1) % 4 }
+  h
+}
+
+rt fn via_c_whole(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_whole, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_whole(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_whole(inout v: Voice, x: F32, k: U32) {
+  v.line = f_whole(v.line, x, k)
+}
+
+rt fn via_d_whole(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_whole(a, x, k)
+  let kept = code(a)
+  s_whole(inout v, x, k)
+  a = f_whole(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_whole(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_whole(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_whole(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_whole(old, x, U32.trunc(x) % 3)
+  let d = via_d_whole(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee calls an `inout self` method twice.
+rt fn f_method(move h: Line, x: F32, k: U32) -> Line {
+  h.add!(x)
+  h.add!(x + 1.0)
+  h
+}
+
+rt fn via_c_method(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_method, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_method(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_method(inout v: Voice, x: F32, k: U32) {
+  v.line = f_method(v.line, x, k)
+}
+
+rt fn via_d_method(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_method(a, x, k)
+  let kept = code(a)
+  s_method(inout v, x, k)
+  a = f_method(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_method(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_method(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_method(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_method(old, x, U32.trunc(x) % 3)
+  let d = via_d_method(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes through a view (`slice(..).fill!`), after a read.
+rt fn f_view(move h: Line, x: F32, k: U32) -> Line {
+  let y = h.buf[1]
+  h.buf.slice(0, 4).fill!(x)
+  h.buf[2] = y + 1.0
+  h.w = k
+  h
+}
+
+rt fn via_c_view(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_view, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_view(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_view(inout v: Voice, x: F32, k: U32) {
+  v.line = f_view(v.line, x, k)
+}
+
+rt fn via_d_view(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_view(a, x, k)
+  let kept = code(a)
+  s_view(inout v, x, k)
+  a = f_view(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_view(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_view(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_view(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_view(old, x, U32.trunc(x) % 3)
+  let d = via_d_view(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee passes the argument as `inout`.
+rt fn f_inout(move h: Line, x: F32, k: U32) -> Line {
+  bump(inout h, x)
+  h
+}
+
+rt fn via_c_inout(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_inout, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_inout(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_inout(inout v: Voice, x: F32, k: U32) {
+  v.line = f_inout(v.line, x, k)
+}
+
+rt fn via_d_inout(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_inout(a, x, k)
+  let kept = code(a)
+  s_inout(inout v, x, k)
+  a = f_inout(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_inout(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_inout(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_inout(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_inout(old, x, U32.trunc(x) % 3)
+  let d = via_d_inout(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes in a loop.
+rt fn f_loop(move h: Line, x: F32, k: U32) -> Line {
+  for i in 0 ..< 4 {
+    h.buf[i] = h.buf[i] + x + F32.from(i)
+  }
+  h.w = (h.w + 1) % 4
+  h
+}
+
+rt fn via_c_loop(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_loop, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_loop(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_loop(inout v: Voice, x: F32, k: U32) {
+  v.line = f_loop(v.line, x, k)
+}
+
+rt fn via_d_loop(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_loop(a, x, k)
+  let kept = code(a)
+  s_loop(inout v, x, k)
+  a = f_loop(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_loop(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_loop(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_loop(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_loop(old, x, U32.trunc(x) % 3)
+  let d = via_d_loop(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes in the arms of a `match`.
+rt fn f_match(move h: Line, x: F32, k: U32) -> Line {
+  match k {
+    0 => {
+      h.buf[0] = x
+    },
+    1 => {
+      h.w = 2
+    },
+    _ => {
+      h.add!(x)
+    },
+  }
+  h
+}
+
+rt fn via_c_match(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_match, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_match(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_match(inout v: Voice, x: F32, k: U32) {
+  v.line = f_match(v.line, x, k)
+}
+
+rt fn via_d_match(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_match(a, x, k)
+  let kept = code(a)
+  s_match(inout v, x, k)
+  a = f_match(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_match(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_match(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_match(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_match(old, x, U32.trunc(x) % 3)
+  let d = via_d_match(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee passes its own argument to a `move` parameter and reads it afterwards.
+rt fn f_inner(move h: Line, x: F32, k: U32) -> Line {
+  let g = f_ret(h, x, k)
+  h.buf[1] = h.buf[1] + g.buf[0]
+  h
+}
+
+rt fn via_c_inner(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_inner, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_inner(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_inner(inout v: Voice, x: F32, k: U32) {
+  v.line = f_inner(v.line, x, k)
+}
+
+rt fn via_d_inner(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_inner(a, x, k)
+  let kept = code(a)
+  s_inner(inout v, x, k)
+  a = f_inner(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_inner(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_inner(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_inner(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_inner(old, x, U32.trunc(x) % 3)
+  let d = via_d_inner(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee writes and passes the argument on to a `move` parameter in the tail.
+rt fn f_chain(move h: Line, x: F32, k: U32) -> Line {
+  h.buf[2] = x
+  f_ret(h, x, k)
+}
+
+rt fn via_c_chain(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_chain, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_chain(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_chain(inout v: Voice, x: F32, k: U32) {
+  v.line = f_chain(v.line, x, k)
+}
+
+rt fn via_d_chain(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_chain(a, x, k)
+  let kept = code(a)
+  s_chain(inout v, x, k)
+  a = f_chain(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_chain(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_chain(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_chain(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_chain(old, x, U32.trunc(x) % 3)
+  let d = via_d_chain(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee chains two `move` calls.
+rt fn f_nest(move h: Line, x: F32, k: U32) -> Line {
+  f_ret(f_ret(h, x, k), x + 1.0, k)
+}
+
+rt fn via_c_nest(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_nest, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_nest(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_nest(inout v: Voice, x: F32, k: U32) {
+  v.line = f_nest(v.line, x, k)
+}
+
+rt fn via_d_nest(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_nest(a, x, k)
+  let kept = code(a)
+  s_nest(inout v, x, k)
+  a = f_nest(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_nest(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_nest(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_nest(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_nest(old, x, U32.trunc(x) % 3)
+  let d = via_d_nest(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee a callee writes its argument and returns it in a tuple.
+rt fn f_tup(move h: Line, x: F32, k: U32) -> Line {
+  let (a, b) = raw_tup(h, x)
+  var r = a
+  r.buf[2] = r.buf[2] + b
+  r
+}
+
+rt fn via_c_tup(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_tup, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_tup(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_tup(inout v: Voice, x: F32, k: U32) {
+  v.line = f_tup(v.line, x, k)
+}
+
+rt fn via_d_tup(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_tup(a, x, k)
+  let kept = code(a)
+  s_tup(inout v, x, k)
+  a = f_tup(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_tup(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_tup(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_tup(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_tup(old, x, U32.trunc(x) % 3)
+  let d = via_d_tup(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// The callee a callee writes its argument and returns it in a field.
+rt fn f_hold(move h: Line, x: F32, k: U32) -> Line {
+  let p = raw_hold(h, x)
+  var r = p.line
+  r.buf[3] = r.buf[3] + F32.from(p.n)
+  r
+}
+
+rt fn via_c_hold(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  let a = via(f_hold, l, x, k)
+  let b = bang(fn(move h: Line) -> Line { f_hold(h, x, k) }, l)
+  (a, code(l), code(b) - code(a))
+}
+
+rt fn s_hold(inout v: Voice, x: F32, k: U32) {
+  v.line = f_hold(v.line, x, k)
+}
+
+rt fn via_d_hold(l: Line, x: F32, k: U32) -> (Line, F32, F32) {
+  var a = l
+  var v = Voice { line: a, gain: 1.0 }
+  let m = f_hold(a, x, k)
+  let kept = code(a)
+  s_hold(inout v, x, k)
+  a = f_hold(a, x, k)
+  (a, kept, code(v.line) - code(a) + 3.0 * (code(m) - code(a)))
+}
+
+@export
+pub flow ab_hold(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = f_hold(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow cd_hold(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let c = via_c_hold(old, x, U32.trunc(x) % 3)
+  let d = via_d_hold(old, x, U32.trunc(x) % 3)
+  let line = c.0
+  100.0 * c.1 + code(line) + 1000000.0 * (c.2 + d.2 + (d.1 - c.1) + (code(d.0) - code(line)))
+}
+
+/// True when `a` is the eight values of `want`.
+fn same(a: Span[F32], want: [F32; 8]) -> Bool {
+  var ok = a.len() == 8
+  for i in 0 ..< 8 {
+    ok = ok && a[i] == want[i]
+  }
+  ok
+}
+
+test "ret" {
+  let want = [10001.0, 1020121.0, 2032421.0, 3036421.0, 446425.0, 1456865.0, 2471265.0, 3485265.0]
+  let a = ab_ret.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_ret.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "cond" {
+  let want = [10001.0, 1020121.0, 2022121.0, 2032521.0, 3047521.0, 547521.0, 557527.0, 1568187.0]
+  let a = ab_cond.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_cond.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "keep" {
+  let want = [1346633.0, 1346633.0, 1346633.0, 1346633.0, 1346633.0, 1346633.0, 1346633.0, 1346633.0]
+  let a = ab_keep.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_keep.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "lit" {
+  let want = [10001.0, 1020121.0, 2032421.0, 3036421.0, 446425.0, 1456865.0, 2471265.0, 3485265.0]
+  let a = ab_lit.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_lit.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "arms" {
+  let want = [1.0, 100.0, 10003.0, 1000343.0, 4300.0, 10006.0, 1000676.0, 7600.0]
+  let a = ab_arms.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_arms.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "marm" {
+  let want = [10001.0, 1022121.0, 2234421.0, 3246421.0, 1457451.0, 2570751.0, 3582751.0, 1793781.0]
+  let a = ab_marm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_marm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "field" {
+  let want = [11000.0, 1123000.0, 2336000.0, 3610000.0, 1025000.0, 2541000.0, 4158000.0, 5836000.0]
+  let a = ab_field.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_field.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "whole" {
+  let want = [11111.0, 1133322.0, 2255533.0, 3337744.0, 459955.0, 1582166.0, 2704377.0, 3786588.0]
+  let a = ab_whole.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_whole.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "method" {
+  let want = [20021.0, 2005321.0, 345343.0, 2329743.0, 569765.0, 2554165.0, 794187.0, 2778587.0]
+  let a = ab_method.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_method.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "view" {
+  let want = [11111.0, 1133322.0, 2225533.0, 347744.0, 1469955.0, 2562166.0, 684377.0, 1806588.0]
+  let a = ab_view.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_view.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "inout" {
+  let want = [11001.0, 1122121.0, 2235421.0, 3337421.0, 548425.0, 1659865.0, 2775265.0, 3886265.0]
+  let a = ab_inout.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_inout.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "loop" {
+  let want = [14321.0, 1461853.0, 3021596.0, 4653550.0, 2437715.0, 4334091.0, 6342678.0, 8423476.0]
+  let a = ab_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "match" {
+  let want = [20000.0, 2030200.0, 3050203.0, 3040503.0, 2050803.0, 3080806.0, 3071106.0, 2081406.0]
+  let a = ab_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "inner" {
+  let want = [10.0, 1030.0, 3060.0, 6100.0, 10150.0, 15210.0, 21280.0, 28360.0]
+  let a = ab_inner.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_inner.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "chain" {
+  let want = [10101.0, 1030321.0, 2052421.0, 3036521.0, 456625.0, 1477165.0, 2501265.0, 3485365.0]
+  let a = ab_chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "nest" {
+  let want = [20021.0, 2005321.0, 345343.0, 2329743.0, 569765.0, 2554165.0, 794187.0, 2778587.0]
+  let a = ab_nest.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_nest.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "tup" {
+  let want = [10101.0, 1030321.0, 2052521.0, 3046621.0, 467125.0, 1528065.0, 2591765.0, 3536265.0]
+  let a = ab_tup.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_tup.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}
+
+test "hold" {
+  let want = [11001.0, 1123121.0, 2338421.0, 3636421.0, 447425.0, 1559865.0, 2777265.0, 4085265.0]
+  let a = ab_hold.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let cd = cd_hold.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(a.out, want)
+  assert same(cd.out, want)
+}

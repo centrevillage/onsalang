@@ -160,6 +160,7 @@ mod modifier_chain_commands;
 mod modifier_condition_rules;
 mod modifier_product_notes;
 mod modifier_rules;
+mod move_param_positions;
 mod name_bytes;
 mod name_overlaps;
 mod naming_shapes;

@@ -1,0 +1,346 @@
+// onsa.toml
+// [package]
+// name = "move_param_panics_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "mpp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§9.2", "§11.4", "§12.7", "§18.1"]
+//
+// # M11-02 U3/t: a panic inside a function that got a Copy aggregate by `move` and wrote it before (§5.2, §12.7). The call that panics gives zeros and status 1 (§9.2), and nothing is read after it (§9.2 does not promise the places written before).
+// # The calls before it give the values of the written order, with the old state (read after the call) added 100 times. k = U32.trunc(x) % 3, `code` gives the whole state as one number.
+// # p_assert: an `assert` after a write; p_arm: a `panic` in an arm; p_lit: after a literal of the written argument; p_index: an index out of range on the left of an assignment (its message is not promised);
+// # p_two: the same value for two `move` parameters; p_self: a `move self` method; p_outer: passed on to a `move` parameter; p_own: the callee reads its own argument after another `move` call got it;
+// # p_fn, p_closure: through a function value and a `fn!` closure. The samples and the lines are worked out from §3.5, §9.2 and §11.4; the `span` and the `calls` are in `crates/onsa_cli/tests/cli/move_param_positions.rs`.
+// [[test.host]]
+// name = "c: p_assert"
+// target = "host"
+// flow = "move_param_panics_c.p_assert"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert h.buf[0] != 5.0", panic_line = 145 },
+// ]
+// [[test.host]]
+// name = "c: p_arm"
+// target = "host"
+// flow = "move_param_panics_c.p_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "slot one", panic_line = 155 },
+// ]
+// [[test.host]]
+// name = "c: p_lit"
+// target = "host"
+// flow = "move_param_panics_c.p_lit"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "old slot three", panic_line = 169 },
+// ]
+// [[test.host]]
+// name = "c: p_index"
+// target = "host"
+// flow = "move_param_panics_c.p_index"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_line = 177 },
+// ]
+// [[test.host]]
+// name = "c: p_two"
+// target = "host"
+// flow = "move_param_panics_c.p_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert b.buf[0] != 6.0 || a.buf[0] != 5.0", panic_line = 185 },
+// ]
+// [[test.host]]
+// name = "c: p_self"
+// target = "host"
+// flow = "move_param_panics_c.p_self"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert self.buf[1] != 6.0", panic_line = 132 },
+// ]
+// [[test.host]]
+// name = "c: p_outer"
+// target = "host"
+// flow = "move_param_panics_c.p_outer"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 1122121.0, 2235421.0, 3336421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert h.buf[0] != 5.0", panic_line = 145 },
+// ]
+// [[test.host]]
+// name = "c: p_own"
+// target = "host"
+// flow = "move_param_panics_c.p_own"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert g.buf[2] != 7.0", panic_line = 204 },
+// ]
+// [[test.host]]
+// name = "c: p_fn"
+// target = "host"
+// flow = "move_param_panics_c.p_fn"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert h.buf[0] != 5.0", panic_line = 145 },
+// ]
+// [[test.host]]
+// name = "c: p_closure"
+// target = "host"
+// flow = "move_param_panics_c.p_closure"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert h.buf[0] != 5.0", panic_line = 223 },
+// ]
+
+const N: U32 = 64
+
+struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+impl Line {
+  rt fn add(inout self, x: F32) {
+    self.buf[self.w] = x
+    self.w = (self.w + 1) % 4
+  }
+
+  /// A `move self` method that asserts after it writes.
+  rt fn checked(move self, x: F32) -> Line {
+    self.add!(x)
+    assert self.buf[1] != 6.0
+    self
+  }
+}
+
+/// The whole state as one number: w * 10000 + buf[0] + 10 * buf[1] + 100 * buf[2] + 1000 * buf[3].
+rt fn code(l: Line) -> F32 {
+  F32.from(l.w) * 10000.0 + l.buf[0] + 10.0 * l.buf[1] + 100.0 * l.buf[2] + 1000.0 * l.buf[3]
+}
+
+/// An `assert` after a write.
+rt fn q_assert(move h: Line, x: F32, k: U32) -> Line {
+  h.add!(x)
+  assert h.buf[0] != 5.0
+  h
+}
+
+/// A `panic` in an arm of a `match`, after a write.
+rt fn q_arm(move h: Line, x: F32, k: U32) -> Line {
+  h.add!(x)
+  match k {
+    0 => {
+      if h.buf[1] == 6.0 {
+        panic("slot one")
+      }
+      h
+    },
+    1 => Line { buf: h.buf, w: h.w },
+    _ => h,
+  }
+}
+
+/// A `panic` after a literal that reads the written argument.
+rt fn q_lit(move h: Line, x: F32, k: U32) -> Line {
+  h.buf[h.w] = x
+  let n = Line { buf: h.buf, w: (h.w + 1) % 4 }
+  if n.buf[3] == 4.0 && x > 6.0 {
+    panic("old slot three")
+  }
+  n
+}
+
+/// An index out of range on the left of an assignment, after a write.
+rt fn q_index(move h: Line, x: F32, k: U32) -> Line {
+  h.add!(x)
+  h.buf[U32.trunc(x) * 13] = x
+  h
+}
+
+/// Two `move` parameters that are given the same value.
+rt fn q_two(move a: Line, move b: Line, x: F32) -> Line {
+  a.add!(x)
+  b.add!(x + 1.0)
+  assert b.buf[0] != 6.0 || a.buf[0] != 5.0
+  a
+}
+
+/// Writes its argument and passes it on to `q_assert`.
+rt fn q_outer(move h: Line, x: F32, k: U32) -> Line {
+  h.buf[3] = h.buf[3] + 1.0
+  q_assert(h, x, k)
+}
+
+rt fn q_keep(move h: Line, x: F32) -> Line {
+  h.add!(x)
+  h
+}
+
+/// Reads its own argument after it gave it to `q_keep`.
+rt fn q_own(move h: Line, x: F32, k: U32) -> Line {
+  let g = q_keep(h, x)
+  assert h.buf[1] != g.buf[1] || x != 6.0
+  assert g.buf[2] != 7.0
+  g
+}
+
+rt fn via(f: rt fn(move Line, F32, U32) -> Line, l: Line, x: F32, k: U32) -> Line {
+  f.(l, x, k)
+}
+
+rt fn q_fn(l: Line, x: F32, k: U32) -> Line {
+  via(q_assert, l, x, k)
+}
+
+rt fn bang(f: rt fn!(move Line) -> Line, l: Line) -> Line {
+  f.(l)
+}
+
+rt fn q_closure(l: Line, x: F32, k: U32) -> Line {
+  bang(fn(move h: Line) -> Line {
+    h.add!(x)
+    assert h.buf[0] != 5.0
+    h
+  }, l)
+}
+
+@export
+pub flow p_assert(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_assert(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_arm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_arm(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_lit(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_lit(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_index(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_index(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_two(old, old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_self(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = old.checked(x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_outer(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_outer(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_own(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_own(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_fn(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_fn(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_closure(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_closure(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+test "p_assert" {
+  let o = p_assert.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_assert"
+  assert o.out[0] == 0.0
+}
+
+test "p_arm" {
+  let o = p_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_arm"
+  assert o.out[0] == 0.0
+}
+
+test "p_lit" {
+  let o = p_lit.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_lit"
+  assert o.out[0] == 0.0
+}
+
+test "p_index" {
+  let o = p_index.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_index"
+  assert o.out[0] == 0.0
+}
+
+test "p_two" {
+  let o = p_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_two"
+  assert o.out[0] == 0.0
+}
+
+test "p_self" {
+  let o = p_self.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_self"
+  assert o.out[0] == 0.0
+}
+
+test "p_outer" {
+  let o = p_outer.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_outer"
+  assert o.out[0] == 0.0
+}
+
+test "p_own" {
+  let o = p_own.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_own"
+  assert o.out[0] == 0.0
+}
+
+test "p_fn" {
+  let o = p_fn.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_fn"
+  assert o.out[0] == 0.0
+}
+
+test "p_closure" {
+  let o = p_closure.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_closure"
+  assert o.out[0] == 0.0
+}

@@ -1,0 +1,1029 @@
+// onsa.toml
+// [package]
+// name = "move_param_args_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "mpa_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.3", "§6.2", "§6.6", "§10", "§11.4", "§12.7"]
+//
+// # M11-02 U3/t: `move` parameters of Copy aggregates with several arguments and other shapes of caller and callee. Values follow the value semantics of §5.2: the callee has its own value, whatever it writes.
+// # two_*, move_borrow, borrow_*, span_*, capture*, inout_other: the same value (or another field) is given to two `move` parameters, to a `move` and a borrow parameter (also a `Span` of it, or a closure that reads it, §5.3),
+// # in both orders, through a function value and written back to the same `var`. late_*: a later argument with statements (a block, a nested `move` call of the same value, an `if`, an `inout` of another variable).
+// # self_*: a chain of `move self` methods, the receiver read afterwards. unused_two: `move _`. gen_*: a generic function with a Copy type (a struct, a scalar). enum_adv, empty_struct: a Copy enum with an array payload and an empty struct.
+// # const_init: `move` calls in the initializers of constants (§6.6). ra, rb: recursion in a fn that is not `rt` (§10); node_run: a field of function type that takes and returns its own struct by `move`.
+// # Line is an array of 64 F32 and a write index, `code` gives the whole state as one number (all sums are exact in F32); the input is 1, 2, .., 8. Each flow is rendered once in a test and run at the C boundary in two calls of 4 frames (the gate also runs the host steps in the WASM build).
+// [[test.host]]
+// name = "c: two_same"
+// target = "host"
+// flow = "move_param_args_c.two_same"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1032121.0, 3246421.0, 4438421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [650425.0, 1876865.0, 4497265.0, 6091265.0] },
+// ]
+// [[test.host]]
+// name = "c: two_pair"
+// target = "host"
+// flow = "move_param_args_c.two_pair"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [2210201.0, 3435221.0, 4688521.0, 750521.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [3363925.0, 4993965.0, 6651365.0, 1603365.0] },
+// ]
+// [[test.host]]
+// name = "c: move_borrow"
+// target = "host"
+// flow = "move_param_args_c.move_borrow"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1021121.0, 2153421.0, 5153421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2163425.0, 3177865.0, 4632265.0, 9642265.0] },
+// ]
+// [[test.host]]
+// name = "c: borrow_move"
+// target = "host"
+// flow = "move_param_args_c.borrow_move"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1021121.0, 2153421.0, 5153421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2163425.0, 3177865.0, 4632265.0, 9642265.0] },
+// ]
+// [[test.host]]
+// name = "c: borrow_fnval"
+// target = "host"
+// flow = "move_param_args_c.borrow_fnval"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1021121.0, 2153421.0, 5153421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2163425.0, 3177865.0, 4632265.0, 9642265.0] },
+// ]
+// [[test.host]]
+// name = "c: borrow_back"
+// target = "host"
+// flow = "move_param_args_c.borrow_back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1021121.0, 2153421.0, 5153421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2163425.0, 3177865.0, 4632265.0, 9642265.0] },
+// ]
+// [[test.host]]
+// name = "c: span_all"
+// target = "host"
+// flow = "move_param_args_c.span_all"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1021121.0, 2153421.0, 5153421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2163425.0, 3177865.0, 4632265.0, 9642265.0] },
+// ]
+// [[test.host]]
+// name = "c: span_slice"
+// target = "host"
+// flow = "move_param_args_c.span_slice"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1021121.0, 2153421.0, 5153421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2163425.0, 3177865.0, 4632265.0, 9642265.0] },
+// ]
+// [[test.host]]
+// name = "c: capture"
+// target = "host"
+// flow = "move_param_args_c.capture"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20021.0, 2023321.0, 2163343.0, 4167743.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [4407765.0, 6412165.0, 6652187.0, 8656587.0] },
+// ]
+// [[test.host]]
+// name = "c: capture_closure"
+// target = "host"
+// flow = "move_param_args_c.capture_closure"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1021121.0, 2153421.0, 5153421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2163425.0, 3177865.0, 4632265.0, 9642265.0] },
+// ]
+// [[test.host]]
+// name = "c: inout_other"
+// target = "host"
+// flow = "move_param_args_c.inout_other"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1010101.0, 2022111.0, 3062211.0, 433211.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1443615.0, 2457655.0, 3508055.0, 882055.0] },
+// ]
+// [[test.host]]
+// name = "c: late_block"
+// target = "host"
+// flow = "move_param_args_c.late_block"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020131.0, 2033831.0, 3088831.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1598861.0, 2612451.0, 3692951.0, 6035951.0] },
+// ]
+// [[test.host]]
+// name = "c: late_nested"
+// target = "host"
+// flow = "move_param_args_c.late_nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10002.0, 1020242.0, 2034742.0, 3060742.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [670750.0, 1681670.0, 2704870.0, 3806870.0] },
+// ]
+// [[test.host]]
+// name = "c: late_twice"
+// target = "host"
+// flow = "move_param_args_c.late_twice"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 2001301.0, 141313.0, 2124713.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [364735.0, 2349135.0, 589157.0, 2573557.0] },
+// ]
+// [[test.host]]
+// name = "c: late_arm"
+// target = "host"
+// flow = "move_param_args_c.late_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [446425.0, 1456825.0, 2466725.0, 3424725.0] },
+// ]
+// [[test.host]]
+// name = "c: late_inout"
+// target = "host"
+// flow = "move_param_args_c.late_inout"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10002.0, 1020232.0, 2033632.0, 3048632.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [558636.0, 1569076.0, 2583476.0, 3597476.0] },
+// ]
+// [[test.host]]
+// name = "c: self_chain"
+// target = "host"
+// flow = "move_param_args_c.self_chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20021.0, 2005321.0, 345343.0, 2329743.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [569765.0, 2554165.0, 794187.0, 2778587.0] },
+// ]
+// [[test.host]]
+// name = "c: self_keep"
+// target = "host"
+// flow = "move_param_args_c.self_keep"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [446425.0, 1456865.0, 2471265.0, 3485265.0] },
+// ]
+// [[test.host]]
+// name = "c: self_back"
+// target = "host"
+// flow = "move_param_args_c.self_back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [446425.0, 1456865.0, 2471265.0, 3485265.0] },
+// ]
+// [[test.host]]
+// name = "c: self_inner"
+// target = "host"
+// flow = "move_param_args_c.self_inner"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 1142121.0, 4254421.0, 5254421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2267425.0, 3618865.0, 8733265.0, 9743265.0] },
+// ]
+// [[test.host]]
+// name = "c: unused_two"
+// target = "host"
+// flow = "move_param_args_c.unused_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2032421.0, 3036421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [446425.0, 1456865.0, 2471265.0, 3485265.0] },
+// ]
+// [[test.host]]
+// name = "c: gen_line"
+// target = "host"
+// flow = "move_param_args_c.gen_line"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 10003.0, 1010303.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1010303.0, 1020363.0, 2026363.0, 2026363.0] },
+// ]
+// [[test.host]]
+// name = "c: gen_choose"
+// target = "host"
+// flow = "move_param_args_c.gen_choose"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 1020121.0, 2022121.0, 2032521.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [3047521.0, 547521.0, 557527.0, 1568187.0] },
+// ]
+// [[test.host]]
+// name = "c: gen_scalar"
+// target = "host"
+// flow = "move_param_args_c.gen_scalar"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [101.0, 202.0, 306.0, 504.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [605.0, 712.0, 807.0, 908.0] },
+// ]
+// [[test.host]]
+// name = "c: enum_adv"
+// target = "host"
+// flow = "move_param_args_c.enum_adv"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1001.0, 1003021.0, 2024421.0, 3425521.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [4521000.0, 1006.0, 1008076.0, 2080476.0] },
+// ]
+// [[test.host]]
+// name = "c: empty_struct"
+// target = "host"
+// flow = "move_param_args_c.empty_struct"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [3.0, 4.0, 5.0, 6.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [7.0, 8.0, 9.0, 10.0] },
+// ]
+// [[test.host]]
+// name = "c: const_init"
+// target = "host"
+// flow = "move_param_args_c.const_init"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10003.0, 10003.0, 20053.0, 20053.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20053.0, 17003.0, 17003.0, 17003.0] },
+// ]
+// [[test.host]]
+// name = "c: ra"
+// target = "host"
+// fn = "move_param_args_c.ra"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30123.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 23412.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 34123.0 },
+// ]
+// [[test.host]]
+// name = "c: rb"
+// target = "host"
+// fn = "move_param_args_c.rb"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 12003.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 15006.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 20011.0 },
+// ]
+// [[test.host]]
+// name = "c: node_run"
+// target = "host"
+// fn = "move_param_args_c.node_run"
+// steps = [
+//   { call = "fn", args = { count = 0 }, status = 0, result = 0.0 },
+//   { call = "fn", args = { count = 1 }, status = 0, result = 10001.0 },
+//   { call = "fn", args = { count = 3 }, status = 0, result = 60306.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 211521.0 },
+// ]
+
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+impl Line {
+  pub rt fn add(inout self, x: F32) {
+    self.buf[self.w] = x
+    self.w = (self.w + 1) % 4
+  }
+
+  /// A `move self` method that writes and returns the receiver.
+  pub rt fn plus(move self, x: F32) -> Line {
+    self.add!(x)
+    self
+  }
+
+  /// Passes its own receiver to a `move self` method and reads it afterwards.
+  pub rt fn twice(move self, x: F32) -> Line {
+    self.add!(x)
+    let g = self.plus(x)
+    self.buf[3] = g.buf[1] + 10.0 * self.buf[1]
+    self
+  }
+}
+
+struct Pair: Default {
+  a: Line,
+  b: Line,
+}
+
+struct Nothing {}
+
+enum Mode {
+  Idle,
+  Level(F32),
+  Hold([F32; 4]),
+}
+
+impl Default for Mode {
+  rt fn default() -> Mode {
+    Mode.Idle
+  }
+}
+
+struct Node {
+  buf: [F32; 4],
+  step: rt fn(move Node) -> Node,
+}
+
+/// The whole state as one number: w * 10000 + buf[0] + 10 * buf[1] + 100 * buf[2] + 1000 * buf[3].
+rt fn code(l: Line) -> F32 {
+  F32.from(l.w) * 10000.0 + l.buf[0] + 10.0 * l.buf[1] + 100.0 * l.buf[2] + 1000.0 * l.buf[3]
+}
+
+rt fn mcode(m: Mode) -> F32 {
+  match m {
+    Mode.Idle => 0.0,
+    Mode.Level(v) => 1000.0 + v,
+    Mode.Hold(a) => 2000.0 + a[0] + 10.0 * a[1] + 100.0 * a[2] + 1000.0 * a[3],
+  }
+}
+
+/// Two `move` parameters: each is written, and the first reads the second afterwards.
+rt fn two(move a: Line, move b: Line, x: F32) -> Line {
+  a.add!(x)
+  b.add!(x + 10.0)
+  a.buf[3] = a.buf[3] + b.buf[1]
+  a
+}
+
+/// A `move` parameter is written and a borrow parameter (the same value) is read.
+rt fn mb(move a: Line, b: Line, x: F32) -> Line {
+  a.add!(x)
+  a.buf[3] = b.buf[0] + 10.0 * b.buf[1]
+  a
+}
+
+rt fn bm(b: Line, move a: Line, x: F32) -> Line {
+  a.add!(x)
+  a.buf[3] = b.buf[0] + 10.0 * b.buf[1]
+  a
+}
+
+rt fn via_mb(f: rt fn(move Line, Line, F32) -> Line, a: Line, b: Line, x: F32) -> Line {
+  f.(a, b, x)
+}
+
+rt fn sp(move a: Line, s: Span[F32], x: F32) -> Line {
+  a.add!(x)
+  a.buf[3] = s[0] + 10.0 * s[1]
+  a
+}
+
+/// Writes its parameter and then calls a closure that reads the same value of the caller.
+rt fn cl(move a: Line, f: rt fn!(U32) -> F32, x: F32) -> Line {
+  a.add!(x)
+  a.add!(x + 1.0)
+  a.buf[3] = f.(0) + 10.0 * f.(1)
+  a
+}
+
+rt fn apply_line(f: rt fn!(move Line) -> Line, l: Line) -> Line {
+  f.(l)
+}
+
+rt fn io(move a: Line, inout b: Line, x: F32) -> Line {
+  b.add!(x)
+  a.add!(b.buf[0])
+  a
+}
+
+rt fn late(move a: Line, y: F32) -> Line {
+  a.add!(y)
+  a
+}
+
+rt fn bump_n(inout n: F32) -> F32 {
+  n = n + 1.0
+  n
+}
+
+rt fn second(move _: Line, move b: Line, x: F32) -> Line {
+  b.add!(x)
+  b
+}
+
+rt fn ignore(move _: Line, x: F32) -> F32 {
+  x
+}
+
+rt fn choose[T: Copy](move a: T, move b: T, c: Bool) -> T {
+  if c {
+    a
+  } else {
+    b
+  }
+}
+
+/// Assigns its `move` parameter in a generic function.
+rt fn regen[T: Copy](move a: T, b: T, c: Bool) -> T {
+  if c {
+    a = b
+  }
+  a
+}
+
+rt fn idg[T: Copy](move x: T) -> T {
+  x
+}
+
+rt fn adv(move m: Mode, x: F32) -> Mode {
+  match m {
+    Mode.Idle => {
+      m = Mode.Level(x)
+    },
+    Mode.Level(v) => {
+      m = Mode.Hold([v, x, 0.0, 0.0])
+    },
+    Mode.Hold(a) => {
+      var b = a
+      b[2] = b[0] + x
+      b[3] = b[3] + 1.0
+      if b[3] == 3.0 {
+        m = Mode.Idle
+      } else {
+        m = Mode.Hold(b)
+      }
+    },
+  }
+  m
+}
+
+rt fn keep_n(move n: Nothing, x: F32) -> (Nothing, F32) {
+  (n, x + 1.0)
+}
+
+rt fn pick_n(move a: Nothing, move b: Nothing, c: Bool) -> Nothing {
+  if c {
+    a
+  } else {
+    b
+  }
+}
+
+/// A `move` parameter of a value used in the initializer of a constant, and by another constant.
+const SEEDED: Line = late(Line.default(), 3.0)
+
+const NEXT: Line = late(SEEDED, 5.0)
+
+rt fn keep_old(move l: Line) -> Line {
+  let g = late(l, 4.0)
+  l.buf[3] = g.buf[1] + l.buf[0]
+  l
+}
+
+const KEPT: Line = keep_old(SEEDED)
+
+fn rec(move l: Line, n: U32) -> Line {
+  if n == 0 {
+    l
+  } else {
+    l.add!(F32.from(n))
+    rec(l, n - 1)
+  }
+}
+
+/// Reads its parameter after the recursive call got it.
+fn rec_old(move l: Line, n: U32) -> Line {
+  if n == 0 {
+    return l
+  }
+  let g = rec_old(l, n - 1)
+  l.add!(F32.from(n))
+  l.buf[3] = l.buf[3] + g.buf[0]
+  l
+}
+
+rt fn bump_node(move n: Node) -> Node {
+  n.buf[0] = n.buf[0] + 1.0
+  n.buf[1] = n.buf[1] + n.buf[0]
+  n
+}
+
+@export
+pub fn ra(count: U32) -> F32 {
+  code(rec(Line.default(), count))
+}
+
+@export
+pub fn rb(count: U32) -> F32 {
+  code(rec_old(Line.default(), count))
+}
+
+/// A field of function type that takes and returns its own struct by `move`.
+@export
+pub fn node_run(count: U32) -> F32 {
+  var n = Node { buf: [0.0; 4], step: bump_node }
+  var acc: F32 = 0.0
+  for _ in 0 ..< count {
+    let m = n.step.(n)
+    acc = acc + 100.0 * n.buf[0] + m.buf[0]
+    n = n.step.(n)
+  }
+  acc + 10000.0 * n.buf[1]
+}
+
+rt fn step_pair(p: Pair, x: F32) -> Pair {
+  var q = p
+  q.a = two(q.a, q.b, x)
+  q.b = two(q.b, q.a, x + 1.0)
+  q
+}
+
+rt fn step_borrow_fnval(l: Line, x: F32) -> Line {
+  via_mb(mb, l, l, x)
+}
+
+rt fn step_borrow_back(l: Line, x: F32) -> Line {
+  var m = l
+  m = mb(m, m, x)
+  m
+}
+
+rt fn step_span_all(l: Line, x: F32) -> Line {
+  var m = l
+  m = sp(m, m.buf, x)
+  m
+}
+
+rt fn step_span_slice(l: Line, x: F32) -> Line {
+  var m = l
+  m = sp(m, m.buf.slice(0, 4), x)
+  m
+}
+
+rt fn step_capture(l: Line, x: F32) -> Line {
+  var m = l
+  m = cl(m, fn(i: U32) -> F32 { m.buf[i] }, x)
+  m
+}
+
+rt fn step_capture_closure(l: Line, x: F32) -> Line {
+  var m = l
+  m = apply_line(fn(move h: Line) -> Line {
+    h.add!(x)
+    h.buf[3] = m.buf[0] + 10.0 * m.buf[1]
+    h
+  }, m)
+  m
+}
+
+rt fn step_inout_other(p: Pair, x: F32) -> Pair {
+  var q = p
+  q.a = io(q.a, inout q.b, x)
+  q
+}
+
+rt fn step_late_block(l: Line, x: F32) -> Line {
+  var m = l
+  m = late(m, {
+    var t: F32 = 0.0
+    for i in 0 ..< 4 {
+      t = t + m.buf[i]
+    }
+    t + x
+  })
+  m
+}
+
+rt fn step_late_nested(l: Line, x: F32) -> Line {
+  var m = l
+  m = late(m, late(m, x).buf[0] + x)
+  m
+}
+
+rt fn step_late_twice(l: Line, x: F32) -> Line {
+  late(late(l, x), l.buf[0])
+}
+
+rt fn step_late_arm(l: Line, x: F32) -> Line {
+  var m = l
+  m = late(m, if m.buf[0] > 2.0 { m.buf[1] } else { x })
+  m
+}
+
+rt fn step_late_inout(l: Line, x: F32) -> Line {
+  var n = x
+  var m = l
+  m = late(m, bump_n(inout n))
+  m
+}
+
+rt fn step_self_keep(l: Line, x: F32) -> (Line, F32) {
+  let r = l.plus(x)
+  (r, code(l))
+}
+
+rt fn step_self_back(l: Line, x: F32) -> Pair {
+  var s = Pair { a: l, b: l }
+  s.a = s.a.plus(x)
+  s
+}
+
+rt fn step_unused(l: Line, x: F32) -> Line {
+  var m = l
+  m = second(m, m, x)
+  m
+}
+
+rt fn step_scalar(x: F32) -> F32 {
+  let a = regen(x, x * 2.0, U32.trunc(x) % 3 == 0)
+  let n = choose(U32.trunc(x), U32.trunc(x) + 1, x <= 3.0)
+  let b = idg(n)
+  a + 100.0 * F32.from(b) + ignore(Line.default(), 0.0)
+}
+
+@export
+pub flow two_same(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = two(old, old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow two_pair(x: F32 at sample) -> F32 at sample {
+  let old: Pair = prev~(^pair)
+  let pair = step_pair(old, x)
+  code(pair.a) + 100.0 * code(pair.b)
+}
+
+@export
+pub flow move_borrow(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = mb(old, old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow borrow_move(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = bm(old, old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow borrow_fnval(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_borrow_fnval(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow borrow_back(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_borrow_back(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow span_all(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_span_all(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow span_slice(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_span_slice(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow capture(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_capture(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow capture_closure(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_capture_closure(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow inout_other(x: F32 at sample) -> F32 at sample {
+  let old: Pair = prev~(^pair)
+  let pair = step_inout_other(old, x)
+  code(pair.a) + 100.0 * code(pair.b)
+}
+
+@export
+pub flow late_block(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_late_block(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow late_nested(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_late_nested(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow late_twice(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_late_twice(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow late_arm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_late_arm(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow late_inout(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_late_inout(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow self_chain(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = old.plus(x).plus(x + 1.0)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow self_keep(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let t = step_self_keep(old, x)
+  let line = t.0
+  100.0 * t.1 + code(line)
+}
+
+@export
+pub flow self_back(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let s = step_self_back(old, x)
+  let line = s.a
+  100.0 * code(s.b) + code(line)
+}
+
+@export
+pub flow self_inner(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = old.twice(x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow unused_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_unused(old, x)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow gen_line(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = regen(idg(old), old.plus(x), U32.trunc(x) % 3 == 0)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow gen_choose(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = choose(old, old.plus(x), U32.trunc(x) % 3 == 0)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow gen_scalar(x: F32 at sample) -> F32 at sample {
+  step_scalar(x)
+}
+
+@export
+pub flow enum_adv(x: F32 at sample) -> F32 at sample {
+  let old: Mode = prev~(^mode)
+  let mode = adv(old, x)
+  1000.0 * mcode(old) + mcode(mode)
+}
+
+@export
+pub flow empty_struct(x: F32 at sample) -> F32 at sample {
+  let z = Nothing {}
+  let a = keep_n(z, x)
+  let n = pick_n(z, a.0, U32.trunc(x) % 3 == 0)
+  let b = keep_n(n, a.1)
+  b.1
+}
+
+@export
+pub flow const_init(x: F32 at sample) -> F32 at sample {
+  let k = U32.trunc(x)
+  if k < 3 {
+    code(SEEDED)
+  } else if k < 6 {
+    code(NEXT)
+  } else {
+    code(KEPT)
+  }
+}
+
+/// True when `a` is the eight values of `want`.
+fn same(a: Span[F32], want: [F32; 8]) -> Bool {
+  var ok = a.len() == 8
+  for i in 0 ..< 8 {
+    ok = ok && a[i] == want[i]
+  }
+  ok
+}
+
+test "two_same" {
+  let o = two_same.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1032121.0, 3246421.0, 4438421.0, 650425.0, 1876865.0, 4497265.0, 6091265.0])
+}
+
+test "two_pair" {
+  let o = two_pair.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [2210201.0, 3435221.0, 4688521.0, 750521.0, 3363925.0, 4993965.0, 6651365.0, 1603365.0])
+}
+
+test "move_borrow" {
+  let o = move_borrow.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1021121.0, 2153421.0, 5153421.0, 2163425.0, 3177865.0, 4632265.0, 9642265.0])
+}
+
+test "borrow_move" {
+  let o = borrow_move.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1021121.0, 2153421.0, 5153421.0, 2163425.0, 3177865.0, 4632265.0, 9642265.0])
+}
+
+test "borrow_fnval" {
+  let o = borrow_fnval.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1021121.0, 2153421.0, 5153421.0, 2163425.0, 3177865.0, 4632265.0, 9642265.0])
+}
+
+test "borrow_back" {
+  let o = borrow_back.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1021121.0, 2153421.0, 5153421.0, 2163425.0, 3177865.0, 4632265.0, 9642265.0])
+}
+
+test "span_all" {
+  let o = span_all.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1021121.0, 2153421.0, 5153421.0, 2163425.0, 3177865.0, 4632265.0, 9642265.0])
+}
+
+test "span_slice" {
+  let o = span_slice.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1021121.0, 2153421.0, 5153421.0, 2163425.0, 3177865.0, 4632265.0, 9642265.0])
+}
+
+test "capture" {
+  let o = capture.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [20021.0, 2023321.0, 2163343.0, 4167743.0, 4407765.0, 6412165.0, 6652187.0, 8656587.0])
+}
+
+test "capture_closure" {
+  let o = capture_closure.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1021121.0, 2153421.0, 5153421.0, 2163425.0, 3177865.0, 4632265.0, 9642265.0])
+}
+
+test "inout_other" {
+  let o = inout_other.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [1010101.0, 2022111.0, 3062211.0, 433211.0, 1443615.0, 2457655.0, 3508055.0, 882055.0])
+}
+
+test "late_block" {
+  let o = late_block.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1020131.0, 2033831.0, 3088831.0, 1598861.0, 2612451.0, 3692951.0, 6035951.0])
+}
+
+test "late_nested" {
+  let o = late_nested.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10002.0, 1020242.0, 2034742.0, 3060742.0, 670750.0, 1681670.0, 2704870.0, 3806870.0])
+}
+
+test "late_twice" {
+  let o = late_twice.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [20001.0, 2001301.0, 141313.0, 2124713.0, 364735.0, 2349135.0, 589157.0, 2573557.0])
+}
+
+test "late_arm" {
+  let o = late_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1020121.0, 2032421.0, 3036421.0, 446425.0, 1456825.0, 2466725.0, 3424725.0])
+}
+
+test "late_inout" {
+  let o = late_inout.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10002.0, 1020232.0, 2033632.0, 3048632.0, 558636.0, 1569076.0, 2583476.0, 3597476.0])
+}
+
+test "self_chain" {
+  let o = self_chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [20021.0, 2005321.0, 345343.0, 2329743.0, 569765.0, 2554165.0, 794187.0, 2778587.0])
+}
+
+test "self_keep" {
+  let o = self_keep.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1020121.0, 2032421.0, 3036421.0, 446425.0, 1456865.0, 2471265.0, 3485265.0])
+}
+
+test "self_back" {
+  let o = self_back.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1020121.0, 2032421.0, 3036421.0, 446425.0, 1456865.0, 2471265.0, 3485265.0])
+}
+
+test "self_inner" {
+  let o = self_inner.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [11001.0, 1142121.0, 4254421.0, 5254421.0, 2267425.0, 3618865.0, 8733265.0, 9743265.0])
+}
+
+test "unused_two" {
+  let o = unused_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1020121.0, 2032421.0, 3036421.0, 446425.0, 1456865.0, 2471265.0, 3485265.0])
+}
+
+test "gen_line" {
+  let o = gen_line.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [0.0, 0.0, 10003.0, 1010303.0, 1010303.0, 1020363.0, 2026363.0, 2026363.0])
+}
+
+test "gen_choose" {
+  let o = gen_choose.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10001.0, 1020121.0, 2022121.0, 2032521.0, 3047521.0, 547521.0, 557527.0, 1568187.0])
+}
+
+test "gen_scalar" {
+  let o = gen_scalar.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [101.0, 202.0, 306.0, 504.0, 605.0, 712.0, 807.0, 908.0])
+}
+
+test "enum_adv" {
+  let o = enum_adv.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [1001.0, 1003021.0, 2024421.0, 3425521.0, 4521000.0, 1006.0, 1008076.0, 2080476.0])
+}
+
+test "empty_struct" {
+  let o = empty_struct.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0])
+}
+
+test "const_init" {
+  let o = const_init.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [10003.0, 10003.0, 20053.0, 20053.0, 20053.0, 17003.0, 17003.0, 17003.0])
+}
+
+test "recursion and a function field" {
+  assert ra(3) == 30123.0 && ra(6) == 23412.0 && ra(11) == 34123.0
+  assert rb(3) == 12003.0 && rb(6) == 15006.0 && rb(11) == 20011.0
+  assert node_run(0) == 0.0 && node_run(1) == 10001.0 && node_run(3) == 60306.0 && node_run(6) == 211521.0
+}
+
+/// An Affine struct that holds a `Line`: only the interpreter runs this (a `Buf` needs `Alloc`).
+struct Bag {
+  buf: Buf[F32],
+  line: Line,
+}
+
+fn bump_bag(move b: Bag, x: F32) -> Bag {
+  b.line.add!(x)
+  b.buf[0] = b.buf[0] + x
+  b
+}
+
+fn pass[T: ?Dup](move x: T) -> T {
+  x
+}
+
+test "an Affine and a Copy instantiation of a generic `move` parameter" {
+  var b = Bag { buf: Buf.zeroed(4), line: Line.default() }
+  b = bump_bag(move b, 1.0)
+  b = pass(move b)
+  b = bump_bag(move b, 2.0)
+  let kept = b.line
+  let l = pass(b.line)
+  let m = pass(l).plus(4.0)
+  assert code(kept) == 20021.0 && code(l) == 20021.0 && code(m) == 30421.0
+  assert b.buf[0] == 3.0
+}
