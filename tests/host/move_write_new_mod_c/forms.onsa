@@ -1,0 +1,82 @@
+// The forms of the module under test, called from check.onsa: each writes and returns a new value, an arm or a literal of its own fields.
+
+pub const N: U32 = 16
+
+pub struct T: Default {
+  a: [F32; N],
+  b: [F32; N],
+  x: F32,
+  pos: U32,
+}
+
+pub const SEED: T = T { a: [2.0; N], b: [5.0; N], x: 1.0, pos: 1 }
+pub const SEED2: T = T { a: [1.0; N], b: [3.0; N], x: 2.0, pos: 3 }
+
+pub rt fn blank() -> T {
+  T { a: [0.0; N], b: [0.0; N], x: 0.0, pos: 0 }
+}
+
+pub rt fn code(t: T) -> F32 {
+  var s = 17.0 * t.x + 97.0 * F32.from(t.pos)
+  for i in 0 ..< N {
+    s = s + t.a[i] * F32.from(1 + (i % 7)) + t.b[i] * F32.from(2 + (i % 5))
+  }
+  s
+}
+
+pub rt fn diff(a: T, b: T) -> F32 {
+  var d = 0.0
+  for i in 0 ..< N {
+    if a.a[i] != b.a[i] || a.b[i] != b.b[i] {
+      d = d + 1.0
+    }
+  }
+  if a.x != b.x || a.pos != b.pos {
+    d = d + 1.0
+  }
+  d
+}
+
+pub rt fn adv(t: T) -> T {
+  var n = t
+  n.a[2] = n.a[2] + 1.0
+  n.b[0] = n.b[0] + t.x
+  n
+}
+
+pub rt fn f_arm(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  if k != 0 { h } else { blank() }
+}
+
+pub rt fn f_lit_swap(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: h.b, b: h.a, x: h.a[0] + h.b[0], pos: h.pos + 1 }
+}
+
+pub rt fn f_g_other(h: T, x: F32, k: U32) -> T {
+  var n = h
+  n.a[0] = n.a[0] + x
+  n.b[15] = n.b[15] + 1.0
+  n.a[15] = n.a[15] + n.a[1]
+  n.a[1] = n.a[1] + 1.0
+  n.pos = (n.pos + 1) % 5
+  if k == 0 { h } else { n }
+}
+
+pub rt fn f_two_lit(move h: T, l: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: l.a, b: h.a, x: l.x + h.x, pos: (h.pos + l.pos) % 9 }
+}

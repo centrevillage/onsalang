@@ -1,0 +1,602 @@
+// onsa.toml
+// [package]
+// name = "move_write_new_panics_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "mwp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§9.2", "§11.4", "§12.7", "§18.1"]
+//
+// # M11-02 U3c/t: a panic in a function that writes a `move` parameter (or a var copy of a borrowed one) of a Copy struct and returns a new value, an arm or a literal (§9.2, §3.5).
+// # The call that panics gives zeros and status 1 (the flow is poisoned) and nothing is read after it (§9.2 does not promise the places written before the panic). The calls before it give the values of the written order.
+// # The line is that of the panicking expression (§3.5: of two elements of a literal that would panic, the one written first is the one reported); the message of an assert is `assert <source>` (§18.1), of a panic its text, of an index or a division not promised.
+// # p_assert, p_arm, p_guard: an assert or a panic after the writes; p_early: an early return of a panicking value; p_order, p_order_back: two elements of a literal panic;
+// # p_lines, p_lines_back: the same for a division by zero and an index out of range; p_default: a var copy; p_nest: inside a form the argument is passed to; p_newagg: after a new array field; p_two: with two arguments;
+// # p_fn, p_closure: through a function value and a `fn!` closure. x is 1, .., 8 and k = U32.trunc(x) % 3: the first call of 4 frames gives values, the second panics (p_guard at x = 7, the others at x = 5).
+// [[test.host]]
+// name = "c: p_assert"
+// target = "host"
+// flow = "move_write_new_panics_c.p_assert"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65574.0, 77400.0, 173.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert h.x != 5.0", panic_line = 284 },
+// ]
+// [[test.host]]
+// name = "c: p_arm"
+// target = "host"
+// flow = "move_write_new_panics_c.p_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65557.0, 76569.0, 87399.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "arm at five", panic_line = 302 },
+// ]
+// [[test.host]]
+// name = "c: p_guard"
+// target = "host"
+// flow = "move_write_new_panics_c.p_guard"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65574.0, 77400.0, 173.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "guard arm", panic_line = 322 },
+// ]
+// [[test.host]]
+// name = "c: p_early"
+// target = "host"
+// flow = "move_write_new_panics_c.p_early"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65574.0, 78303.0, 90850.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert l.x != 5.0", panic_line = 258 },
+// ]
+// [[test.host]]
+// name = "c: p_order"
+// target = "host"
+// flow = "move_write_new_panics_c.p_order"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65574.0, 78303.0, 90850.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "element x", panic_line = 264 },
+// ]
+// [[test.host]]
+// name = "c: p_order_back"
+// target = "host"
+// flow = "move_write_new_panics_c.p_order_back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65574.0, 78303.0, 90850.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "element pos", panic_line = 271 },
+// ]
+// [[test.host]]
+// name = "c: p_lines"
+// target = "host"
+// flow = "move_write_new_panics_c.p_lines"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54882.0, 68974.0, 78383.0, 99786.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_line = 400 },
+// ]
+// [[test.host]]
+// name = "c: p_lines_back"
+// target = "host"
+// flow = "move_write_new_panics_c.p_lines_back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54882.0, 68974.0, 78383.0, 99786.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_line = 423 },
+// ]
+// [[test.host]]
+// name = "c: p_default"
+// target = "host"
+// flow = "move_write_new_panics_c.p_default"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54846.0, 65370.0, 77897.0, 90242.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "element x", panic_line = 264 },
+// ]
+// [[test.host]]
+// name = "c: p_nest"
+// target = "host"
+// flow = "move_write_new_panics_c.p_nest"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54956.0, 76112.0, 51963.0, 77324.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "element x", panic_line = 264 },
+// ]
+// [[test.host]]
+// name = "c: p_newagg"
+// target = "host"
+// flow = "move_write_new_panics_c.p_newagg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54721.0, 52860.0, 76999.0, 100653.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "element pos", panic_line = 271 },
+// ]
+// [[test.host]]
+// name = "c: p_two"
+// target = "host"
+// flow = "move_write_new_panics_c.p_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [56410.0, 52189.0, 48036.0, 50683.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "element x", panic_line = 264 },
+// ]
+// [[test.host]]
+// name = "c: p_fn"
+// target = "host"
+// flow = "move_write_new_panics_c.p_fn"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65574.0, 77400.0, 173.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert h.x != 5.0", panic_line = 284 },
+// ]
+// [[test.host]]
+// name = "c: p_closure"
+// target = "host"
+// flow = "move_write_new_panics_c.p_closure"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65574.0, 77400.0, 173.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert h.x != 5.0", panic_line = 284 },
+// ]
+
+const N: U32 = 16
+
+struct T: Default {
+  a: [F32; N],
+  b: [F32; N],
+  x: F32,
+  pos: U32,
+}
+
+const SEED: T = T { a: [2.0; N], b: [5.0; N], x: 1.0, pos: 1 }
+const SEED2: T = T { a: [1.0; N], b: [3.0; N], x: 2.0, pos: 3 }
+struct Pair {
+  h: T,
+  n: U32,
+}
+
+impl T {
+  rt fn step(inout self, x: F32) {
+    self.a[0] = self.a[0] + x
+    self.b[15] = self.b[15] + 1.0
+    self.a[15] = self.a[15] + self.a[1]
+    self.a[1] = self.a[1] + 1.0
+    self.pos = (self.pos + 1) % 5
+  }
+
+  rt fn turned(move self, x: F32) -> T {
+    self.a[0] = self.a[0] + x
+    T { a: self.b, b: self.a, x: self.x, pos: self.pos }
+  }
+}
+
+rt fn blank() -> T {
+  T { a: [0.0; N], b: [0.0; N], x: 0.0, pos: 0 }
+}
+
+rt fn fresh(v: F32) -> T {
+  T { a: [v; N], b: [v + 1.0; N], x: v, pos: 2 }
+}
+
+rt fn shift(l: T) -> T {
+  T { a: l.b, b: l.a, x: l.a[15] + l.x, pos: l.pos }
+}
+
+rt fn gpick[V: Copy](move h: V, d: V, c: Bool, e: Bool) -> V {
+  if c {
+    h = d
+  }
+  if e { d } else { h }
+}
+
+/// The whole state as one number (exact in F32).
+rt fn code(t: T) -> F32 {
+  var s = 17.0 * t.x + 97.0 * F32.from(t.pos)
+  for i in 0 ..< N {
+    s = s + t.a[i] * F32.from(1 + (i % 7)) + t.b[i] * F32.from(2 + (i % 5))
+  }
+  s
+}
+
+/// The number of places that differ.
+rt fn diff(a: T, b: T) -> F32 {
+  var d = 0.0
+  for i in 0 ..< N {
+    if a.a[i] != b.a[i] || a.b[i] != b.b[i] {
+      d = d + 1.0
+    }
+  }
+  if a.x != b.x || a.pos != b.pos {
+    d = d + 1.0
+  }
+  d
+}
+
+rt fn adv(t: T) -> T {
+  var n = t
+  n.a[2] = n.a[2] + 1.0
+  n.b[0] = n.b[0] + t.x
+  n
+}
+
+rt fn via_mv(f: rt fn(move T, F32, U32) -> T, l: T, x: F32, k: U32) -> T {
+  f.(l, x, k)
+}
+
+rt fn via_df(f: rt fn(T, F32, U32) -> T, l: T, x: F32, k: U32) -> T {
+  f.(l, x, k)
+}
+
+rt fn bang_mv(f: rt fn!(move T) -> T, l: T) -> T {
+  f.(l)
+}
+
+rt fn bang_df(f: rt fn!(T) -> T, l: T) -> T {
+  f.(l)
+}
+
+rt fn via_tm(f: rt fn(move T, T, F32, U32) -> T, s: T, t: T, x: F32, k: U32) -> T {
+  f.(s, t, x, k)
+}
+
+rt fn via_tmm(f: rt fn(move T, move T, F32, U32) -> T, s: T, t: T, x: F32, k: U32) -> T {
+  f.(s, t, x, k)
+}
+
+rt fn checked(l: T) -> T {
+  assert l.x != 5.0
+  T { a: l.b, b: l.a, x: l.x, pos: l.pos }
+}
+
+rt fn chk_x(l: T) -> F32 {
+  if l.x == 5.0 {
+    panic("element x")
+  }
+  l.x
+}
+
+rt fn chk_pos(l: T) -> U32 {
+  if l.x == 5.0 {
+    panic("element pos")
+  }
+  l.pos
+}
+
+/// Writes, an assert on what it wrote, then an arm.
+rt fn f_assert(move h: T, x: F32, k: U32) -> T {
+  h.x = x
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  assert h.x != 5.0
+  if k != 0 { h } else { blank() }
+}
+
+@export
+pub flow p_assert(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_assert(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// Writes, then an arm that panics.
+rt fn f_arm(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  if x != 5.0 { h } else { panic("arm at five") }
+}
+
+@export
+pub flow p_arm(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_arm(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// Writes, then a match whose guarded arm panics.
+rt fn f_guard(move h: T, x: F32, k: U32) -> T {
+  h.x = x
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  match k {
+    0 => blank(),
+    1 if h.x > 6.0 => panic("guard arm"),
+    _ => h,
+  }
+}
+
+@export
+pub flow p_guard(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_guard(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// Writes, then an early return of a value made from the argument, which panics.
+rt fn f_early(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h.x = x
+  if x == 5.0 {
+    return checked(h)
+  }
+  h
+}
+
+@export
+pub flow p_early(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_early(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// Writes, then a literal whose elements x and pos both panic: the one written first.
+rt fn f_order(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h.x = x
+  T { a: h.a, b: h.b, x: chk_x(h), pos: chk_pos(h) }
+}
+
+@export
+pub flow p_order(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_order(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// The same, with pos written before x (the declared order is x first).
+rt fn f_order_back(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h.x = x
+  T { pos: chk_pos(h), x: chk_x(h), a: h.a, b: h.b }
+}
+
+@export
+pub flow p_order_back(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_order_back(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// Writes, then a literal whose pos divides by zero and whose x is out of range, pos written first.
+rt fn f_lines(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h.x = x
+  T {
+    pos: 10 / (5 - U32.trunc(h.x)),
+    x: h.a[(U32.trunc(h.x) - 1) * 4],
+    a: h.a,
+    b: h.b,
+  }
+}
+
+@export
+pub flow p_lines(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_lines(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// The same, with x written first.
+rt fn f_lines_back(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h.x = x
+  T {
+    x: h.a[(U32.trunc(h.x) - 1) * 4],
+    pos: 10 / (5 - U32.trunc(h.x)),
+    a: h.a,
+    b: h.b,
+  }
+}
+
+@export
+pub flow p_lines_back(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_lines_back(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// A var copy of a borrowed argument, written, then a literal with a panicking element.
+rt fn f_default(h: T, x: F32, k: U32) -> T {
+  var n = h
+  n.x = x
+  n.a[0] = n.a[0] + x
+  n.b[15] = n.b[15] + 1.0
+  n.a[15] = n.a[15] + n.a[1]
+  n.a[1] = n.a[1] + 1.0
+  n.pos = (n.pos + 1) % 5
+  T { a: n.a, b: h.b, x: chk_x(n), pos: n.pos }
+}
+
+@export
+pub flow p_default(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_default(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// Writes, then passes the argument to a form that panics after its own writes.
+rt fn f_nest(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h.x = x
+  f_order(h, x, k)
+}
+
+@export
+pub flow p_nest(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_nest(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// Writes, then a literal with a new array field before a panicking element.
+rt fn f_newagg(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h.x = x
+  T { a: [h.a[1]; N], b: h.a, x: h.x, pos: chk_pos(h) }
+}
+
+@export
+pub flow p_newagg(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = f_newagg(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+/// Writes, then a literal of both arguments with a panicking element.
+rt fn f_two(move h: T, l: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h.x = x
+  T { a: l.a, b: h.a, x: chk_x(h), pos: l.pos }
+}
+
+@export
+pub flow p_two(x: F32 at sample) -> F32 at sample {
+  let s: T = prev~(^n1, SEED)
+  let t: T = prev~(^n2, SEED2)
+  let n1 = f_two(s, t, x, U32.trunc(x) % 3)
+  let n2 = adv(t)
+  100.0 * code(s) + code(n1) + 3.0 * code(t)
+}
+
+rt fn m_fn(old: T, x: F32, k: U32) -> T {
+  via_mv(f_assert, old, x, k)
+}
+
+rt fn m_closure(old: T, x: F32, k: U32) -> T {
+  bang_mv(fn(move h: T) -> T { f_assert(h, x, k) }, old)
+}
+
+@export
+pub flow p_fn(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = m_fn(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+@export
+pub flow p_closure(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let line = m_closure(old, x, U32.trunc(x) % 3)
+  100.0 * code(old) + code(line)
+}
+
+test "p_assert" {
+  let o = p_assert.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_assert"
+  assert o.out[0] == 0.0
+}
+
+test "p_arm" {
+  let o = p_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_arm"
+  assert o.out[0] == 0.0
+}
+
+test "p_guard" {
+  let o = p_guard.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_guard"
+  assert o.out[0] == 0.0
+}
+
+test "p_early" {
+  let o = p_early.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_early"
+  assert o.out[0] == 0.0
+}
+
+test "p_order" {
+  let o = p_order.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_order"
+  assert o.out[0] == 0.0
+}
+
+test "p_order_back" {
+  let o = p_order_back.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_order_back"
+  assert o.out[0] == 0.0
+}
+
+test "p_lines" {
+  let o = p_lines.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_lines"
+  assert o.out[0] == 0.0
+}
+
+test "p_lines_back" {
+  let o = p_lines_back.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_lines_back"
+  assert o.out[0] == 0.0
+}
+
+test "p_default" {
+  let o = p_default.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_default"
+  assert o.out[0] == 0.0
+}
+
+test "p_nest" {
+  let o = p_nest.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_nest"
+  assert o.out[0] == 0.0
+}
+
+test "p_newagg" {
+  let o = p_newagg.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_newagg"
+  assert o.out[0] == 0.0
+}
+
+test "p_two" {
+  let o = p_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_two"
+  assert o.out[0] == 0.0
+}
+
+test "p_fn" {
+  let o = p_fn.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_fn"
+  assert o.out[0] == 0.0
+}
+
+test "p_closure" {
+  let o = p_closure.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0) //~ PANIC "p_closure"
+  assert o.out[0] == 0.0
+}

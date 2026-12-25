@@ -1,0 +1,1787 @@
+// onsa.toml
+// [package]
+// name = "move_write_new_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "mwn_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.4", "§6.6", "§11.4", "§12.7"]
+//
+// # M11-02 U3c/t: a function that writes a `move` parameter (or a var copy of a borrowed one) of a large Copy struct (two arrays of 16 F32, an F32 and a U32) and returns a new value, an arm or a literal of its own fields.
+// # The values are those of §5 (a `move` parameter of a Dup value is a copy, the value of the caller does not change), of the order of §3.5 (a literal reads the fields in the written order, before any place of the result is the result) and of §12.7.
+// # Each `s_<form>` flow keeps the state of the form (`prev~`, written back as the next state), gives 100 * code(old) + code(new) (the old value read after the call), and adds 1000000 times the number of places that differ between the value of the call
+// # and the ones got through a function value, a `fn!` closure, a write back to the same `var`, a field of an `inout` parameter and a second caller value read after the call. With two arguments (`two_*`) the destination is also the other argument (`y = f(x, y)`) and `f(z, z)`.
+// # The input is 1, 2, .., 8 and k = U32.trunc(x) % 3, rendered in two calls of 4 frames. SEED and SEED2 are uniform arrays. code(t) = 17 x + 97 pos + the sum of a[i] * (1 + i % 7) and b[i] * (2 + i % 5).
+// # The values are worked out from the value semantics of §5 (a model in Python that copies at every call), never from an output of the compiler.
+// [[test.host]]
+// name = "c: arm"
+// target = "host"
+// flow = "move_write_new_values_c.s_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65557.0, 75700.0, 105.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10713.0, 21300.0, 108.0, 11019.0] },
+// ]
+// [[test.host]]
+// name = "c: reset"
+// target = "host"
+// flow = "move_write_new_values_c.s_reset"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 64800.0, 104.0, 10611.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [21100.0, 107.0, 11922.0, 122200.0] },
+// ]
+// [[test.host]]
+// name = "c: gmatch"
+// target = "host"
+// flow = "move_write_new_values_c.s_gmatch"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54865.0, 67308.0, 80800.0, 173.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [17666.0, 36600.0, 227.0, 23174.0] },
+// ]
+// [[test.host]]
+// name = "c: early_head"
+// target = "host"
+// flow = "move_write_new_values_c.s_early_head"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65557.0, 75700.0, 105.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10713.0, 21300.0, 108.0, 11019.0] },
+// ]
+// [[test.host]]
+// name = "c: early_cond"
+// target = "host"
+// flow = "move_write_new_values_c.s_early_cond"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54200.0, 105.0, 10713.0, 21300.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [108.0, 11019.0, 21900.0, 111.0] },
+// ]
+// [[test.host]]
+// name = "c: early_loop"
+// target = "host"
+// flow = "move_write_new_values_c.s_early_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54801.0, 60100.0, 177.0, 18113.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [41300.0, 354.0, 36167.0, 76700.0] },
+// ]
+// [[test.host]]
+// name = "c: early_nest"
+// target = "host"
+// flow = "move_write_new_values_c.s_early_nest"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54842.0, 64943.0, 75143.0, 84761.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [48012.0, 193215.0, 204240.0, 276847.0] },
+// ]
+// [[test.host]]
+// name = "c: early_borrow"
+// target = "host"
+// flow = "move_write_new_values_c.s_early_borrow"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65557.0, 76756.0, 106286.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [69404.0, 81785.0, 140003.0, 151924.0] },
+// ]
+// [[test.host]]
+// name = "c: lit_own"
+// target = "host"
+// flow = "move_write_new_values_c.s_lit_own"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54671.0, 47600.0, 50532.0, 53767.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [57305.0, 61146.0, 65290.0, 69737.0] },
+// ]
+// [[test.host]]
+// name = "c: lit_scalar"
+// target = "host"
+// flow = "move_write_new_values_c.s_lit_scalar"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [55013.0, 82484.0, 119228.0, 83925.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [113486.0, 99860.0, 127617.0, 163238.0] },
+// ]
+// [[test.host]]
+// name = "c: lit_swap"
+// target = "host"
+// flow = "move_write_new_values_c.s_lit_swap"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [55057.0, 86811.0, 111978.0, 88971.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [118077.0, 99009.0, 132539.0, 165425.0] },
+// ]
+// [[test.host]]
+// name = "c: lit_newagg"
+// target = "host"
+// flow = "move_write_new_values_c.s_lit_newagg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54857.0, 66596.0, 90786.0, 119591.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [100381.0, 129671.0, 158961.0, 188251.0] },
+// ]
+// [[test.host]]
+// name = "c: lit_newagg2"
+// target = "host"
+// flow = "move_write_new_values_c.s_lit_newagg2"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54996.0, 80691.0, 110598.0, 151280.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [150076.0, 210349.0, 278468.0, 361281.0] },
+// ]
+// [[test.host]]
+// name = "c: lit_call"
+// target = "host"
+// flow = "move_write_new_values_c.s_lit_call"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [55071.0, 88174.0, 108677.0, 128695.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [100698.0, 121201.0, 141704.0, 162207.0] },
+// ]
+// [[test.host]]
+// name = "c: lit_if"
+// target = "host"
+// flow = "move_write_new_values_c.s_lit_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65557.0, 76785.0, 109215.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [72333.0, 84573.0, 128206.0, 91627.0] },
+// ]
+// [[test.host]]
+// name = "c: lit_match"
+// target = "host"
+// flow = "move_write_new_values_c.s_lit_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54788.0, 59935.0, 114785.0, 129135.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [65643.0, 216669.0, 238010.0, 114943.0] },
+// ]
+// [[test.host]]
+// name = "c: compose"
+// target = "host"
+// flow = "move_write_new_values_c.s_compose"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54811.0, 62249.0, 114900.0, 560.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [56745.0, 74500.0, 677.0, 68727.0] },
+// ]
+// [[test.host]]
+// name = "c: rewrite"
+// target = "host"
+// flow = "move_write_new_values_c.s_rewrite"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [55251.0, 105920.0, 83072.0, 108274.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [108765.0, 137712.0, 122936.0, 175222.0] },
+// ]
+// [[test.host]]
+// name = "c: g_arm"
+// target = "host"
+// flow = "move_write_new_values_c.s_g_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65557.0, 75700.0, 105.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10713.0, 21300.0, 108.0, 11019.0] },
+// ]
+// [[test.host]]
+// name = "c: g_other"
+// target = "host"
+// flow = "move_write_new_values_c.s_g_other"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54848.0, 65557.0, 76457.0, 76570.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [87501.0, 50601.0, 50721.0, 62844.0] },
+// ]
+// [[test.host]]
+// name = "c: g_lit"
+// target = "host"
+// flow = "move_write_new_values_c.s_g_lit"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54849.0, 65691.0, 80049.0, 96093.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [120855.0, 157707.0, 224085.0, 344169.0] },
+// ]
+// [[test.host]]
+// name = "c: g_early"
+// target = "host"
+// flow = "move_write_new_values_c.s_g_early"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54901.0, 70925.0, 83325.0, 83670.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [118480.0, 149480.0, 150011.0, 203607.0] },
+// ]
+// [[test.host]]
+// name = "c: eat"
+// target = "host"
+// flow = "move_write_new_values_c.s_eat"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54839.0, 64636.0, 74433.0, 84230.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [94027.0, 103824.0, 113621.0, 123418.0] },
+// ]
+// [[test.host]]
+// name = "c: eat_swap"
+// target = "host"
+// flow = "move_write_new_values_c.s_eat_swap"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54994.0, 80438.0, 105143.0, 136042.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [175820.0, 164174.0, 220189.0, 282398.0] },
+// ]
+// [[test.host]]
+// name = "c: pick"
+// target = "host"
+// flow = "move_write_new_values_c.s_pick"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54742.0, 54742.0, 54200.0, 0.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [0.0, 0.0, 0.0, 0.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_match"
+// target = "host"
+// flow = "move_write_new_values_c.s_pick_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54870.0, 67670.0, 67000.0, 808.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [81608.0, 80800.0, 1222.0, 123422.0] },
+// ]
+// [[test.host]]
+// name = "c: generic"
+// target = "host"
+// flow = "move_write_new_values_c.s_generic"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54594.0, 39899.0, 50570.0, 67808.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [81722.0, 93284.0, 109622.0, 123545.0] },
+// ]
+// [[test.host]]
+// name = "c: method"
+// target = "host"
+// flow = "move_write_new_values_c.s_method"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54735.0, 54047.0, 55256.0, 56154.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [55970.0, 57588.0, 59391.0, 59711.0] },
+// ]
+// [[test.host]]
+// name = "c: two_arm"
+// target = "host"
+// flow = "move_write_new_values_c.s_two_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [67430.0, 79033.0, 88799.0, 72503.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [75730.0, 37754.0, 75098.0, 78679.0] },
+// ]
+// [[test.host]]
+// name = "c: two_lit"
+// target = "host"
+// flow = "move_write_new_values_c.s_two_lit"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [66430.0, 88975.0, 74753.0, 76061.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [110543.0, 117962.0, 110540.0, 103118.0] },
+// ]
+// [[test.host]]
+// name = "c: two_move"
+// target = "host"
+// flow = "move_write_new_values_c.s_two_move"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [67548.0, 74664.0, 82754.0, 76772.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [79201.0, 87945.0, 82470.0, 85154.0] },
+// ]
+// [[test.host]]
+// name = "c: lam"
+// target = "host"
+// flow = "move_write_new_values_c.s_lam"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54752.0, 55798.0, 60445.0, 65228.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [73612.0, 82132.0, 94253.0, 106510.0] },
+// ]
+// [[test.host]]
+// name = "c: par"
+// target = "host"
+// flow = "move_write_new_values_c.s_par"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [8995.0, 10374.0, 9756.0, 10977.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10788.0, 13893.0, 16073.0, 16697.0] },
+// ]
+// [[test.host]]
+// name = "c: constants"
+// target = "host"
+// fn = "move_write_new_values_c.const_code"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 542 },
+//   { call = "fn", args = { i = 1 }, status = 0, result = 649 },
+//   { call = "fn", args = { i = 2 }, status = 0, result = 1041 },
+//   { call = "fn", args = { i = 3 }, status = 0, result = 752 },
+//   { call = "fn", args = { i = 4 }, status = 0, result = 681 },
+//   { call = "fn", args = { i = 5 }, status = 0, result = 650 },
+//   { call = "fn", args = { i = 6 }, status = 0, result = 649 },
+//   { call = "fn", args = { i = 7 }, status = 0, result = 649 },
+// ]
+
+const N: U32 = 16
+
+struct T: Default {
+  a: [F32; N],
+  b: [F32; N],
+  x: F32,
+  pos: U32,
+}
+
+const SEED: T = T { a: [2.0; N], b: [5.0; N], x: 1.0, pos: 1 }
+const SEED2: T = T { a: [1.0; N], b: [3.0; N], x: 2.0, pos: 3 }
+const SEEDS: [T; 3] = [SEED, SEED2, SEED]
+
+struct Pair {
+  h: T,
+  n: U32,
+}
+
+impl T {
+  rt fn step(inout self, x: F32) {
+    self.a[0] = self.a[0] + x
+    self.b[15] = self.b[15] + 1.0
+    self.a[15] = self.a[15] + self.a[1]
+    self.a[1] = self.a[1] + 1.0
+    self.pos = (self.pos + 1) % 5
+  }
+
+  rt fn turned(move self, x: F32) -> T {
+    self.a[0] = self.a[0] + x
+    T { a: self.b, b: self.a, x: self.x, pos: self.pos }
+  }
+}
+
+rt fn blank() -> T {
+  T { a: [0.0; N], b: [0.0; N], x: 0.0, pos: 0 }
+}
+
+rt fn fresh(v: F32) -> T {
+  T { a: [v; N], b: [v + 1.0; N], x: v, pos: 2 }
+}
+
+rt fn shift(l: T) -> T {
+  T { a: l.b, b: l.a, x: l.a[15] + l.x, pos: l.pos }
+}
+
+rt fn gpick[V: Copy](move h: V, d: V, c: Bool, e: Bool) -> V {
+  if c {
+    h = d
+  }
+  if e { d } else { h }
+}
+
+/// The whole state as one number (exact in F32).
+rt fn code(t: T) -> F32 {
+  var s = 17.0 * t.x + 97.0 * F32.from(t.pos)
+  for i in 0 ..< N {
+    s = s + t.a[i] * F32.from(1 + (i % 7)) + t.b[i] * F32.from(2 + (i % 5))
+  }
+  s
+}
+
+/// The number of places that differ.
+rt fn diff(a: T, b: T) -> F32 {
+  var d = 0.0
+  for i in 0 ..< N {
+    if a.a[i] != b.a[i] || a.b[i] != b.b[i] {
+      d = d + 1.0
+    }
+  }
+  if a.x != b.x || a.pos != b.pos {
+    d = d + 1.0
+  }
+  d
+}
+
+rt fn adv(t: T) -> T {
+  var n = t
+  n.a[2] = n.a[2] + 1.0
+  n.b[0] = n.b[0] + t.x
+  n
+}
+
+rt fn via_mv(f: rt fn(move T, F32, U32) -> T, l: T, x: F32, k: U32) -> T {
+  f.(l, x, k)
+}
+
+rt fn via_df(f: rt fn(T, F32, U32) -> T, l: T, x: F32, k: U32) -> T {
+  f.(l, x, k)
+}
+
+rt fn bang_mv(f: rt fn!(move T) -> T, l: T) -> T {
+  f.(l)
+}
+
+rt fn bang_df(f: rt fn!(T) -> T, l: T) -> T {
+  f.(l)
+}
+
+rt fn via_tm(f: rt fn(move T, T, F32, U32) -> T, s: T, t: T, x: F32, k: U32) -> T {
+  f.(s, t, x, k)
+}
+
+rt fn via_tmm(f: rt fn(move T, move T, F32, U32) -> T, s: T, t: T, x: F32, k: U32) -> T {
+  f.(s, t, x, k)
+}
+
+/// Writes, then an arm: the argument or a new value.
+rt fn f_arm(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  if k != 0 { h } else { blank() }
+}
+
+/// The three ways to call f_arm: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_arm(inout p: Pair, x: F32, k: U32) {
+  p.h = f_arm(p.h, x, k)
+}
+
+rt fn m_arm(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_arm, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_arm(h, x, k) }, old)
+  var c = old
+  c = f_arm(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_arm(inout p, x, k)
+  var d = old
+  let e = f_arm(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_arm(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_arm(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then three arms of if, a reset among them.
+rt fn f_reset(move h: T, x: F32, k: U32) -> T {
+  h.step!(x)
+  if x > 4.0 && k == 1 { fresh(x) } else if k == 2 { blank() } else { h }
+}
+
+/// The three ways to call f_reset: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_reset(inout p: Pair, x: F32, k: U32) {
+  p.h = f_reset(p.h, x, k)
+}
+
+rt fn m_reset(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_reset, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_reset(h, x, k) }, old)
+  var c = old
+  c = f_reset(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_reset(inout p, x, k)
+  var d = old
+  let e = f_reset(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_reset(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_reset(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then a match with guards that read what it wrote; an arm makes a value from the argument.
+rt fn f_gmatch(move h: T, x: F32, k: U32) -> T {
+  h.x = h.x + x
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  match k {
+    0 if h.pos > 2 => blank(),
+    1 if h.a[0] > 8.0 => fresh(h.x + h.a[15]),
+    _ => h,
+  }
+}
+
+/// The three ways to call f_gmatch: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_gmatch(inout p: Pair, x: F32, k: U32) {
+  p.h = f_gmatch(p.h, x, k)
+}
+
+rt fn m_gmatch(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_gmatch, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_gmatch(h, x, k) }, old)
+  var c = old
+  c = f_gmatch(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_gmatch(inout p, x, k)
+  var d = old
+  let e = f_gmatch(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_gmatch(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_gmatch(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// An early return of a new value at the head, before any write.
+rt fn f_early_head(move h: T, x: F32, k: U32) -> T {
+  if k == 0 {
+    return blank()
+  }
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  h
+}
+
+/// The three ways to call f_early_head: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_early_head(inout p: Pair, x: F32, k: U32) {
+  p.h = f_early_head(p.h, x, k)
+}
+
+rt fn m_early_head(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_early_head, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_early_head(h, x, k) }, old)
+  var c = old
+  c = f_early_head(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_early_head(inout p, x, k)
+  var d = old
+  let e = f_early_head(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_early_head(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_early_head(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, an early return of a new value on a condition, writes, returns the argument.
+rt fn f_early_cond(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  if k == 1 {
+    return blank()
+  }
+  h.b[0] = h.b[0] + 1.0
+  h
+}
+
+/// The three ways to call f_early_cond: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_early_cond(inout p: Pair, x: F32, k: U32) {
+  p.h = f_early_cond(p.h, x, k)
+}
+
+rt fn m_early_cond(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_early_cond, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_early_cond(h, x, k) }, old)
+  var c = old
+  c = f_early_cond(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_early_cond(inout p, x, k)
+  var d = old
+  let e = f_early_cond(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_early_cond(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_early_cond(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// An early return of a new value inside a loop that writes.
+rt fn f_early_loop(move h: T, x: F32, k: U32) -> T {
+  for i in 0 ..< N {
+    h.a[i] = h.a[i] + x
+    if i == 5 && k == 2 {
+      return blank()
+    }
+  }
+  h
+}
+
+/// The three ways to call f_early_loop: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_early_loop(inout p: Pair, x: F32, k: U32) {
+  p.h = f_early_loop(p.h, x, k)
+}
+
+rt fn m_early_loop(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_early_loop, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_early_loop(h, x, k) }, old)
+  var c = old
+  c = f_early_loop(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_early_loop(inout p, x, k)
+  var d = old
+  let e = f_early_loop(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_early_loop(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_early_loop(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// A nested early return of a value made from a field of the argument.
+rt fn f_early_nest(move h: T, x: F32, k: U32) -> T {
+  if k != 0 {
+    if h.pos % 3 == 0 {
+      h.x = h.x + x
+      h.pos = h.pos + 1
+      return fresh(h.a[0])
+    }
+    h.b[0] = h.b[0] + 1.0
+  }
+  h.a[0] = h.a[0] + x
+  h.pos = (h.pos + 1) % 5
+  h
+}
+
+/// The three ways to call f_early_nest: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_early_nest(inout p: Pair, x: F32, k: U32) {
+  p.h = f_early_nest(p.h, x, k)
+}
+
+rt fn m_early_nest(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_early_nest, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_early_nest(h, x, k) }, old)
+  var c = old
+  c = f_early_nest(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_early_nest(inout p, x, k)
+  var d = old
+  let e = f_early_nest(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_early_nest(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_early_nest(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then returns early a value that a function makes from the whole argument.
+rt fn f_early_borrow(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  if k == 0 {
+    return shift(h)
+  }
+  h
+}
+
+/// The three ways to call f_early_borrow: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_early_borrow(inout p: Pair, x: F32, k: U32) {
+  p.h = f_early_borrow(p.h, x, k)
+}
+
+rt fn m_early_borrow(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_early_borrow, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_early_borrow(h, x, k) }, old)
+  var c = old
+  c = f_early_borrow(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_early_borrow(inout p, x, k)
+  var d = old
+  let e = f_early_borrow(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_early_borrow(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_early_borrow(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then a literal of its own fields.
+rt fn f_lit_own(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: h.a, b: h.b, x: h.x + 1.0, pos: 0 }
+}
+
+/// The three ways to call f_lit_own: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_lit_own(inout p: Pair, x: F32, k: U32) {
+  p.h = f_lit_own(p.h, x, k)
+}
+
+rt fn m_lit_own(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_lit_own, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_lit_own(h, x, k) }, old)
+  var c = old
+  c = f_lit_own(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_lit_own(inout p, x, k)
+  var d = old
+  let e = f_lit_own(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_lit_own(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lit_own(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then a literal whose scalar fields read others: x reads the old pos, written after pos.
+rt fn f_lit_scalar(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: h.a, b: h.b, pos: (h.pos + k) % 7, x: h.a[0] + F32.from(h.pos) }
+}
+
+/// The three ways to call f_lit_scalar: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_lit_scalar(inout p: Pair, x: F32, k: U32) {
+  p.h = f_lit_scalar(p.h, x, k)
+}
+
+rt fn m_lit_scalar(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_lit_scalar, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_lit_scalar(h, x, k) }, old)
+  var c = old
+  c = f_lit_scalar(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_lit_scalar(inout p, x, k)
+  var d = old
+  let e = f_lit_scalar(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_lit_scalar(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lit_scalar(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then a literal that swaps the two array fields.
+rt fn f_lit_swap(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: h.b, b: h.a, x: h.a[0] + h.b[0], pos: h.pos + 1 }
+}
+
+/// The three ways to call f_lit_swap: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_lit_swap(inout p: Pair, x: F32, k: U32) {
+  p.h = f_lit_swap(p.h, x, k)
+}
+
+rt fn m_lit_swap(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_lit_swap, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_lit_swap(h, x, k) }, old)
+  var c = old
+  c = f_lit_swap(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_lit_swap(inout p, x, k)
+  var d = old
+  let e = f_lit_swap(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_lit_swap(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lit_swap(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then a literal with a new array field, then a field that reads the old array.
+rt fn f_lit_newagg(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: [h.a[1]; N], b: h.a, x: h.a[0] + h.b[15], pos: h.pos }
+}
+
+/// The three ways to call f_lit_newagg: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_lit_newagg(inout p: Pair, x: F32, k: U32) {
+  p.h = f_lit_newagg(p.h, x, k)
+}
+
+rt fn m_lit_newagg(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_lit_newagg, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_lit_newagg(h, x, k) }, old)
+  var c = old
+  c = f_lit_newagg(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_lit_newagg(inout p, x, k)
+  var d = old
+  let e = f_lit_newagg(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_lit_newagg(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lit_newagg(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then a literal that moves the second array to the first and makes a new second one.
+rt fn f_lit_newagg2(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: h.b, b: [h.a[0]; N], x: h.b[15] + h.x, pos: h.pos }
+}
+
+/// The three ways to call f_lit_newagg2: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_lit_newagg2(inout p: Pair, x: F32, k: U32) {
+  p.h = f_lit_newagg2(p.h, x, k)
+}
+
+rt fn m_lit_newagg2(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_lit_newagg2, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_lit_newagg2(h, x, k) }, old)
+  var c = old
+  c = f_lit_newagg2(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_lit_newagg2(inout p, x, k)
+  var d = old
+  let e = f_lit_newagg2(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_lit_newagg2(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lit_newagg2(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then a literal one field of which a function makes from the whole argument, after another field.
+rt fn f_lit_call(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: h.b, b: shift(h).a, x: h.x + h.a[1], pos: h.pos }
+}
+
+/// The three ways to call f_lit_call: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_lit_call(inout p: Pair, x: F32, k: U32) {
+  p.h = f_lit_call(p.h, x, k)
+}
+
+rt fn m_lit_call(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_lit_call, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_lit_call(h, x, k) }, old)
+  var c = old
+  c = f_lit_call(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_lit_call(inout p, x, k)
+  var d = old
+  let e = f_lit_call(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_lit_call(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lit_call(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then an arm that is a literal of the argument, or the argument.
+rt fn f_lit_if(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  if k == 0 { T { a: h.b, b: h.a, x: h.a[0], pos: h.pos + 1 } } else { h }
+}
+
+/// The three ways to call f_lit_if: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_lit_if(inout p: Pair, x: F32, k: U32) {
+  p.h = f_lit_if(p.h, x, k)
+}
+
+rt fn m_lit_if(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_lit_if, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_lit_if(h, x, k) }, old)
+  var c = old
+  c = f_lit_if(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_lit_if(inout p, x, k)
+  var d = old
+  let e = f_lit_if(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_lit_if(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lit_if(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then match arms that are literals of the argument.
+rt fn f_lit_match(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  match k {
+    0 => T { a: h.b, b: h.a, x: h.x, pos: h.pos },
+    1 => T { a: h.a, b: h.a, x: h.a[0] + h.b[0], pos: h.pos },
+    _ => T { a: [h.x + x; N], b: h.b, x: h.a[15], pos: 3 },
+  }
+}
+
+/// The three ways to call f_lit_match: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_lit_match(inout p: Pair, x: F32, k: U32) {
+  p.h = f_lit_match(p.h, x, k)
+}
+
+rt fn m_lit_match(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_lit_match, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_lit_match(h, x, k) }, old)
+  var c = old
+  c = f_lit_match(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_lit_match(inout p, x, k)
+  var d = old
+  let e = f_lit_match(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_lit_match(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lit_match(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then passes the argument to one form and that result to another.
+rt fn f_compose(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  f_arm(f_lit_swap(h, x, k), x, k)
+}
+
+/// The three ways to call f_compose: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_compose(inout p: Pair, x: F32, k: U32) {
+  p.h = f_compose(p.h, x, k)
+}
+
+rt fn m_compose(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_compose, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_compose(h, x, k) }, old)
+  var c = old
+  c = f_compose(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_compose(inout p, x, k)
+  var d = old
+  let e = f_compose(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_compose(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_compose(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes the whole argument with a form that returns a literal, then an arm.
+rt fn f_rewrite(move h: T, x: F32, k: U32) -> T {
+  h = f_lit_swap(h, x, k)
+  if k != 1 { h } else { T { a: h.a, b: h.b, x: h.x, pos: h.pos + 2 } }
+}
+
+/// The three ways to call f_rewrite: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_rewrite(inout p: Pair, x: F32, k: U32) {
+  p.h = f_rewrite(p.h, x, k)
+}
+
+rt fn m_rewrite(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_rewrite, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_rewrite(h, x, k) }, old)
+  var c = old
+  c = f_rewrite(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_rewrite(inout p, x, k)
+  var d = old
+  let e = f_rewrite(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_rewrite(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_rewrite(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// A borrowed argument copied to a var, written, then an arm (the copy or a new value).
+rt fn f_g_arm(h: T, x: F32, k: U32) -> T {
+  var n = h
+  n.a[0] = n.a[0] + x
+  n.b[15] = n.b[15] + 1.0
+  n.a[15] = n.a[15] + n.a[1]
+  n.a[1] = n.a[1] + 1.0
+  n.pos = (n.pos + 1) % 5
+  if k != 0 { n } else { blank() }
+}
+
+/// The three ways to call f_g_arm: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_g_arm(inout p: Pair, x: F32, k: U32) {
+  p.h = f_g_arm(p.h, x, k)
+}
+
+rt fn m_g_arm(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_df(f_g_arm, old, x, k)
+  let b = bang_df(fn(h: T) -> T { f_g_arm(h, x, k) }, old)
+  var c = old
+  c = f_g_arm(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_g_arm(inout p, x, k)
+  var d = old
+  let e = f_g_arm(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_g_arm(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_g_arm(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// A borrowed argument copied to a var, written; an arm returns the borrowed one.
+rt fn f_g_other(h: T, x: F32, k: U32) -> T {
+  var n = h
+  n.a[0] = n.a[0] + x
+  n.b[15] = n.b[15] + 1.0
+  n.a[15] = n.a[15] + n.a[1]
+  n.a[1] = n.a[1] + 1.0
+  n.pos = (n.pos + 1) % 5
+  if k == 0 { h } else { n }
+}
+
+/// The three ways to call f_g_other: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_g_other(inout p: Pair, x: F32, k: U32) {
+  p.h = f_g_other(p.h, x, k)
+}
+
+rt fn m_g_other(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_df(f_g_other, old, x, k)
+  let b = bang_df(fn(h: T) -> T { f_g_other(h, x, k) }, old)
+  var c = old
+  c = f_g_other(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_g_other(inout p, x, k)
+  var d = old
+  let e = f_g_other(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_g_other(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_g_other(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// A borrowed argument copied to a var, written, then a literal of fields of both.
+rt fn f_g_lit(h: T, x: F32, k: U32) -> T {
+  var n = h
+  n.a[0] = n.a[0] + x
+  n.b[15] = n.b[15] + 1.0
+  n.a[15] = n.a[15] + n.a[1]
+  n.a[1] = n.a[1] + 1.0
+  n.pos = (n.pos + 1) % 5
+  T { a: n.b, b: h.a, x: n.x + h.x, pos: h.pos + 1 }
+}
+
+/// The three ways to call f_g_lit: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_g_lit(inout p: Pair, x: F32, k: U32) {
+  p.h = f_g_lit(p.h, x, k)
+}
+
+rt fn m_g_lit(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_df(f_g_lit, old, x, k)
+  let b = bang_df(fn(h: T) -> T { f_g_lit(h, x, k) }, old)
+  var c = old
+  c = f_g_lit(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_g_lit(inout p, x, k)
+  var d = old
+  let e = f_g_lit(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_g_lit(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_g_lit(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// A var copy written in a loop with an early return of the borrowed argument, then an arm literal of the var.
+rt fn f_g_early(h: T, x: F32, k: U32) -> T {
+  var n = h
+  for i in 0 ..< N {
+    n.b[i] = n.b[i] + x
+    if i == 7 && k == 0 {
+      return h
+    }
+  }
+  if k == 1 {
+    return T { a: n.a, b: n.b, x: n.x, pos: n.pos + 1 }
+  }
+  n
+}
+
+/// The three ways to call f_g_early: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_g_early(inout p: Pair, x: F32, k: U32) {
+  p.h = f_g_early(p.h, x, k)
+}
+
+rt fn m_g_early(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_df(f_g_early, old, x, k)
+  let b = bang_df(fn(h: T) -> T { f_g_early(h, x, k) }, old)
+  var c = old
+  c = f_g_early(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_g_early(inout p, x, k)
+  var d = old
+  let e = f_g_early(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_g_early(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_g_early(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes nothing, rebuilds from its own fields.
+rt fn f_eat(move h: T, x: F32, k: U32) -> T {
+  T { a: h.a, b: h.b, x: h.x, pos: h.pos + 1 }
+}
+
+/// The three ways to call f_eat: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_eat(inout p: Pair, x: F32, k: U32) {
+  p.h = f_eat(p.h, x, k)
+}
+
+rt fn m_eat(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_eat, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_eat(h, x, k) }, old)
+  var c = old
+  c = f_eat(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_eat(inout p, x, k)
+  var d = old
+  let e = f_eat(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_eat(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_eat(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes nothing, rebuilds with its fields swapped and new ones that read old ones.
+rt fn f_eat_swap(move h: T, x: F32, k: U32) -> T {
+  T { a: h.b, b: [h.a[0] + x; N], x: h.a[0] + h.b[15], pos: (h.pos + 1) % 6 }
+}
+
+/// The three ways to call f_eat_swap: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_eat_swap(inout p: Pair, x: F32, k: U32) {
+  p.h = f_eat_swap(p.h, x, k)
+}
+
+rt fn m_eat_swap(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_eat_swap, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_eat_swap(h, x, k) }, old)
+  var c = old
+  c = f_eat_swap(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_eat_swap(inout p, x, k)
+  var d = old
+  let e = f_eat_swap(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_eat_swap(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_eat_swap(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes nothing, an arm: a new value or the argument.
+rt fn f_pick(move h: T, x: F32, k: U32) -> T {
+  if k == 0 { blank() } else { h }
+}
+
+/// The three ways to call f_pick: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_pick(inout p: Pair, x: F32, k: U32) {
+  p.h = f_pick(p.h, x, k)
+}
+
+rt fn m_pick(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_pick, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_pick(h, x, k) }, old)
+  var c = old
+  c = f_pick(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_pick(inout p, x, k)
+  var d = old
+  let e = f_pick(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_pick(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_pick(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes nothing, match arms: new values and the argument.
+rt fn f_pick_match(move h: T, x: F32, k: U32) -> T {
+  match k {
+    0 => blank(),
+    1 => fresh(h.a[15] + x),
+    _ => h,
+  }
+}
+
+/// The three ways to call f_pick_match: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_pick_match(inout p: Pair, x: F32, k: U32) {
+  p.h = f_pick_match(p.h, x, k)
+}
+
+rt fn m_pick_match(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_pick_match, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_pick_match(h, x, k) }, old)
+  var c = old
+  c = f_pick_match(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_pick_match(inout p, x, k)
+  var d = old
+  let e = f_pick_match(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_pick_match(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_pick_match(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then passes to a generic function that writes its move parameter and returns an arm.
+rt fn f_generic(move h: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  gpick(h, fresh(x), k == 0, k == 1)
+}
+
+/// The three ways to call f_generic: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_generic(inout p: Pair, x: F32, k: U32) {
+  p.h = f_generic(p.h, x, k)
+}
+
+rt fn m_generic(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_generic, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_generic(h, x, k) }, old)
+  var c = old
+  c = f_generic(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_generic(inout p, x, k)
+  var d = old
+  let e = f_generic(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_generic(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_generic(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// A move self method that writes and returns a literal of its fields, called twice.
+rt fn f_method(move h: T, x: F32, k: U32) -> T {
+  h = h.turned(x)
+  if k == 0 { h.turned(x) } else { h }
+}
+
+/// The three ways to call f_method: through a function value and a closure, written back to a `var` and to a field of an `inout` parameter, and read after the call.
+rt fn step_method(inout p: Pair, x: F32, k: U32) {
+  p.h = f_method(p.h, x, k)
+}
+
+rt fn m_method(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(f_method, old, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_method(h, x, k) }, old)
+  var c = old
+  c = f_method(c, x, k)
+  var p = Pair { h: old, n: 0 }
+  step_method(inout p, x, k)
+  var d = old
+  let e = f_method(d, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, p.h) + diff(a, e) + diff(d, old))
+}
+
+@export
+pub flow s_method(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_method(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// Writes, then an arm: the argument or the whole other argument.
+rt fn f_two_arm(move h: T, l: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.pos = (h.pos + 1) % 5
+  if k != 0 { h } else { l }
+}
+
+rt fn m_two_arm(s: T, t: T, x: F32, k: U32) -> (T, F32, F32) {
+  let a = via_tm(f_two_arm, s, t, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_two_arm(h, t, x, k) }, s)
+  var x1 = s
+  var y1 = t
+  y1 = f_two_arm(x1, y1, x, k)
+  var x2 = s
+  x2 = f_two_arm(x2, t, x, k)
+  var p = Pair { h: s, n: 0 }
+  p.h = f_two_arm(p.h, t, x, k)
+  var q = Pair { h: t, n: 0 }
+  q.h = f_two_arm(s, q.h, x, k)
+  var d = s
+  var e = t
+  let g = f_two_arm(d, e, x, k)
+  var z = s
+  z = f_two_arm(z, z, x, k)
+  let w = diff(a, b) + diff(a, y1) + diff(x1, s) + diff(a, x2) + diff(a, p.h) + diff(a, q.h) + diff(a, g) + diff(d, s) + diff(e, t)
+  (a, w, code(z))
+}
+
+@export
+pub flow s_two_arm(x: F32 at sample) -> F32 at sample {
+  let s: T = prev~(^n1, SEED)
+  let t: T = prev~(^n2, SEED2)
+  let r = m_two_arm(s, t, x, U32.trunc(x) % 3)
+  let n1 = r.0
+  let n2 = adv(t)
+  100.0 * code(s) + code(n1) + 3.0 * code(t) + 17.0 * r.2 + 1000000.0 * r.1
+}
+
+/// Writes, then a literal of fields of both arguments.
+rt fn f_two_lit(move h: T, l: T, x: F32, k: U32) -> T {
+  h.a[0] = h.a[0] + x
+  h.b[15] = h.b[15] + 1.0
+  h.a[15] = h.a[15] + h.a[1]
+  h.a[1] = h.a[1] + 1.0
+  h.pos = (h.pos + 1) % 5
+  T { a: l.a, b: h.a, x: l.x + h.x, pos: (h.pos + l.pos) % 9 }
+}
+
+rt fn m_two_lit(s: T, t: T, x: F32, k: U32) -> (T, F32, F32) {
+  let a = via_tm(f_two_lit, s, t, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_two_lit(h, t, x, k) }, s)
+  var x1 = s
+  var y1 = t
+  y1 = f_two_lit(x1, y1, x, k)
+  var x2 = s
+  x2 = f_two_lit(x2, t, x, k)
+  var p = Pair { h: s, n: 0 }
+  p.h = f_two_lit(p.h, t, x, k)
+  var q = Pair { h: t, n: 0 }
+  q.h = f_two_lit(s, q.h, x, k)
+  var d = s
+  var e = t
+  let g = f_two_lit(d, e, x, k)
+  var z = s
+  z = f_two_lit(z, z, x, k)
+  let w = diff(a, b) + diff(a, y1) + diff(x1, s) + diff(a, x2) + diff(a, p.h) + diff(a, q.h) + diff(a, g) + diff(d, s) + diff(e, t)
+  (a, w, code(z))
+}
+
+@export
+pub flow s_two_lit(x: F32 at sample) -> F32 at sample {
+  let s: T = prev~(^n1, SEED)
+  let t: T = prev~(^n2, SEED2)
+  let r = m_two_lit(s, t, x, U32.trunc(x) % 3)
+  let n1 = r.0
+  let n2 = adv(t)
+  100.0 * code(s) + code(n1) + 3.0 * code(t) + 17.0 * r.2 + 1000000.0 * r.1
+}
+
+/// Two move arguments, each written from the other; an arm returns one.
+rt fn f_two_move(move h: T, move l: T, x: F32, k: U32) -> T {
+  h.a[0] = l.a[0] + x
+  l.a[1] = h.a[0] + h.a[1]
+  l.pos = (l.pos + 1) % 5
+  if k == 0 { h } else { l }
+}
+
+rt fn m_two_move(s: T, t: T, x: F32, k: U32) -> (T, F32, F32) {
+  let a = via_tmm(f_two_move, s, t, x, k)
+  let b = bang_mv(fn(move h: T) -> T { f_two_move(h, t, x, k) }, s)
+  var x1 = s
+  var y1 = t
+  y1 = f_two_move(x1, y1, x, k)
+  var x2 = s
+  x2 = f_two_move(x2, t, x, k)
+  var p = Pair { h: s, n: 0 }
+  p.h = f_two_move(p.h, t, x, k)
+  var q = Pair { h: t, n: 0 }
+  q.h = f_two_move(s, q.h, x, k)
+  var d = s
+  var e = t
+  let g = f_two_move(d, e, x, k)
+  var z = s
+  z = f_two_move(z, z, x, k)
+  let w = diff(a, b) + diff(a, y1) + diff(x1, s) + diff(a, x2) + diff(a, p.h) + diff(a, q.h) + diff(a, g) + diff(d, s) + diff(e, t)
+  (a, w, code(z))
+}
+
+@export
+pub flow s_two_move(x: F32 at sample) -> F32 at sample {
+  let s: T = prev~(^n1, SEED)
+  let t: T = prev~(^n2, SEED2)
+  let r = m_two_move(s, t, x, U32.trunc(x) % 3)
+  let n1 = r.0
+  let n2 = adv(t)
+  100.0 * code(s) + code(n1) + 3.0 * code(t) + 17.0 * r.2 + 1000000.0 * r.1
+}
+
+/// The callee is an anonymous function that writes its move parameter and returns a literal of it.
+rt fn m_lam(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = via_mv(fn(move h: T, y: F32, j: U32) -> T {
+    h.x = h.x + y
+    h.a[0] = h.a[0] + y
+    T { a: h.b, b: h.a, x: h.x, pos: h.pos }
+  }, old, x, k)
+  var c = old
+  c = via_mv(fn(move h: T, y: F32, j: U32) -> T {
+    h.x = h.x + y
+    h.a[0] = h.a[0] + y
+    T { a: h.b, b: h.a, x: h.x, pos: h.pos }
+  }, c, x, k)
+  (a, diff(a, c))
+}
+
+@export
+pub flow s_lam(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_lam(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+/// The elements of a `par` are calls of a form on the elements of the old state.
+@export
+pub flow s_par(x: F32 at sample) -> F32 at sample {
+  let old: [T; 3] = prev~(^nxt, SEEDS)
+  let nxt = par i in 0 ..< 3 {
+    f_lit_swap(old[i], x, (U32.trunc(x) + i) % 3)
+  }
+  code(old[0]) + 3.0 * code(nxt[1]) + 7.0 * code(nxt[2])
+}
+
+const C_ARM: T = f_arm(SEED, 2.0, 1)
+const C_SWAP: T = f_lit_swap(C_ARM, 3.0, 2)
+const C_NEST: T = f_early_nest(C_ARM, 4.0, 1)
+const C_TWO: T = f_two_lit(SEED, C_ARM, 1.0, 1)
+const C_MOVES: T = f_two_move(C_ARM, C_ARM, 1.0, 0)
+const C_OTHER: T = f_g_other(C_ARM, 2.0, 0)
+
+/// The constants: each form in the initializer of a constant, which reads an earlier one that stays as it was.
+@export
+pub fn const_code(i: U32) -> U32 {
+  let v = match i {
+    0 => code(SEED),
+    1 => code(C_ARM),
+    2 => code(C_SWAP),
+    3 => code(C_NEST),
+    4 => code(C_TWO),
+    5 => code(C_MOVES),
+    6 => code(C_OTHER),
+    _ => code(C_ARM),
+  }
+  U32.trunc(v)
+}
+
+/// True when `a` is the eight values of `want`.
+fn same(a: Span[F32], want: [F32; 8]) -> Bool {
+  var ok = a.len() == 8
+  for i in 0 ..< 8 {
+    ok = ok && a[i] == want[i]
+  }
+  ok
+}
+
+test "arm" {
+  let o = s_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54848.0, 65557.0, 75700.0, 105.0, 10713.0, 21300.0, 108.0, 11019.0])
+}
+
+test "reset" {
+  let o = s_reset.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54848.0, 64800.0, 104.0, 10611.0, 21100.0, 107.0, 11922.0, 122200.0])
+}
+
+test "gmatch" {
+  let o = s_gmatch.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54865.0, 67308.0, 80800.0, 173.0, 17666.0, 36600.0, 227.0, 23174.0])
+}
+
+test "early_head" {
+  let o = s_early_head.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54848.0, 65557.0, 75700.0, 105.0, 10713.0, 21300.0, 108.0, 11019.0])
+}
+
+test "early_cond" {
+  let o = s_early_cond.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54200.0, 105.0, 10713.0, 21300.0, 108.0, 11019.0, 21900.0, 111.0])
+}
+
+test "early_loop" {
+  let o = s_early_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54801.0, 60100.0, 177.0, 18113.0, 41300.0, 354.0, 36167.0, 76700.0])
+}
+
+test "early_nest" {
+  let o = s_early_nest.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54842.0, 64943.0, 75143.0, 84761.0, 48012.0, 193215.0, 204240.0, 276847.0])
+}
+
+test "early_borrow" {
+  let o = s_early_borrow.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54848.0, 65557.0, 76756.0, 106286.0, 69404.0, 81785.0, 140003.0, 151924.0])
+}
+
+test "lit_own" {
+  let o = s_lit_own.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54671.0, 47600.0, 50532.0, 53767.0, 57305.0, 61146.0, 65290.0, 69737.0])
+}
+
+test "lit_scalar" {
+  let o = s_lit_scalar.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [55013.0, 82484.0, 119228.0, 83925.0, 113486.0, 99860.0, 127617.0, 163238.0])
+}
+
+test "lit_swap" {
+  let o = s_lit_swap.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [55057.0, 86811.0, 111978.0, 88971.0, 118077.0, 99009.0, 132539.0, 165425.0])
+}
+
+test "lit_newagg" {
+  let o = s_lit_newagg.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54857.0, 66596.0, 90786.0, 119591.0, 100381.0, 129671.0, 158961.0, 188251.0])
+}
+
+test "lit_newagg2" {
+  let o = s_lit_newagg2.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54996.0, 80691.0, 110598.0, 151280.0, 150076.0, 210349.0, 278468.0, 361281.0])
+}
+
+test "lit_call" {
+  let o = s_lit_call.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [55071.0, 88174.0, 108677.0, 128695.0, 100698.0, 121201.0, 141704.0, 162207.0])
+}
+
+test "lit_if" {
+  let o = s_lit_if.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54848.0, 65557.0, 76785.0, 109215.0, 72333.0, 84573.0, 128206.0, 91627.0])
+}
+
+test "lit_match" {
+  let o = s_lit_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54788.0, 59935.0, 114785.0, 129135.0, 65643.0, 216669.0, 238010.0, 114943.0])
+}
+
+test "compose" {
+  let o = s_compose.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54811.0, 62249.0, 114900.0, 560.0, 56745.0, 74500.0, 677.0, 68727.0])
+}
+
+test "rewrite" {
+  let o = s_rewrite.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [55251.0, 105920.0, 83072.0, 108274.0, 108765.0, 137712.0, 122936.0, 175222.0])
+}
+
+test "g_arm" {
+  let o = s_g_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54848.0, 65557.0, 75700.0, 105.0, 10713.0, 21300.0, 108.0, 11019.0])
+}
+
+test "g_other" {
+  let o = s_g_other.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54848.0, 65557.0, 76457.0, 76570.0, 87501.0, 50601.0, 50721.0, 62844.0])
+}
+
+test "g_lit" {
+  let o = s_g_lit.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54849.0, 65691.0, 80049.0, 96093.0, 120855.0, 157707.0, 224085.0, 344169.0])
+}
+
+test "g_early" {
+  let o = s_g_early.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54901.0, 70925.0, 83325.0, 83670.0, 118480.0, 149480.0, 150011.0, 203607.0])
+}
+
+test "eat" {
+  let o = s_eat.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54839.0, 64636.0, 74433.0, 84230.0, 94027.0, 103824.0, 113621.0, 123418.0])
+}
+
+test "eat_swap" {
+  let o = s_eat_swap.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54994.0, 80438.0, 105143.0, 136042.0, 175820.0, 164174.0, 220189.0, 282398.0])
+}
+
+test "pick" {
+  let o = s_pick.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54742.0, 54742.0, 54200.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+}
+
+test "pick_match" {
+  let o = s_pick_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54870.0, 67670.0, 67000.0, 808.0, 81608.0, 80800.0, 1222.0, 123422.0])
+}
+
+test "generic" {
+  let o = s_generic.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54594.0, 39899.0, 50570.0, 67808.0, 81722.0, 93284.0, 109622.0, 123545.0])
+}
+
+test "method" {
+  let o = s_method.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54735.0, 54047.0, 55256.0, 56154.0, 55970.0, 57588.0, 59391.0, 59711.0])
+}
+
+test "two_arm" {
+  let o = s_two_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [67430.0, 79033.0, 88799.0, 72503.0, 75730.0, 37754.0, 75098.0, 78679.0])
+}
+
+test "two_lit" {
+  let o = s_two_lit.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [66430.0, 88975.0, 74753.0, 76061.0, 110543.0, 117962.0, 110540.0, 103118.0])
+}
+
+test "two_move" {
+  let o = s_two_move.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [67548.0, 74664.0, 82754.0, 76772.0, 79201.0, 87945.0, 82470.0, 85154.0])
+}
+
+test "lam" {
+  let o = s_lam.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54752.0, 55798.0, 60445.0, 65228.0, 73612.0, 82132.0, 94253.0, 106510.0])
+}
+
+test "par" {
+  let o = s_par.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [8995.0, 10374.0, 9756.0, 10977.0, 10788.0, 13893.0, 16073.0, 16697.0])
+}
+
+test "constants" {
+  assert const_code(0) == 542
+  assert const_code(1) == 649
+  assert const_code(2) == 1041
+  assert const_code(3) == 752
+  assert const_code(4) == 681
+  assert const_code(5) == 650
+  assert const_code(6) == 649
+  assert const_code(7) == 649
+}

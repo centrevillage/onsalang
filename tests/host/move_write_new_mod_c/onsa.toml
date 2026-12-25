@@ -1,0 +1,13 @@
+[package]
+name = "move_write_new_mod_c"
+edition = "2026"
+
+[export]
+prefix = "mwm_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "poison"
+provides = []

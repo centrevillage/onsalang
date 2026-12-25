@@ -1,0 +1,117 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§12.7", "§15.1", "§11.4"]
+//
+// # M11-02 U3c/t: forms of one module (forms.onsa) called from another: writing and returning a new value, an arm or a literal of its own fields, through function values, a closure, a write back to a var and to a field.
+// # The values are those of the value semantics of §5 and the order of §3.5 (worked out in a model that copies at every call), the same however the form is called; the old value read after the call does not change.
+// [[test.host]]
+// name = "c: chain"
+// target = "host"
+// flow = "check.s_chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [54798.0, 60914.0, 111400.0, 487.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [49359.0, 65900.0, 550.0, 55890.0] },
+// ]
+// [[test.host]]
+// name = "c: two"
+// target = "host"
+// flow = "check.s_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [66430.0, 88975.0, 74753.0, 76061.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [110543.0, 117962.0, 110540.0, 103118.0] },
+// ]
+
+use forms.{T, SEED, SEED2, code, diff, adv, f_arm, f_lit_swap, f_g_other, f_two_lit}
+
+struct Pair {
+  h: T,
+  n: U32,
+}
+
+rt fn chain(move h: T, x: F32, k: U32) -> T {
+  f_g_other(f_arm(f_lit_swap(h, x, k), x, k), x, k)
+}
+
+rt fn via(f: rt fn(move T, F32, U32) -> T, l: T, x: F32, k: U32) -> T {
+  f.(l, x, k)
+}
+
+rt fn via_two(f: rt fn(move T, T, F32, U32) -> T, s: T, t: T, x: F32, k: U32) -> T {
+  f.(s, t, x, k)
+}
+
+rt fn bang(f: rt fn!(move T) -> T, l: T) -> T {
+  f.(l)
+}
+
+/// The chain of the forms of the other module, called directly, through a function value and a closure, written back to a `var` and to a field, with the old value read after.
+rt fn m_chain(old: T, x: F32, k: U32) -> (T, F32) {
+  let a = chain(old, x, k)
+  let s1 = via(f_lit_swap, old, x, k)
+  let s2 = via(f_arm, s1, x, k)
+  let b = f_g_other(s2, x, k)
+  let c = bang(fn(move h: T) -> T { chain(h, x, k) }, old)
+  var d = old
+  d = f_lit_swap(d, x, k)
+  d = f_arm(d, x, k)
+  d = f_g_other(d, x, k)
+  var p = Pair { h: old, n: 0 }
+  p.h = f_lit_swap(p.h, x, k)
+  p.h = f_arm(p.h, x, k)
+  p.h = f_g_other(p.h, x, k)
+  var e = old
+  let g = chain(e, x, k)
+  (a, diff(a, b) + diff(a, c) + diff(a, d) + diff(a, p.h) + diff(a, g) + diff(e, old))
+}
+
+/// A form of two arguments of the other module, the destination being the other argument or the first, and the same value twice.
+rt fn m_two(s: T, t: T, x: F32, k: U32) -> (T, F32, F32) {
+  let a = via_two(f_two_lit, s, t, x, k)
+  var x1 = s
+  var y1 = t
+  y1 = f_two_lit(x1, y1, x, k)
+  var p = Pair { h: s, n: 0 }
+  p.h = f_two_lit(p.h, t, x, k)
+  var z = s
+  z = f_two_lit(z, z, x, k)
+  (a, diff(a, y1) + diff(a, p.h) + diff(x1, s), code(z))
+}
+
+@export
+pub flow s_chain(x: F32 at sample) -> F32 at sample {
+  let old: T = prev~(^line, SEED)
+  let r = m_chain(old, x, U32.trunc(x) % 3)
+  let line = r.0
+  100.0 * code(old) + code(line) + 1000000.0 * r.1
+}
+
+@export
+pub flow s_two(x: F32 at sample) -> F32 at sample {
+  let s: T = prev~(^n1, SEED)
+  let t: T = prev~(^n2, SEED2)
+  let r = m_two(s, t, x, U32.trunc(x) % 3)
+  let n1 = r.0
+  let n2 = adv(t)
+  100.0 * code(s) + code(n1) + 3.0 * code(t) + 17.0 * r.2 + 1000000.0 * r.1
+}
+
+fn same(a: Span[F32], want: [F32; 8]) -> Bool {
+  var ok = a.len() == 8
+  for i in 0 ..< 8 {
+    ok = ok && a[i] == want[i]
+  }
+  ok
+}
+
+test "chain" {
+  let o = s_chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [54798.0, 60914.0, 111400.0, 487.0, 49359.0, 65900.0, 550.0, 55890.0])
+}
+
+test "two" {
+  let o = s_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  assert same(o.out, [66430.0, 88975.0, 74753.0, 76061.0, 110543.0, 117962.0, 110540.0, 103118.0])
+}
