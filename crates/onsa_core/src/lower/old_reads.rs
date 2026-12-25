@@ -12,7 +12,7 @@ use onsa_diag::Span;
 pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) {
     for i in 0..m.fns.len() {
         let Some(body) = &m.fns[i].body.as_ref().filter(|_| !m.old_reads.contains(&FnId(i as u32))) else { continue };
-        if !body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(_, e) if homes::reuse_arg(m, e).is_some())) {
+        if !body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(_, e) if homes::old_local(m, e).is_some())) {
             continue;
         }
         // The windows as they are: a call that already reuses its argument (`Home.save`) stays.
@@ -50,7 +50,7 @@ pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) {
             }
             if round == 2 {
                 let of_first = |s: &Stmt| match &s.kind {
-                    StmtKind::Let(_, e) => homes::reuse_arg(m, e).is_some_and(|(a, _)| first.contains(&a)),
+                    StmtKind::Let(_, e) => homes::old_local(m, e).is_some_and(|a| first.contains(&a)),
                     _ => false,
                 };
                 skip = stmts.iter().map(of_first).collect();
@@ -99,7 +99,7 @@ fn rewrite(
         scan.env.define(s);
         let mut writer = None;
         if let StmtKind::Let(new, e) = &s.kind {
-            if let Some((old, _)) = homes::reuse_arg(m, e).filter(|_| !skip[k])
+            if let Some(old) = homes::old_local(m, e).filter(|_| !skip[k])
                 && let Some((_, span)) = scan.ready[old.0 as usize]
                 && result != Some(old)
                 && fixed[new.0 as usize]

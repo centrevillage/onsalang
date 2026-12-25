@@ -558,9 +558,9 @@ pub flow two(x: U32 at sample) -> U32 at sample {
     }
 }
 
-/// The panic is a constant on the path until evaluation, and then keeps `n`
-/// out of the state: the call copies `r` either way, so a copy of `r` before
-/// it for the later reads would be one more (4 before U1).
+/// The panic is a constant on the path until evaluation, which then lets the
+/// call write `r` in place (M11-02 K2): one copy of `r` before it for the later
+/// reads (4 before K2).
 #[test]
 fn no_split_before_a_panic_known_after_evaluation() {
     let m = source(
@@ -580,7 +580,7 @@ pub flow ring(x: U32 at sample) -> U32 at sample {
 }
 "#,
     );
-    assert_eq!(kinds(&m, "t.ring.__tick").len(), 4, "{}", onsa_core::dump(&m));
+    assert_eq!(kinds(&m, "t.ring.__tick").len(), 1, "{}", onsa_core::dump(&m));
 }
 
 const PUT4: &str = r#"
@@ -806,6 +806,340 @@ pub flow write_after(x: U32 at sample) -> U32 at sample {
         assert_eq!(copies, n, "{name}\n{}", onsa_core::dump(&m));
     }
 }
+
+/// M11-02 K2: the copies left by the forms of a write and its copy back, per
+/// function (k: the copy back closes the window; b01, b02, b05: a read or a jump
+/// in the closing statement; c01: a read home beside a chain of copies; a10,
+/// b07: another element reads the source; m01: an arm makes a new value from it).
+#[test]
+fn copies_from_a_write_to_its_copy_back() {
+    let m = source(K2_SRC);
+    let got: Vec<_> = K2_COPIES
+        .iter()
+        .map(|&(name, _)| {
+            let f = if K2_FLOWS.contains(&name) { format!("t.{name}.__tick") } else { format!("t.{name}") };
+            (name, kinds(&m, &f).iter().filter(|k| !matches!(k, MoveKind::Payload)).count())
+        })
+        .collect();
+    assert_eq!(got, K2_COPIES, "{}", onsa_core::dump(&m));
+}
+
+const K2_FLOWS: &[&str] = &["k21", "f03", "f06", "f07", "f08", "f10", "f11", "f12"];
+
+const K2_COPIES: &[(&str, usize)] = &[
+    ("k01", 0),
+    ("k02", 0),
+    ("k03", 0),
+    ("k04", 0),
+    ("k05", 0),
+    ("k06", 2),
+    ("k07", 3),
+    ("k08", 3),
+    ("k09", 2),
+    ("k11", 0),
+    ("k14", 3),
+    ("k15", 2),
+    ("k16", 0),
+    ("k17", 2),
+    ("k17_loop", 2),
+    ("k18", 0),
+    ("k19", 1),
+    ("k21", 2),
+    ("f03", 1),
+    ("f06", 1),
+    ("f07", 2),
+    ("f08", 2),
+    ("f10", 2),
+    ("f11", 0),
+    ("f12", 0),
+    ("g02", 0),
+    ("g03", 0),
+    ("g09", 0),
+    ("g19", 2),
+    ("a10", 2),
+    ("b01", 2),
+    ("b02", 2),
+    ("b03", 2),
+    ("b05", 2),
+    ("b06", 3),
+    ("b07", 3),
+    ("c01", 0),
+    ("c03", 0),
+    ("m01", 2),
+];
+
+const K2_SRC: &str = r#"
+const N: U32 = 64
+pub struct Line: Default { buf: [F32; N], w: U32 }
+pub struct S: Default { l: Line, k: U32 }
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+rt fn read(l: Line, d: U32) -> F32 { l.buf[(l.w + N - d) % N] }
+rt fn mix(a: Line, b: Line) -> F32 { a.buf[3] + b.buf[5] }
+rt fn make(l: Line) -> Line {
+  var n = Line.default()
+  n.buf[1] = l.buf[0]
+  n.w = l.w
+  n
+}
+pub rt fn k01(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  for _ in 0..<4 { l = push(l, y) }
+  x
+}
+pub rt fn k02(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  for _ in 0..<4 {
+    let n = push(l, y)
+    l = n
+  }
+  x
+}
+pub rt fn k03(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  var n = l
+  n = push(n, y)
+  l = n
+  x
+}
+pub rt fn k04(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  let a = l
+  let b = a
+  let n = push(b, y)
+  l = n
+  x
+}
+pub rt fn k05(inout s: S, x: F32) -> F32 {
+  let y = x + 1.0
+  let a = s.l
+  read(a, 3) + y
+}
+pub rt fn k06(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  let old = l
+  let n = push(old, y)
+  if x > 3.0 { return 0.0 }
+  l = n
+  x
+}
+pub rt fn k07(inout l: Line, x: F32, c: Bool) -> F32 {
+  let y = x + 1.0
+  let n = push(l, y)
+  var g = 0.0
+  if c {
+    l = n
+    g = 1.0
+  } else {
+    g = read(n, 3)
+    l = n
+  }
+  g
+}
+pub rt fn k08(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  let n = push(l, y)
+  if x > 3.0 {
+    l = n
+    return 0.0
+  }
+  l = n
+  x
+}
+pub rt fn k09(inout ls: [Line; 2], x: F32) -> F32 {
+  let y = x + 1.0
+  for i in 0..<2 { ls[i] = push(ls[i], y) }
+  x
+}
+pub rt fn k11(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  var acc = 0.0
+  for _ in 0..<4 {
+    acc = acc + read(l, 3)
+    l = push(l, y)
+  }
+  acc
+}
+pub rt fn k14(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  var n = l
+  var acc = 0.0
+  for _ in 0..<4 {
+    l = n
+    acc = acc + read(l, 3)
+    n = push(n, y)
+  }
+  l = n
+  acc
+}
+pub rt fn k15(inout s: S, x: F32) -> F32 {
+  let y = x + 1.0
+  let mid = push(s.l, y)
+  s.l = push(mid, y)
+  x
+}
+pub rt fn k16(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  l = if x > 2.0 { Line.default() } else { push(l, y) }
+  x
+}
+pub rt fn k17(l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  let a = push(l, y)
+  let n = push(a, x)
+  read(n, 3)
+}
+pub rt fn k17_loop(l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  let a = push(l, y)
+  var acc = 0.0
+  for _ in 0..<4 {
+    let n = push(a, x)
+    acc = acc + read(n, 3)
+  }
+  acc
+}
+pub rt fn k18(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  var n = l
+  for _ in 0..<4 { n = push(n, y) }
+  l = n
+  x
+}
+pub rt fn k19(inout l: Line, x: F32) -> F32 {
+  let y = x + 1.0
+  let old = l
+  let n = push(old, y)
+  assert x < 100.0
+  l = n
+  read(old, 3)
+}
+pub flow k21(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let mid = push(old, x)
+  let line = if x > 2.0 { mid } else { push(mid, x) }
+  read(line, 50)
+}
+pub flow f03(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  mix(line, old)
+}
+pub flow f06(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2.0 { Line.default() } else { push(old, x) }
+  read(line, 50)
+}
+pub flow f07(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(push(old, x), x)
+  read(line, 50)
+}
+pub flow f08(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let mid = push(old, x)
+  let line = push(mid, x)
+  read(line, 50)
+}
+pub flow f10(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let t = (push(old, x), 2.0)
+  let line = t.0
+  read(line, 50) * t.1
+}
+pub flow f11(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  let g = if x > 2.0 { panic("too loud") } else { x }
+  read(line, 50) * g
+}
+pub flow f12(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2.0 { panic("too loud") } else { push(old, x) }
+  read(line, 50)
+}
+pub rt fn g02(inout l: Line, x: F32) -> F32 {
+  let old = l
+  let n = push(old, x)
+  assert x < 100.0
+  l = n
+  x
+}
+pub rt fn g03(inout l: Line, x: F32) -> F32 {
+  let old = l
+  let n = push(old, x)
+  if x > 100.0 { panic("loud") }
+  l = n
+  x
+}
+pub rt fn g09(inout s: S, x: F32) -> F32 {
+  s.l = push(s.l, x)
+  x
+}
+pub rt fn g19(inout s: S, x: F32) -> F32 {
+  let old = s.l
+  s.l = push(old, x)
+  read(old, 7)
+}
+pub rt fn a10(inout l: Line, x: F32) -> F32 {
+  let (n, g) = (push(l, x), read(l, 3))
+  l = n
+  g
+}
+pub rt fn b01(inout l: Line, x: F32) -> F32 {
+  l = push(push(l, x), l.buf[0])
+  x
+}
+pub rt fn b02(inout l: Line, x: F32) -> F32 {
+  let t = push(l, x)
+  l = if l.w > 3 { push(t, x) } else { t }
+  x
+}
+pub rt fn b03(l: Line, x: F32) -> Line {
+  let n = push(l, x)
+  push(n, x)
+}
+pub rt fn b05(inout l: Line, x: F32) -> F32 {
+  let t = push(l, x)
+  l = if x > 3.0 { return 0.0 } else { push(t, x) }
+  x
+}
+pub rt fn b06(inout l: Line, x: F32) -> F32 {
+  let (n, g) = if x > 0.0 { (push(l, x), x) } else { (l, 0.0) }
+  l = n
+  g
+}
+pub rt fn b07(inout l: Line, x: F32) -> F32 {
+  let (n, g) = if read(l, 1) > 0.0 { (push(l, x), x) } else { (l, 0.0) }
+  l = n
+  g
+}
+pub rt fn c01(inout l: Line, x: F32) -> F32 {
+  let c = l
+  let a = l
+  let k = read(c, 3)
+  let n = push(a, x)
+  l = n
+  k
+}
+pub rt fn c03(inout l: Line, x: F32) -> F32 {
+  let a = push(l, x)
+  var b = a
+  b = push(b, x)
+  l = b
+  x
+}
+pub rt fn m01(inout l: Line, x: F32, c: Bool) -> F32 {
+  let a = l
+  let n = if c { make(a) } else { push(a, x) }
+  l = n
+  x
+}
+"#;
 
 /// X-33. Count sites under the sample root, including those inside helpers.
 #[test]
