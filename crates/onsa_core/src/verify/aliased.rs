@@ -12,25 +12,31 @@
 //! may overlap its place, each once), on the one walk of `scope.rs`, which
 //! says what it meets of the flow of control ([`Event`], R-554), and
 //! whether a path reaches the node (`Reach`): where none does, no use is
-//! checked and no write remembered. The
-//! arms of a node begin with the state before them, and past them an alias
-//! remembers what an arm that ends reached (the right operand of a `Logic`
-//! may be taken by none); the arms of an `Exits` are walked in order, as
-//! one is run when the ones before it do not leave, and past them an alias
-//! remembers what the paths that leave reached. A jump adds the writes of
-//! its path to what it leaves: the loop `scope.rs` finds (V-07; one in a
+//! checked and no write remembered. A path from a mark has a [`Diff`]: the
+//! places it added to what an alias remembers and those it removed (no
+//! write removes one yet, M11-02). The paths that meet are merged: a place
+//! added on one is added, one removed on all is removed (a path no path
+//! reaches is merged with none). The
+//! arms of a node begin with the state before them, and past them that
+//! state has the merge of the arms that end (the right operand of a
+//! `Logic` may be taken by none: an empty diff); the arms of an `Exits`
+//! are walked in order, as one is run when the ones before it do not
+//! leave, and past them the state before it has the merge of the paths
+//! that leave or fall through. A jump merges the diff of its path into
+//! what it leaves: the loop `scope.rs` finds (V-07; one in a
 //! condition is of a loop around it), or `Exits`. A loop is
-//! walked once: past it, an alias remembers the writes of its condition,
-//! of each `break`, and of a turn that goes on (at the end of its body or
-//! by a `continue`, its back edge); of a `while true`, its condition leaves
-//! none. A write of its back edge that may overlap the place of a use in
-//! the loop, of an alias of before it, is a use lost in the next turn. As
-//! the places remembered only grow, each point of a loop in a later turn
-//! remembers those of its first and of the back edge, which a later turn
-//! does not change: so the one comparison of the back edge with the uses
-//! is that of every later turn. A jump out of a loop it is in (out of its
-//! condition, or past its body), in a later turn, has the writes of its
-//! back edge too.
+//! walked once: past it, the state before it has the merge of its
+//! condition, of each `break`, and of a turn that goes on (at the end of
+//! its body or by a `continue`, its back edge); of a `while true`, its
+//! condition leaves none. A place its back edge adds that may overlap the
+//! place of a use in the loop, of an alias of before it, is a use lost in
+//! the next turn. As what a write adds or removes is of the place it
+//! writes alone, not of the state, each point of a loop in a later turn
+//! remembers no more than those of its first turn and those the back edge
+//! added that the turn did not remove before it: so the one comparison of
+//! the back edge with the uses is that of every later turn, with no fixed
+//! point. A jump out of a loop it is in (out of its condition, or past its
+//! body), in a later turn, has the diff of its back edge merged too.
 //! A write looks at the aliases of its root alone (`Aliased::roots`), as
 //! others are of places apart, and of those the live ones: an alias leaves
 //! `roots` at its last use (counted by `alias::Table::uses`), or, of one in
@@ -56,6 +62,23 @@ use crate::walk::expr_written;
 /// position of the write.
 type Writes = Vec<(usize, Path, Option<Span>)>;
 
+/// What the paths from a mark did to the places remembered: those added
+/// (not remembered at the mark) and those removed (remembered at it).
+#[derive(Clone, Default, Debug, PartialEq)]
+struct Diff {
+    add: Writes,
+    rm: Writes,
+}
+
+/// A change in `lost`: alias `k` remembers place `p`, written at `at`;
+/// of `rm`, no longer does, `p` having been at that position.
+struct Change {
+    k: usize,
+    p: Path,
+    at: Option<Span>,
+    rm: Option<usize>,
+}
+
 /// The state of the aliases of a function.
 #[derive(Default)]
 pub(super) struct Aliased {
@@ -70,10 +93,9 @@ pub(super) struct Aliased {
     /// By alias: the places that may overlap its place written not through
     /// it since its `Alias`.
     lost: Vec<Vec<Path>>,
-    /// Each place remembered in `lost`, in order, by alias and position, with
-    /// the position of its write: undone to a mark (no copy of the state at
-    /// an arm).
-    log: Vec<(usize, usize, Option<Span>)>,
+    /// The changes of `lost`, in order: undone to a mark, the last first (no
+    /// copy of the state at an arm).
+    log: Vec<Change>,
     /// The place of the use the next local is the root of, made at the
     /// outermost `Field` or `Index` ([`V::alias_chain`]): the paths of its
     /// alts, of a `Pick`.
@@ -90,8 +112,8 @@ pub(super) struct Aliased {
     /// The loops around the node, the innermost last.
     loops: Vec<Loop>,
     /// The `Exits` around the node: the mark of the state before it, and the
-    /// writes of the paths that reach a `Leave` of it, if any does.
-    exits: Vec<(usize, Option<Writes>)>,
+    /// merged diff of the paths that reach a `Leave` of it, if any does.
+    exits: Vec<(usize, Option<Diff>)>,
 }
 
 /// An alias, once its `Alias` is walked: the paths of its place (of a
@@ -105,24 +127,24 @@ struct Named {
 }
 
 /// The arms of a node: the mark of the state before them in `log`, and the
-/// writes of the arms that end reached.
+/// merged diff of the arms that end reached.
 struct Arms {
     mark: usize,
-    all: Writes,
+    all: Option<Diff>,
 }
 
 /// A loop: the mark of the state before it; of a condition that leaves
 /// (`Reach::leaves`), the end of its writes in
-/// `log`; the writes of the paths of its `break`s and `continue`s, if any
-/// is reached; the places of the uses in it of the aliases of before it;
+/// `log`; the merged diffs of the paths of its `break`s and `continue`s,
+/// if any is reached; the places of the uses in it of the aliases of before it;
 /// the aliases used last in it, forgotten when it is left; and the loops
 /// around it a jump in it leaves.
 #[derive(Default)]
 struct Loop {
     mark: usize,
     cond: Option<usize>,
-    brk: Option<Writes>,
-    cont: Option<Writes>,
+    brk: Option<Diff>,
+    cont: Option<Diff>,
     uses: Vec<(usize, Path)>,
     last: Vec<usize>,
     outs: Vec<(usize, Jump)>,
@@ -151,6 +173,19 @@ fn add(sum: &mut Writes, more: &[(usize, Path, Option<Span>)]) {
     for w in more {
         if !sum.iter().any(|(k, p, _)| *k == w.0 && *p == w.1) {
             sum.push(w.clone());
+        }
+    }
+}
+
+/// The diff `d` of one more path merged into `sum`, of the paths before
+/// (`None`: no path): a place added on one is added, one removed on all
+/// is removed.
+fn merge(sum: &mut Option<Diff>, d: Diff) {
+    match sum {
+        None => *sum = Some(d),
+        Some(s) => {
+            add(&mut s.add, &d.add);
+            s.rm.retain(|(k, p, _)| d.rm.iter().any(|(j, q, _)| j == k && q == p));
         }
     }
 }
@@ -186,29 +221,57 @@ impl Aliased {
 
     /// The state as it was at `mark` of `log`.
     fn undo(&mut self, mark: usize) {
-        for (k, ..) in self.log.drain(mark..) {
-            self.lost[k].pop();
+        for c in self.log.drain(mark..).rev() {
+            match c.rm {
+                Some(i) => self.lost[c.k].insert(i, c.p),
+                None => _ = self.lost[c.k].pop(),
+            }
         }
     }
 
     /// `p` among the places alias `k` remembers, once, written at `at`.
     fn remember(&mut self, k: usize, p: &Path, at: Option<Span>) {
         if !self.lost[k].contains(p) {
-            self.log.push((k, self.lost[k].len(), at));
+            self.log.push(Change { k, p: p.clone(), at, rm: None });
             self.lost[k].push(p.clone());
         }
     }
 
-    fn join(&mut self, ws: &Writes) {
-        ws.iter().for_each(|(k, p, at)| self.remember(*k, p, *at));
+    /// `p` no longer among the places alias `k` remembers.
+    fn restore(&mut self, k: usize, p: &Path) {
+        if let Some(i) = self.lost[k].iter().position(|q| q == p) {
+            let p = self.lost[k].remove(i);
+            self.log.push(Change { k, p, at: None, rm: Some(i) });
+        }
     }
 
-    /// The writes remembered since `mark` of `log`, to `end`.
-    fn between(&self, mark: usize, end: usize) -> Writes {
-        self.log[mark..end].iter().map(|&(k, i, at)| (k, self.lost[k][i].clone(), at)).collect()
+    fn apply(&mut self, d: &Diff) {
+        d.add.iter().for_each(|(k, p, at)| self.remember(*k, p, *at));
+        d.rm.iter().for_each(|(k, p, _)| self.restore(*k, p));
     }
 
-    fn since(&self, mark: usize) -> Writes {
+    /// The diff of the changes since `mark` of `log`, to `end`: a place
+    /// is added if its first change and its last add it, removed if both
+    /// remove it. Each is added once until one is removed, so only then is a
+    /// place looked for among those before.
+    fn between(&self, mark: usize, end: usize) -> Diff {
+        let (mut seen, mut removed) = (Vec::<(bool, &Change)>::new(), false);
+        for c in &self.log[mark..end] {
+            removed |= c.rm.is_some();
+            let last = if removed { seen.iter_mut().find(|(_, s)| s.k == c.k && s.p == c.p) } else { None };
+            match last {
+                Some(s) => s.1 = c,
+                None => seen.push((c.rm.is_some(), c)),
+            }
+        }
+        let mut d = Diff::default();
+        for (removed, c) in seen.into_iter().filter(|(first, c)| *first == c.rm.is_some()) {
+            if removed { &mut d.rm } else { &mut d.add }.push((c.k, c.p.clone(), c.at));
+        }
+        d
+    }
+
+    fn since(&self, mark: usize) -> Diff {
         self.between(mark, self.log.len())
     }
 
@@ -217,18 +280,18 @@ impl Aliased {
         self.pending.len()
     }
 
-    /// A jump `j`, of a path reached: its writes are of what it leaves.
+    /// A jump `j`, of a path reached: its diff is merged into what it leaves.
     /// The frames are pushed at the events of `scope.rs`, which found the
     /// one it leaves (V-07): of none, `None`.
     fn jump(&mut self, j: Jump) -> Option<()> {
         match j {
             Jump::Leave => {
-                let ws = self.since(self.exits.last()?.0);
-                add(self.exits.last_mut()?.1.get_or_insert_default(), &ws);
+                let d = self.since(self.exits.last()?.0);
+                merge(&mut self.exits.last_mut()?.1, d);
             }
             Jump::Break(t) | Jump::Continue(t) => {
-                let ws = self.since(self.loops.get(t)?.mark);
-                add(self.loops[t].sum(j).get_or_insert_default(), &ws);
+                let d = self.since(self.loops.get(t)?.mark);
+                merge(self.loops[t].sum(j), d);
                 // Out of a loop in it: in a later turn, with the writes of its back edge.
                 self.loops[t + 1..].iter_mut().for_each(|l| l.outs.push((t, j)));
             }
@@ -264,8 +327,8 @@ impl Aliased {
 }
 
 impl Loop {
-    /// The writes of the jumps `j` out of it.
-    fn sum(&mut self, j: Jump) -> &mut Option<Writes> {
+    /// The merged diff of the jumps `j` out of it.
+    fn sum(&mut self, j: Jump) -> &mut Option<Diff> {
         if matches!(j, Jump::Break(_)) { &mut self.brk } else { &mut self.cont }
     }
 }
@@ -278,22 +341,22 @@ impl V<'_> {
             return Ok(());
         }
         match e {
-            Event::Arms { .. } => a.arms.push(Arms { mark: a.log.len(), all: Vec::new() }),
+            Event::Arms { skip } => a.arms.push(Arms { mark: a.log.len(), all: skip.then(Diff::default) }),
             Event::Arm => {
                 if let Some(&Arms { mark, .. }) = a.arms.last() {
                     a.undo(mark);
                 }
             }
             Event::Armed => {
-                let ws = a.arms.last().filter(|_| !r.was).map(|g| a.since(g.mark));
-                if let (Some(ws), Some(g)) = (ws, a.arms.last_mut()) {
-                    add(&mut g.all, &ws);
+                let d = a.arms.last().filter(|_| !r.was).map(|g| a.since(g.mark));
+                if let (Some(d), Some(g)) = (d, a.arms.last_mut()) {
+                    merge(&mut g.all, d);
                 }
             }
             Event::Joined => {
                 if let Some(g) = a.arms.pop() {
                     a.undo(g.mark);
-                    a.join(&g.all);
+                    g.all.iter().for_each(|d| a.apply(d));
                 }
             }
             Event::Loop { .. } => a.loops.push(Loop { mark: a.log.len(), ..Loop::default() }),
@@ -314,11 +377,12 @@ impl V<'_> {
             }
             Event::Exits => a.exits.push((a.log.len(), None)),
             Event::Exited => {
+                // The path that falls through the last arm first, then those that leave.
                 if let Some((mark, left)) = a.exits.pop() {
-                    if r.was {
-                        a.undo(mark);
-                    }
-                    a.join(&left.unwrap_or_default());
+                    let mut d = (!r.was).then(|| a.since(mark));
+                    left.into_iter().for_each(|l| merge(&mut d, l));
+                    a.undo(mark);
+                    d.iter().for_each(|d| a.apply(d));
                 }
             }
             Event::Stop => {}
@@ -332,19 +396,21 @@ impl V<'_> {
     }
 
     /// A loop left: its back edge checked against the uses in it, and past
-    /// it the writes of the paths that leave it.
+    /// it the merged diff of the paths that leave it.
     fn looped(&mut self) -> R<()> {
         let (a, r) = (&mut self.aliased, &self.reach);
         let Some(mut l) = a.loops.pop() else { return Err(self.err(Rule::V21, "a loop left, none walked")) };
         let mut back = (!r.was).then(|| a.since(l.mark));
-        if let Some(c) = &l.cont {
-            add(back.get_or_insert_default(), c);
+        if let Some(c) = l.cont.take() {
+            merge(&mut back, c);
         }
-        let mut out = l.cond.map_or_else(Vec::new, |end| a.between(l.mark, end));
+        let mut out = l.cond.map(|end| a.between(l.mark, end));
         let reached = !r.dead;
-        add(&mut out, &l.brk.take().unwrap_or_default());
-        if let Some(back) = &back {
-            for (k, p, at) in back {
+        if let Some(b) = l.brk.take() {
+            merge(&mut out, b);
+        }
+        if let Some(back) = back {
+            for (k, p, at) in &back.add {
                 if l.uses.iter().any(|(j, u)| j == k && !disjoint(u, p)) {
                     let l = a.locals[*k].0;
                     let msg = format!("the alias {l} used in a loop that then writes a place it names not through it");
@@ -353,13 +419,13 @@ impl V<'_> {
                 }
             }
             for &(t, j) in &l.outs {
-                add(a.loops[t].sum(j).get_or_insert_default(), back);
+                merge(a.loops[t].sum(j), back.clone());
             }
-            add(&mut out, back);
+            merge(&mut out, back);
         }
         a.undo(l.mark);
         if reached {
-            a.join(&out);
+            out.iter().for_each(|d| a.apply(d));
         }
         // A use of an alias of before the loop around is one in that loop too.
         let outer = a.loops.len();
@@ -586,4 +652,52 @@ fn forget_all_split_roots() {
     }
     a.forget(0);
     assert!(a.roots.values().all(|ks| ks == &[1]));
+}
+
+#[cfg(test)]
+fn place(root: u32) -> Path {
+    Path { root: LocalId(root), steps: vec![] }
+}
+
+#[test]
+fn merge_removes_what_every_path_removes() {
+    let w = |r| (0, place(r), None);
+    let mut sum = None;
+    merge(&mut sum, Diff { add: vec![w(0)], rm: vec![w(1), w(2)] });
+    merge(&mut sum, Diff { add: vec![w(3)], rm: vec![w(2)] });
+    assert_eq!(sum, Some(Diff { add: vec![w(0), w(3)], rm: vec![w(2)] }));
+    // A path that removes nothing (the right operand of a `Logic` not taken).
+    merge(&mut sum, Diff::default());
+    assert_eq!(sum.map(|d| d.rm), Some(vec![]));
+}
+
+#[test]
+fn unreached_paths_change_nothing() {
+    let mut a = Aliased::default();
+    a.lost.push(Vec::new());
+    a.remember(0, &place(0), None);
+    let mark = a.log.len();
+    // An arm no path ends: undone, merged with none.
+    a.restore(0, &place(0));
+    a.remember(0, &place(1), None);
+    let mut all = None;
+    a.undo(mark);
+    // No path: an empty diff, the state as at the mark.
+    all.iter().for_each(|d| a.apply(d));
+    assert_eq!(a.lost[0], [place(0)]);
+    // One that ends: removes and adds again, then adds.
+    a.restore(0, &place(0));
+    a.remember(0, &place(1), None);
+    a.remember(0, &place(0), None);
+    a.remember(0, &place(2), None);
+    a.restore(0, &place(2));
+    merge(&mut all, a.since(mark));
+    assert_eq!(all, Some(Diff { add: vec![(0, place(1), None)], rm: vec![] }));
+    a.undo(mark);
+    a.restore(0, &place(0));
+    merge(&mut all, a.since(mark));
+    a.undo(mark);
+    assert_eq!(a.lost[0], [place(0)]);
+    all.iter().for_each(|d| a.apply(d));
+    assert_eq!(a.lost[0], [place(0), place(1)]);
 }
