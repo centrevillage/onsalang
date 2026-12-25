@@ -1,0 +1,888 @@
+// onsa.toml
+// [package]
+// name = "old_read_nested_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "onv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.4", "§11.3", "§11.4", "§12.7"]
+//
+// # M11-02 K4/t: a function writes the old value of a state with a function (`push`) and reads the old value after that,
+// # in nested blocks (loops, arms, closures, `par`) and under conditions that alone show an index in range. The compiler
+// # may leave a copy out only when the result stays the same (§12.7), so every read of the old value gives the value
+// # before the write. The values are worked out from §3.5 and §12.7 alone: at sample n (from 1) slot (n - 1) % 4 is
+// # written with the input n, and the old slot holds the input of 4 samples before (0.0 before that). The digits of
+// # an output are the values read, the last digit the slot written now (the input). `guard_index` gives 64 (out of
+// # range) at w == 3, so a read that is not under its condition panics. `g_untaken` reads `old.buf[64]` in an arm
+// # that is never taken. The callee group (`back`, `elsewhere`, `through_value`, `rot_*`) reads fields of the borrowed
+// # argument after writing `n`, the copy of it, and the result is written back, read beside the argument, and made
+// # through a function value. Each flow is rendered once in a test and run at the C boundary in two calls of 4 frames.
+// [[test.host]]
+// name = "c: in_for"
+// target = "host"
+// flow = "old_read_nested_values_c.in_for"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 10002.0, 12003.0, 12304.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [12345.0, 52346.0, 56347.0, 56748.0] },
+// ]
+// [[test.host]]
+// name = "c: in_while"
+// target = "host"
+// flow = "old_read_nested_values_c.in_while"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 102.0, 1203.0, 12304.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 526.0, 5637.0, 56748.0] },
+// ]
+// [[test.host]]
+// name = "c: in_loop"
+// target = "host"
+// flow = "old_read_nested_values_c.in_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 13.0, 124.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1235.0, 2346.0, 3457.0, 4568.0] },
+// ]
+// [[test.host]]
+// name = "c: in_arm"
+// target = "host"
+// flow = "old_read_nested_values_c.in_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11.0, 22.0, 33.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 26.0, 37.0, 48.0] },
+// ]
+// [[test.host]]
+// name = "c: in_match"
+// target = "host"
+// flow = "old_read_nested_values_c.in_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 12.0, 123.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [25.0, 56.0, 567.0, 48.0] },
+// ]
+// [[test.host]]
+// name = "c: moved_index"
+// target = "host"
+// flow = "old_read_nested_values_c.moved_index"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 114.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [235.0, 346.0, 457.0, 568.0] },
+// ]
+// [[test.host]]
+// name = "c: in_closure"
+// target = "host"
+// flow = "old_read_nested_values_c.in_closure"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 10002.0, 12003.0, 12304.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [12345.0, 52346.0, 56347.0, 56748.0] },
+// ]
+// [[test.host]]
+// name = "c: in_par"
+// target = "host"
+// flow = "old_read_nested_values_c.in_par"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 10002.0, 12003.0, 12304.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [12345.0, 52346.0, 56347.0, 56748.0] },
+// ]
+// [[test.host]]
+// name = "c: g_after"
+// target = "host"
+// flow = "old_read_nested_values_c.g_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 74.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 26.0, 37.0, 78.0] },
+// ]
+// [[test.host]]
+// name = "c: g_assert_before"
+// target = "host"
+// flow = "old_read_nested_values_c.g_assert_before"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 26.0, 37.0, 48.0] },
+// ]
+// [[test.host]]
+// name = "c: g_assert_after"
+// target = "host"
+// flow = "old_read_nested_values_c.g_assert_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 26.0, 37.0, 48.0] },
+// ]
+// [[test.host]]
+// name = "c: g_between"
+// target = "host"
+// flow = "old_read_nested_values_c.g_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1201.0, 602.0, 403.0, 374.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [1215.0, 626.0, 437.0, 378.0] },
+// ]
+// [[test.host]]
+// name = "c: g_and"
+// target = "host"
+// flow = "old_read_nested_values_c.g_and"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [71.0, 72.0, 73.0, 74.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 26.0, 37.0, 78.0] },
+// ]
+// [[test.host]]
+// name = "c: g_match"
+// target = "host"
+// flow = "old_read_nested_values_c.g_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 74.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 26.0, 37.0, 78.0] },
+// ]
+// [[test.host]]
+// name = "c: g_while"
+// target = "host"
+// flow = "old_read_nested_values_c.g_while"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [45.0, 36.0, 27.0, 8.0] },
+// ]
+// [[test.host]]
+// name = "c: g_range"
+// target = "host"
+// flow = "old_read_nested_values_c.g_range"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [105.0, 96.0, 77.0, 8.0] },
+// ]
+// [[test.host]]
+// name = "c: g_untaken"
+// target = "host"
+// flow = "old_read_nested_values_c.g_untaken"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [15.0, 26.0, 37.0, 48.0] },
+// ]
+// [[test.host]]
+// name = "c: back"
+// target = "host"
+// flow = "old_read_nested_values_c.back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [4258.0, 1000248.0, 2204254.0, 3200275.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [4214310.0, 5220358.0, 6634418.0, 7640489.0] },
+// ]
+// [[test.host]]
+// name = "c: elsewhere"
+// target = "host"
+// flow = "old_read_nested_values_c.elsewhere"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [2020901.0, 1040202.0, 2060403.0, 1080604.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2100805.0, 1121006.0, 2141207.0, 1161408.0] },
+// ]
+// [[test.host]]
+// name = "c: through_value"
+// target = "host"
+// flow = "old_read_nested_values_c.through_value"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [4258.0, 1000248.0, 2204254.0, 3200275.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [4214310.0, 5220358.0, 6634418.0, 7640489.0] },
+// ]
+// [[test.host]]
+// name = "c: rot_back"
+// target = "host"
+// flow = "old_read_nested_values_c.rot_back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 0.0, 0.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5000.0, 50605.0, 6070.0, 60708.0] },
+// ]
+// [[test.host]]
+// name = "c: rot_elsewhere"
+// target = "host"
+// flow = "old_read_nested_values_c.rot_elsewhere"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 0.0, 0.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5000.0, 500605.0, 66000.0, 600706.0] },
+// ]
+
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 4
+  n
+}
+
+/// 64 (out of range) at w == 3, else w.
+rt fn guard_index(w: U32) -> U32 {
+  if w == 3 { N } else { w }
+}
+
+pub struct Rec {
+  buf: [F32; N],
+  w: U32,
+  acc: F32,
+  c: Char,
+  d: Char,
+  f0: F32,
+  f1: F32,
+  f2: F32,
+  f3: F32,
+  f4: F32,
+  f5: F32,
+  f6: F32,
+  f7: F32,
+  f8: F32,
+}
+
+impl Default for Rec {
+  rt fn default() -> Rec {
+    Rec {
+      buf: [0.0; N],
+      w: 0,
+      acc: 0.0,
+      c: 'a',
+      d: 'b',
+      f0: 1.0,
+      f1: 2.0,
+      f2: 3.0,
+      f3: 4.0,
+      f4: 5.0,
+      f5: 6.0,
+      f6: 7.0,
+      f7: 8.0,
+      f8: 9.0,
+    }
+  }
+}
+
+/// The callee: writes the copy `n` first and reads the old fields of `l` after. Nine fields rotate and the two
+/// `Char` fields swap, so a read that sees a write of the same call gives another value.
+rt fn step(l: Rec, x: F32) -> Rec {
+  var n = l
+  let before = l.f0
+  n.buf[l.w] = x
+  n.w = (l.w + 1) % 4
+  n.acc = l.buf[l.w] + 10.0 * l.buf[1] + 100.0 * l.buf[(l.w + 3) % 4]
+  n.c = l.d
+  n.d = l.c
+  n.f0 = l.f1
+  n.f1 = l.f2
+  n.f2 = l.f3
+  n.f3 = l.f4
+  n.f4 = l.f5
+  n.f5 = l.f6
+  n.f6 = l.f7
+  n.f7 = l.f8
+  n.f8 = before + x
+  n
+}
+
+/// The callee that writes in a loop and in an arm, reading `l` after the writes.
+rt fn rot(l: Rec, x: F32) -> Rec {
+  var n = l
+  var j: U32 = 0
+  while j < 4 {
+    let k = j
+    n.buf[k] = l.buf[(k + 1) % 4]
+    j = j + 1
+  }
+  if x > 4.0 {
+    n.buf[l.w] = x
+  }
+  n.w = (l.w + 1) % 4
+  n.acc = l.buf[l.w] * 10.0 + l.buf[0]
+  n
+}
+
+rt fn score(r: Rec) -> F32 {
+  let fs: [F32; 9] = [r.f0, r.f1, r.f2, r.f3, r.f4, r.f5, r.f6, r.f7, r.f8]
+  var s: F32 = 0.0
+  for i in 0 ..< 9 {
+    s = s + F32.from(i + 1) * fs[i]
+  }
+  s + (if r.c == 'a' { 0.0 } else { 4000.0 }) + 10000.0 * r.acc
+}
+
+rt fn digits(r: Rec) -> F32 {
+  r.acc * 10000.0 + r.buf[0] * 1000.0 + r.buf[1] * 100.0 + r.buf[2] * 10.0 + r.buf[3]
+}
+
+rt fn via(f: rt fn(Rec, F32) -> Rec, r: Rec, x: F32) -> Rec {
+  f.(r, x)
+}
+
+rt fn step_by_value(r: Rec, x: F32) -> Rec {
+  via(step, r, x)
+}
+
+/// Calls the closure for the slots 0 to 3, in digits.
+rt fn read4(f: rt fn!(U32) -> F32) -> F32 {
+  f.(0) * 1000.0 + f.(1) * 100.0 + f.(2) * 10.0 + f.(3)
+}
+
+rt fn in_for_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  var acc: F32 = 0.0
+  for j in 0 ..< 4 {
+    acc = acc * 10.0 + old.buf[j]
+  }
+  s = new
+  acc * 10.0 + s.buf[old.w]
+}
+
+rt fn in_while_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  var acc: F32 = 0.0
+  var j: U32 = 0
+  while j <= old.w {
+    let k = j
+    acc = acc * 10.0 + old.buf[k]
+    j = j + 1
+  }
+  s = new
+  acc * 10.0 + s.buf[old.w]
+}
+
+rt fn in_loop_of(p: Line, x: F32) -> F32 {
+  var s = p
+  var acc: F32 = 0.0
+  for _ in 0 ..< 3 {
+    let old = s
+    let new = push(old, x)
+    acc = acc * 10.0 + old.buf[old.w]
+    s = new
+  }
+  acc * 10.0 + s.buf[p.w]
+}
+
+rt fn in_arm_of(p: Line, x: F32) -> F32 {
+  var s = p
+  var y: F32 = 0.0
+  if x > 3.0 {
+    let old = s
+    let new = push(old, x)
+    y = old.buf[old.w]
+    s = new
+  } else {
+    let old = s
+    let new = push(old, x)
+    y = new.buf[old.w] + 10.0 * old.buf[old.w]
+    s = new
+  }
+  y * 10.0 + s.buf[p.w]
+}
+
+rt fn in_match_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  let y = match old.w {
+    0 => old.buf[1],
+    1 => if x > 4.0 { old.buf[0] } else { new.buf[0] },
+    2 => {
+      var t: F32 = 0.0
+      for j in 0 ..< 2 {
+        t = t * 10.0 + old.buf[j]
+      }
+      t
+    },
+    _ => old.buf[old.w],
+  }
+  s = new
+  y * 10.0 + s.buf[p.w]
+}
+
+rt fn moved_index_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  var j: U32 = old.w
+  let new = push(old, x)
+  j = (j + 1) % 4
+  let a = old.buf[j]
+  if x > 4.0 {
+    j = (j + 1) % 4
+  }
+  let b = old.buf[j]
+  s = new
+  a * 100.0 + b * 10.0 + s.buf[old.w]
+}
+
+rt fn in_closure_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  let a = read4(fn(k: U32) -> F32 { old.buf[k] })
+  s = new
+  a * 10.0 + s.buf[old.w]
+}
+
+rt fn in_par_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  let a: [F32; 4] = par j in 0 ..< 4 { old.buf[j] }
+  s = new
+  a[0] * 10000.0 + a[1] * 1000.0 + a[2] * 100.0 + a[3] * 10.0 + s.buf[old.w]
+}
+
+rt fn g_after_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  let j = guard_index(old.w)
+  let y = if j < N { old.buf[j] } else { 7.0 }
+  s = new
+  y * 10.0 + s.buf[old.w]
+}
+
+rt fn g_assert_before_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let j = old.w
+  assert j < N
+  let new = push(old, x)
+  let y = old.buf[j]
+  s = new
+  y * 10.0 + s.buf[old.w]
+}
+
+rt fn g_assert_after_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let j = old.w
+  let new = push(old, x)
+  assert j < N
+  let y = old.buf[j]
+  s = new
+  y * 10.0 + s.buf[old.w]
+}
+
+rt fn g_between_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  let j = guard_index(old.w)
+  let q = 12 / (old.w + 1)
+  let y = if j < N { old.buf[j] } else { 7.0 }
+  s = new
+  F32.from(q) * 100.0 + y * 10.0 + s.buf[old.w]
+}
+
+rt fn g_and_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  let j = guard_index(old.w)
+  let y = if j < N && old.buf[j] > 0.0 { old.buf[j] } else { 7.0 }
+  s = new
+  y * 10.0 + s.buf[old.w]
+}
+
+rt fn g_match_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  let y = match guard_index(old.w) {
+    k if k < N => old.buf[k],
+    _ => 7.0,
+  }
+  s = new
+  y * 10.0 + s.buf[old.w]
+}
+
+rt fn g_while_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  var k: U32 = guard_index(old.w)
+  var c: F32 = 0.0
+  while k < N && old.buf[k] > 0.0 {
+    c = c + 1.0
+    k = k + 1
+  }
+  s = new
+  c * 10.0 + s.buf[old.w]
+}
+
+rt fn g_range_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  var acc: F32 = 0.0
+  for k in guard_index(old.w) ..< N {
+    acc = acc + old.buf[k]
+  }
+  s = new
+  acc * 10.0 + s.buf[old.w]
+}
+
+rt fn g_untaken_of(p: Line, x: F32) -> F32 {
+  var s = p
+  let old = s
+  let new = push(old, x)
+  let y = if x > 100.0 { old.buf[64] } else { old.buf[old.w] }
+  s = new
+  y * 10.0 + s.buf[old.w]
+}
+
+@export
+pub flow in_for(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  in_for_of(st, x)
+}
+
+@export
+pub flow in_while(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  in_while_of(st, x)
+}
+
+@export
+pub flow in_loop(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  in_loop_of(st, x)
+}
+
+@export
+pub flow in_arm(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  in_arm_of(st, x)
+}
+
+@export
+pub flow in_match(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  in_match_of(st, x)
+}
+
+@export
+pub flow moved_index(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  moved_index_of(st, x)
+}
+
+@export
+pub flow in_closure(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  in_closure_of(st, x)
+}
+
+@export
+pub flow in_par(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  in_par_of(st, x)
+}
+
+@export
+pub flow g_after(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_after_of(st, x)
+}
+
+@export
+pub flow g_assert_before(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_assert_before_of(st, x)
+}
+
+@export
+pub flow g_assert_after(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_assert_after_of(st, x)
+}
+
+@export
+pub flow g_between(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_between_of(st, x)
+}
+
+@export
+pub flow g_and(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_and_of(st, x)
+}
+
+@export
+pub flow g_match(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_match_of(st, x)
+}
+
+@export
+pub flow g_while(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_while_of(st, x)
+}
+
+@export
+pub flow g_range(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_range_of(st, x)
+}
+
+@export
+pub flow g_untaken(x: F32 at sample) -> F32 at sample {
+  let st: Line = prev~(^next)
+  let next = push(st, x)
+  g_untaken_of(st, x)
+}
+
+@export
+pub flow back(x: F32 at sample) -> F32 at sample {
+  let st: Rec = prev~(^next)
+  let next = step(st, x)
+  score(next)
+}
+
+@export
+pub flow elsewhere(x: F32 at sample) -> F32 at sample {
+  let st: Rec = prev~(^next)
+  let next = step(st, x)
+  st.f0 + 100.0 * st.f8 + 10000.0 * next.f8 + (if st.c == 'a' { 0.0 } else { 1000000.0 }) + (if next.c == 'a' { 0.0 } else { 2000000.0 })
+}
+
+@export
+pub flow through_value(x: F32 at sample) -> F32 at sample {
+  let st: Rec = prev~(^next)
+  let next = step_by_value(st, x)
+  score(next)
+}
+
+@export
+pub flow rot_back(x: F32 at sample) -> F32 at sample {
+  let st: Rec = prev~(^next)
+  let next = rot(st, x)
+  digits(next)
+}
+
+@export
+pub flow rot_elsewhere(x: F32 at sample) -> F32 at sample {
+  let st: Rec = prev~(^next)
+  let next = rot(st, x)
+  st.buf[0] * 100000.0 + st.buf[1] * 10000.0 + next.buf[0] * 1000.0 + next.buf[1] * 100.0 + next.acc
+}
+
+test "in_for" {
+  let o = in_for.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 10002.0, 12003.0, 12304.0, 12345.0, 52346.0, 56347.0, 56748.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "in_while" {
+  let o = in_while.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 102.0, 1203.0, 12304.0, 15.0, 526.0, 5637.0, 56748.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "in_loop" {
+  let o = in_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 13.0, 124.0, 1235.0, 2346.0, 3457.0, 4568.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "in_arm" {
+  let o = in_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [11.0, 22.0, 33.0, 4.0, 15.0, 26.0, 37.0, 48.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "in_match" {
+  let o = in_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 12.0, 123.0, 4.0, 25.0, 56.0, 567.0, 48.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "moved_index" {
+  let o = moved_index.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 114.0, 235.0, 346.0, 457.0, 568.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "in_closure" {
+  let o = in_closure.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 10002.0, 12003.0, 12304.0, 12345.0, 52346.0, 56347.0, 56748.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "in_par" {
+  let o = in_par.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 10002.0, 12003.0, 12304.0, 12345.0, 52346.0, 56347.0, 56748.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_after" {
+  let o = g_after.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 74.0, 15.0, 26.0, 37.0, 78.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_assert_before" {
+  let o = g_assert_before.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 15.0, 26.0, 37.0, 48.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_assert_after" {
+  let o = g_assert_after.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 15.0, 26.0, 37.0, 48.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_between" {
+  let o = g_between.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1201.0, 602.0, 403.0, 374.0, 1215.0, 626.0, 437.0, 378.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_and" {
+  let o = g_and.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [71.0, 72.0, 73.0, 74.0, 15.0, 26.0, 37.0, 78.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_match" {
+  let o = g_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 74.0, 15.0, 26.0, 37.0, 78.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_while" {
+  let o = g_while.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 45.0, 36.0, 27.0, 8.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_range" {
+  let o = g_range.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 105.0, 96.0, 77.0, 8.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "g_untaken" {
+  let o = g_untaken.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 15.0, 26.0, 37.0, 48.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "back" {
+  let o = back.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [4258.0, 1000248.0, 2204254.0, 3200275.0, 4214310.0, 5220358.0, 6634418.0, 7640489.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "elsewhere" {
+  let o = elsewhere.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [2020901.0, 1040202.0, 2060403.0, 1080604.0, 2100805.0, 1121006.0, 2141207.0, 1161408.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "through_value" {
+  let o = through_value.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [4258.0, 1000248.0, 2204254.0, 3200275.0, 4214310.0, 5220358.0, 6634418.0, 7640489.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "rot_back" {
+  let o = rot_back.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 0.0, 0.0, 5000.0, 50605.0, 6070.0, 60708.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "rot_elsewhere" {
+  let o = rot_elsewhere.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 0.0, 0.0, 5000.0, 500605.0, 66000.0, 600706.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}

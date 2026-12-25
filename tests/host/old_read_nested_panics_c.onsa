@@ -1,0 +1,889 @@
+// onsa.toml
+// [package]
+// name = "old_read_nested_panics_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "onp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "check"
+// spec = ["§3.5", "§9.2", "§11.3", "§12.7", "§14.2"]
+//
+// # M11-02 K4/t: the panics of a flow that writes the old value of a state with a function (`put`, `step`) and reads
+// # the old value after that, in nested blocks and under conditions that alone show an index in range. The first
+// # expression that panics in the order of evaluation (§3.5) is the one reported (§9.2: the call gives zeros and
+// # the instance is poisoned); an index check that the compiler moves before the write would change it. The input of a flow is
+// # c = i + 100 * j (+ 10000 * k): `i` the index of the write, `j` of the read, 64 out of range (N = 64); `k`
+// # divides. The host steps see the line of the panic; the exact `span` and `calls` are in
+// # crates/onsa_cli/tests/cli/old_read_nested_positions.rs. The first call of a sequence gives the old values.
+// [[test.host]]
+// name = "c: in_for: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_for"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 538 },
+// ]
+// [[test.host]]
+// name = "c: in_for: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_for"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: in_while: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_while"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 552 },
+// ]
+// [[test.host]]
+// name = "c: in_while: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_while"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [364], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: in_arm: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [0.0, 5533.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 565 },
+// ]
+// [[test.host]]
+// name = "c: in_arm: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [0.0, 5533.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: in_arm: skipped"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [0.0, 5533.0] },
+//   { call = "process", params = {}, frames = 1, input = [6407], status = 0, output = [494.0] },
+// ]
+// [[test.host]]
+// name = "c: in_loop: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6362], status = 1, output = [0.0], panic_line = 577 },
+// ]
+// [[test.host]]
+// name = "c: in_loop: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [63], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: in_loop: write_first"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6262], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: assert_before: assert"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_assert_before"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 586 },
+// ]
+// [[test.host]]
+// name = "c: assert_before: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_assert_before"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [364], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: assert_after: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_assert_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: assert_after: assert"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_assert_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 597 },
+// ]
+// [[test.host]]
+// name = "c: between: div"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10503, 20504], status = 0, output = [100001.0, 155031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 607 },
+// ]
+// [[test.host]]
+// name = "c: between: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10503, 20504], status = 0, output = [100001.0, 155031.0] },
+//   { call = "process", params = {}, frames = 1, input = [16403], status = 1, output = [0.0], panic_line = 608 },
+// ]
+// [[test.host]]
+// name = "c: between: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10503, 20504], status = 0, output = [100001.0, 155031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: guard_between: div"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_guard_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10503, 20504], status = 0, output = [100001.0, 155031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 617 },
+// ]
+// [[test.host]]
+// name = "c: guard_between: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_guard_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10503, 20504], status = 0, output = [100001.0, 155031.0] },
+//   { call = "process", params = {}, frames = 1, input = [364], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: guard_between: ok"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_guard_between"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [10503, 20504], status = 0, output = [100001.0, 155031.0] },
+//   { call = "process", params = {}, frames = 1, input = [26403], status = 0, output = [50071.0] },
+// ]
+// [[test.host]]
+// name = "c: guard_then_bare: bare"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_guard_then_bare"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 55331.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 628 },
+// ]
+// [[test.host]]
+// name = "c: guard_then_bare: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_guard_then_bare"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 55331.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: const_mixed: const"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_const_mixed"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 639 },
+// ]
+// [[test.host]]
+// name = "c: const_mixed: const_ok_j"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_const_mixed"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [503], status = 1, output = [0.0], panic_line = 639 },
+// ]
+// [[test.host]]
+// name = "c: const_mixed: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_const_mixed"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [364], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: const_untaken: untaken"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_const_untaken"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 1.0] },
+//   { call = "process", params = {}, frames = 1, input = [303], status = 0, output = [1.0] },
+// ]
+// [[test.host]]
+// name = "c: const_untaken: const"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_const_untaken"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 1.0] },
+//   { call = "process", params = {}, frames = 1, input = [903], status = 1, output = [0.0], panic_line = 648 },
+// ]
+// [[test.host]]
+// name = "c: const_untaken: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_const_untaken"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 1.0] },
+//   { call = "process", params = {}, frames = 1, input = [964], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: zero_loop: zero"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_zero_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 1.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 0, output = [1.0] },
+// ]
+// [[test.host]]
+// name = "c: zero_loop: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_zero_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 1.0] },
+//   { call = "process", params = {}, frames = 1, input = [6503], status = 1, output = [0.0], panic_line = 659 },
+// ]
+// [[test.host]]
+// name = "c: zero_loop: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_zero_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 1.0] },
+//   { call = "process", params = {}, frames = 1, input = [6564], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: in_par: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_par"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 50301.0] },
+//   { call = "process", params = {}, frames = 1, input = [6303], status = 1, output = [0.0], panic_line = 669 },
+// ]
+// [[test.host]]
+// name = "c: in_par: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_par"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 50301.0] },
+//   { call = "process", params = {}, frames = 1, input = [6364], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: in_closure: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_closure"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 678 },
+// ]
+// [[test.host]]
+// name = "c: in_closure: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_closure"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: in_match_guard: guarded"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_match_guard"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 0, output = [71.0] },
+// ]
+// [[test.host]]
+// name = "c: in_match_guard: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_in_match_guard"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [364], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: back: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 502 },
+// ]
+// [[test.host]]
+// name = "c: back: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_back"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 500 },
+// ]
+// [[test.host]]
+// name = "c: elsewhere: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_elsewhere"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 55331.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 502 },
+// ]
+// [[test.host]]
+// name = "c: elsewhere: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_elsewhere"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 55331.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 500 },
+// ]
+// [[test.host]]
+// name = "c: through: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_through"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 502 },
+// ]
+// [[test.host]]
+// name = "c: through: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_through"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [503, 504], status = 0, output = [1.0, 5031.0] },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 500 },
+// ]
+// [[test.host]]
+// name = "c: body_const: const"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_body_const"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 866 },
+// ]
+// [[test.host]]
+// name = "c: body_const: const2"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_body_const"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [503], status = 1, output = [0.0], panic_line = 866 },
+// ]
+// [[test.host]]
+// name = "c: body_const: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_body_const"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 1, input = [6464], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: body_par: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_body_par"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [505, 504], status = 0, output = [0.0, 505000.0] },
+//   { call = "process", params = {}, frames = 1, input = [6303], status = 1, output = [0.0], panic_line = 875 },
+// ]
+// [[test.host]]
+// name = "c: body_par: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_body_par"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [505, 504], status = 0, output = [0.0, 505000.0] },
+//   { call = "process", params = {}, frames = 1, input = [6364], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: body_arm: read"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_body_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [505, 504], status = 0, output = [0.0, 505.0] },
+//   { call = "process", params = {}, frames = 1, input = [6403], status = 1, output = [0.0], panic_line = 887 },
+// ]
+// [[test.host]]
+// name = "c: body_arm: write"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_body_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [505, 504], status = 0, output = [0.0, 505.0] },
+//   { call = "process", params = {}, frames = 1, input = [364], status = 1, output = [0.0], panic_line = 490 },
+// ]
+// [[test.host]]
+// name = "c: body_arm: seven"
+// target = "host"
+// flow = "old_read_nested_panics_c.p_body_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [505, 504], status = 0, output = [0.0, 505.0] },
+//   { call = "process", params = {}, frames = 1, input = [6407], status = 0, output = [7.0] },
+// ]
+
+const N: U32 = 64
+
+struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn put(m: [F32; N], i: U32, x: F32) -> [F32; N] {
+  var n = m
+  n[i] = x
+  n
+}
+
+rt fn apply(f: rt fn!(U32) -> F32, q: U32) -> F32 {
+  f.(q)
+}
+
+rt fn step(l: Line, i: U32, j: U32) -> Line {
+  var n = l
+  n.buf[i] = 1.0
+  n.w = l.w + 1
+  n.buf[10] = l.buf[j]
+  n
+}
+
+rt fn via(f: rt fn(Line, U32, U32) -> Line, l: Line, i: U32, j: U32) -> Line {
+  f.(l, i, j)
+}
+
+rt fn step_value(l: Line, i: U32, j: U32) -> Line {
+  via(step, l, i, j)
+}
+
+rt fn back(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = Line { buf: m, w: 0 }
+  s = step(s, i, j)
+  s.buf[10] * 10.0 + s.buf[i]
+}
+
+rt fn elsewhere(m: [F32; N], i: U32, j: U32) -> F32 {
+  let s = Line { buf: m, w: 0 }
+  let t = step(s, i, j)
+  s.buf[5] * 100.0 + t.buf[10] * 10.0 + t.buf[i]
+}
+
+rt fn through(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = Line { buf: m, w: 0 }
+  s = step_value(s, i, j)
+  s.buf[10] * 10.0 + s.buf[i]
+}
+
+rt fn in_for(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  var y: F32 = 0.0
+  for q in j ..< j + 1 {
+    y = old[q]
+  }
+  s = new
+  y * 10.0 + s[i]
+}
+
+rt fn in_while(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  var y: F32 = 0.0
+  var q: U32 = j
+  while q < j + 1 {
+    let p = q
+    y = old[p]
+    q = q + 1
+  }
+  s = new
+  y * 10.0 + s[i]
+}
+
+rt fn in_arm(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  var y: F32 = 0.0 - 1.0
+  if i != 7 {
+    let old = s
+    let new = put(old, i, 1.0)
+    y = old[j]
+    s = new
+  }
+  y * 10.0 + s[5]
+}
+
+rt fn in_loop(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  var y: F32 = 0.0
+  for r in 0 ..< 3 {
+    let old = s
+    let new = put(old, i + r, 1.0)
+    y = y + old[j + r]
+    s = new
+  }
+  y * 10.0 + s[i]
+}
+
+rt fn assert_before(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  assert j < N
+  let new = put(old, i, 1.0)
+  let y = old[j]
+  s = new
+  y * 10.0 + s[i]
+}
+
+rt fn assert_after(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  assert j < N
+  let y = old[j]
+  s = new
+  y * 10.0 + s[i]
+}
+
+rt fn between(m: [F32; N], i: U32, j: U32, k: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  let q = 100 / k
+  let y = old[j]
+  s = new
+  F32.from(q) * 1000.0 + y * 10.0 + s[i]
+}
+
+rt fn guard_between(m: [F32; N], i: U32, j: U32, k: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  let q = 100 / k
+  let y = if j < N { old[j] } else { 7.0 }
+  s = new
+  F32.from(q) * 1000.0 + y * 10.0 + s[i]
+}
+
+rt fn guard_then_bare(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  let a = if j < N { old[j] } else { 7.0 }
+  let b = old[j]
+  s = new
+  a * 100.0 + b * 10.0 + s[i]
+}
+
+rt fn const_mixed(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  let a = old[5]
+  let b = if j < N { old[j] } else { 7.0 }
+  let c = old[64]
+  s = new
+  a * 1000.0 + b * 100.0 + c * 10.0 + s[i]
+}
+
+rt fn const_untaken(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  let y = if j == 9 { old[64] } else { old[63] }
+  s = new
+  y * 10.0 + s[i]
+}
+
+rt fn zero_loop(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  var y: F32 = 0.0
+  for q in 64 ..< j {
+    y = y + old[q]
+  }
+  s = new
+  y * 10.0 + s[i]
+}
+
+rt fn in_par(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  let a: [F32; 2] = par r in 0 ..< 2 { old[j + r] }
+  s = new
+  a[0] * 100.0 + a[1] * 10.0 + s[i]
+}
+
+rt fn in_closure(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  let y = apply(fn(q: U32) -> F32 { old[q] }, j)
+  s = new
+  y * 10.0 + s[i]
+}
+
+rt fn in_match_guard(m: [F32; N], i: U32, j: U32) -> F32 {
+  var s = m
+  let old = s
+  let new = put(old, i, 1.0)
+  let y = match j {
+    q if q < N => old[q],
+    _ => 7.0,
+  }
+  s = new
+  y * 10.0 + s[i]
+}
+
+@export
+pub flow p_in_for(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  in_for(m, i, j)
+}
+
+@export
+pub flow p_in_while(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  in_while(m, i, j)
+}
+
+@export
+pub flow p_in_arm(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  in_arm(m, i, j)
+}
+
+@export
+pub flow p_in_loop(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  in_loop(m, i, j)
+}
+
+@export
+pub flow p_assert_before(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  assert_before(m, i, j)
+}
+
+@export
+pub flow p_assert_after(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  assert_after(m, i, j)
+}
+
+@export
+pub flow p_between(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let k = c / 10000
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  between(m, i, j, k)
+}
+
+@export
+pub flow p_guard_between(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let k = c / 10000
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  guard_between(m, i, j, k)
+}
+
+@export
+pub flow p_guard_then_bare(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  guard_then_bare(m, i, j)
+}
+
+@export
+pub flow p_const_mixed(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  const_mixed(m, i, j)
+}
+
+@export
+pub flow p_const_untaken(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  const_untaken(m, i, j)
+}
+
+@export
+pub flow p_zero_loop(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  zero_loop(m, i, j)
+}
+
+@export
+pub flow p_in_par(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  in_par(m, i, j)
+}
+
+@export
+pub flow p_in_closure(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  in_closure(m, i, j)
+}
+
+@export
+pub flow p_in_match_guard(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  in_match_guard(m, i, j)
+}
+
+@export
+pub flow p_back(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  back(m, i, j)
+}
+
+@export
+pub flow p_elsewhere(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  elsewhere(m, i, j)
+}
+
+@export
+pub flow p_through(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let m: [F32; N] = prev~(^next)
+  let next = put(m, 5, F32.from(c))
+  through(m, i, j)
+}
+
+/// The reads are in the flow body itself.
+@export
+pub flow p_body_const(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  (if j < N { old[j] } else { 7.0 }) + 1000.0 * old[64]
+}
+
+@export
+pub flow p_body_par(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  let a: [F32; 2] = par r in 0 ..< 2 { old[j + r] }
+  a[0] * 1000.0 + a[1]
+}
+
+@export
+pub flow p_body_arm(c: U32 at sample) -> F32 at sample {
+  let i = c % 100
+  let j = (c / 100) % 100
+  let old: [F32; N] = prev~(^new)
+  let new = put(old, i, F32.from(c))
+  match i {
+    7 => 7.0,
+    _ => if j < N { old[j] } else { old[j] },
+  }
+}

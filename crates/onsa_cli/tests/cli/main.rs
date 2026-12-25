@@ -169,6 +169,7 @@ mod nesting_boundary;
 mod no_tls_reset_hook_layout;
 mod old_read_after_write_positions;
 mod old_read_depth;
+mod old_read_nested_positions;
 mod old_write_in_arms;
 mod operator_groups;
 mod outside_flow_held_operands;
