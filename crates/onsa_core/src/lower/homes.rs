@@ -243,7 +243,7 @@ fn finish(s: &mut Scan<'_>) {
                 // No copy back (k17): the writer takes the storage of its argument.
                 s.try_home(n, None, Place::Local(l), None);
             }
-        } else {
+        } else if !s.kept(l, &p, back) {
             s.try_home(l, part, p, Some(back));
         }
     }
@@ -510,11 +510,7 @@ impl Scan<'_> {
         }
         let Some(dest) = Path::one(Path::of_place(&self.aliases, at)) else { return false };
         let (start, end) = if let Some(p) = back {
-            if p.block != def.block
-                || p.start < def.end
-                || slot.last >= p.end
-                || self.unknown.is_some_and(|k| k >= p.start)
-            {
+            if p.block != def.block || p.start < def.end || slot.last >= p.end {
                 return false;
             }
             (def.start, p.end)
@@ -774,6 +770,20 @@ impl Scan<'_> {
             && !x.fixed
             && x.def.is_some_and(|d| d.block == def.block)
             && x.slot.last < def.end
+    }
+
+    // Whether a read home of the destination `p` of the writer `l`, a copy of a place itself, is
+    // live at the Let of `l` and ends before its closing statement: it keeps `p`, and `l` its own
+    // read home (`let v1 = s; let v2 = t; s = push2(v2, push(v1, x))`).
+    fn kept(&self, l: LocalId, p: &Place, back: Point) -> bool {
+        let x = &self.locals[l.0 as usize];
+        let (Some(d), Some(_)) = (x.def, &x.copy) else { return false };
+        let Some(dest) = Path::one(Path::of_place(&self.aliases, p)) else { return false };
+        self.reads.iter().any(|(c, part, src)| {
+            src.root() == p.root()
+                && self.locals[c.0 as usize].info(*part).is_some_and(|y| d.start <= y.last && y.last < back.start)
+                && Path::one(Path::of_place(&self.aliases, src)).is_some_and(|q| !paths::disjoint(&dest, &q))
+        })
     }
 
     // The uses of `a` logged from `start`.

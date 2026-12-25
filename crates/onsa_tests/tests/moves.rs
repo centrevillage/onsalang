@@ -1142,6 +1142,142 @@ pub rt fn m01(inout l: Line, x: F32, c: Bool) -> F32 {
 }
 "#;
 
+/// M11-02 K2f: the copies of `go1`, run by a flow through `step1`, of the forms the break side of
+/// K2 found: a read home of the destination live at the Let of a writer that copies a place (`f1`,
+/// in a block too), and one form for each guard the other cases miss (`mut_*`: the write of the
+/// place of an assignment, the locals an arm of a tuple defines, a source used after a chain, the
+/// write of a chain with no copy back), each an internal error of the verifier without it.
+#[test]
+fn copies_of_the_forms_of_the_break_of_k2() {
+    let got: Vec<_> = K2_BREAK
+        .iter()
+        .map(|&(name, _, body)| {
+            let m = source(&K2_BREAK_SRC.replace("BODY", body.trim_matches('\n')));
+            (name, kinds(&m, "t.go1").iter().filter(|k| !matches!(k, MoveKind::Payload)).count())
+        })
+        .collect();
+    let want: Vec<_> = K2_BREAK.iter().map(|&(name, n, _)| (name, n)).collect();
+    assert_eq!(got, want);
+}
+
+const K2_BREAK: &[(&str, usize, &str)] = &[
+    (
+        "f1",
+        2,
+        r#"
+  let v1 = s
+  let v2 = t
+  s = push2(v2, push(v1, x))
+  s[0]
+"#,
+    ),
+    (
+        "f1_block",
+        2,
+        r#"
+  s = {
+    let v1 = s
+    let v2 = t
+    push2(v2, push(v1, x))
+  }
+  s[0]
+"#,
+    ),
+    (
+        "mut_b_assign",
+        2,
+        r#"
+  var n = s
+  n[0] = x
+  s = if x > 2.0 {
+    s[1] = 9.0
+    push(n, x)
+  } else {
+    push(n, 1.0)
+  }
+  s[1]
+"#,
+    ),
+    (
+        "mut_c_defs",
+        3,
+        r#"
+  let (n, r) = if x > 2.0 {
+    let o = s
+    (push(s, x), o[0])
+  } else {
+    (push(s, 1.0), 2.0)
+  }
+  s = n
+  s[0] * 3.0 + r
+"#,
+    ),
+    (
+        "mut_d_last",
+        0,
+        r#"
+  var a = mk(x)
+  let n = push(a, 1.0)
+  a[0] + n[0] * 3.0
+"#,
+    ),
+    (
+        "mut_d_reg",
+        1,
+        r#"
+  var a = mk(x)
+  let c = a
+  let n = push(a, 1.0)
+  c[0] + n[0] * 3.0
+"#,
+    ),
+];
+
+const K2_BREAK_SRC: &str = r#"
+const N: U32 = 4
+
+pub rt fn push(l: [F32; N], x: F32) -> [F32; N] {
+  var n = l
+  let k = (U32.trunc(n[0]) % 3) + 1
+  n[k] = n[k] + x
+  n[0] = n[0] + 1.0
+  n
+}
+
+pub rt fn push2(l: [F32; N], o: [F32; N]) -> [F32; N] {
+  var n = l
+  n[3] = n[3] + o[0]
+  n[1] = n[1] + o[3]
+  n
+}
+
+pub rt fn mk(x: F32) -> [F32; N] {
+  [x, x + 1.0, x + 2.0, x + 3.0]
+}
+
+pub rt fn code(l: [F32; N]) -> F32 {
+  l[0] + 3.0 * l[1] + 7.0 * l[2] + 11.0 * l[3]
+}
+
+rt fn go1(inout s: [F32; N], inout t: [F32; N], x: F32) -> F32 {
+BODY
+}
+
+rt fn step1(a: [F32; N], b: [F32; N], x: F32) -> ([F32; N], [F32; N], F32) {
+  var s = a
+  var t = b
+  let r = go1(inout s, inout t, x)
+  (s, t, r)
+}
+
+pub flow f1(x: F32 at sample) -> F32 at sample {
+  let a0: [F32; N] = prev~(^next)
+  let b0: [F32; N] = prev~(^next2)
+  let (next, next2, r) = step1(a0, b0, x)
+  r + code(next) * 17.0 + code(next2) * 131.0
+}
+"#;
+
 /// M11-02 K3: the copies of one run of each root (a flow's `__tick`, or a
 /// function) and of the functions it calls, by the upper bounds of the calls
 /// (a call of an unknown count, or back into the path, once), for the forms of
