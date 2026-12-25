@@ -3,16 +3,20 @@
 use super::{build::*, homes, save_fields};
 use crate::bounds::{self, Base, Env};
 use crate::ir::*;
-use crate::walk::{self, ChildMut, PartMut, Role};
+use crate::walk::{self, ChildMut, Eval, Met, Of, PartMut, Role, Scope};
 use onsa_diag::Span;
 
 /// Decide each function once over the passes of the storage, when its windows no
 /// longer wait for evaluation: a constant on the path may be a panic that closes
-/// them (`constants::resolve`), and a saved read may wait for its constant index.
-pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) {
+/// them (`constants::resolve`), and a saved read may wait for its constant index: then
+/// whether one waits, to evaluate the module again (`Module::pending_save`).
+pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) -> bool {
+    let mut pending = false;
     for i in 0..m.fns.len() {
         let Some(body) = &m.fns[i].body.as_ref().filter(|_| !m.old_reads.contains(&FnId(i as u32))) else { continue };
-        if !body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(_, e) if homes::old_local(m, e).is_some())) {
+        let mut any = false;
+        writers(m, body, &mut |_, _| any = true);
+        if !any {
             continue;
         }
         // The windows as they are: a call that already reuses its argument (`Home.save`) stays.
@@ -23,8 +27,7 @@ pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) {
             continue;
         }
         m.old_reads.insert(FnId(i as u32));
-        let stmts = &was.body.as_ref().unwrap().stmts;
-        let (mut skip, mut first) = (vec![false; stmts.len()], vec![]);
+        let (mut skip, mut first) = (vec![false; was.locals.len()], vec![]);
         // Keep a writer only if it saves a copy; drop the others and try the next writer of
         // each old value, a few rounds; at last drop every writer of the old values whose
         // first writer saved nothing.
@@ -32,14 +35,15 @@ pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) {
             let (f, done, waits) = rewrite(m, i, &was, &skip, tables);
             if waits {
                 m.old_reads.remove(&FnId(i as u32));
+                pending = true;
                 break;
             }
             let f = windows(m, f, &mut false);
             let mut kept = true;
-            for (at, old, saves, split) in done {
+            for (new, old, saves, split) in done {
                 // A split copies once itself.
                 if saves.iter().filter(|(p, v)| f.same_storage(p, v)).count() <= usize::from(split) {
-                    skip[at] = true;
+                    skip[new.0 as usize] = true;
                     kept = false;
                     first.extend((round == 0).then_some(old));
                 }
@@ -49,14 +53,23 @@ pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) {
                 break;
             }
             if round == 2 {
-                let of_first = |s: &Stmt| match &s.kind {
-                    StmtKind::Let(_, e) => homes::old_local(m, e).is_some_and(|a| first.contains(&a)),
-                    _ => false,
-                };
-                skip = stmts.iter().map(of_first).collect();
+                skip.fill(false);
+                writers(m, was.body.as_ref().unwrap(), &mut |new, old| skip[new.0 as usize] = first.contains(&old));
             }
         }
     }
+    pending
+}
+
+/// Of each `Let` in `b` of a writer of an old local, the local and the old one.
+fn writers(m: &Module, b: &Block, f: &mut dyn FnMut(LocalId, LocalId)) {
+    walk::walk_decls(b, &mut |d| {
+        if let Met::Decl(Stmt { kind: StmtKind::Let(new, e), .. }, _) = d
+            && let Some(old) = homes::old_local(m, e)
+        {
+            f(*new, old)
+        }
+    });
 }
 
 fn windows(m: &Module, mut f: FnDef, pending: &mut bool) -> FnDef {
@@ -65,11 +78,11 @@ fn windows(m: &Module, mut f: FnDef, pending: &mut bool) -> FnDef {
     f
 }
 
-/// A writer rewritten: its statement, its old local, the copies it may save (a place and the
+/// A writer rewritten: its local, its old local, the copies it may save (a place and the
 /// value put there) and whether it splits.
-type Done = (usize, LocalId, Vec<(Place, Expr)>, bool);
+type Done = (LocalId, LocalId, Vec<(Place, Expr)>, bool);
 
-/// `was` with its writers rewritten, but those in `skip` (by statement) and those already in
+/// `was` with its writers rewritten, but those in `skip` (by local) and those already in
 /// place; for each writer rewritten, its `Done`; and whether an index waits for its constant.
 fn rewrite(
     m: &Module,
@@ -83,49 +96,23 @@ fn rewrite(
     let t = tables.get_or_insert_with(|| bounds::tables(m));
     let env = Env::new(parts, t, Some((FnId(i as u32), was)), None);
     let fixed = bounds::fixed(was.body.as_ref().unwrap(), &f.locals).0;
-    let mut ready = vec![None; fixed.len()];
+    let n = fixed.len();
+    let mut ready = vec![None; n];
     for p in &f.params {
         if p.mode == Mode::Borrow && fixed[p.local.0 as usize] {
-            ready[p.local.0 as usize] = Some((0, f.span));
+            ready[p.local.0 as usize] = Some((0, f.span, 0));
         }
     }
-    let result = f.result_local();
-    let body = f.body.as_mut().unwrap();
-    let mut lets = vec![vec![]; body.stmts.len()];
-    let writers = (0..fixed.len()).map(|_| None).collect();
-    let mut inits = vec![None; fixed.len()];
-    let mut scan = Scan { m, env, ready, writers, waits: Default::default() };
-    for (k, s) in body.stmts.iter_mut().enumerate() {
-        scan.env.define(s);
-        let mut writer = None;
-        if let StmtKind::Let(new, e) = &s.kind {
-            if let Some(old) = homes::old_local(m, e).filter(|_| !skip[k])
-                && let Some((_, span)) = scan.ready[old.0 as usize]
-                && result != Some(old)
-                && fixed[new.0 as usize]
-            {
-                let value = Expr::new(e.ty, span, ExprKind::Local(old));
-                let mut calls = true;
-                crate::owns::tails(e, &mut |t| calls &= matches!(t.kind, ExprKind::Call { .. }));
-                writer = Some((old, Writer { at: k, new: *new, value, calls, leaves: vec![], other: vec![] }));
-            }
-            if fixed[new.0 as usize] && f.locals[new.0 as usize].kind == LocalKind::Value {
-                scan.ready[new.0 as usize] = Some((k + 1, e.span));
-                if m.tys.is_aggregate(e.ty) && e.read_place().is_some() {
-                    inits[new.0 as usize] = Some(e.clone());
-                }
-            }
-        }
-        scan.stmt(s);
-        if let Some((old, w)) = writer {
-            scan.writers[old.0 as usize].get_or_insert(w);
-        }
-    }
-    if let Some(v) = &mut body.value {
-        scan.expr(v, Role::Dest, true);
-    }
-    let mut done = vec![];
+    let value = f.locals.iter().map(|l| l.kind == LocalKind::Value).collect();
+    let (result, body) = (f.result_local(), f.body.as_mut().unwrap());
+    let writers = (0..n).map(|_| None).collect();
+    let inits = vec![None; n];
+    let mut scan =
+        Scan { m, env, ready, writers, waits: Default::default(), fixed, value, inits, skip, result, at: [0; 3] };
+    scan.block(body, Role::Dest);
+    let (mut done, mut lets) = (vec![], vec![vec![]; n]);
     let waits = scan.waits.get();
+    let mut inits = std::mem::take(&mut scan.inits);
     for (id, w) in (0..).zip(scan.writers) {
         let Some(w) = w else { continue };
         // The copies the rewrite may save: of the call, and of the old value's own `let`.
@@ -138,8 +125,8 @@ fn rewrite(
         if saves.is_empty() {
             continue;
         }
-        done.push((w.at, LocalId(id), saves, !w.other.is_empty()));
-        let before = &mut lets[w.at];
+        done.push((w.new, LocalId(id), saves, !w.other.is_empty()));
+        let before = &mut lets[w.new.0 as usize];
         w.commit(m, LocalId(id), &mut |value| {
             let id = LocalId(f.locals.len() as u32);
             f.locals.push(Local::value("__t", value.ty));
@@ -147,19 +134,44 @@ fn rewrite(
             id
         });
     }
-    for (mut before, s) in lets.into_iter().zip(std::mem::take(&mut body.stmts)) {
-        body.stmts.append(&mut before);
-        body.stmts.push(s);
-    }
+    insert(ChildMut::Block(body, Scope::Opens, Eval::Always), &mut lets);
     (f, done, waits)
+}
+
+/// Each statement of `lets` before the `Let` of its writer's local, in one walk.
+fn insert(c: ChildMut<'_>, lets: &mut [Vec<Stmt>]) {
+    match c {
+        ChildMut::Block(b, ..) => {
+            for s in std::mem::take(&mut b.stmts) {
+                if let StmtKind::Let(l, _) = s.kind {
+                    b.stmts.append(&mut lets[l.0 as usize]);
+                }
+                b.stmts.push(s);
+            }
+            walk::block_children_mut(b, Role::Read, &mut |p| match p {
+                PartMut::Stmt(s) => walk::stmt_children_mut(s, &mut |c| insert(c, lets)),
+                PartMut::Value(v, r) => insert(ChildMut::Expr(v, Eval::Always, r), lets),
+            });
+        }
+        ChildMut::Expr(e, ..) => walk::expr_children_mut(e, &mut |c| insert(c, lets)),
+        ChildMut::Place(p, r) => walk::place_children_mut(p, r, &mut |c| insert(c, lets)),
+    }
 }
 
 struct Scan<'m, 'a> {
     m: &'m Module,
     env: Env<'m>,
-    ready: Vec<Option<(usize, Span)>>,
+    /// By local: the number of the first statement that may read it, its span and its block.
+    ready: Vec<Option<(usize, Span, usize)>>,
     writers: Vec<Option<Writer<'a>>>,
     waits: std::cell::Cell<bool>,
+    fixed: Vec<bool>,
+    value: Vec<bool>,
+    inits: Vec<Option<Expr>>,
+    skip: &'m [bool],
+    result: Option<LocalId>,
+    /// The number of the statement walked, of its block, and of the blocks so far.
+    at: [usize; 3],
 }
 
 struct Writer<'a> {
@@ -173,11 +185,58 @@ struct Writer<'a> {
 }
 
 impl<'a> Scan<'_, 'a> {
+    fn block(&mut self, b: &'a mut Block, role: Role) {
+        let outer = self.at[1];
+        self.at[1] = self.at[2];
+        self.at[2] += 1;
+        walk::block_children_mut(b, role, &mut |p| match p {
+            PartMut::Stmt(s) => self.stmt(s),
+            PartMut::Value(v, r) => self.expr(v, r, true),
+        });
+        self.at[1] = outer;
+    }
+
+    /// A writer of an old value is a `Let` in the block of the `Let` of the old value, so
+    /// that its reads after it are in that block, run after it in the same run of the block.
     fn stmt(&mut self, s: &'a mut Stmt) {
+        self.env.define(s);
+        let [at, block, _] = self.at;
+        self.at[0] += 1;
+        let mut writer = None;
+        match &s.kind {
+            StmtKind::Let(new, e) => {
+                let i = new.0 as usize;
+                if let Some(old) = homes::old_local(self.m, e).filter(|_| !self.skip[i])
+                    && let Some((_, span, b)) = self.ready[old.0 as usize]
+                    && b == block
+                    && self.result != Some(old)
+                    && self.fixed[i]
+                {
+                    let value = Expr::new(e.ty, span, ExprKind::Local(old));
+                    let mut calls = true;
+                    crate::owns::tails(e, &mut |t| calls &= matches!(t.kind, ExprKind::Call { .. }));
+                    writer = Some((old, Writer { at, new: *new, value, calls, leaves: vec![], other: vec![] }));
+                }
+                if self.fixed[i] && self.value[i] {
+                    self.ready[i] = Some((at + 1, e.span, block));
+                    if self.m.tys.is_aggregate(e.ty) && e.read_place().is_some() {
+                        self.inits[i] = Some(e.clone());
+                    }
+                }
+            }
+            // Of one run of the body, its variable does not change.
+            StmtKind::ForRange { local, .. } => self.ready[local.0 as usize] = Some((at + 1, s.span, block)),
+            _ => {}
+        }
+        let entered = self.env.variable(Of::Stmt(s)).and_then(|v| self.env.enter(v));
         if let Stmt { kind: StmtKind::Let(_, e), .. } = s {
             self.expr(e, Role::Dest, true);
         } else {
             walk::stmt_children_mut(s, &mut |c| self.child(c));
+        }
+        self.env.leave(entered);
+        if let Some((old, w)) = writer {
+            self.writers[old.0 as usize].get_or_insert(w);
         }
     }
 
@@ -186,10 +245,7 @@ impl<'a> Scan<'_, 'a> {
             ChildMut::Expr(e, _, role) => self.expr(e, role, false),
             ChildMut::Place(Place::Local(l), _) => self.other(l),
             ChildMut::Place(p, r) => walk::place_children_mut(p, r, &mut |c| self.child(c)),
-            ChildMut::Block(b, ..) => walk::block_children_mut(b, Role::Read, &mut |p| match p {
-                PartMut::Stmt(s) => self.stmt(s),
-                PartMut::Value(v, r) => self.expr(v, r, true),
-            }),
+            ChildMut::Block(b, ..) => self.block(b, Role::Read),
         }
     }
 
@@ -201,11 +257,9 @@ impl<'a> Scan<'_, 'a> {
 
     fn expr(&mut self, e: &'a mut Expr, role: Role, statement: bool) {
         if save_fields::scalar(&self.m.tys, e, role)
-            && e.ty != Types::CHAR
-            && let Some((old, checks, read, key)) = self.leaf(e)
-            && (statement || checks.is_empty())
+            && let Some((old, guard, read, key)) = self.leaf(e)
+            && (statement || guard.is_none())
         {
-            let guard = balanced(LogicOp::And, checks, e.span);
             self.writers[old.0 as usize].as_mut().unwrap().leaves.push((e, guard, read, key));
         } else if let Expr { kind: ExprKind::Local(l), .. } = e {
             self.other(l);
@@ -214,10 +268,11 @@ impl<'a> Scan<'_, 'a> {
         }
     }
 
-    /// Of a leaf: its old local, the checks of its indices, the read, a place of the caller (§12.5),
-    /// each index `Known` where proved, else under its check where a local, as a later pass of the
-    /// bounds would mark it (a constant one not proved before evaluation waits for it), its steps.
-    fn leaf(&self, e: &Expr) -> Option<(LocalId, Vec<Expr>, Expr, Vec<Step>)> {
+    /// Of a leaf: its old local, the checks of its indices at its site, the read, a place of the
+    /// caller (§12.5), each index `Known` where proved, else under its check where a local, as a
+    /// later pass of the bounds would mark it (a constant one not proved before evaluation waits for
+    /// it), its steps. Of one `Known` at its site only under a condition, the check guards the read.
+    fn leaf(&self, e: &Expr) -> Option<(LocalId, Option<Expr>, Expr, Vec<Step>)> {
         let (mut read, call) = match &e.kind {
             ExprKind::Call { callee: Callee::Fn(g), args } => {
                 let f = self.m.fn_(*g);
@@ -236,7 +291,7 @@ impl<'a> Scan<'_, 'a> {
         let w = self.writers[old.0 as usize].as_ref().filter(|w| call.is_none() || w.calls)?;
         let ready = |e: &Expr| match e.kind {
             ExprKind::Lit(_) | ExprKind::Const(_) => true,
-            ExprKind::Local(i) => self.ready[i.0 as usize].is_some_and(|(k, _)| k <= w.at),
+            ExprKind::Local(i) => self.ready[i.0 as usize].is_some_and(|(k, ..)| k <= w.at),
             _ => false,
         };
         if let Some((f, args)) = call {
@@ -247,7 +302,7 @@ impl<'a> Scan<'_, 'a> {
             }
             put(&mut read, &actual, e.span);
         }
-        let (mut checks, mut steps) = (vec![], vec![]);
+        let (mut checks, mut steps, mut site) = (vec![], vec![], false);
         let mut next = Some(&mut read);
         while let Some(x) = next.take() {
             next = match &mut x.kind {
@@ -266,10 +321,8 @@ impl<'a> Scan<'_, 'a> {
                     } else if matches!(index.kind, ExprKind::Const(c) if self.m.const_value(c).is_none()) {
                         self.waits.set(true);
                         return None;
-                    } else if call.is_none() && *bounds == Bounds::Known {
-                        // Known only under a later condition.
-                        return None;
                     } else {
+                        site |= call.is_some() || *bounds != Bounds::Known;
                         checks.push(cmp(CmpOp::Lt, (**index).clone(), u32_lit(index.span, n)));
                         let local = matches!(index.kind, ExprKind::Local(_));
                         *bounds = if local { Bounds::Known } else { Bounds::Checked };
@@ -280,7 +333,14 @@ impl<'a> Scan<'_, 'a> {
                 _ => None,
             };
         }
-        Some((old, checks, read, steps))
+        let guard = balanced(LogicOp::And, checks, e.span);
+        if guard.is_some() && e.ty == Types::CHAR {
+            return None; // A failed check reads 0, of no `Char`.
+        }
+        Some(match guard {
+            Some(cond) if !site => (old, None, guarded(&self.m.tys, cond, read), steps),
+            guard => (old, guard, read, steps),
+        })
     }
 }
 
@@ -313,12 +373,7 @@ impl Writer<'_> {
                 continue;
             }
             if let Some(cond) = &guard {
-                let zero = if e.ty == Types::BOOL {
-                    bool_lit(e.span, false)
-                } else {
-                    float_lit(e.ty, 0.0, e.span, &m.tys).unwrap_or_else(|_| unreachable!())
-                };
-                before = choose(cond.clone(), before, zero);
+                before = guarded(&m.tys, cond.clone(), before);
             }
             let saved = Expr::new(e.ty, e.span, ExprKind::Local(share(key, before)));
             *e = if let Some(cond) = guard {
@@ -357,6 +412,16 @@ fn rename(e: &mut Expr, old: LocalId, new: LocalId) {
         ExprKind::Call { args, .. } => args.iter_mut().for_each(|a| rename(&mut a.expr, old, new)),
         _ => {}
     }
+}
+
+/// `read` where `cond` holds, else 0.
+fn guarded(tys: &Types, cond: Expr, read: Expr) -> Expr {
+    let zero = if read.ty == Types::BOOL {
+        bool_lit(read.span, false)
+    } else {
+        float_lit(read.ty, 0.0, read.span, tys).unwrap_or_else(|_| unreachable!())
+    };
+    choose(cond, read, zero)
 }
 
 fn choose(cond: Expr, yes: Expr, no: Expr) -> Expr {

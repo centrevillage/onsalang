@@ -557,7 +557,7 @@ fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, Lowe
 }
 
 pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
-    let mut tables = None;
+    let (mut tables, mut pending_save) = (None, false);
     if module.form == Form::Normal {
         for f in &mut module.fns {
             f.homes.clear();
@@ -585,9 +585,8 @@ pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
                 module.fns[i].reuse = Some(b);
             }
         }
-        old_reads::module(module, &mut tables);
+        pending_save = old_reads::module(module, &mut tables);
     }
-    let mut pending_save = false;
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
         if module.form == Form::Normal {

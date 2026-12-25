@@ -1307,6 +1307,19 @@ pub flow f1(x: F32 at sample) -> F32 at sample {
 /// a function used as a value).
 #[test]
 fn copies_of_callees_that_reuse() {
+    for (src, want) in
+        [(K3_FORMS, K3_FORMS_COPIES), (K3_VALUE, K3_VALUE_COPIES), (K3_G1, K3_G1_COPIES), (K3_G2, K3_G2_COPIES)]
+    {
+        let m = source(src);
+        let got: Vec<_> = want.iter().map(|&(name, _)| (name, run_copies(&m, name))).collect();
+        assert_eq!(got, want, "{}", onsa_core::dump(&m));
+    }
+}
+
+/// The copies of one run of the root `name` (a flow's `__tick`, or a function) and of the
+/// functions it calls, by the upper bounds of the calls (a call of an unknown count, or back
+/// into the path, once).
+fn run_copies(m: &onsa_core::Module, name: &str) -> usize {
     fn under(m: &onsa_core::Module, f: usize, times: u32, on: &mut Vec<bool>, calls: &mut Vec<u32>) {
         calls[f] += times;
         on[f] = true;
@@ -1317,23 +1330,12 @@ fn copies_of_callees_that_reuse() {
         }
         on[f] = false;
     }
-    for (src, want) in
-        [(K3_FORMS, K3_FORMS_COPIES), (K3_VALUE, K3_VALUE_COPIES), (K3_G1, K3_G1_COPIES), (K3_G2, K3_G2_COPIES)]
-    {
-        let m = source(src);
-        let got: Vec<_> = want
-            .iter()
-            .map(|&(name, _)| {
-                let names = [format!("t.{name}.__tick"), format!("t.{name}")];
-                let root = m.fns.iter().position(|f| names.contains(&f.name)).unwrap_or_else(|| panic!("no {name}"));
-                let (mut on, mut calls) = (vec![false; m.fns.len()], vec![0; m.fns.len()]);
-                under(&m, root, 1, &mut on, &mut calls);
-                let sites = m.moves.iter().filter(|s| !matches!(s.kind, MoveKind::Payload));
-                (name, sites.map(|s| calls[s.fn_.0 as usize] as usize).sum())
-            })
-            .collect();
-        assert_eq!(got, want, "{}", onsa_core::dump(&m));
-    }
+    let names = [format!("t.{name}.__tick"), format!("t.{name}")];
+    let root = m.fns.iter().position(|f| names.contains(&f.name)).unwrap_or_else(|| panic!("no {name}"));
+    let (mut on, mut calls) = (vec![false; m.fns.len()], vec![0; m.fns.len()]);
+    under(m, root, 1, &mut on, &mut calls);
+    let sites = m.moves.iter().filter(|s| !matches!(s.kind, MoveKind::Payload));
+    sites.map(|s| calls[s.fn_.0 as usize] as usize).sum()
 }
 
 /// M11-02 K3f: a copy of a field that a writer closes, which nothing writes, keeps its read home on
@@ -2336,3 +2338,648 @@ fn build_notes_the_large_copies_by_stage() {
     let got: Vec<_> = noted.iter().map(|c| (c.line, c.col, c.bytes >= 256 * 1024, c.stage)).collect();
     assert_eq!(got, [(23, 13, true, Some(ClockStage::SAMPLE))], "{noted:?}");
 }
+
+/// M11-02 K4: the copies of one run of each root, of the forms whose old value a writer's call
+/// may read first (the old reads, `Home.save` and `save_fields`), each in a module of its own
+/// source as the design measured it: below the body or in nested blocks (a loop, an arm, the
+/// variable of a `for`, a `let` index in a `while`), indices proved by a condition or an `assert`
+/// only, an index written later, constant indices out of range (alone, and in a module that
+/// waits for another), the budget of the saved reads, and the reads of a callee's argument
+/// (fields, a `Char`, nine of them, an element, a function, a checked index, a wrapper).
+#[test]
+fn copies_of_the_reads_of_an_old_value() {
+    let (budget, mut got, mut all) = (budget_src(30), vec![], vec![]);
+    for (src, want) in [
+        (K4_P1, K4_P1_COPIES),
+        (K4_P4, K4_P4_COPIES),
+        (K4_X7, K4_X7_COPIES),
+        (K4_ADV, K4_ADV_COPIES),
+        (K4_CALLEE, K4_CALLEE_COPIES),
+        (K4_MISS, K4_MISS_COPIES),
+        (K4_MISS_PAIR, K4_MISS_PAIR_COPIES),
+        (&budget, &[("run", 12)]),
+    ] {
+        let m = source(src);
+        got.extend(want.iter().map(|&(name, _)| (name, run_copies(&m, name))));
+        all.extend_from_slice(want);
+    }
+    assert_eq!(got, all);
+}
+
+/// `n` writers of arrays of their own first, then a read of each old value.
+fn budget_src(n: usize) -> String {
+    let mut s = String::from("rt fn put(a: [U32; 6], p: U32) -> [U32; 6] {\n var o = a\n o[p] = 9\n o\n}\n");
+    s += "@export\npub fn run(p: U32) -> U32 {\n";
+    for k in 0..n {
+        s += &format!(" var r{k} = [1; 6]\n let o{k} = r{k}\n let b{k} = put(o{k}, p)\n");
+    }
+    (0..n).for_each(|k| s += &format!(" let y{k} = o{k}[p]\n"));
+    s += " var t: U32 = 0\n";
+    (0..n).for_each(|k| s += &format!(" r{k} = b{k}\n t = t + y{k} + r{k}[0]\n"));
+    s + " t\n}\n"
+}
+
+const K4_P1_COPIES: &[(&str, usize)] = &[
+    ("f_top", 0),
+    ("h_known", 0),
+    ("h_const", 0),
+    ("f_loop", 0),
+    ("f_arm", 0),
+    ("f_for", 0),
+    ("e_loop", 0),
+    ("e_arm", 0),
+    ("e_for", 0),
+    ("h_var", 0),
+];
+
+const K4_P1: &str = r#"
+const LEN: U32 = 64
+rt fn put(b: [F32; 64], p: U32, x: F32) -> [F32; 64] {
+  var o = b
+  o[p] = x
+  o
+}
+@export
+pub flow h_known(x: F32 at sample) -> F32 at sample {
+ let p0: U32 = prev~(^p, 0)
+ let p = if p0 == 63 { 0 } else { p0 + 1 }
+ let old: [F32; 64] = prev~(^b)
+ let b = put(old, p, x)
+ old[0]
+}
+@export
+pub flow h_const(x: F32 at sample) -> F32 at sample {
+ let p0: U32 = prev~(^p, 0)
+ let p = if p0 == 63 { 0 } else { p0 + 1 }
+ let old: [F32; 64] = prev~(^b)
+ let b = put(old, p, x)
+ old[LEN - 1]
+}
+@export
+pub fn f_top(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ let old = b
+ let next = put(old, p, x)
+ let y = old[p]
+ b = next
+ y + b[0]
+}
+@export
+pub fn f_loop(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ for _ in 0 ..< 4 {
+  let old = b
+  let next = put(old, p, x)
+  let y = old[p]
+  b = next
+  t = t + y
+ }
+ t + b[0]
+}
+@export
+pub fn e_loop(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ for _ in 0 ..< 4 {
+  let old = b
+  let next = put(old, p, x)
+  let y = old[p]
+  let z = old[0]
+  b = next
+  t = t + y + z
+ }
+ t + b[0]
+}
+@export
+pub fn f_arm(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ if x > 0.0 {
+  let old = b
+  let next = put(old, p, x)
+  let y = old[p]
+  b = next
+  t = y
+ }
+ t + b[0]
+}
+@export
+pub fn e_arm(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ if x > 0.0 {
+  let old = b
+  let next = put(old, p, x)
+  let y = old[p]
+  let z = old[0]
+  b = next
+  t = y + z
+ }
+ t + b[0]
+}
+@export
+pub fn f_for(x: F32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ for i in 0 ..< 4 {
+  let old = b
+  let next = put(old, i, x)
+  let y = old[i]
+  b = next
+  t = t + y
+ }
+ t + b[0]
+}
+@export
+pub fn e_for(x: F32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ for i in 0 ..< 4 {
+  let old = b
+  let next = put(old, i, x)
+  let y = old[i]
+  let z = old[0]
+  b = next
+  t = t + y + z
+ }
+ t + b[0]
+}
+@export
+pub fn h_var(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var j = p
+ let old = b
+ let next = put(old, p, x)
+ let y = old[j]
+ j = 0
+ b = next
+ y + b[j]
+}
+"#;
+
+const K4_P4_COPIES: &[(&str, usize)] = &[("h_guard", 0), ("h_cond", 0), ("e_guard", 0), ("h_panic", 0)];
+
+const K4_P4: &str = r#"
+rt fn put(b: [F32; 64], p: U32, x: F32) -> [F32; 64] {
+  var o = b
+  o[p] = x
+  o
+}
+@export
+pub fn h_guard(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ if p >= 64 { return 0.0 }
+ let old = b
+ let next = put(old, p, x)
+ let y = old[p]
+ b = next
+ y + b[0]
+}
+@export
+pub fn e_guard(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ if p >= 64 { return 0.0 }
+ let old = b
+ let next = put(old, p, x)
+ let y = old[p]
+ let z = old[0]
+ b = next
+ y + z + b[0]
+}
+@export
+pub fn h_cond(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ if p < 64 {
+  let old = b
+  let next = put(old, p, x)
+  let y = old[p]
+  b = next
+  t = y
+ }
+ t + b[0]
+}
+@export
+pub fn h_panic(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ let old = b
+ let next = put(old, p, x)
+ if p >= 64 { panic("no") }
+ let y = old[p]
+ b = next
+ y + b[0]
+}
+"#;
+
+const K4_X7_COPIES: &[(&str, usize)] = &[("t2", 0), ("t3", 2), ("t4", 0), ("t5", 0), ("t6", 0), ("e6", 0)];
+
+const K4_X7: &str = r#"
+rt fn put(b: [F32; 64], p: U32, x: F32) -> [F32; 64] {
+  var o = b
+  o[p] = x
+  o
+}
+pub fn t2(inout s: [F32; 64], p: U32, i: U32, x: F32) -> F32 {
+ let old = s
+ let next = put(old, p, x)
+ let y = old[i]
+ s = next
+ y
+}
+@export
+pub fn t3(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ let old = b
+ if x > 0.0 {
+  let next = put(old, p, x)
+  let y = old[p]
+  b = next
+  t = y
+ }
+ t + b[0]
+}
+pub fn t4(inout i: U32, x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ let old = b
+ let next = put(old, p, x)
+ let y = old[i]
+ b = next
+ i = i + 1
+ y + b[0]
+}
+@export
+pub fn t5(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ if x > 0.0 {
+  let k = p % 64
+  let old = b
+  let next = put(old, p, x)
+  let y = old[k]
+  b = next
+  t = y
+ }
+ t + b[0]
+}
+@export
+pub fn t6(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ var j: U32 = 0
+ while j < 8 {
+  let k = j
+  let old = b
+  let next = put(old, p, x)
+  let y = old[k]
+  b = next
+  t = t + y
+  j = j + 1
+ }
+ t + b[0]
+}
+@export
+pub fn e6(x: F32, p: U32) -> F32 {
+ var b = [1.0; 64]
+ var t = 0.0
+ var j: U32 = 0
+ while j < 8 {
+  let k = j
+  let old = b
+  let next = put(old, p, x)
+  let y = old[k]
+  let z = old[0]
+  b = next
+  t = t + y + z
+  j = j + 1
+ }
+ t + b[0]
+}
+@export
+pub fn use_t(x: F32, p: U32) -> F32 {
+ var s = [1.0; 64]
+ var i: U32 = 1
+ t2(inout s, p, 1, x) + t4(inout i, x, p)
+}
+"#;
+
+const K4_ADV_COPIES: &[(&str, usize)] = &[("s8", 0), ("g1", 0), ("g2", 0), ("g3", 0), ("h3", 0), ("h5", 0), ("h6", 0)];
+
+const K4_ADV: &str = r#"
+const N: U32 = 4096
+rt fn put(a: [F32; N], p: U32, x: F32) -> [F32; N] {
+  var o = a
+  o[p] = x
+  o
+}
+@export
+pub fn s8(p: U32, i: U32, j: U32, x: F32, c: Bool) -> F32 {
+  var a = [1.0; N]
+  var t: F32 = 0.0
+  if c {
+    let old = a
+    let b = put(old, p, x)
+    let y = old[i]
+    let z = old[j]
+    a = b
+    t = y + z
+  }
+  t + a[0]
+}
+@export
+pub fn g1(p: U32, i: U32, x: F32) -> F32 {
+  var a = [1.0; N]
+  let old = a
+  let b = put(old, p, x)
+  assert(i < N)
+  let y = old[i]
+  a = b
+  y + a[0]
+}
+@export
+pub fn g2(p: U32, i: U32, x: F32) -> F32 {
+  var a = [1.0; N]
+  let old = a
+  let b = put(old, p, x)
+  assert(i < N)
+  let y = old[i]
+  let z = old[i]
+  a = b
+  y + z + a[0]
+}
+@export
+pub fn g3(p: U32, i: U32, x: F32) -> F32 {
+  var a = [1.0; N]
+  let old = a
+  let b = put(old, p, x)
+  let y = if i < N { old[i] } else { 0.0 }
+  let z = if i < N { old[i] } else { 1.0 }
+  a = b
+  y + z + a[0]
+}
+@export
+pub fn h3(p: U32, i: U32, x: F32) -> F32 {
+  var a = [1.0; N]
+  assert(i < N)
+  let old = a
+  let b = put(old, p, x)
+  let y = old[i]
+  let z = old[i]
+  a = b
+  y + z + a[0]
+}
+@export
+pub fn h5(p: U32, x: F32) -> F32 {
+  var a = [1.0; N]
+  var j: U32 = 0
+  j = p + 1
+  let old = a
+  let b = put(old, p, x)
+  let y = old[j]
+  a = b
+  j = j + 1
+  y + a[0] + a[j]
+}
+@export
+pub fn h6(p: U32, x: F32) -> F32 {
+  var a = [1.0; N]
+  var j: U32 = 0
+  var t: F32 = 0.0
+  while j < 8 {
+    let old = a
+    let b = put(old, p, x)
+    let y = old[j]
+    a = b
+    t = t + y
+    j = j + 1
+  }
+  t + a[0]
+}
+"#;
+
+const K4_CALLEE_COPIES: &[(&str, usize)] = &[
+    ("f_push_b", 0),
+    ("f_push_n", 0),
+    ("f_eight", 0),
+    ("run_pc", 0),
+    ("f_nine", 2),
+    ("d4", 2),
+    ("f_push_g", 2),
+    ("f_push_i", 2),
+    ("fa", 2),
+];
+
+const K4_CALLEE: &str = r#"
+pub struct Pos: Default { w: U32 }
+pub struct Ring: Default { buf: [F32; 4], w: U32, pos: Pos }
+rt fn push_b(r: Ring, x: F32) -> Ring {
+  var o = r
+  o.buf[r.w] = x
+  o.w = (r.w + 1) % 4
+  o
+}
+rt fn next(i: U32) -> U32 { (i + 1) % 4 }
+rt fn push_n(r: Ring, x: F32) -> Ring {
+  var o = r
+  o.pos.w = next(r.pos.w)
+  if x != 0.0 { o.buf[r.pos.w] = x }
+  o
+}
+rt fn get_w(r: Ring) -> U32 { r.w }
+rt fn push_g(r: Ring, x: F32) -> Ring {
+  var o = r
+  o.buf[0] = x
+  o.w = get_w(r)
+  o
+}
+rt fn push_i(r: Ring, x: F32, p: U32) -> Ring {
+  var o = r
+  o.buf[0] = x
+  o.w = U32.trunc_sat(r.buf[p])
+  o
+}
+pub struct Many: Default { a: U32, b: U32, c: U32, d: U32, e: U32, f: U32, g: U32, h: U32, i: U32 }
+rt fn eight(r: Many) -> Many {
+ var o = r
+ o.a = r.a + r.b + r.c + r.d + r.e + r.f + r.g + r.h
+ o
+}
+rt fn nine(r: Many) -> Many {
+ var o = r
+ o.a = r.a + r.b + r.c + r.d + r.e + r.f + r.g + r.h + r.i
+ o
+}
+@export
+pub flow f_push_b(x: F32 at sample) -> F32 at sample {
+  let r = push_b(prev~(^r), x)
+  r.buf[(r.w + 3) % 4]
+}
+@export
+pub flow f_push_n(x: F32 at sample) -> F32 at sample {
+  let r = push_n(prev~(^r), x)
+  r.buf[(r.w + 3) % 4]
+}
+@export
+pub flow f_push_g(x: F32 at sample) -> F32 at sample {
+  let r = push_g(prev~(^r), x)
+  r.buf[(r.w + 3) % 4]
+}
+@export
+pub flow f_push_i(x: F32 at sample) -> F32 at sample {
+  let r = push_i(prev~(^r), x, 1)
+  r.buf[(r.w + 3) % 4]
+}
+@export
+pub flow f_eight(x: F32 at sample) -> U32 at sample {
+  let r = eight(prev~(^r))
+  r.a
+}
+@export
+pub flow f_nine(x: F32 at sample) -> U32 at sample {
+  let r = nine(prev~(^r))
+  r.a
+}
+pub struct R2 { buf: [F32; 4], n: U32, c: Char }
+rt fn pc(r: R2, x: F32) -> R2 {
+  var o = r
+  o.buf[0] = x
+  o.c = r.c
+  o.n = r.n + 1
+  o
+}
+@export
+pub fn run_pc(x: F32) -> U32 {
+  let r = R2 { buf: [0.0; 4], n: 1, c: 'a' }
+  let s = pc(r, x)
+  s.n
+}
+pub struct Line: Default { buf: [F32; 4096], w: U32, g: F32 }
+rt fn push_el(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x + l.buf[0]
+  n.w = (n.w + 1) % 4096
+  n
+}
+@export
+pub flow d4(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push_el(old, x)
+  line.g
+}
+pub struct Line64: Default { buf: [F32; 64], w: U32 }
+rt fn push64(l: Line64, x: F32) -> Line64 {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 64
+  n
+}
+rt fn setw(l: Line64, k: U32) -> Line64 {
+  var n = l
+  n.w = k
+  n
+}
+rt fn wrap_after(l: Line64, x: F32) -> Line64 {
+  let n = push64(l, x)
+  let k = l.w
+  setw(n, k)
+}
+@export
+pub flow fa(x: F32 at sample) -> F32 at sample {
+  let line = wrap_after(prev~(^line), x)
+  line.buf[0]
+}
+"#;
+
+const K4_MISS_COPIES: &[(&str, usize)] = &[("miss2", 0), ("rare2", 0)];
+
+/// Constant indices out of range alone in their module: nothing else waits for evaluation.
+const K4_MISS: &str = r#"
+rt fn put(a: [U32; 64], p: U32) -> [U32; 64] {
+ var o = a
+ o[p] = 9
+ o
+}
+const BAD: U32 = 64
+@export
+pub fn miss2(p: U32) -> U32 {
+ var a = [1; 64]
+ let old = a
+ let b = put(old, p)
+ let y = old[BAD]
+ let z = old[0]
+ a = b
+ y + z + a[p]
+}
+@export
+pub fn rare2(p: U32, c: Bool) -> U32 {
+ var a = [1; 64]
+ var d = [2; 64]
+ let old = a
+ let b = put(old, p)
+ let y = if c { old[BAD] } else { old[1] }
+ let z = old[0]
+ a = b
+ let o2 = d
+ let b2 = put(o2, p)
+ let y2 = o2[1] + o2[2]
+ d = b2
+ y + z + a[p] + y2 + d[p]
+}
+"#;
+
+const K4_MISS_PAIR_COPIES: &[(&str, usize)] = &[("hit1", 0), ("miss1", 0), ("miss2", 0), ("rare2", 0)];
+
+/// The same with a saved read of one element that waits for its constant (`hit1`, `miss1`).
+const K4_MISS_PAIR: &str = r#"
+rt fn put(a: [U32; 64], p: U32) -> [U32; 64] {
+ var o = a
+ o[p] = 9
+ o
+}
+const K: U32 = 5
+const BAD: U32 = 64
+@export
+pub fn hit1(p: U32) -> U32 {
+ var a = [1; 64]
+ let old = a
+ let b = put(old, p)
+ let y = old[K]
+ a = b
+ y + a[p]
+}
+@export
+pub fn miss1(p: U32) -> U32 {
+ var a = [1; 64]
+ let old = a
+ let b = put(old, p)
+ let y = old[BAD]
+ a = b
+ y + a[p]
+}
+@export
+pub fn miss2(p: U32) -> U32 {
+ var a = [1; 64]
+ let old = a
+ let b = put(old, p)
+ let y = old[BAD]
+ let z = old[0]
+ a = b
+ y + z + a[p]
+}
+@export
+pub fn rare2(p: U32, c: Bool) -> U32 {
+ var a = [1; 64]
+ var d = [2; 64]
+ let old = a
+ let b = put(old, p)
+ let y = if c { old[BAD] } else { old[1] }
+ let z = old[0]
+ a = b
+ let o2 = d
+ let b2 = put(o2, p)
+ let y2 = o2[1] + o2[2]
+ d = b2
+ y + z + a[p] + y2 + d[p]
+}
+"#;
