@@ -1,0 +1,429 @@
+// onsa.toml
+// [package]
+// name = "callee_in_place_panics_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "cip_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§9.2", "§11.3", "§11.4", "§12.7", "§18.1"]
+//
+// # M11-02 K3/t: a panic inside a function that may build its result in the storage of an argument (§12.7) is the one of the written order (§3.5, §9.2): the same message and line, and the values before it do not change.
+// # §9.2 does not promise the places written before the panic, so nothing is read after it: the call that panics gives zeros and status 1. The callees read the old value in an arm before an `assert` or a `panic`, after an early
+// # `return`, in a loop, after the write into a `var`, or in the argument of the tail call; p_outer, p_fn and p_back_* call them through a wrapper, through a function value and as `m = q(m, ..)`.
+// # `Line` and `push` are those of `callee_in_place_values_c.onsa`, k = U32.trunc(x) % 3, and `code` gives the whole state as one number. The values and the sample of the panic are worked out from §3.5, §9.2 and §11.4.
+// # The `span` and the `calls` are in `crates/onsa_cli/tests/cli/callee_in_place_positions.rs`.
+// [[test.host]]
+// name = "c: p_assert: the assert after the old value is read"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_assert"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20031.0, 20031.0, 30531.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert y + x != 8.0", panic_line = 145 },
+// ]
+// [[test.host]]
+// name = "c: p_arm: the panic arm after the old value is read"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "arm zero", panic_line = 155 },
+// ]
+// [[test.host]]
+// name = "c: p_early: the panic after an early return"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_early"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "old slot 3", panic_line = 173 },
+// ]
+// [[test.host]]
+// name = "c: p_loop: the assert before a return inside a loop"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10002.0, 10002.0, 20032.0, 30532.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert l.buf[2] != 5.0", panic_line = 182 },
+// ]
+// [[test.host]]
+// name = "c: p_var: the assert reads the argument after the write"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_var"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert l.buf[l.w] != 2.0", panic_line = 192 },
+// ]
+// [[test.host]]
+// name = "c: p_index: the argument of the tail call is out of range"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_index"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 2.0], status = 0, output = [10001.0, 20021.0] },
+//   { call = "process", params = {}, frames = 1, input = [64.0], status = 1, output = [0.0], panic_line = 202 },
+// ]
+// [[test.host]]
+// name = "c: p_outer: through a wrapper"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_outer"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "arm zero", panic_line = 155 },
+// ]
+// [[test.host]]
+// name = "c: p_fn: through a function value"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_fn"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "old slot 3", panic_line = 173 },
+// ]
+// [[test.host]]
+// name = "c: p_back_assert: the result goes back into the argument"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_back_assert"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20031.0, 20031.0, 30531.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert y + x != 8.0", panic_line = 145 },
+// ]
+// [[test.host]]
+// name = "c: p_back_var: the result goes back into the argument, read after the write"
+// target = "host"
+// flow = "callee_in_place_panics_c.p_back_var"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 1, output = [0.0, 0.0, 0.0, 0.0], panic_message = "assert l.buf[l.w] != 2.0", panic_line = 192 },
+// ]
+
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+pub rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 4
+  n
+}
+
+pub rt fn read(l: Line, i: U32) -> F32 {
+  l.buf[i]
+}
+
+/// The whole state as one number: w * 10000 + buf[0] + 10 * buf[1] + 100 * buf[2] + 1000 * buf[3].
+pub rt fn code(l: Line) -> F32 {
+  F32.from(l.w) * 10000.0 + l.buf[0] + 10.0 * l.buf[1] + 100.0 * l.buf[2] + 1000.0 * l.buf[3]
+}
+
+/// An arm reads the old value, then an `assert`.
+pub rt fn q_assert(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    l
+  } else {
+    let y = l.buf[0]
+    assert y + x != 8.0
+    push(l, x + y)
+  }
+}
+
+/// A `panic` arm of a `match`, after the old value is read in another arm.
+pub rt fn q_arm(l: Line, x: F32, k: U32) -> Line {
+  match k {
+    0 => {
+      if l.buf[1] == 2.0 && x > 5.0 {
+        panic("arm zero")
+      }
+      l
+    },
+    1 => push(l, x),
+    _ => {
+      let y = l.buf[3]
+      push(l, x + y)
+    },
+  }
+}
+
+/// A `panic` after an early `return`.
+pub rt fn q_early(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    return l
+  }
+  if l.buf[3] == 5.0 {
+    panic("old slot 3")
+  }
+  push(l, x)
+}
+
+/// An `assert` before a `return` inside a loop.
+pub rt fn q_loop(l: Line, x: F32, k: U32) -> Line {
+  for i in 0 ..< 2 {
+    if i == k {
+      assert l.buf[2] != 5.0
+      return push(l, x + F32.from(i))
+    }
+  }
+  l
+}
+
+/// An `assert` reads the argument after the write into a `var`.
+pub rt fn q_var(l: Line, x: F32, k: U32) -> Line {
+  var n = push(l, x)
+  assert l.buf[l.w] != 2.0
+  n.w = n.w % 4
+  n
+}
+
+/// The argument of the tail call reads out of range.
+pub rt fn q_index(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    l
+  } else {
+    push(l, x + l.buf[U32.trunc(x)])
+  }
+}
+
+/// A wrapper of `q_arm`.
+pub rt fn q_outer(l: Line, x: F32, k: U32) -> Line {
+  q_arm(l, x, k)
+}
+
+pub rt fn through(f: rt fn(Line, F32, U32) -> Line, l: Line, x: F32, k: U32) -> Line {
+  f.(l, x, k)
+}
+
+pub rt fn via_early(l: Line, x: F32, k: U32) -> Line {
+  through(q_early, l, x, k)
+}
+
+pub rt fn back_assert(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = q_assert(m, x, k)
+  m
+}
+
+pub rt fn back_var(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = q_var(m, x, k)
+  m
+}
+
+@export
+pub flow p_assert(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_assert(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_arm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_arm(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_early(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_early(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_loop(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_loop(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_var(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_var(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_index(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_index(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_outer(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = q_outer(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_fn(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_early(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_back_assert(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_assert(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow p_back_var(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_var(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+test "p_assert: values" {
+  let o = p_assert.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20031.0, 20031.0, 30531.0, 6531.0, 6531.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_assert: the assert after the old value is read" {
+  let o = p_assert.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_assert: the assert after the old value is read"
+  assert o.out[0] == 0.0
+}
+
+test "p_arm: values" {
+  let o = p_arm.render([1.0, 2.0, 3.0, 4.0, 5.0], 8.0)
+  let want: [F32; 5] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0]
+  for n in 0 ..< 5 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_arm: the panic arm after the old value is read" {
+  let o = p_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0) //~ PANIC "p_arm: the panic arm after the old value is read"
+  assert o.out[0] == 0.0
+}
+
+test "p_early: values" {
+  let o = p_early.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_early: the panic after an early return" {
+  let o = p_early.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_early: the panic after an early return"
+  assert o.out[0] == 0.0
+}
+
+test "p_loop: values" {
+  let o = p_loop.render([1.0, 2.0, 3.0, 4.0, 5.0], 8.0)
+  let want: [F32; 5] = [10002.0, 10002.0, 20032.0, 30532.0, 30532.0]
+  for n in 0 ..< 5 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_loop: the assert before a return inside a loop" {
+  let o = p_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0) //~ PANIC "p_loop: the assert before a return inside a loop"
+  assert o.out[0] == 0.0
+}
+
+test "p_var: values" {
+  let o = p_var.render([1.0, 2.0, 3.0, 4.0, 5.0], 8.0)
+  let want: [F32; 5] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0]
+  for n in 0 ..< 5 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_var: the assert reads the argument after the write" {
+  let o = p_var.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0) //~ PANIC "p_var: the assert reads the argument after the write"
+  assert o.out[0] == 0.0
+}
+
+test "p_index: values" {
+  let o = p_index.render([1.0, 2.0], 8.0)
+  let want: [F32; 2] = [10001.0, 20021.0]
+  for n in 0 ..< 2 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_index: the argument of the tail call is out of range" {
+  let o = p_index.render([1.0, 2.0, 64.0], 8.0) //~ PANIC "p_index: the argument of the tail call is out of range"
+  assert o.out[0] == 0.0
+}
+
+test "p_outer: values" {
+  let o = p_outer.render([1.0, 2.0, 3.0, 4.0, 5.0], 8.0)
+  let want: [F32; 5] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0]
+  for n in 0 ..< 5 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_outer: through a wrapper" {
+  let o = p_outer.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0) //~ PANIC "p_outer: through a wrapper"
+  assert o.out[0] == 0.0
+}
+
+test "p_fn: values" {
+  let o = p_fn.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_fn: through a function value" {
+  let o = p_fn.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_fn: through a function value"
+  assert o.out[0] == 0.0
+}
+
+test "p_back_assert: values" {
+  let o = p_back_assert.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  let want: [F32; 6] = [10001.0, 20031.0, 20031.0, 30531.0, 6531.0, 6531.0]
+  for n in 0 ..< 6 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_back_assert: the result goes back into the argument" {
+  let o = p_back_assert.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 8.0) //~ PANIC "p_back_assert: the result goes back into the argument"
+  assert o.out[0] == 0.0
+}
+
+test "p_back_var: values" {
+  let o = p_back_var.render([1.0, 2.0, 3.0, 4.0, 5.0], 8.0)
+  let want: [F32; 5] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0]
+  for n in 0 ..< 5 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "p_back_var: the result goes back into the argument, read after the write" {
+  let o = p_back_var.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0) //~ PANIC "p_back_var: the result goes back into the argument, read after the write"
+  assert o.out[0] == 0.0
+}

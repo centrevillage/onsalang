@@ -1,0 +1,3387 @@
+// onsa.toml
+// [package]
+// name = "callee_in_place_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "civ_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.3", "§11.3", "§11.4", "§12.7"]
+//
+// # M11-02 K3/t: a function that borrows `l` and returns a value of the same type may build the result in the storage of `l` when the caller gives that storage as the place of the result (§12.7). Values must not change.
+// # `Line` is a state with an array of 64 F32; `push` writes slot w and moves w over 4 slots. Each `step_*` is one form of the callee (arms, early `return`, a loop, a read of the old value before or after a write, a `var`,
+// # a generic function), and it is called four ways: a_* the result is the next state of the flow (`prev~`), b_* the old value is read after the call, c_* through a function value, d_* `m = step(m, ..)` in a fn.
+// # pick_* and two_* choose between two arguments (the result goes to the state of the first one, of the second one, elsewhere, or both arguments are the same), held_* read a copy through a closure.
+// # Further forms of the callee: step_chain* are chains of writes (the arm with the chain first, an early `return` of the chain), step_seven* and step_under* read the argument after a write (slot 7, and the slot the write
+// # took), step_copied writes a copy of the argument, step_fwd is a chain of wrappers declared before the function they call; pick_twice_* give one value as both arguments, pick_swap_* have the destination as the second
+// # argument, both_calls* call one function directly and through a value. ra_*, rb_*, rc_* are exported functions over functions that recurse (not `rt`, §10): `m = f(m, ..)`, the old value read after the call, through a value.
+// # The input is 1, 2, .., 8 and k = U32.trunc(x) % 3 (1, 2, 0, 1, 2, 0, 1, 2). `code` gives the whole state as one number; b_* add 100000 * the slot of the old value that the next `push` writes (all sums are exact in F32).
+// # The values are worked out from the value semantics of §5 (§5.2, §12.7) and the order of §3.5; §11.4 gives `prev~`. Each flow is rendered once in a test and run at the C boundary in two calls of 4 frames (the gate also runs the host steps in the WASM build).
+// [[test.host]]
+// name = "c: a_if"
+// target = "host"
+// flow = "callee_in_place_values_c.a_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: b_if"
+// target = "host"
+// flow = "callee_in_place_values_c.b_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 105421.0, 115427.0, 225487.0] },
+// ]
+// [[test.host]]
+// name = "c: c_if"
+// target = "host"
+// flow = "callee_in_place_values_c.c_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: d_if"
+// target = "host"
+// flow = "callee_in_place_values_c.d_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: a_match"
+// target = "host"
+// flow = "callee_in_place_values_c.a_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 0.0, 0.0, 10004.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [0.0, 0.0, 10007.0, 0.0] },
+// ]
+// [[test.host]]
+// name = "c: b_match"
+// target = "host"
+// flow = "callee_in_place_values_c.b_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 0.0, 0.0, 10004.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [0.0, 0.0, 10007.0, 0.0] },
+// ]
+// [[test.host]]
+// name = "c: c_match"
+// target = "host"
+// flow = "callee_in_place_values_c.c_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 0.0, 0.0, 10004.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [0.0, 0.0, 10007.0, 0.0] },
+// ]
+// [[test.host]]
+// name = "c: d_match"
+// target = "host"
+// flow = "callee_in_place_values_c.d_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 0.0, 0.0, 10004.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [0.0, 0.0, 10007.0, 0.0] },
+// ]
+// [[test.host]]
+// name = "c: a_early"
+// target = "host"
+// flow = "callee_in_place_values_c.a_early"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: b_early"
+// target = "host"
+// flow = "callee_in_place_values_c.b_early"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 105421.0, 115427.0, 225487.0] },
+// ]
+// [[test.host]]
+// name = "c: c_early"
+// target = "host"
+// flow = "callee_in_place_values_c.c_early"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: d_early"
+// target = "host"
+// flow = "callee_in_place_values_c.d_early"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: a_loop"
+// target = "host"
+// flow = "callee_in_place_values_c.a_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10002.0, 10002.0, 20032.0, 30532.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [30532.0, 6532.0, 16538.0, 16538.0] },
+// ]
+// [[test.host]]
+// name = "c: b_loop"
+// target = "host"
+// flow = "callee_in_place_values_c.b_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10002.0, 10002.0, 20032.0, 30532.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [30532.0, 6532.0, 216538.0, 316538.0] },
+// ]
+// [[test.host]]
+// name = "c: c_loop"
+// target = "host"
+// flow = "callee_in_place_values_c.c_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10002.0, 10002.0, 20032.0, 30532.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [30532.0, 6532.0, 16538.0, 16538.0] },
+// ]
+// [[test.host]]
+// name = "c: d_loop"
+// target = "host"
+// flow = "callee_in_place_values_c.d_loop"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10002.0, 10002.0, 20032.0, 30532.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [30532.0, 6532.0, 16538.0, 16538.0] },
+// ]
+// [[test.host]]
+// name = "c: a_read"
+// target = "host"
+// flow = "callee_in_place_values_c.a_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15432.0, 25542.0] },
+// ]
+// [[test.host]]
+// name = "c: b_read"
+// target = "host"
+// flow = "callee_in_place_values_c.b_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 105421.0, 115432.0, 225542.0] },
+// ]
+// [[test.host]]
+// name = "c: c_read"
+// target = "host"
+// flow = "callee_in_place_values_c.c_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15432.0, 25542.0] },
+// ]
+// [[test.host]]
+// name = "c: d_read"
+// target = "host"
+// flow = "callee_in_place_values_c.d_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15432.0, 25542.0] },
+// ]
+// [[test.host]]
+// name = "c: a_arg"
+// target = "host"
+// flow = "callee_in_place_values_c.a_arg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [14329.0, 24409.0, 35209.0, 13209.0] },
+// ]
+// [[test.host]]
+// name = "c: b_arg"
+// target = "host"
+// flow = "callee_in_place_values_c.b_arg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [114329.0, 224409.0, 335209.0, 413209.0] },
+// ]
+// [[test.host]]
+// name = "c: c_arg"
+// target = "host"
+// flow = "callee_in_place_values_c.c_arg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [14329.0, 24409.0, 35209.0, 13209.0] },
+// ]
+// [[test.host]]
+// name = "c: d_arg"
+// target = "host"
+// flow = "callee_in_place_values_c.d_arg"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [14329.0, 24409.0, 35209.0, 13209.0] },
+// ]
+// [[test.host]]
+// name = "c: a_outer"
+// target = "host"
+// flow = "callee_in_place_values_c.a_outer"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: b_outer"
+// target = "host"
+// flow = "callee_in_place_values_c.b_outer"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 105421.0, 115427.0, 225487.0] },
+// ]
+// [[test.host]]
+// name = "c: c_outer"
+// target = "host"
+// flow = "callee_in_place_values_c.c_outer"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: d_outer"
+// target = "host"
+// flow = "callee_in_place_values_c.d_outer"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: a_zero"
+// target = "host"
+// flow = "callee_in_place_values_c.a_zero"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5.0, 6.0, 7.0, 8.0] },
+// ]
+// [[test.host]]
+// name = "c: b_zero"
+// target = "host"
+// flow = "callee_in_place_values_c.b_zero"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 100002.0, 200003.0, 300004.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [400005.0, 500006.0, 600007.0, 700008.0] },
+// ]
+// [[test.host]]
+// name = "c: c_zero"
+// target = "host"
+// flow = "callee_in_place_values_c.c_zero"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5.0, 6.0, 7.0, 8.0] },
+// ]
+// [[test.host]]
+// name = "c: d_zero"
+// target = "host"
+// flow = "callee_in_place_values_c.d_zero"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5.0, 6.0, 7.0, 8.0] },
+// ]
+// [[test.host]]
+// name = "c: a_var"
+// target = "host"
+// flow = "callee_in_place_values_c.a_var"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 21.0, 21.0, 10024.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [54.0, 54.0, 10057.0, 87.0] },
+// ]
+// [[test.host]]
+// name = "c: b_var"
+// target = "host"
+// flow = "callee_in_place_values_c.b_var"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 21.0, 100021.0, 110024.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [200054.0, 400054.0, 410057.0, 500087.0] },
+// ]
+// [[test.host]]
+// name = "c: c_var"
+// target = "host"
+// flow = "callee_in_place_values_c.c_var"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 21.0, 21.0, 10024.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [54.0, 54.0, 10057.0, 87.0] },
+// ]
+// [[test.host]]
+// name = "c: d_var"
+// target = "host"
+// flow = "callee_in_place_values_c.d_var"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 21.0, 21.0, 10024.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [54.0, 54.0, 10057.0, 87.0] },
+// ]
+// [[test.host]]
+// name = "c: a_fresh"
+// target = "host"
+// flow = "callee_in_place_values_c.a_fresh"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20000.0, 30400.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5400.0, 0.0, 10007.0, 20087.0] },
+// ]
+// [[test.host]]
+// name = "c: b_fresh"
+// target = "host"
+// flow = "callee_in_place_values_c.b_fresh"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20000.0, 30400.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5400.0, 0.0, 10007.0, 20087.0] },
+// ]
+// [[test.host]]
+// name = "c: c_fresh"
+// target = "host"
+// flow = "callee_in_place_values_c.c_fresh"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20000.0, 30400.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5400.0, 0.0, 10007.0, 20087.0] },
+// ]
+// [[test.host]]
+// name = "c: d_fresh"
+// target = "host"
+// flow = "callee_in_place_values_c.d_fresh"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20000.0, 30400.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5400.0, 0.0, 10007.0, 20087.0] },
+// ]
+// [[test.host]]
+// name = "c: a_gen"
+// target = "host"
+// flow = "callee_in_place_values_c.a_gen"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: b_gen"
+// target = "host"
+// flow = "callee_in_place_values_c.b_gen"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 105421.0, 115427.0, 225487.0] },
+// ]
+// [[test.host]]
+// name = "c: c_gen"
+// target = "host"
+// flow = "callee_in_place_values_c.c_gen"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: d_gen"
+// target = "host"
+// flow = "callee_in_place_values_c.d_gen"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: a_after"
+// target = "host"
+// flow = "callee_in_place_values_c.a_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 21021.0, 31321.0, 2321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [12325.0, 23365.0, 34765.0, 5765.0] },
+// ]
+// [[test.host]]
+// name = "c: b_after"
+// target = "host"
+// flow = "callee_in_place_values_c.b_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 21021.0, 31321.0, 102321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [112325.0, 223365.0, 334765.0, 405765.0] },
+// ]
+// [[test.host]]
+// name = "c: c_after"
+// target = "host"
+// flow = "callee_in_place_values_c.c_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 21021.0, 31321.0, 2321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [12325.0, 23365.0, 34765.0, 5765.0] },
+// ]
+// [[test.host]]
+// name = "c: d_after"
+// target = "host"
+// flow = "callee_in_place_values_c.d_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [11001.0, 21021.0, 31321.0, 2321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [12325.0, 23365.0, 34765.0, 5765.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_a"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10008.0, 720078.0, 720078.0, 705678.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [715674.0, 315674.0, 335234.0, 301234.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_b"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 30321.0, 130321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [230321.0, 324365.0, 424365.0, 524365.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_else"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_else"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 10008.0, 20021.0, 30678.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [905678.0, 914325.0, 925634.0, 935234.0] },
+// ]
+// [[test.host]]
+// name = "c: two_a"
+// target = "host"
+// flow = "callee_in_place_values_c.two_a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10008.0, 720078.0, 730378.0, 705678.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [715674.0, 325664.0, 335234.0, 301234.0] },
+// ]
+// [[test.host]]
+// name = "c: two_b"
+// target = "host"
+// flow = "callee_in_place_values_c.two_b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10008.0, 220078.0, 230321.0, 205321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [215324.0, 624365.0, 634265.0, 601265.0] },
+// ]
+// [[test.host]]
+// name = "c: two_same"
+// target = "host"
+// flow = "callee_in_place_values_c.two_same"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 220021.0, 230321.0, 204321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [214325.0, 624365.0, 634765.0, 608765.0] },
+// ]
+// [[test.host]]
+// name = "c: two_fn"
+// target = "host"
+// flow = "callee_in_place_values_c.two_fn"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10008.0, 720078.0, 730378.0, 705678.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [715674.0, 325664.0, 335234.0, 301234.0] },
+// ]
+// [[test.host]]
+// name = "c: held_if"
+// target = "host"
+// flow = "callee_in_place_values_c.held_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 105421.0, 115427.0, 225487.0] },
+// ]
+// [[test.host]]
+// name = "c: held_read"
+// target = "host"
+// flow = "callee_in_place_values_c.held_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 105421.0, 115432.0, 225542.0] },
+// ]
+// [[test.host]]
+// name = "c: replicas"
+// target = "host"
+// flow = "callee_in_place_values_c.replicas"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, -10019.0, 21.0, 121.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [25121.0, -97879.0, 102123.0, 192013.0] },
+// ]
+// [[test.host]]
+// name = "c: a_chain"
+// target = "host"
+// flow = "callee_in_place_values_c.a_chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20011.0, 2211.0, 22233.0, 4433.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [24455.0, 6655.0, 26677.0, 8877.0] },
+// ]
+// [[test.host]]
+// name = "c: b_chain"
+// target = "host"
+// flow = "callee_in_place_values_c.b_chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20011.0, 2211.0, 122233.0, 204433.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [324455.0, 406655.0, 526677.0, 608877.0] },
+// ]
+// [[test.host]]
+// name = "c: c_chain"
+// target = "host"
+// flow = "callee_in_place_values_c.c_chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20011.0, 2211.0, 22233.0, 4433.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [24455.0, 6655.0, 26677.0, 8877.0] },
+// ]
+// [[test.host]]
+// name = "c: d_chain"
+// target = "host"
+// flow = "callee_in_place_values_c.d_chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20011.0, 2211.0, 22233.0, 4433.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [24455.0, 6655.0, 26677.0, 8877.0] },
+// ]
+// [[test.host]]
+// name = "c: a_chain_arm"
+// target = "host"
+// flow = "callee_in_place_values_c.a_chain_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20033.0, 20033.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20033.0, 6633.0, 6633.0, 6633.0] },
+// ]
+// [[test.host]]
+// name = "c: b_chain_arm"
+// target = "host"
+// flow = "callee_in_place_values_c.b_chain_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20033.0, 20033.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20033.0, 6633.0, 306633.0, 306633.0] },
+// ]
+// [[test.host]]
+// name = "c: c_chain_arm"
+// target = "host"
+// flow = "callee_in_place_values_c.c_chain_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20033.0, 20033.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20033.0, 6633.0, 6633.0, 6633.0] },
+// ]
+// [[test.host]]
+// name = "c: d_chain_arm"
+// target = "host"
+// flow = "callee_in_place_values_c.d_chain_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20033.0, 20033.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20033.0, 6633.0, 6633.0, 6633.0] },
+// ]
+// [[test.host]]
+// name = "c: a_chain_ret"
+// target = "host"
+// flow = "callee_in_place_values_c.a_chain_ret"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20033.0, 20033.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20033.0, 6633.0, 6633.0, 6633.0] },
+// ]
+// [[test.host]]
+// name = "c: b_chain_ret"
+// target = "host"
+// flow = "callee_in_place_values_c.b_chain_ret"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20033.0, 20033.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20033.0, 6633.0, 306633.0, 306633.0] },
+// ]
+// [[test.host]]
+// name = "c: c_chain_ret"
+// target = "host"
+// flow = "callee_in_place_values_c.c_chain_ret"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20033.0, 20033.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20033.0, 6633.0, 6633.0, 6633.0] },
+// ]
+// [[test.host]]
+// name = "c: d_chain_ret"
+// target = "host"
+// flow = "callee_in_place_values_c.d_chain_ret"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20033.0, 20033.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20033.0, 6633.0, 6633.0, 6633.0] },
+// ]
+// [[test.host]]
+// name = "c: a_seven"
+// target = "host"
+// flow = "callee_in_place_values_c.a_seven"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 201.0, 20204.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [504.0, 504.0, 20507.0, 807.0] },
+// ]
+// [[test.host]]
+// name = "c: b_seven"
+// target = "host"
+// flow = "callee_in_place_values_c.b_seven"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 100201.0, 120204.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [200504.0, 400504.0, 420507.0, 500807.0] },
+// ]
+// [[test.host]]
+// name = "c: c_seven"
+// target = "host"
+// flow = "callee_in_place_values_c.c_seven"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 201.0, 20204.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [504.0, 504.0, 20507.0, 807.0] },
+// ]
+// [[test.host]]
+// name = "c: d_seven"
+// target = "host"
+// flow = "callee_in_place_values_c.d_seven"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 201.0, 20204.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [504.0, 504.0, 20507.0, 807.0] },
+// ]
+// [[test.host]]
+// name = "c: a_seven_two"
+// target = "host"
+// flow = "callee_in_place_values_c.a_seven_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [30101.0, 22120.0, 22120.0, 10424.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5054.0, 5054.0, 35707.0, 28780.0] },
+// ]
+// [[test.host]]
+// name = "c: b_seven_two"
+// target = "host"
+// flow = "callee_in_place_values_c.b_seven_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [30101.0, 22120.0, 122120.0, 110424.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [205054.0, 405054.0, 435707.0, 528780.0] },
+// ]
+// [[test.host]]
+// name = "c: c_seven_two"
+// target = "host"
+// flow = "callee_in_place_values_c.c_seven_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [30101.0, 22120.0, 22120.0, 10424.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5054.0, 5054.0, 35707.0, 28780.0] },
+// ]
+// [[test.host]]
+// name = "c: d_seven_two"
+// target = "host"
+// flow = "callee_in_place_values_c.d_seven_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [30101.0, 22120.0, 22120.0, 10424.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5054.0, 5054.0, 35707.0, 28780.0] },
+// ]
+// [[test.host]]
+// name = "c: a_under"
+// target = "host"
+// flow = "callee_in_place_values_c.a_under"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 201.0, 20214.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2514.0, 2514.0, 22547.0, 5847.0] },
+// ]
+// [[test.host]]
+// name = "c: b_under"
+// target = "host"
+// flow = "callee_in_place_values_c.b_under"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 100201.0, 120214.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [202514.0, 402514.0, 422547.0, 505847.0] },
+// ]
+// [[test.host]]
+// name = "c: c_under"
+// target = "host"
+// flow = "callee_in_place_values_c.c_under"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 201.0, 20214.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2514.0, 2514.0, 22547.0, 5847.0] },
+// ]
+// [[test.host]]
+// name = "c: d_under"
+// target = "host"
+// flow = "callee_in_place_values_c.d_under"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20001.0, 201.0, 201.0, 20214.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [2514.0, 2514.0, 22547.0, 5847.0] },
+// ]
+// [[test.host]]
+// name = "c: a_under_two"
+// target = "host"
+// flow = "callee_in_place_values_c.a_under_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [30101.0, 22120.0, 22120.0, 11424.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5254.0, 5254.0, 35747.0, 28785.0] },
+// ]
+// [[test.host]]
+// name = "c: b_under_two"
+// target = "host"
+// flow = "callee_in_place_values_c.b_under_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [30101.0, 22120.0, 122120.0, 111424.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [205254.0, 405254.0, 435747.0, 528785.0] },
+// ]
+// [[test.host]]
+// name = "c: c_under_two"
+// target = "host"
+// flow = "callee_in_place_values_c.c_under_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [30101.0, 22120.0, 22120.0, 11424.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5254.0, 5254.0, 35747.0, 28785.0] },
+// ]
+// [[test.host]]
+// name = "c: d_under_two"
+// target = "host"
+// flow = "callee_in_place_values_c.d_under_two"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [30101.0, 22120.0, 22120.0, 11424.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5254.0, 5254.0, 35747.0, 28785.0] },
+// ]
+// [[test.host]]
+// name = "c: a_copied"
+// target = "host"
+// flow = "callee_in_place_values_c.a_copied"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 10003.0, 10003.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10003.0, 20063.0, 20063.0, 20063.0] },
+// ]
+// [[test.host]]
+// name = "c: b_copied"
+// target = "host"
+// flow = "callee_in_place_values_c.b_copied"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 10003.0, 10003.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10003.0, 20063.0, 20063.0, 20063.0] },
+// ]
+// [[test.host]]
+// name = "c: c_copied"
+// target = "host"
+// flow = "callee_in_place_values_c.c_copied"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 10003.0, 10003.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10003.0, 20063.0, 20063.0, 20063.0] },
+// ]
+// [[test.host]]
+// name = "c: d_copied"
+// target = "host"
+// flow = "callee_in_place_values_c.d_copied"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 10003.0, 10003.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [10003.0, 20063.0, 20063.0, 20063.0] },
+// ]
+// [[test.host]]
+// name = "c: a_fwd"
+// target = "host"
+// flow = "callee_in_place_values_c.a_fwd"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: b_fwd"
+// target = "host"
+// flow = "callee_in_place_values_c.b_fwd"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 105421.0, 115427.0, 225487.0] },
+// ]
+// [[test.host]]
+// name = "c: c_fwd"
+// target = "host"
+// flow = "callee_in_place_values_c.c_fwd"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: d_fwd"
+// target = "host"
+// flow = "callee_in_place_values_c.d_fwd"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 20021.0, 30421.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [5421.0, 5421.0, 15427.0, 25487.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_twice_a"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_twice_a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [14325.0, 24365.0, 34765.0, 8765.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_twice_b"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_twice_b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 104321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [214325.0, 324365.0, 434765.0, 508765.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_twice_c"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_twice_c"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [14325.0, 24365.0, 34765.0, 8765.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_twice_old"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_twice_old"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [10001.0, 20021.0, 30321.0, 4321.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [114325.0, 224365.0, 334765.0, 408765.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_swap_a"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_swap_a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20078.0, 20078.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20078.0, 15674.0, 15674.0, 15674.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_swap_b"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_swap_b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20078.0, 20078.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20078.0, 15674.0, 715674.0, 715674.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_swap_c"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_swap_c"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20078.0, 20078.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20078.0, 15674.0, 15674.0, 15674.0] },
+// ]
+// [[test.host]]
+// name = "c: pick_swap_d"
+// target = "host"
+// flow = "callee_in_place_values_c.pick_swap_d"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 20078.0, 20078.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [20078.0, 15674.0, 15674.0, 15674.0] },
+// ]
+// [[test.host]]
+// name = "c: both_calls"
+// target = "host"
+// flow = "callee_in_place_values_c.both_calls"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20021.0, 30221.0, 4221.0, 24254.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [34554.0, 7554.0, 27587.0, 37887.0] },
+// ]
+// [[test.host]]
+// name = "c: both_calls_read"
+// target = "host"
+// flow = "callee_in_place_values_c.both_calls_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [20021.0, 30221.0, 4221.0, 224254.0] },
+//   { call = "process", params = {}, frames = 4, input = [5.0, 6.0, 7.0, 8.0], status = 0, output = [434554.0, 407554.0, 527587.0, 737887.0] },
+// ]
+// [[test.host]]
+// name = "c: ra_tail"
+// target = "host"
+// fn = "callee_in_place_values_c.ra_tail"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30432.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 34665.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 41320.0 },
+// ]
+// [[test.host]]
+// name = "c: rb_tail"
+// target = "host"
+// fn = "callee_in_place_values_c.rb_tail"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30432.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 434665.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 841320.0 },
+// ]
+// [[test.host]]
+// name = "c: rc_tail"
+// target = "host"
+// fn = "callee_in_place_values_c.rc_tail"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30432.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 34665.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 41320.0 },
+// ]
+// [[test.host]]
+// name = "c: ra_old"
+// target = "host"
+// fn = "callee_in_place_values_c.ra_old"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 23311.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 24456.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 32199.0 },
+// ]
+// [[test.host]]
+// name = "c: rb_old"
+// target = "host"
+// fn = "callee_in_place_values_c.rb_old"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 23311.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 424456.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 832199.0 },
+// ]
+// [[test.host]]
+// name = "c: rc_old"
+// target = "host"
+// fn = "callee_in_place_values_c.rc_old"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 23311.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 24456.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 32199.0 },
+// ]
+// [[test.host]]
+// name = "c: ra_ping"
+// target = "host"
+// fn = "callee_in_place_values_c.ra_ping"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30032.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 34625.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 37020.0 },
+// ]
+// [[test.host]]
+// name = "c: rb_ping"
+// target = "host"
+// fn = "callee_in_place_values_c.rb_ping"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30032.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 34625.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 837020.0 },
+// ]
+// [[test.host]]
+// name = "c: rc_ping"
+// target = "host"
+// fn = "callee_in_place_values_c.rc_ping"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30032.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 34625.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 37020.0 },
+// ]
+// [[test.host]]
+// name = "c: ra_back"
+// target = "host"
+// fn = "callee_in_place_values_c.ra_back"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30040.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 35000.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 31025.0 },
+// ]
+// [[test.host]]
+// name = "c: rb_back"
+// target = "host"
+// fn = "callee_in_place_values_c.rb_back"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30040.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 35000.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 931025.0 },
+// ]
+// [[test.host]]
+// name = "c: rc_back"
+// target = "host"
+// fn = "callee_in_place_values_c.rc_back"
+// steps = [
+//   { call = "fn", args = { count = 3 }, status = 0, result = 30040.0 },
+//   { call = "fn", args = { count = 6 }, status = 0, result = 35000.0 },
+//   { call = "fn", args = { count = 11 }, status = 0, result = 31025.0 },
+// ]
+
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+pub rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % 4
+  n
+}
+
+pub rt fn read(l: Line, i: U32) -> F32 {
+  l.buf[i]
+}
+
+/// The whole state as one number: w * 10000 + buf[0] + 10 * buf[1] + 100 * buf[2] + 1000 * buf[3].
+pub rt fn code(l: Line) -> F32 {
+  F32.from(l.w) * 10000.0 + l.buf[0] + 10.0 * l.buf[1] + 100.0 * l.buf[2] + 1000.0 * l.buf[3]
+}
+
+rt fn through(f: rt fn(Line, F32, U32) -> Line, l: Line, x: F32, k: U32) -> Line {
+  f.(l, x, k)
+}
+
+rt fn pick(a: Line, b: Line, c: Bool) -> Line {
+  if c { a } else { b }
+}
+
+rt fn through_pick(f: rt fn(Line, Line, Bool) -> Line, a: Line, b: Line, c: Bool) -> Line {
+  f.(a, b, c)
+}
+
+rt fn apply(f: rt fn!(U32) -> F32, i: U32) -> F32 {
+  f.(i)
+}
+
+/// Arms of an `if`: one returns the argument.
+pub rt fn step_if(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 { l } else { push(l, x) }
+}
+
+rt fn back_if(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_if(m, x, k)
+  m
+}
+
+/// Three arms of a `match`: the argument, a write, a new value.
+pub rt fn step_match(l: Line, x: F32, k: U32) -> Line {
+  match k {
+    0 => l,
+    1 => push(l, x),
+    _ => Line.default(),
+  }
+}
+
+rt fn back_match(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_match(m, x, k)
+  m
+}
+
+/// An early `return` of the argument.
+pub rt fn step_early(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    return l
+  }
+  push(l, x)
+}
+
+rt fn back_early(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_early(m, x, k)
+  m
+}
+
+/// A `return` of a write inside a loop, the argument after it.
+pub rt fn step_loop(l: Line, x: F32, k: U32) -> Line {
+  for i in 0 ..< 2 {
+    if i == k {
+      return push(l, x + F32.from(i))
+    }
+  }
+  l
+}
+
+rt fn back_loop(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_loop(m, x, k)
+  m
+}
+
+/// An arm reads the old value and then writes.
+pub rt fn step_read(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    l
+  } else {
+    let y = l.buf[3]
+    push(l, x + y)
+  }
+}
+
+rt fn back_read(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_read(m, x, k)
+  m
+}
+
+/// The argument of the tail call reads the old value.
+pub rt fn step_arg(l: Line, x: F32, k: U32) -> Line {
+  push(l, x + l.buf[3])
+}
+
+rt fn back_arg(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_arg(m, x, k)
+  m
+}
+
+/// A wrapper of a wrapper.
+pub rt fn step_outer(l: Line, x: F32, k: U32) -> Line {
+  step_if(l, x, k)
+}
+
+rt fn back_outer(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_outer(m, x, k)
+  m
+}
+
+/// A `var` takes the write, is changed and returned.
+pub rt fn step_zero(l: Line, x: F32, k: U32) -> Line {
+  var n = push(l, x)
+  n.w = 0
+  n
+}
+
+rt fn back_zero(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_zero(m, x, k)
+  m
+}
+
+/// A `var` takes the arms, is changed and returned.
+pub rt fn step_var(l: Line, x: F32, k: U32) -> Line {
+  var n = if k == 0 { l } else { push(l, x) }
+  n.w = n.w % 2
+  n
+}
+
+rt fn back_var(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_var(m, x, k)
+  m
+}
+
+/// An arm makes a new value and reads a field of the argument.
+pub rt fn step_fresh(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    var t = Line.default()
+    t.w = l.w
+    t
+  } else {
+    push(l, x)
+  }
+}
+
+rt fn back_fresh(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_fresh(m, x, k)
+  m
+}
+
+/// A generic function picks between the argument and a write.
+rt fn keep_or[T: Copy](a: T, b: T, c: Bool) -> T {
+  if c { a } else { b }
+}
+
+pub rt fn step_gen(l: Line, x: F32, k: U32) -> Line {
+  keep_or(l, push(l, x), k == 0)
+}
+
+rt fn back_gen(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_gen(m, x, k)
+  m
+}
+
+rt fn two_a_step(a0: Line, b0: Line, x: F32, k: U32) -> (Line, Line) {
+  var a = a0
+  var b = b0
+  a = push(a, x)
+  b = push(b, 9.0 - x)
+  a = pick(a, b, k == 0)
+  (a, b)
+}
+
+rt fn two_b_step(a0: Line, b0: Line, x: F32, k: U32) -> (Line, Line) {
+  var a = a0
+  var b = b0
+  a = push(a, x)
+  b = push(b, 9.0 - x)
+  b = pick(a, b, k == 0)
+  (a, b)
+}
+
+rt fn two_same_step(a0: Line, b0: Line, x: F32, k: U32) -> (Line, Line) {
+  var a = a0
+  var b = b0
+  a = push(a, x)
+  a = pick(a, a, k == 0)
+  b = a
+  (a, b)
+}
+
+rt fn two_fn_step(a0: Line, b0: Line, x: F32, k: U32) -> (Line, Line) {
+  var a = a0
+  var b = b0
+  a = push(a, x)
+  b = push(b, 9.0 - x)
+  a = through_pick(pick, a, b, k == 0)
+  (a, b)
+}
+
+rt fn hold_if(l: Line, x: F32, k: U32) -> (Line, F32) {
+  var m = l
+  let t = m
+  m = step_if(m, x, k)
+  let r = apply(fn(i: U32) -> F32 { t.buf[i] }, t.w)
+  (m, r)
+}
+
+rt fn hold_read(l: Line, x: F32, k: U32) -> (Line, F32) {
+  var m = l
+  let t = m
+  m = step_read(m, x, k)
+  let r = apply(fn(i: U32) -> F32 { t.buf[i] }, t.w)
+  (m, r)
+}
+
+/// The argument is read after the write into a `var`.
+pub rt fn step_after(l: Line, x: F32, k: U32) -> Line {
+  var n = push(l, x)
+  n.buf[3] = l.buf[l.w] + 1.0
+  n
+}
+
+rt fn back_after(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_after(m, x, k)
+  m
+}
+
+rt fn via_if(l: Line, x: F32, k: U32) -> Line {
+  through(step_if, l, x, k)
+}
+
+rt fn via_match(l: Line, x: F32, k: U32) -> Line {
+  through(step_match, l, x, k)
+}
+
+rt fn via_early(l: Line, x: F32, k: U32) -> Line {
+  through(step_early, l, x, k)
+}
+
+rt fn via_loop(l: Line, x: F32, k: U32) -> Line {
+  through(step_loop, l, x, k)
+}
+
+rt fn via_read(l: Line, x: F32, k: U32) -> Line {
+  through(step_read, l, x, k)
+}
+
+rt fn via_arg(l: Line, x: F32, k: U32) -> Line {
+  through(step_arg, l, x, k)
+}
+
+rt fn via_outer(l: Line, x: F32, k: U32) -> Line {
+  through(step_outer, l, x, k)
+}
+
+rt fn via_zero(l: Line, x: F32, k: U32) -> Line {
+  through(step_zero, l, x, k)
+}
+
+rt fn via_var(l: Line, x: F32, k: U32) -> Line {
+  through(step_var, l, x, k)
+}
+
+rt fn via_fresh(l: Line, x: F32, k: U32) -> Line {
+  through(step_fresh, l, x, k)
+}
+
+rt fn via_gen(l: Line, x: F32, k: U32) -> Line {
+  through(step_gen, l, x, k)
+}
+
+rt fn via_after(l: Line, x: F32, k: U32) -> Line {
+  through(step_after, l, x, k)
+}
+
+@export
+pub flow a_if(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_if(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_if(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_if(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_if(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_if(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_if(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_if(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_match(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_match(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_match(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_match(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_match(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_match(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_match(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_match(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_early(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_early(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_early(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_early(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_early(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_early(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_early(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_early(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_loop(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_loop(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_loop(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_loop(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_loop(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_loop(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_loop(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_loop(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_read(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_read(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_read(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_read(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_read(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_read(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_read(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_read(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_arg(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_arg(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_arg(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_arg(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_arg(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_arg(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_arg(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_arg(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_outer(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_outer(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_outer(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_outer(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_outer(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_outer(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_outer(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_outer(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_zero(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_zero(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_zero(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_zero(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_zero(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_zero(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_zero(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_zero(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_var(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_var(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_var(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_var(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_var(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_var(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_var(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_var(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_fresh(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_fresh(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_fresh(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_fresh(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_fresh(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_fresh(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_fresh(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_fresh(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_gen(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_gen(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_gen(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_gen(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_gen(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_gen(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_gen(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_gen(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_after(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_after(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_after(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_after(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_after(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_after(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_after(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_after(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow pick_a(x: F32 at sample) -> F32 at sample {
+  let a_old: Line = prev~(^a)
+  let b_old: Line = prev~(^b)
+  let b = push(b_old, 9.0 - x)
+  let a = pick(a_old, b, U32.trunc(x) % 3 == 0)
+  100000.0 * read(b, 1) + code(a)
+}
+
+@export
+pub flow pick_b(x: F32 at sample) -> F32 at sample {
+  let a_old: Line = prev~(^a)
+  let b_old: Line = prev~(^b)
+  let a = push(a_old, x)
+  let b = pick(a, b_old, U32.trunc(x) % 3 == 0)
+  100000.0 * read(a, a.w) + code(b)
+}
+
+@export
+pub flow pick_else(x: F32 at sample) -> F32 at sample {
+  let a_old: Line = prev~(^a)
+  let b_old: Line = prev~(^b)
+  let a = push(a_old, x)
+  let b = push(b_old, 9.0 - x)
+  let p = pick(a_old, b_old, U32.trunc(x) % 3 == 0)
+  100000.0 * (read(a_old, a_old.w) + read(b_old, b_old.w)) + code(p)
+}
+
+@export
+pub flow two_a(x: F32 at sample) -> F32 at sample {
+  let a_old: Line = prev~(^a)
+  let b_old: Line = prev~(^b)
+  let (a, b) = two_a_step(a_old, b_old, x, U32.trunc(x) % 3)
+  100000.0 * read(b, 1) + code(a)
+}
+
+@export
+pub flow two_b(x: F32 at sample) -> F32 at sample {
+  let a_old: Line = prev~(^a)
+  let b_old: Line = prev~(^b)
+  let (a, b) = two_b_step(a_old, b_old, x, U32.trunc(x) % 3)
+  100000.0 * read(a, 1) + code(b)
+}
+
+@export
+pub flow two_same(x: F32 at sample) -> F32 at sample {
+  let a_old: Line = prev~(^a)
+  let b_old: Line = prev~(^b)
+  let (a, b) = two_same_step(a_old, b_old, x, U32.trunc(x) % 3)
+  100000.0 * read(b, 1) + code(a)
+}
+
+@export
+pub flow two_fn(x: F32 at sample) -> F32 at sample {
+  let a_old: Line = prev~(^a)
+  let b_old: Line = prev~(^b)
+  let (a, b) = two_fn_step(a_old, b_old, x, U32.trunc(x) % 3)
+  100000.0 * read(b, 1) + code(a)
+}
+
+@export
+pub flow held_if(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = hold_if(old, x, U32.trunc(x) % 3)
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow held_read(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let (line, r) = hold_read(old, x, U32.trunc(x) % 3)
+  100000.0 * r + code(line)
+}
+
+@export
+pub flow replicas(x: F32 at sample) -> F32 at sample {
+  let ys: [F32; 2] = par~ r in 0 ..< 2 {
+    b_read~(x + F32.from(r))
+  }
+  ys[1] - ys[0]
+}
+
+/// A chain of two writes is the whole body.
+pub rt fn step_chain(l: Line, x: F32, k: U32) -> Line {
+  push(push(l, x), x)
+}
+
+rt fn back_chain(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_chain(m, x, k)
+  m
+}
+
+rt fn via_chain(l: Line, x: F32, k: U32) -> Line {
+  through(step_chain, l, x, k)
+}
+
+/// The arm with the chain comes first, the argument last.
+pub rt fn step_chain_arm(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 { push(push(l, x), x) } else { l }
+}
+
+rt fn back_chain_arm(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_chain_arm(m, x, k)
+  m
+}
+
+rt fn via_chain_arm(l: Line, x: F32, k: U32) -> Line {
+  through(step_chain_arm, l, x, k)
+}
+
+/// An early `return` of the chain.
+pub rt fn step_chain_ret(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    return push(push(l, x), x)
+  }
+  l
+}
+
+rt fn back_chain_ret(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_chain_ret(m, x, k)
+  m
+}
+
+rt fn via_chain_ret(l: Line, x: F32, k: U32) -> Line {
+  through(step_chain_ret, l, x, k)
+}
+
+/// An arm reads slot 7 of the argument after a write.
+pub rt fn step_seven(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    l
+  } else {
+    let t = push(l, x)
+    let y = read(l, 7)
+    push(t, y)
+  }
+}
+
+rt fn back_seven(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_seven(m, x, k)
+  m
+}
+
+rt fn via_seven(l: Line, x: F32, k: U32) -> Line {
+  through(step_seven, l, x, k)
+}
+
+/// The same in two steps.
+pub rt fn step_seven_two(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    l
+  } else {
+    let t = push(l, x)
+    let y = read(l, 7)
+    let u = push(t, y)
+    push(u, x)
+  }
+}
+
+rt fn back_seven_two(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_seven_two(m, x, k)
+  m
+}
+
+rt fn via_seven_two(l: Line, x: F32, k: U32) -> Line {
+  through(step_seven_two, l, x, k)
+}
+
+/// An arm reads, after the write, the slot that the write took.
+pub rt fn step_under(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    l
+  } else {
+    let t = push(l, x)
+    let y = read(l, l.w)
+    push(t, y)
+  }
+}
+
+rt fn back_under(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_under(m, x, k)
+  m
+}
+
+rt fn via_under(l: Line, x: F32, k: U32) -> Line {
+  through(step_under, l, x, k)
+}
+
+/// The same in two steps.
+pub rt fn step_under_two(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 {
+    l
+  } else {
+    let t = push(l, x)
+    let y = read(l, l.w)
+    let u = push(t, y)
+    push(u, x)
+  }
+}
+
+rt fn back_under_two(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_under_two(m, x, k)
+  m
+}
+
+rt fn via_under_two(l: Line, x: F32, k: U32) -> Line {
+  through(step_under_two, l, x, k)
+}
+
+/// An arm writes a copy of the argument, the other returns the argument.
+pub rt fn step_copied(l: Line, x: F32, k: U32) -> Line {
+  let n = l
+  if k == 0 { push(n, x) } else { l }
+}
+
+rt fn back_copied(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_copied(m, x, k)
+  m
+}
+
+rt fn via_copied(l: Line, x: F32, k: U32) -> Line {
+  through(step_copied, l, x, k)
+}
+
+/// Wrappers declared before the function they call.
+pub rt fn step_fwd(l: Line, x: F32, k: U32) -> Line {
+  fwd_mid(l, x, k)
+}
+
+rt fn fwd_mid(l: Line, x: F32, k: U32) -> Line {
+  fwd_leaf(l, x, k)
+}
+
+rt fn fwd_leaf(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 { l } else { push(l, x) }
+}
+
+rt fn back_fwd(l: Line, x: F32, k: U32) -> Line {
+  var m = l
+  m = step_fwd(m, x, k)
+  m
+}
+
+rt fn via_fwd(l: Line, x: F32, k: U32) -> Line {
+  through(step_fwd, l, x, k)
+}
+
+rt fn via_twice(l: Line, k: U32) -> Line {
+  through_pick(pick, l, l, k == 0)
+}
+
+rt fn via_swap(other: Line, l: Line, k: U32) -> Line {
+  through_pick(pick, other, l, k == 0)
+}
+
+rt fn back_swap(other: Line, l: Line, k: U32) -> Line {
+  var m = l
+  m = pick(other, m, k == 0)
+  m
+}
+
+@export
+pub flow a_chain(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_chain(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_chain(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_chain(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_chain(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_chain(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_chain(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_chain(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_chain_arm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_chain_arm(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_chain_arm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_chain_arm(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_chain_arm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_chain_arm(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_chain_arm(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_chain_arm(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_chain_ret(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_chain_ret(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_chain_ret(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_chain_ret(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_chain_ret(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_chain_ret(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_chain_ret(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_chain_ret(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_seven(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_seven(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_seven(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_seven(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_seven(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_seven(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_seven(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_seven(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_seven_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_seven_two(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_seven_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_seven_two(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_seven_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_seven_two(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_seven_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_seven_two(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_under(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_under(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_under(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_under(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_under(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_under(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_under(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_under(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_under_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_under_two(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_under_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_under_two(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_under_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_under_two(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_under_two(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_under_two(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_copied(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_copied(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_copied(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_copied(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_copied(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_copied(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_copied(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_copied(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow a_fwd(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_fwd(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow b_fwd(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = step_fwd(old, x, U32.trunc(x) % 3)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow c_fwd(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = via_fwd(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow d_fwd(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let line = back_fwd(old, x, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow pick_twice_a(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let mid = push(old, x)
+  let line = pick(mid, mid, U32.trunc(x) % 3 == 0)
+  code(line)
+}
+
+@export
+pub flow pick_twice_b(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let mid = push(old, x)
+  let line = pick(mid, mid, U32.trunc(x) % 3 == 0)
+  100000.0 * read(mid, mid.w) + code(line)
+}
+
+@export
+pub flow pick_twice_c(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let mid = push(old, x)
+  let line = via_twice(mid, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow pick_twice_old(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let p = pick(old, old, U32.trunc(x) % 3 == 0)
+  let line = push(p, x)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow pick_swap_a(x: F32 at sample) -> F32 at sample {
+  let other_old: Line = prev~(^other)
+  let old: Line = prev~(^line)
+  let other = push(other_old, 9.0 - x)
+  let line = pick(other_old, old, U32.trunc(x) % 3 == 0)
+  code(line)
+}
+
+@export
+pub flow pick_swap_b(x: F32 at sample) -> F32 at sample {
+  let other_old: Line = prev~(^other)
+  let old: Line = prev~(^line)
+  let other = push(other_old, 9.0 - x)
+  let line = pick(other_old, old, U32.trunc(x) % 3 == 0)
+  100000.0 * read(old, old.w) + code(line)
+}
+
+@export
+pub flow pick_swap_c(x: F32 at sample) -> F32 at sample {
+  let other_old: Line = prev~(^other)
+  let old: Line = prev~(^line)
+  let other = push(other_old, 9.0 - x)
+  let line = via_swap(other_old, old, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow pick_swap_d(x: F32 at sample) -> F32 at sample {
+  let other_old: Line = prev~(^other)
+  let old: Line = prev~(^line)
+  let other = push(other_old, 9.0 - x)
+  let line = back_swap(other_old, old, U32.trunc(x) % 3)
+  code(line)
+}
+
+@export
+pub flow both_calls(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let mid = step_if(old, x, U32.trunc(x) % 3)
+  let line = via_if(mid, x + 1.0, (U32.trunc(x) + 1) % 3)
+  code(line)
+}
+
+@export
+pub flow both_calls_read(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let mid = step_if(old, x, U32.trunc(x) % 3)
+  let line = via_if(mid, x + 1.0, (U32.trunc(x) + 1) % 3)
+  100000.0 * read(mid, mid.w) + code(line)
+}
+
+/// A function calls itself in the last arm.
+pub fn rec_tail(l: Line, x: F32, n: U32) -> Line {
+  if n == 0 { l } else { rec_tail(push(l, x), x + 1.0, n - 1) }
+}
+
+/// The argument is read after the recursive call.
+pub fn rec_old(l: Line, x: F32, n: U32) -> Line {
+  if n == 0 {
+    return l
+  }
+  let t = rec_old(push(l, x), x, n - 1)
+  push(t, read(l, l.w) + 1.0)
+}
+
+/// Two functions call each other.
+pub fn rec_ping(l: Line, x: F32, n: U32) -> Line {
+  if n == 0 { l } else { rec_pong(push(l, x), x, n - 1) }
+}
+
+pub fn rec_pong(l: Line, x: F32, n: U32) -> Line {
+  if n == 0 {
+    l
+  } else {
+    let t = rec_ping(l, x + 1.0, n - 1)
+    push(t, read(l, l.w))
+  }
+}
+
+/// Two functions call each other, declared in the other order.
+pub fn rec_back(l: Line, x: F32, n: U32) -> Line {
+  if n == 0 {
+    l
+  } else {
+    let t = rec_forth(l, x + 1.0, n - 1)
+    push(t, read(l, l.w))
+  }
+}
+
+pub fn rec_forth(l: Line, x: F32, n: U32) -> Line {
+  if n == 0 { l } else { rec_back(push(l, x), x, n - 1) }
+}
+
+fn through_rec(f: fn(Line, F32, U32) -> Line, l: Line, x: F32, n: U32) -> Line {
+  f.(l, x, n)
+}
+
+@export
+pub fn ra_tail(count: U32) -> F32 {
+  var m = Line.default()
+  for i in 0 ..< count {
+    m = rec_tail(m, F32.from(i) + 1.0, i % 4)
+  }
+  code(m)
+}
+
+@export
+pub fn rb_tail(count: U32) -> F32 {
+  var m = Line.default()
+  var out: F32 = 0.0
+  for i in 0 ..< count {
+    let next = rec_tail(m, F32.from(i) + 1.0, i % 4)
+    out = 100000.0 * read(m, m.w) + code(next)
+    m = next
+  }
+  out
+}
+
+@export
+pub fn rc_tail(count: U32) -> F32 {
+  var m = Line.default()
+  for i in 0 ..< count {
+    m = through_rec(rec_tail, m, F32.from(i) + 1.0, i % 4)
+  }
+  code(m)
+}
+
+@export
+pub fn ra_old(count: U32) -> F32 {
+  var m = Line.default()
+  for i in 0 ..< count {
+    m = rec_old(m, F32.from(i) + 1.0, i % 4)
+  }
+  code(m)
+}
+
+@export
+pub fn rb_old(count: U32) -> F32 {
+  var m = Line.default()
+  var out: F32 = 0.0
+  for i in 0 ..< count {
+    let next = rec_old(m, F32.from(i) + 1.0, i % 4)
+    out = 100000.0 * read(m, m.w) + code(next)
+    m = next
+  }
+  out
+}
+
+@export
+pub fn rc_old(count: U32) -> F32 {
+  var m = Line.default()
+  for i in 0 ..< count {
+    m = through_rec(rec_old, m, F32.from(i) + 1.0, i % 4)
+  }
+  code(m)
+}
+
+@export
+pub fn ra_ping(count: U32) -> F32 {
+  var m = Line.default()
+  for i in 0 ..< count {
+    m = rec_ping(m, F32.from(i) + 1.0, i % 4)
+  }
+  code(m)
+}
+
+@export
+pub fn rb_ping(count: U32) -> F32 {
+  var m = Line.default()
+  var out: F32 = 0.0
+  for i in 0 ..< count {
+    let next = rec_ping(m, F32.from(i) + 1.0, i % 4)
+    out = 100000.0 * read(m, m.w) + code(next)
+    m = next
+  }
+  out
+}
+
+@export
+pub fn rc_ping(count: U32) -> F32 {
+  var m = Line.default()
+  for i in 0 ..< count {
+    m = through_rec(rec_ping, m, F32.from(i) + 1.0, i % 4)
+  }
+  code(m)
+}
+
+@export
+pub fn ra_back(count: U32) -> F32 {
+  var m = Line.default()
+  for i in 0 ..< count {
+    m = rec_back(m, F32.from(i) + 1.0, i % 4)
+  }
+  code(m)
+}
+
+@export
+pub fn rb_back(count: U32) -> F32 {
+  var m = Line.default()
+  var out: F32 = 0.0
+  for i in 0 ..< count {
+    let next = rec_back(m, F32.from(i) + 1.0, i % 4)
+    out = 100000.0 * read(m, m.w) + code(next)
+    m = next
+  }
+  out
+}
+
+@export
+pub fn rc_back(count: U32) -> F32 {
+  var m = Line.default()
+  for i in 0 ..< count {
+    m = through_rec(rec_back, m, F32.from(i) + 1.0, i % 4)
+  }
+  code(m)
+}
+
+test "a_if: the result is the next state" {
+  let o = a_if.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_if: the old value is read after the call" {
+  let o = b_if.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 105421.0, 115427.0, 225487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_if: called through a function value" {
+  let o = c_if.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_if: m = step_if(m, x, k)" {
+  let o = d_if.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_match: the result is the next state" {
+  let o = a_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 0.0, 0.0, 10004.0, 0.0, 0.0, 10007.0, 0.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_match: the old value is read after the call" {
+  let o = b_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 0.0, 0.0, 10004.0, 0.0, 0.0, 10007.0, 0.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_match: called through a function value" {
+  let o = c_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 0.0, 0.0, 10004.0, 0.0, 0.0, 10007.0, 0.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_match: m = step_match(m, x, k)" {
+  let o = d_match.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 0.0, 0.0, 10004.0, 0.0, 0.0, 10007.0, 0.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_early: the result is the next state" {
+  let o = a_early.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_early: the old value is read after the call" {
+  let o = b_early.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 105421.0, 115427.0, 225487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_early: called through a function value" {
+  let o = c_early.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_early: m = step_early(m, x, k)" {
+  let o = d_early.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_loop: the result is the next state" {
+  let o = a_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10002.0, 10002.0, 20032.0, 30532.0, 30532.0, 6532.0, 16538.0, 16538.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_loop: the old value is read after the call" {
+  let o = b_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10002.0, 10002.0, 20032.0, 30532.0, 30532.0, 6532.0, 216538.0, 316538.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_loop: called through a function value" {
+  let o = c_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10002.0, 10002.0, 20032.0, 30532.0, 30532.0, 6532.0, 16538.0, 16538.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_loop: m = step_loop(m, x, k)" {
+  let o = d_loop.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10002.0, 10002.0, 20032.0, 30532.0, 30532.0, 6532.0, 16538.0, 16538.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_read: the result is the next state" {
+  let o = a_read.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15432.0, 25542.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_read: the old value is read after the call" {
+  let o = b_read.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 105421.0, 115432.0, 225542.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_read: called through a function value" {
+  let o = c_read.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15432.0, 25542.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_read: m = step_read(m, x, k)" {
+  let o = d_read.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15432.0, 25542.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_arg: the result is the next state" {
+  let o = a_arg.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 14329.0, 24409.0, 35209.0, 13209.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_arg: the old value is read after the call" {
+  let o = b_arg.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 114329.0, 224409.0, 335209.0, 413209.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_arg: called through a function value" {
+  let o = c_arg.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 14329.0, 24409.0, 35209.0, 13209.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_arg: m = step_arg(m, x, k)" {
+  let o = d_arg.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 14329.0, 24409.0, 35209.0, 13209.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_outer: the result is the next state" {
+  let o = a_outer.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_outer: the old value is read after the call" {
+  let o = b_outer.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 105421.0, 115427.0, 225487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_outer: called through a function value" {
+  let o = c_outer.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_outer: m = step_outer(m, x, k)" {
+  let o = d_outer.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_zero: the result is the next state" {
+  let o = a_zero.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_zero: the old value is read after the call" {
+  let o = b_zero.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 100002.0, 200003.0, 300004.0, 400005.0, 500006.0, 600007.0, 700008.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_zero: called through a function value" {
+  let o = c_zero.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_zero: m = step_zero(m, x, k)" {
+  let o = d_zero.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_var: the result is the next state" {
+  let o = a_var.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 21.0, 21.0, 10024.0, 54.0, 54.0, 10057.0, 87.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_var: the old value is read after the call" {
+  let o = b_var.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 21.0, 100021.0, 110024.0, 200054.0, 400054.0, 410057.0, 500087.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_var: called through a function value" {
+  let o = c_var.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 21.0, 21.0, 10024.0, 54.0, 54.0, 10057.0, 87.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_var: m = step_var(m, x, k)" {
+  let o = d_var.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 21.0, 21.0, 10024.0, 54.0, 54.0, 10057.0, 87.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_fresh: the result is the next state" {
+  let o = a_fresh.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20000.0, 30400.0, 5400.0, 0.0, 10007.0, 20087.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_fresh: the old value is read after the call" {
+  let o = b_fresh.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20000.0, 30400.0, 5400.0, 0.0, 10007.0, 20087.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_fresh: called through a function value" {
+  let o = c_fresh.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20000.0, 30400.0, 5400.0, 0.0, 10007.0, 20087.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_fresh: m = step_fresh(m, x, k)" {
+  let o = d_fresh.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20000.0, 30400.0, 5400.0, 0.0, 10007.0, 20087.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_gen: the result is the next state" {
+  let o = a_gen.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_gen: the old value is read after the call" {
+  let o = b_gen.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 105421.0, 115427.0, 225487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_gen: called through a function value" {
+  let o = c_gen.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_gen: m = step_gen(m, x, k)" {
+  let o = d_gen.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_after: the result is the next state" {
+  let o = a_after.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [11001.0, 21021.0, 31321.0, 2321.0, 12325.0, 23365.0, 34765.0, 5765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_after: the old value is read after the call" {
+  let o = b_after.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [11001.0, 21021.0, 31321.0, 102321.0, 112325.0, 223365.0, 334765.0, 405765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_after: called through a function value" {
+  let o = c_after.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [11001.0, 21021.0, 31321.0, 2321.0, 12325.0, 23365.0, 34765.0, 5765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_after: m = step_after(m, x, k)" {
+  let o = d_after.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [11001.0, 21021.0, 31321.0, 2321.0, 12325.0, 23365.0, 34765.0, 5765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_a: the result of pick goes to the state of the first argument, the new value of the second is read" {
+  let o = pick_a.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10008.0, 720078.0, 720078.0, 705678.0, 715674.0, 315674.0, 335234.0, 301234.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_b: the result of pick goes to the state of the second argument" {
+  let o = pick_b.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 30321.0, 130321.0, 230321.0, 324365.0, 424365.0, 524365.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_else: the result of pick goes elsewhere, both arguments are read after" {
+  let o = pick_else.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 10008.0, 20021.0, 30678.0, 905678.0, 914325.0, 925634.0, 935234.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "two_a: a = pick(a, b, c) in a fn" {
+  let o = two_a.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10008.0, 720078.0, 730378.0, 705678.0, 715674.0, 325664.0, 335234.0, 301234.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "two_b: b = pick(a, b, c) in a fn" {
+  let o = two_b.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10008.0, 220078.0, 230321.0, 205321.0, 215324.0, 624365.0, 634265.0, 601265.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "two_same: both arguments are the destination" {
+  let o = two_same.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 220021.0, 230321.0, 204321.0, 214325.0, 624365.0, 634765.0, 608765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "two_fn: pick through a function value, written to the first argument" {
+  let o = two_fn.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10008.0, 720078.0, 730378.0, 705678.0, 715674.0, 325664.0, 335234.0, 301234.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "held_if: a closure reads a copy made before the call" {
+  let o = held_if.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 105421.0, 115427.0, 225487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "held_read: a closure reads a copy made before the call" {
+  let o = held_read.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 105421.0, 115432.0, 225542.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "replicas: each replica of a par~ has its own state" {
+  let o = replicas.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [1.0, -10019.0, 21.0, 121.0, 25121.0, -97879.0, 102123.0, 192013.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_chain: the result is the next state" {
+  let o = a_chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20011.0, 2211.0, 22233.0, 4433.0, 24455.0, 6655.0, 26677.0, 8877.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_chain: the old value is read after the call" {
+  let o = b_chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20011.0, 2211.0, 122233.0, 204433.0, 324455.0, 406655.0, 526677.0, 608877.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_chain: called through a function value" {
+  let o = c_chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20011.0, 2211.0, 22233.0, 4433.0, 24455.0, 6655.0, 26677.0, 8877.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_chain: m = step_chain(m, x, k)" {
+  let o = d_chain.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20011.0, 2211.0, 22233.0, 4433.0, 24455.0, 6655.0, 26677.0, 8877.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_chain_arm: the result is the next state" {
+  let o = a_chain_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20033.0, 20033.0, 20033.0, 6633.0, 6633.0, 6633.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_chain_arm: the old value is read after the call" {
+  let o = b_chain_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20033.0, 20033.0, 20033.0, 6633.0, 306633.0, 306633.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_chain_arm: called through a function value" {
+  let o = c_chain_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20033.0, 20033.0, 20033.0, 6633.0, 6633.0, 6633.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_chain_arm: m = step_chain_arm(m, x, k)" {
+  let o = d_chain_arm.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20033.0, 20033.0, 20033.0, 6633.0, 6633.0, 6633.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_chain_ret: the result is the next state" {
+  let o = a_chain_ret.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20033.0, 20033.0, 20033.0, 6633.0, 6633.0, 6633.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_chain_ret: the old value is read after the call" {
+  let o = b_chain_ret.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20033.0, 20033.0, 20033.0, 6633.0, 306633.0, 306633.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_chain_ret: called through a function value" {
+  let o = c_chain_ret.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20033.0, 20033.0, 20033.0, 6633.0, 6633.0, 6633.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_chain_ret: m = step_chain_ret(m, x, k)" {
+  let o = d_chain_ret.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20033.0, 20033.0, 20033.0, 6633.0, 6633.0, 6633.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_seven: the result is the next state" {
+  let o = a_seven.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 201.0, 20204.0, 504.0, 504.0, 20507.0, 807.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_seven: the old value is read after the call" {
+  let o = b_seven.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 100201.0, 120204.0, 200504.0, 400504.0, 420507.0, 500807.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_seven: called through a function value" {
+  let o = c_seven.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 201.0, 20204.0, 504.0, 504.0, 20507.0, 807.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_seven: m = step_seven(m, x, k)" {
+  let o = d_seven.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 201.0, 20204.0, 504.0, 504.0, 20507.0, 807.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_seven_two: the result is the next state" {
+  let o = a_seven_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [30101.0, 22120.0, 22120.0, 10424.0, 5054.0, 5054.0, 35707.0, 28780.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_seven_two: the old value is read after the call" {
+  let o = b_seven_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [30101.0, 22120.0, 122120.0, 110424.0, 205054.0, 405054.0, 435707.0, 528780.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_seven_two: called through a function value" {
+  let o = c_seven_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [30101.0, 22120.0, 22120.0, 10424.0, 5054.0, 5054.0, 35707.0, 28780.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_seven_two: m = step_seven_two(m, x, k)" {
+  let o = d_seven_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [30101.0, 22120.0, 22120.0, 10424.0, 5054.0, 5054.0, 35707.0, 28780.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_under: the result is the next state" {
+  let o = a_under.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 201.0, 20214.0, 2514.0, 2514.0, 22547.0, 5847.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_under: the old value is read after the call" {
+  let o = b_under.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 100201.0, 120214.0, 202514.0, 402514.0, 422547.0, 505847.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_under: called through a function value" {
+  let o = c_under.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 201.0, 20214.0, 2514.0, 2514.0, 22547.0, 5847.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_under: m = step_under(m, x, k)" {
+  let o = d_under.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20001.0, 201.0, 201.0, 20214.0, 2514.0, 2514.0, 22547.0, 5847.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_under_two: the result is the next state" {
+  let o = a_under_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [30101.0, 22120.0, 22120.0, 11424.0, 5254.0, 5254.0, 35747.0, 28785.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_under_two: the old value is read after the call" {
+  let o = b_under_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [30101.0, 22120.0, 122120.0, 111424.0, 205254.0, 405254.0, 435747.0, 528785.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_under_two: called through a function value" {
+  let o = c_under_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [30101.0, 22120.0, 22120.0, 11424.0, 5254.0, 5254.0, 35747.0, 28785.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_under_two: m = step_under_two(m, x, k)" {
+  let o = d_under_two.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [30101.0, 22120.0, 22120.0, 11424.0, 5254.0, 5254.0, 35747.0, 28785.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_copied: the result is the next state" {
+  let o = a_copied.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 10003.0, 10003.0, 10003.0, 20063.0, 20063.0, 20063.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_copied: the old value is read after the call" {
+  let o = b_copied.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 10003.0, 10003.0, 10003.0, 20063.0, 20063.0, 20063.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_copied: called through a function value" {
+  let o = c_copied.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 10003.0, 10003.0, 10003.0, 20063.0, 20063.0, 20063.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_copied: m = step_copied(m, x, k)" {
+  let o = d_copied.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 10003.0, 10003.0, 10003.0, 20063.0, 20063.0, 20063.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "a_fwd: the result is the next state" {
+  let o = a_fwd.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "b_fwd: the old value is read after the call" {
+  let o = b_fwd.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 105421.0, 115427.0, 225487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "c_fwd: called through a function value" {
+  let o = c_fwd.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "d_fwd: m = step_fwd(m, x, k)" {
+  let o = d_fwd.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 20021.0, 30421.0, 5421.0, 5421.0, 15427.0, 25487.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_twice_a: one value is both arguments of pick" {
+  let o = pick_twice_a.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0, 34765.0, 8765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_twice_b: the value given twice is read after the call" {
+  let o = pick_twice_b.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 104321.0, 214325.0, 324365.0, 434765.0, 508765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_twice_c: pick with one value twice through a function value" {
+  let o = pick_twice_c.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 14325.0, 24365.0, 34765.0, 8765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_twice_old: pick(old, old, c) of the state itself" {
+  let o = pick_twice_old.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [10001.0, 20021.0, 30321.0, 4321.0, 114325.0, 224365.0, 334765.0, 408765.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_swap_a: pick(other, old, c): the destination is the second argument" {
+  let o = pick_swap_a.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20078.0, 20078.0, 20078.0, 15674.0, 15674.0, 15674.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_swap_b: the destination is read after the swapped pick" {
+  let o = pick_swap_b.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20078.0, 20078.0, 20078.0, 15674.0, 715674.0, 715674.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_swap_c: the swapped pick through a function value" {
+  let o = pick_swap_c.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20078.0, 20078.0, 20078.0, 15674.0, 15674.0, 15674.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "pick_swap_d: m = pick(other, m, c)" {
+  let o = pick_swap_d.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [0.0, 0.0, 20078.0, 20078.0, 20078.0, 15674.0, 15674.0, 15674.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "both_calls: one function called directly and through a function value" {
+  let o = both_calls.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20021.0, 30221.0, 4221.0, 24254.0, 34554.0, 7554.0, 27587.0, 37887.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "both_calls_read: the result of the direct call is read after the call through the value" {
+  let o = both_calls_read.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
+  let want: [F32; 8] = [20021.0, 30221.0, 4221.0, 224254.0, 434554.0, 407554.0, 527587.0, 737887.0]
+  for n in 0 ..< 8 {
+    assert o.out[n] == want[n]
+  }
+}
+
+test "ra_tail: m = rec_tail(m, ..) in a loop" {
+  assert ra_tail(3) == 30432.0
+  assert ra_tail(6) == 34665.0
+  assert ra_tail(11) == 41320.0
+}
+
+test "rb_tail: the old value is read after the call of rec_tail" {
+  assert rb_tail(3) == 30432.0
+  assert rb_tail(6) == 434665.0
+  assert rb_tail(11) == 841320.0
+}
+
+test "rc_tail: rec_tail through a function value" {
+  assert rc_tail(3) == 30432.0
+  assert rc_tail(6) == 34665.0
+  assert rc_tail(11) == 41320.0
+}
+
+test "ra_old: m = rec_old(m, ..) in a loop" {
+  assert ra_old(3) == 23311.0
+  assert ra_old(6) == 24456.0
+  assert ra_old(11) == 32199.0
+}
+
+test "rb_old: the old value is read after the call of rec_old" {
+  assert rb_old(3) == 23311.0
+  assert rb_old(6) == 424456.0
+  assert rb_old(11) == 832199.0
+}
+
+test "rc_old: rec_old through a function value" {
+  assert rc_old(3) == 23311.0
+  assert rc_old(6) == 24456.0
+  assert rc_old(11) == 32199.0
+}
+
+test "ra_ping: m = rec_ping(m, ..) in a loop" {
+  assert ra_ping(3) == 30032.0
+  assert ra_ping(6) == 34625.0
+  assert ra_ping(11) == 37020.0
+}
+
+test "rb_ping: the old value is read after the call of rec_ping" {
+  assert rb_ping(3) == 30032.0
+  assert rb_ping(6) == 34625.0
+  assert rb_ping(11) == 837020.0
+}
+
+test "rc_ping: rec_ping through a function value" {
+  assert rc_ping(3) == 30032.0
+  assert rc_ping(6) == 34625.0
+  assert rc_ping(11) == 37020.0
+}
+
+test "ra_back: m = rec_back(m, ..) in a loop" {
+  assert ra_back(3) == 30040.0
+  assert ra_back(6) == 35000.0
+  assert ra_back(11) == 31025.0
+}
+
+test "rb_back: the old value is read after the call of rec_back" {
+  assert rb_back(3) == 30040.0
+  assert rb_back(6) == 35000.0
+  assert rb_back(11) == 931025.0
+}
+
+test "rc_back: rec_back through a function value" {
+  assert rc_back(3) == 30040.0
+  assert rc_back(6) == 35000.0
+  assert rc_back(11) == 31025.0
+}

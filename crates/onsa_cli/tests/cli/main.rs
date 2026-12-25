@@ -20,6 +20,7 @@ mod bursts_c_commands;
 mod c_promise_alias_storage;
 mod c_promise_long_strings;
 mod call_forms_syntax;
+mod callee_in_place_positions;
 mod candidate_headings;
 mod candidate_shapes;
 mod capture_overlap_grid;
