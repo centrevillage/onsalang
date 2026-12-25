@@ -17,6 +17,8 @@ struct Point {
     start: usize,
     end: usize,
     exits: usize,
+    // Of an assignment: its place is written first (`walk::stmt_children`).
+    assign: bool,
 }
 
 enum Access {
@@ -234,22 +236,23 @@ pub(super) fn writer(m: &Module, e: &Expr) -> Option<(Place, bool)> {
         });
         n
     };
-    // Of a direct call, the place it passes to its reusable parameter and its other arguments.
-    fn call<'e>(m: &Module, t: &'e Expr) -> Option<(Place, impl Iterator<Item = &'e Expr>)> {
-        let ExprKind::Call { callee: Callee::Fn(g), args } = &t.kind else { return None };
-        let k = m.fn_(*g).reuse_index()?;
-        let a = args[k].expr.as_place().filter(fields_only)?;
-        Some((a, args.iter().enumerate().filter(move |&(j, _)| j != k).map(|x| &x.1.expr)))
-    }
     let mut tails = vec![];
     crate::owns::tails(e, &mut |t| tails.push(t));
-    let a = tails.iter().find_map(|t| call(m, t).map(|x| x.0))?;
+    let a = tails.iter().find_map(|t| reuse_call(m, t).map(|x| x.0))?;
     let root = a.root();
-    let fits = |t: &Expr| match call(m, t) {
+    let fits = |t: &Expr| match reuse_call(m, t) {
         Some((b, mut others)) if b.same_path(&a) => reads(t, root).0 == 1 && others.all(|x| !reads(x, root).1),
         _ => t.as_place().is_some_and(|p| p.same_path(&a)) || reads(t, root) == (0, false),
     };
     tails.into_iter().all(fits).then(|| (a, crate::owns::forks(e)))
+}
+
+/// Of a direct call, the place it passes to its reusable parameter and its other arguments.
+fn reuse_call<'e>(m: &Module, t: &'e Expr) -> Option<(Place, impl Iterator<Item = &'e Expr>)> {
+    let ExprKind::Call { callee: Callee::Fn(g), args } = &t.kind else { return None };
+    let k = m.fn_(*g).reuse_index()?;
+    let a = args[k].expr.as_place().filter(fields_only)?;
+    Some((a, args.iter().enumerate().filter(move |&(j, _)| j != k).map(|x| &x.1.expr)))
 }
 
 /// The local whose storage the value `e` may take (`writer`), for the rewrite of its old reads.
@@ -449,13 +452,14 @@ impl Scan<'_> {
         }
         let Some(dest) = Path::one(Path::of_place(&self.aliases, at)) else { return false };
         let (start, end) = if let Some(p) = back {
-            if p.block != def.block || p.start < def.end || slot.last >= p.end || self.unknown.is_some_and(|k| k >= p.end)
-                // Another element of the closing literal reads this local.
-                || slot.previous.is_some_and(|k| k >= p.start)
+            if p.block != def.block
+                || p.start < def.end
+                || slot.last >= p.end
+                || self.unknown.is_some_and(|k| k >= p.start)
             {
                 return false;
             }
-            (def.start, p.start)
+            (def.start, p.end)
         } else {
             if x.written || self.unknown.is_some_and(|k| k >= def.start) {
                 return false;
@@ -492,14 +496,19 @@ impl Scan<'_> {
                 return false;
             }
             self.budget -= cost;
+            // Of the closing statement: its own write of the destination, its own return.
+            let own = back.filter(|p| k >= p.start && k + 2 >= p.end);
             match &self.log[k] {
                 Access::End(b, writes)
                     if writes.iter().any(|(q, copy)| {
-                        !paths::disjoint(&dest, q) && (*b != def.block || *copy != Some(l) || dest != *q)
+                        !paths::disjoint(&dest, q)
+                            && (*b != def.block || (*copy != Some(l) && own.is_none()) || dest != *q)
                     }) =>
                 {
                     return false;
                 }
+                Access::Use(Some(_), true) if back.is_some_and(|p| p.assign && k == p.start) => {}
+                Access::Jump(_) if own.is_some() => {}
                 Access::End(b, _) if back.is_none() && *b == def.block && k >= slot.last => break,
                 // A read through the writer (even of a subfield) would read
                 // the destination in another element of the closing literal.
@@ -609,8 +618,35 @@ impl Scan<'_> {
         });
     }
 
+    // The writer of the value `e` of the statement at `start` (`writer`), no read of the root
+    // of its place logged but those of the text, as through an alias.
+    fn writer(&self, e: &Expr, start: usize) -> Option<(Place, bool)> {
+        writer(self.m, e).filter(|(a, _)| {
+            let a = a.root();
+            self.f.locals[a.0 as usize].kind == LocalKind::Value && self.logged(start, a) == uses(e, a)
+        })
+    }
+
+    // The local the value `e` of the statement at `start` copies back whole: each tail reads
+    // it whole or passes it to the reusable parameter of a direct call (`writer`).
+    fn closes(&self, e: &Expr, start: usize) -> Option<LocalId> {
+        let (Place::Local(a), _) = self.writer(e, start)? else { return None };
+        let mut all = true;
+        crate::owns::tails(e, &mut |t| {
+            all &= t.as_place().is_some_and(|p| p.same_path(&Place::Local(a)))
+                || matches!(reuse_call(self.m, t), Some((Place::Local(b), _)) if b == a)
+        });
+        all.then_some(a)
+    }
+
+    // The uses of `a` logged from `start`.
+    fn logged(&self, start: usize, a: LocalId) -> usize {
+        self.log[start..].iter().filter(|x| matches!(x, Access::Use(Some(p), _) if p.root == a)).count()
+    }
+
     fn target(&mut self, p: Place, v: &Expr) {
         if fields_only(&p) {
+            self.targets.insert(v, p.clone());
             crate::owns::tails(v, &mut |e| {
                 self.targets.insert(e, p.clone());
             });
@@ -624,12 +660,17 @@ impl Scan<'_> {
             && let Place::Local(l) = *b
         {
             self.backs.push((l, Some(k), p, point, false));
+        } else if let Some(l) = self.closes(e, point.start) {
+            self.backs.push((l, None, p, point, false));
         } else if result_let
             || matches!(self.f.ret_local, Some(ResultLocal {local,by: ResultBy::Unnamed}) if local == p.root())
         {
             let Some(fields) = e.literal_fields() else { return };
             for (i, x) in fields {
-                if let Some(l) = super::result::whole(x) {
+                // No other element of the closing literal reads this local.
+                if let Some(l) = super::result::whole(x)
+                    && self.logged(point.start, l) == 1
+                {
                     self.backs.push((l, None, Place::Field(Box::new(p.clone()), i), point, false));
                 }
             }
@@ -639,6 +680,7 @@ impl Scan<'_> {
     fn block(&mut self, b: &Block) {
         walk::block_children(b, Role::Read, &mut |part| {
             let start = self.log.len();
+            let assign = matches!(&part, Part::Stmt(s) if matches!(s.kind, StmtKind::Assign(..)));
             let v = match part {
                 Part::Stmt(s) => {
                     let v = match &s.kind {
@@ -681,17 +723,11 @@ impl Scan<'_> {
                                 self.elements.insert(a, (*l, i, ready));
                             }
                         }
-                        // No read of the root of `a` but those of the text, as through an alias.
-                        let reuse = writer(self.m, e).filter(|(a, _)| {
-                            let a = a.root();
-                            let logged = self.log[start..]
-                                .iter()
-                                .filter(|x| matches!(x, Access::Use(Some(p), _) if p.root == a));
-                            self.f.locals[a.0 as usize].kind == LocalKind::Value && logged.count() == uses(e, a)
-                        });
+                        let reuse = self.writer(e, start);
                         let x = &mut self.locals[l.0 as usize];
                         x.fixed |= x.def.is_some();
-                        let point = Point { block: b, start, end: self.log.len() + 1, exits: self.exits };
+                        let point =
+                            Point { block: b, start, end: self.log.len() + 1, exits: self.exits, assign: false };
                         x.def = Some(point);
                         x.slot.reuse = reuse;
                         x.copy = e.as_place();
@@ -731,6 +767,12 @@ impl Scan<'_> {
                                     self.reads.push((*l, Some(k), Place::Local(from)));
                                 }
                             }
+                        } else if let Some(t) = self.closes(e, start)
+                            // Not of a read home: written, it would end a sibling's (`let c = l; let a = l`).
+                            && self.locals[t.0 as usize].copy.is_none()
+                        {
+                            // The reuse chain: `let n2 = push(t, x)` passes on a later window.
+                            self.backs.push((t, None, Place::Local(*l), point, true));
                         }
                     }
                     v
@@ -744,7 +786,7 @@ impl Scan<'_> {
             if let Some(v) = v
                 && let Some(p) = self.targets.remove(&std::ptr::from_ref(v))
             {
-                self.back(v, Point { block: b, start, end: self.log.len(), exits: self.exits }, p, false);
+                self.back(v, Point { block: b, start, end: self.log.len(), exits: self.exits, assign }, p, false);
             }
         });
     }

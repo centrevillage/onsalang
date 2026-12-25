@@ -617,7 +617,7 @@ pub flow with_other(x: U32 at sample) -> U32 at sample {
 }
 "#
     ));
-    assert_eq!(kinds(&m, "t.with_other.__tick").len(), 3, "{}", onsa_core::dump(&m));
+    assert_eq!(kinds(&m, "t.with_other.__tick").len(), 1, "{}", onsa_core::dump(&m));
 }
 
 /// Rewritten once: a function of the module evaluated again after its
@@ -838,17 +838,17 @@ const K2_COPIES: &[(&str, usize)] = &[
     ("k09", 2),
     ("k11", 0),
     ("k14", 3),
-    ("k15", 2),
+    ("k15", 0),
     ("k16", 0),
     ("k17", 2),
     ("k17_loop", 2),
     ("k18", 0),
     ("k19", 1),
-    ("k21", 2),
+    ("k21", 0),
     ("f03", 1),
     ("f06", 1),
-    ("f07", 2),
-    ("f08", 2),
+    ("f07", 0),
+    ("f08", 0),
     ("f10", 2),
     ("f11", 0),
     ("f12", 0),
@@ -859,7 +859,7 @@ const K2_COPIES: &[(&str, usize)] = &[
     ("a10", 2),
     ("b01", 2),
     ("b02", 2),
-    ("b03", 2),
+    ("b03", 1),
     ("b05", 2),
     ("b06", 3),
     ("b07", 3),

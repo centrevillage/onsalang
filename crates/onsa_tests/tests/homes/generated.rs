@@ -302,7 +302,7 @@ pub(super) const ROWS: &[(usize, &str, &str, &str)] = &[
     (1, "modulo(x,old,p+64)", "rebuild(old,p,x)", "b[p]"),
     (1, "put(b,p,x)", "rebuild(b,p,x)", "b[p]+b[(p+1)%64]"),
     (0, "wrap(old,p,x)", "rebuild(old,p,x)", "b[p]"),
-    (0, "put(put(old,p,x),q,-x)", "rebuild(rebuild(old,p,x),q,-x)", "b[p]+b[q]"),
+    (2, "put(put(old,p,x),q,-x)", "rebuild(rebuild(old,p,x),q,-x)", "b[p]+b[q]"),
     (0, "acc(old,p,x)", "rebuild(old,p,old[p]*0.5+x)", "b[p]"),
     (0, "par i in 0 ..< 64 { if i == p { x } else { old[i] } }", "rebuild(old,p,x)", "b[p]"),
     (1, "put(old,p,x)", "rebuild(old,p,x)", "old[(p+63)%64]"),

@@ -293,7 +293,7 @@ pub fn run(p: U32) -> U32 {{
 fn saved_read_budget() {
     // All calls precede all reads. Each overlapping window also pays
     // for the interval from the call to the read, out of 32 per log entry.
-    for (n, saves) in [(29, 29), (30, 25)] {
+    for (n, saves) in [(29, 29), (30, 24)] {
         let mut text = ORDER.to_owned() + PUT + "@export\npub fn run(p: U32) -> U32 {\n";
         for i in 0..n {
             writeln!(text, " var r{i} = [1;6]\n let o{i} = r{i}\n let b{i} = put(o{i},p)").unwrap();
