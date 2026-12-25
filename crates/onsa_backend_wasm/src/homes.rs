@@ -17,21 +17,6 @@ pub(super) fn binds(m: &Module, f: &FnDef, h: &Home) -> bool {
 impl Body<'_> {
     pub(super) fn let_(&mut self, l: LocalId, e: &Expr, at: Span) -> Result {
         let f = self.cx.m.fn_(self.def.unwrap());
-        if Some(l) == f.result_local()
-            && let Some(b) = f.reuse
-            && uses_home(self.cx.m, e.ty)
-        {
-            // The caller may still need b and pass a separate result buffer.
-            let dst = self.local(l).unwrap();
-            let src = self.local(b).unwrap();
-            self.address(dst, at);
-            self.address(src, at);
-            self.put([I32Ne]);
-            self.open(If(Empty), Label::Other);
-            self.copy(dst, src, size_align(self.cx.m, e.ty).0, at);
-            self.end();
-            return Ok(());
-        }
         let homes = f.homes_of(l);
         if let Some(y) = homes.first().and_then(|h| h.save) {
             self.save(y)?;

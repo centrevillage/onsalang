@@ -12,7 +12,8 @@ use crate::{
 use std::collections::{HashMap, HashSet};
 type Key = (LocalId, Option<u32>);
 
-// V-40. Uses after this declaration are checked by the V-21 walk.
+// V-40, the shape. The parameter is a name of V-38 at the result
+// (`Homes::resolve`): the V-21 walk rejects a use of it after a write there.
 pub(super) fn check_reuse(m: &Module, form: super::Form, f: &FnDef, b: LocalId) -> R<()> {
     if form == super::Form::Normal
         && f.sret
@@ -21,12 +22,8 @@ pub(super) fn check_reuse(m: &Module, form: super::Form, f: &FnDef, b: LocalId) 
         && f.params
             .iter()
             .any(|p| p.local == b && p.mode == Mode::Borrow && p.ty == f.ret && p.mode.by_address(&m.tys, p.ty))
-        && let Some(ResultLocal { local: r, by: ResultBy::Let }) = f.ret_local
-        && f.body.as_ref().is_some_and(|body| {
-            body.stmts.iter().any(
-                |s| matches!(&s.kind, StmtKind::Let(l,x) if *l == r && matches!(x.kind,ExprKind::Local(k) if k == b)),
-            )
-        })
+        && matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Let | ResultBy::Unnamed, .. }))
+        && f.body.is_some()
     {
         return Ok(());
     }
@@ -53,7 +50,6 @@ pub(super) struct Homes<'a> {
     pub(super) stale: HashSet<LocalId>,
     pub(super) saved_base: Option<&'a Expr>,
     slots: HashMap<Key, Path>,
-    pub(super) reused: Option<LocalId>,
     split: HashSet<LocalId>,
     dest: HashMap<*const Expr, Place>,
     // Homes no write goes through.
@@ -84,6 +80,11 @@ impl Homes<'_> {
         let at = self.slots.get(&key)?;
         p.root = at.root;
         p.steps.splice(..usize::from(key.1.is_some()), at.steps.iter().copied());
+        // A home at the `reuse` parameter is at the result (M11-02 K3).
+        if let Some(at) = self.slots.get(&(p.root, None)) {
+            p.root = at.root;
+            p.steps.splice(..0, at.steps.iter().copied());
+        }
         Some(key)
     }
     pub(super) fn named(&self, f: &FnDef, l: LocalId) -> Vec<Path> {
@@ -101,7 +102,7 @@ impl<'a> V<'a> {
         self.err(Rule::V38, msg)
     }
     pub(super) fn home_start(&mut self, f: &'a FnDef, body: &Block) -> R<()> {
-        if f.homes.is_empty() {
+        if f.homes.is_empty() && f.reuse.is_none() {
             return Ok(());
         }
         let key = |h: &Home| (h.local, h.part);
@@ -145,6 +146,9 @@ impl<'a> V<'a> {
                 Path::one(Path::of_place(self.aliases, &x.at)).ok_or_else(|| self.home_error("invalid home step"))?,
             );
         }
+        if let (Some(b), Some(r)) = (f.reuse, f.result_local()) {
+            h.slots.insert((b, None), Path { root: r, steps: vec![] });
+        }
         if f.homes.iter().filter_map(|x| x.save).count() != h.reads.len() {
             return Err(self.home_error("missing or duplicate saved read"));
         }
@@ -155,7 +159,7 @@ impl<'a> V<'a> {
         // The roots of no `let` are named at the entry.
         let by_let = matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Let, .. }));
         for l in f.params.iter().map(|p| p.local).chain(f.result_local().filter(|_| !by_let)) {
-            if self.aliased.root_name(l) {
+            if self.aliased.root_name(l) || Some(l) == f.reuse {
                 self.alias_named(l, &Place::Local(l));
             }
         }
@@ -303,11 +307,6 @@ impl<'a> V<'a> {
         Ok(false)
     }
     pub(super) fn home_let(&mut self, l: LocalId) -> R<()> {
-        if let Some(b) = self.f.filter(|f| f.result_local() == Some(l)).and_then(|f| f.reuse)
-            && self.homes.reused.replace(b).is_some()
-        {
-            return Err(self.err(Rule::V40, "second result let with reuse"));
-        }
         let Some(f) = self.f.filter(|_| self.homes.on()) else { return Ok(()) };
         let local = Place::Local(l);
         if f.homes_of(l).is_empty() && !self.aliased.root_name(l) {
@@ -367,7 +366,7 @@ impl<'a> V<'a> {
         let Some(target) = self.homes.dest.remove(&std::ptr::from_ref(e)) else { return Ok(()) };
         let p = crate::alias::resolve(self.aliases, &target);
         let mut to = Path::of_place(self.aliases, &target);
-        let h = &mut self.homes;
+        let h = &self.homes;
         if matches!(p, Place::Local(l) if h.split.contains(&l)) {
             if !matches!(e.kind, ExprKind::Tuple(_)) {
                 return Err(self.home_error("whole tuple initializer"));
@@ -385,7 +384,7 @@ impl<'a> V<'a> {
             hit |= to.iter().any(|d| paths::meets(Some(d), r.as_ref()));
         };
         let fields = e.literal_fields();
-        if let Some((a, args)) = reused(self.m, f, &p, e) {
+        if let Some((a, args)) = reused(self, f, &p, e) {
             // Skip only this argument, even when another has identical text.
             paths::addressed(self.aliases, e, args, &self.m.tys, &views, &mut |x, _, path| {
                 if !std::ptr::eq(x, a) {
@@ -406,7 +405,7 @@ impl<'a> V<'a> {
             } else {
                 writes.push(Place::Field(Box::new(target.clone()), i));
                 let mut read = |c| paths::reads(self.aliases, c, &self.m.tys, &views, &mut check);
-                match reused(self.m, f, &d, x) {
+                match reused(self, f, &d, x) {
                     // As of a tail: all but this argument, of the storage of this field (M11-02 K2c).
                     Some((a, _)) => walk::expr_children(x, &mut |c| {
                         if !matches!(c, Child::Expr(y, ..) if std::ptr::eq(y, a)) {
@@ -433,9 +432,17 @@ impl<'a> V<'a> {
     }
 }
 
-/// Of `e`, a direct call, its `reuse` argument of the storage of `d` by another name, and its arguments.
-fn reused<'e>(m: &Module, f: &FnDef, d: &Place, e: &'e Expr) -> Option<(&'e Expr, &'e [Arg])> {
+/// Of `e`, a direct call, its `reuse` argument of the storage of `d` by another name, and its arguments:
+/// the same storage of `same_storage`, or a whole one of both resolved (`o` of `o at b`, M11-02 K3).
+fn reused<'e>(v: &V, f: &FnDef, d: &Place, e: &'e Expr) -> Option<(&'e Expr, &'e [Arg])> {
     let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind else { return None };
-    let a = &args.get(m.fn_(*g).reuse_index()?)?.expr;
-    (f.same_storage(d, a) && !a.read_place().is_some_and(|q| d.same_path(&q))).then_some((a, &args[..]))
+    let a = &args.get(v.m.fn_(*g).reuse_index()?)?.expr;
+    let at = |p: &Place| {
+        Path::one(Path::of_place(v.aliases, p)).map(|mut q| {
+            v.homes.resolve(&mut q);
+            q
+        })
+    };
+    let whole = at(d).filter(|q| q.steps.is_empty()).is_some_and(|q| a.read_place().and_then(|p| at(&p)) == Some(q));
+    ((f.same_storage(d, a) || whole) && !a.read_place().is_some_and(|q| d.same_path(&q))).then_some((a, &args[..]))
 }

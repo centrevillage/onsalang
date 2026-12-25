@@ -561,14 +561,26 @@ impl FnDef {
             }
         }
         let mut p = dest.clone();
-        let lookup = |l, part| {
-            let homes = self.homes_of(l);
-            homes.binary_search_by_key(&part, |h| h.part).ok().map(|i| &homes[i].at)
-        };
+        let lookup = |l, part| self.home_at(l, part);
         (Self::resolve_home(&mut p, &lookup) | Self::resolve_home(&mut q, &lookup))
             && p.same_text(&q)
             && !checked(&p)
             && !checked(&q)
+    }
+
+    fn home_at(&self, l: LocalId, part: Option<u32>) -> Option<&Place> {
+        let homes = self.homes_of(l);
+        homes.binary_search_by_key(&part, |h| h.part).ok().map(|i| &homes[i].at)
+    }
+
+    /// A copy of the whole `reuse` argument to the whole storage of the
+    /// result (by its local or one with a home there, V-40): a backend
+    /// copies only when the caller gave two places (M11-02 K3).
+    pub fn reused_copy(&self, dest: &Place, e: &Expr) -> bool {
+        let mut p = dest.clone();
+        Self::resolve_home(&mut p, &|l, part| self.home_at(l, part));
+        self.reuse.is_some_and(|b| matches!(e.kind, ExprKind::Local(l) if l == b))
+            && matches!(p, Place::Local(l) if Some(l) == self.result_local())
     }
 
     /// Elements of a literal already built in the corresponding field.

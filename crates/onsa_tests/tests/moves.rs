@@ -1141,6 +1141,619 @@ pub rt fn m01(inout l: Line, x: F32, c: Bool) -> F32 {
 }
 "#;
 
+/// M11-02 K3: the copies of one run of each root (a flow's `__tick`, or a
+/// function) and of the functions it calls, by the upper bounds of the calls
+/// (a call of an unknown count, or back into the path, once), for the forms of
+/// a callee whose result may be built where its argument is (arms, early
+/// returns, chains, reads of the old value, `var`, a pick of two, recursion,
+/// a function used as a value).
+#[test]
+fn copies_of_callees_that_reuse() {
+    fn under(m: &onsa_core::Module, f: usize, times: u32, on: &mut Vec<bool>, calls: &mut Vec<u32>) {
+        calls[f] += times;
+        on[f] = true;
+        for &(a, g, n) in &m.move_calls {
+            if a.0 as usize == f && !on[g.0 as usize] {
+                under(m, g.0 as usize, times * n.unwrap_or(1), on, calls);
+            }
+        }
+        on[f] = false;
+    }
+    for (src, want) in
+        [(K3_FORMS, K3_FORMS_COPIES), (K3_VALUE, K3_VALUE_COPIES), (K3_G1, K3_G1_COPIES), (K3_G2, K3_G2_COPIES)]
+    {
+        let m = source(src);
+        let got: Vec<_> = want
+            .iter()
+            .map(|&(name, _)| {
+                let names = [format!("t.{name}.__tick"), format!("t.{name}")];
+                let root = m.fns.iter().position(|f| names.contains(&f.name)).unwrap_or_else(|| panic!("no {name}"));
+                let (mut on, mut calls) = (vec![false; m.fns.len()], vec![0; m.fns.len()]);
+                under(&m, root, 1, &mut on, &mut calls);
+                let sites = m.moves.iter().filter(|s| !matches!(s.kind, MoveKind::Payload));
+                (name, sites.map(|s| calls[s.fn_.0 as usize] as usize).sum())
+            })
+            .collect();
+        assert_eq!(got, want, "{}", onsa_core::dump(&m));
+    }
+}
+
+const K3_FORMS_COPIES: &[(&str, usize)] = &[
+    ("r21", 2),
+    ("r22", 2),
+    ("k01", 2),
+    ("k02", 2),
+    ("k03", 2),
+    ("k04", 3),
+    ("k05", 2),
+    ("k06", 2),
+    ("k07", 3),
+    ("k08", 2),
+    ("k09", 3),
+    ("k10", 2),
+    ("k11", 2),
+    ("k12", 0),
+    ("k13", 3),
+    ("k14", 3),
+    ("k15", 3),
+    ("k16", 2),
+    ("k17", 2),
+    ("k18", 2),
+    ("k20", 2),
+    ("k31_keep_old", 2),
+    ("c01_inout", 2),
+    ("c02_field", 2),
+    ("c03_both", 2),
+    ("k23", 2),
+];
+
+const K3_VALUE_COPIES: &[(&str, usize)] = &[("k01", 2), ("k19", 2)];
+
+const K3_G1_COPIES: &[(&str, usize)] = &[
+    ("j01_pick_a", 2),
+    ("j02_pick_else", 3),
+    ("j03", 3),
+    ("j04", 2),
+    ("j05_same", 2),
+    ("j05_keep", 2),
+    ("j06", 3),
+    ("j07", 2),
+    ("j08_same", 3),
+    ("j08_keep", 3),
+];
+
+const K3_G2_COPIES: &[(&str, usize)] = &[("j01", 2), ("j02", 2), ("j03", 3), ("j04", 3)];
+
+const K3_FORMS: &str = r#"
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+
+rt fn read(l: Line, d: U32) -> F32 {
+  l.buf[(l.w + N - d) % N]
+}
+
+rt fn s01_arm(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else { push(l, x) }
+}
+
+rt fn s02_match(l: Line, x: F32, m: U32) -> Line {
+  match m {
+    0 => l,
+    1 => push(l, x),
+    _ => push(l, 0.0),
+  }
+}
+
+rt fn s03_nested(l: Line, x: F32, c: Bool, d: Bool) -> Line {
+  if c { l } else { if d { push(l, x) } else { l } }
+}
+
+rt fn s04_return(l: Line, x: F32, c: Bool) -> Line {
+  if c { return l }
+  push(l, x)
+}
+
+rt fn s05_read_then_write(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else {
+    let y = read(l, 7)
+    push(l, x + y)
+  }
+}
+
+rt fn s06_read_in_arg(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else { push(l, read(l, 7)) }
+}
+
+rt fn s07_chain(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else { push(push(l, x), x) }
+}
+
+rt fn s08_reset(l: Line, x: F32, c: Bool) -> Line {
+  if c { Line.default() } else { push(l, x) }
+}
+
+rt fn s09_read_after(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else {
+    var n = push(l, x)
+    n.w = l.w
+    n
+  }
+}
+
+rt fn s10_wrapper(l: Line, x: F32) -> Line {
+  push(l, x)
+}
+
+rt fn s11_let_wrapper(l: Line, x: F32) -> Line {
+  let n = push(l, x)
+  n
+}
+
+rt fn s12_var(l: Line, x: F32, c: Bool) -> Line {
+  var n = l
+  if !c { n = push(n, x) }
+  n
+}
+
+rt fn s13_old_after(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else {
+    let n = push(l, x)
+    if read(l, 7) > 0.0 { n } else { l }
+  }
+}
+
+rt fn s14_nested_call(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else { s01_arm(l, x, x > 1.0) }
+}
+
+rt fn s15_return_push(l: Line, x: F32, c: Bool) -> Line {
+  if c { return push(l, x) }
+  l
+}
+
+rt fn s16_assert(l: Line, x: F32) -> Line {
+  assert x < 100.0
+  if x > 1.0 { l } else { push(l, x) }
+}
+
+rt fn s17_panic_arm(l: Line, x: F32) -> Line {
+  if x > 100.0 { panic("loud") } else { push(l, x) }
+}
+
+rt fn s18_two(a: Line, b: Line, c: Bool) -> Line {
+  if c { a } else { b }
+}
+
+rt fn s20_let_copy(l: Line, x: F32, c: Bool) -> Line {
+  let n = l
+  if c { n } else { push(n, x) }
+}
+
+fn s21_rec(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 { l } else { s21_rec(push(l, x), x, k - 1) }
+}
+
+fn s22_even(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 { l } else { s22_odd(l, x, k - 1) }
+}
+
+fn s22_odd(l: Line, x: F32, k: U32) -> Line {
+  if k == 0 { push(l, x) } else { s22_even(l, x, k - 1) }
+}
+
+pub fn r21(l: Line, x: F32) -> F32 {
+  read(s21_rec(l, x, 3), 1)
+}
+
+pub fn r22(l: Line, x: F32) -> F32 {
+  read(s22_even(l, x, 3), 1)
+}
+
+pub flow k01(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s01_arm(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k02(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s02_match(old, x, U32.trunc_sat(x))
+  read(line, 1000)
+}
+
+pub flow k03(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s03_nested(old, x, x > 2.0, x > 3.0)
+  read(line, 1000)
+}
+
+pub flow k04(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s04_return(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k05(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s05_read_then_write(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k06(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s06_read_in_arg(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k07(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s07_chain(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k08(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s08_reset(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k09(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s09_read_after(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k10(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s10_wrapper(old, x)
+  read(line, 1000)
+}
+
+pub flow k11(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s11_let_wrapper(old, x)
+  read(line, 1000)
+}
+
+pub flow k12(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s12_var(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k13(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s13_old_after(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k14(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s14_nested_call(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k15(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s15_return_push(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k16(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s16_assert(old, x)
+  read(line, 1000)
+}
+
+pub flow k17(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s17_panic_arm(old, x)
+  read(line, 1000)
+}
+
+pub flow k18(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s18_two(old, old, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k20(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s20_let_copy(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k31_keep_old(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s01_arm(old, x, x > 2.0)
+  read(line, 1000) + read(old, 7)
+}
+
+pub rt fn c01_inout(inout l: Line, x: F32) -> F32 {
+  l = s01_arm(l, x, x > 2.0)
+  x
+}
+
+pub rt fn c02_field(inout s: S, x: F32) -> F32 {
+  s.line = s01_arm(s.line, x, x > 2.0)
+  x
+}
+
+pub struct S: Default {
+  line: Line,
+  i: U32,
+}
+
+pub rt fn c03_both(l: Line, x: F32) -> F32 {
+  let a = s01_arm(l, x, x > 2.0)
+  let b = s01_arm(l, x, x > 3.0)
+  read(a, 1) + read(b, 2)
+}
+
+rt fn s23_let_if(l: Line, x: F32, c: Bool) -> Line {
+  let n = if c { l } else { push(l, x) }
+  n
+}
+
+pub flow k23(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s23_let_if(old, x, x > 2.0)
+  read(line, 1000)
+}
+"#;
+
+const K3_VALUE: &str = r#"
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+
+rt fn read(l: Line, d: U32) -> F32 {
+  l.buf[(l.w + N - d) % N]
+}
+
+rt fn s01_arm(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else { push(l, x) }
+}
+
+rt fn s19_apply(g: rt fn(Line, F32, Bool) -> Line, l: Line, x: F32, c: Bool) -> Line {
+  g.(l, x, c)
+}
+
+rt fn v19(l: Line, x: F32) -> Line {
+  s19_apply(s01_arm, l, x, x > 2.0)
+}
+
+pub flow k01(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = s01_arm(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow k19(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = v19(old, x)
+  read(line, 1000)
+}
+"#;
+
+const K3_G1: &str = r#"
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+
+rt fn read(l: Line, d: U32) -> F32 {
+  l.buf[(l.w + N - d) % N]
+}
+
+rt fn t01_pick(a: Line, b: Line, c: Bool) -> Line {
+  if c { a } else { b }
+}
+
+rt fn t03_rev_chain(l: Line, x: F32, c: Bool) -> Line {
+  if c { push(push(l, x), x) } else { l }
+}
+
+rt fn t04_copy_then_arm(l: Line, x: F32, c: Bool) -> Line {
+  let n = l
+  if c { l } else { push(n, x) }
+}
+
+rt fn t05_fresh_reads(l: Line, x: F32, c: Bool) -> Line {
+  if c {
+    var t = Line.default()
+    t.w = l.w
+    t
+  } else { push(l, x) }
+}
+
+rt fn t06_ret_chain(l: Line, x: F32, c: Bool) -> Line {
+  if c { return push(push(l, x), x) }
+  l
+}
+
+rt fn t07_var(l: Line, x: F32) -> Line {
+  var n = push(l, x)
+  n.w = 0
+  n
+}
+
+rt fn t08_mid_read(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else {
+    let t = push(l, x)
+    let y = read(l, 7)
+    push(t, y)
+  }
+}
+
+pub flow j01_pick_a(x: F32 at sample) -> F32 at sample {
+  let a = prev~(^na)
+  let b = prev~(^nb)
+  let na = t01_pick(a, b, x > 2.0)
+  let nb = push(b, x)
+  read(na, 1000) + read(nb, 3)
+}
+
+pub flow j02_pick_else(x: F32 at sample) -> F32 at sample {
+  let a = prev~(^na)
+  let b = prev~(^nb)
+  let na = push(a, x)
+  let nb = push(b, x)
+  let z = t01_pick(a, b, x > 2.0)
+  read(na, 1000) + read(nb, 3) + read(z, 5)
+}
+
+pub flow j03(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = t03_rev_chain(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow j04(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = t04_copy_then_arm(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow j05_same(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = t05_fresh_reads(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow j05_keep(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  let z = t05_fresh_reads(old, x, x > 2.0)
+  read(line, 1000) + read(z, 7)
+}
+
+pub flow j06(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = t06_ret_chain(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow j07(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = t07_var(old, x)
+  read(line, 1000)
+}
+
+pub flow j08_same(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = t08_mid_read(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow j08_keep(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  let z = t08_mid_read(old, x, x > 2.0)
+  read(line, 1000) + read(z, 7)
+}
+"#;
+
+const K3_G2: &str = r#"
+const N: U32 = 64
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+
+rt fn read(l: Line, d: U32) -> F32 {
+  l.buf[(l.w + N - d) % N]
+}
+
+rt fn u01_push2(l: Line, x: F32, y: F32) -> Line {
+  push(push(l, x), y)
+}
+
+rt fn u02_copy_then_arm(l: Line, x: F32, c: Bool) -> Line {
+  let n = l
+  if c { l } else { push(n, x) }
+}
+
+rt fn u03_mid_read(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else {
+    let t = push(l, x)
+    let y = read(l, 7)
+    push(t, y)
+  }
+}
+
+rt fn u04_two_step(l: Line, x: F32, c: Bool) -> Line {
+  if c { l } else {
+    let t = push(l, x)
+    let y = read(l, 7)
+    let u = push(t, y)
+    push(u, x)
+  }
+}
+
+pub flow j01(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = u01_push2(old, x, x)
+  read(line, 1000)
+}
+
+pub flow j02(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = u02_copy_then_arm(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow j03(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = u03_mid_read(old, x, x > 2.0)
+  read(line, 1000)
+}
+
+pub flow j04(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = u04_two_step(old, x, x > 2.0)
+  read(line, 1000)
+}
+"#;
+
 /// X-33. Count sites under the sample root, including those inside helpers.
 #[test]
 fn remaining_sample_copies() {

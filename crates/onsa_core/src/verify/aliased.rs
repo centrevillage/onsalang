@@ -218,15 +218,18 @@ impl Aliased {
     /// `LocalKind::Alias`.
     pub(super) fn of(f: &FnDef, t: &crate::alias::Table) -> Aliased {
         let mut a = Aliased::default();
-        if !f.homes.is_empty() || f.locals.iter().any(|l| !l.kind.holds_value()) {
-            let roots: std::collections::HashSet<_> = f.homes.iter().map(|h| h.at.root()).collect();
+        let on = !f.homes.is_empty() || f.reuse.is_some();
+        if on || f.locals.iter().any(|l| !l.kind.holds_value()) {
+            let mut roots: std::collections::HashSet<_> = f.homes.iter().map(|h| h.at.root()).collect();
+            roots.extend(f.reuse.and(f.result_local()));
+            // The `reuse` parameter has a home at the result (M11-02 K3), so is of a home before a root.
+            let homed = |l: LocalId| !f.homes_of(l).is_empty() || Some(l) == f.reuse;
             for (i, l) in f.locals.iter().enumerate() {
                 let id = LocalId(i as u32);
-                let name = if roots.contains(&id) { Some(true) } else { (!f.homes_of(id).is_empty()).then_some(false) };
+                let name = if homed(id) { Some(false) } else { roots.contains(&id).then_some(true) };
                 let alias = !l.kind.holds_value()
                     || name.is_some()
-                    || !f.homes.is_empty()
-                        && t.views(id).is_some_and(|ps| ps.iter().flatten().any(|p| !f.homes_of(p.root).is_empty()));
+                    || on && t.views(id).is_some_and(|ps| ps.iter().flatten().any(|p| homed(p.root)));
                 a.slot.push(alias.then_some(a.locals.len()));
                 if alias {
                     a.locals.push(id);
@@ -537,22 +540,6 @@ impl V<'_> {
     /// `saved` marks the base of the one element read checked at the reuse call.
     pub(super) fn alias_used(&mut self, l: LocalId, finish: bool, saved: bool, write: bool) -> R<()> {
         let mut chain = self.aliased.chain.take();
-        if let Some(b) = self.homes.reused {
-            let paths = chain.get_or_insert_with(|| Path::of_place(self.aliases, &Place::Local(l)));
-            for p in paths.iter() {
-                let overlaps = |mut q: Path| {
-                    self.homes.resolve(&mut q);
-                    q.root == b
-                };
-                let hit = match self.aliases.views(p.root) {
-                    Some(ps) => ps.iter().any(|q| q.clone().is_none_or(overlaps)),
-                    None => overlaps(p.clone()),
-                };
-                if hit {
-                    return Err(self.err(Rule::V40, "use of reused parameter after result let"));
-                }
-            }
-        }
         let mut raw = Vec::new();
         if self.homes.on() {
             if let Some(ps) = self.aliases.views(l) {

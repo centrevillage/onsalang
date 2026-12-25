@@ -102,7 +102,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
     /// [`Self::assign_to`] of a value not built apart: `itself` when `e`
     /// reads the place `d` is.
-    pub(super) fn assign_value(&mut self, d @ (target, _, _): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
+    pub(super) fn assign_value(&mut self, d @ (target, _, place): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
         match &e.kind {
             ExprKind::Call { callee, args } if self.sret(callee) => {
                 let call = self.call_text(callee, args, e.span, Some(target))?;
@@ -133,6 +133,14 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             _ => {
                 if itself {
                     return self.expr_stmt(e);
+                }
+                // The caller may give the `reuse` argument as the result's storage.
+                if let (Some(p), Some(b), Some(r)) = (place, self.def.reuse, self.def.result_local())
+                    && self.def.reused_copy(p, e)
+                {
+                    let (out, src) = (&self.local(r)?.name, &self.local(b)?.name);
+                    self.line(&format!("if ({out} != {src}) {{ (*{out}) = (*{src}); }}"));
+                    return Ok(());
                 }
                 let v = self.root_value(e)?;
                 self.line(&format!("{target} = {v};"));

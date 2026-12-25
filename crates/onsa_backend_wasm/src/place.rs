@@ -476,10 +476,24 @@ impl Body<'_> {
             | E::Payload { .. }
             | E::EventRead(..) => {
                 let src = self.location(e)?;
+                // The caller may give the `reuse` argument as the result's storage.
+                let reused = dst.is_some() && dst == self.ret && homes::uses_home(m, e.ty) && {
+                    let f = m.fn_(self.def.unwrap());
+                    f.result_local().is_some_and(|r| f.reused_copy(&Place::Local(r), e))
+                };
                 if let Some(d) = dst
-                    && d != src
+                    && (reused || d != src)
                 {
+                    if reused {
+                        self.address(d, e.span);
+                        self.address(src, e.span);
+                        self.put([I32Ne]);
+                        self.open(If(Empty), Label::Other);
+                    }
                     self.copy(d, src, size_align(m, e.ty).0, e.span);
+                    if reused {
+                        self.end();
+                    }
                 }
             }
             E::Panic { msg, .. } => self.panic(&self.cx.m.messages[msg.0 as usize], e.span),

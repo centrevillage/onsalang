@@ -231,11 +231,6 @@ impl Cx<'_> {
         let local;
         let dest = match &s.kind {
             StmtKind::Let(l, _) if f.skips_fill(*l) => return,
-            StmtKind::Let(l, _)
-                if f.reuse.is_some() && f.result_local() == Some(*l) && !self.taken.contains(&self.f) =>
-            {
-                return;
-            }
             StmtKind::Let(l, _) => {
                 local = Place::Local(*l);
                 Some(&local)
@@ -281,7 +276,7 @@ impl Cx<'_> {
                 }
             }
         }
-        let itself = |v: &&Expr| dest.is_some_and(|p| f.same_storage(p, v));
+        let itself = |v: &&Expr| dest.is_some_and(|p| self.kept(p, v));
         let tails: Vec<&Expr> = tails.into_iter().filter(|v| !itself(v)).collect();
         let Some(one) = tails.iter().find_map(|v| self.copied(v, dest)) else { return };
         let kind = match role {
@@ -290,6 +285,14 @@ impl Cx<'_> {
             _ => one,
         };
         self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, kind, count });
+    }
+
+    /// Whether `v` put at `p` is there already: of its storage, or the
+    /// `reuse` argument of a function not used as a value, whose callers
+    /// count the copy (M11-02 K3).
+    fn kept(&self, p: &Place, v: &Expr) -> bool {
+        let f = self.m.fn_(self.f);
+        f.same_storage(p, v) || !self.taken.contains(&self.f) && f.reused_copy(p, v)
     }
 
     /// Whether the bytes of tail `v` are copied from where they are: an
@@ -307,7 +310,7 @@ impl Cx<'_> {
                 if self.taken.contains(g) {
                     return None;
                 }
-                (!dest.is_some_and(|p| self.m.fn_(self.f).same_storage(p, &args[i].expr))).then_some(MoveKind::Copy)
+                (!dest.is_some_and(|p| self.kept(p, &args[i].expr))).then_some(MoveKind::Copy)
             }
             ExprKind::Dup(_) | ExprKind::EventRead(..) => Some(MoveKind::Copy),
             _ if v.read_place().is_some() || v.const_chain() => Some(MoveKind::Copy),

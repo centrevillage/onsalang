@@ -629,6 +629,15 @@ fn v40(m: &Module) {
     assert!(err.rule == Rule::V40 && err.span.is_some(), "{err}");
 }
 
+/// An error of V-38 of the function at 0, and none with no `reuse`.
+fn reuse_bad(m: &Module, why: &str) {
+    let err = check(m).expect_err(why);
+    assert!(err.rule == Rule::V38 && err.message.contains(why) && err.span.is_some(), "{why}: {err}");
+    let mut plain = m.clone();
+    plain.fns[0].reuse = None;
+    check(&plain).expect("the body alone");
+}
+
 #[test]
 fn reuse_contract() {
     let (mut m, a) = start();
@@ -644,27 +653,35 @@ fn reuse_contract() {
     fail(&|g| g.body = None);
     fail(&|g| g.sret = false);
     fail(&|g| g.ret_local = None);
-    fail(&|g| g.ret_local.as_mut().unwrap().by = ResultBy::Unnamed);
+    fail(&|g| g.ret_local.as_mut().unwrap().by = ResultBy::Fields);
     fail(&|g| g.reuse = Some(LocalId(1)));
     fail(&|g| {
         g.locals.push(Local::value("copy", a));
         g.body.as_mut().unwrap().stmts = vec![bind(2, local_at(a, 0)), bind(1, local_at(a, 2))];
         g.reuse = Some(LocalId(2));
     });
-    fail(&|g| {
-        g.locals.push(Local::value("unused", a));
-        g.body.as_mut().unwrap().stmts = vec![bind(2, local_at(a, 0)), bind(1, fresh(a))];
-    });
     fail(&|g| g.params[0].mode = Mode::Inout);
     fail(&|g| g.params[0].ty = Types::U32);
-    fail(&|g| g.body.as_mut().unwrap().stmts[0] = bind(1, fresh(a)));
-    fail(&|g| {
+    // M11-02 K3: of the body, only a use of the parameter after a write of the result.
+    let ok = |edit: &dyn Fn(&mut FnDef)| {
+        let mut valid = m.clone();
+        edit(&mut valid.fns[0]);
+        check(&valid).unwrap();
+    };
+    ok(&|g| g.body.as_mut().unwrap().stmts[0] = bind(1, fresh(a)));
+    ok(&|g| {
         let b = g.body.as_mut().unwrap();
         b.stmts =
             vec![read(Expr::new(Types::UNIT, at(), ExprKind::Block(block(std::mem::take(&mut b.stmts), unit()))))];
     });
-    fail(&|g| g.body.as_mut().unwrap().stmts.push(bind(1, fresh(a))));
-    fail(&|g| g.body.as_mut().unwrap().stmts.push(read(local_at(a, 0))));
+    ok(&|g| g.body.as_mut().unwrap().stmts.push(bind(1, fresh(a))));
+    ok(&|g| {
+        g.locals.push(Local::value("before", a));
+        g.body.as_mut().unwrap().stmts = vec![bind(2, local_at(a, 0)), bind(1, fresh(a))];
+    });
+    let mut after = m.clone();
+    after.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 0)));
+    reuse_bad(&after, "home read after write");
     let span = m.tys.intern(TyKind::Span(Types::U32));
     let view = m.tys.intern(TyKind::Tuple([span].into()));
     let buf = m.tys.intern(TyKind::Buf(Types::U32));
@@ -709,9 +726,7 @@ fn reuse_indirect_reads() {
         b.stmts.insert(0, def);
         b.stmts.push(read(local_at(t, 2)));
         m.fns[0] = g;
-        v40(&m);
-        m.fns[0].reuse = None;
-        check(&m).unwrap();
+        reuse_bad(&m, "home read after write");
     }
 }
 
@@ -796,9 +811,62 @@ fn reuse_unknown_view() {
     callee(&mut m, &[(Mode::Borrow, a); 9], Types::UNIT);
     m.fns[1].env = 9;
     m.fill_all_facts();
-    v40(&m);
-    m.fns[0].reuse = None;
-    check(&m).unwrap();
+    reuse_bad(&m, "unknown view");
+}
+
+/// M11-02 K3: the `reuse` parameter is a name of V-38 at the result. A use of
+/// it after a write of the result through a home there is an error, and a
+/// call made there may read it as its `reuse` argument alone (by its name or
+/// one with a home at it), also in a loop it returns from.
+#[test]
+fn reuse_names_the_result() {
+    let (mut m, a) = start();
+    let mut g = reusable(a);
+    g.locals.extend([Local::value("n", a), Local::value("c", a)]);
+    m.fns.push(g);
+    m.fns.push(reusable(a));
+    m.fns[1].name = "step".into();
+    m.fns[1].locals.push(Local::value("other", a));
+    m.fns[1].params.push(Param { local: LocalId(2), mode: Mode::Borrow, ty: a });
+    m.fill_all_facts();
+    let with = |homes: Vec<Home>, stmts: Vec<Stmt>| {
+        let mut m = m.clone();
+        m.fns[0].homes = homes;
+        m.fns[0].body.as_mut().unwrap().stmts = stmts;
+        m
+    };
+    let (b, n, c) = (|| local_at(a, 0), || local_at(a, 2), || local_at(a, 3));
+    let step = |x: Expr, y: Expr| call(a, vec![(Mode::Borrow, x), (Mode::Borrow, y)]);
+    // Through a local at the result: b read before it, not after.
+    check(&with(vec![home(2, root(1))], vec![read(b()), bind(2, b()), bind(1, n())])).unwrap();
+    reuse_bad(&with(vec![home(2, root(1))], vec![bind(2, b()), read(b()), bind(1, n())]), "home read after write");
+    // b is a name at the result even as the root of n at b: lost by a write of the result itself.
+    reuse_bad(&with(vec![home(2, root(0))], vec![bind(2, b()), bind(1, fresh(a)), read(b())]), "home read after write");
+    // The `reuse` argument b, or n at b; not b as another argument too.
+    check(&with(vec![], vec![bind(3, fresh(a)), bind(1, step(b(), c()))])).unwrap();
+    check(&with(vec![home(2, root(0))], vec![bind(3, fresh(a)), bind(2, b()), bind(1, step(n(), c()))])).unwrap();
+    reuse_bad(&with(vec![], vec![bind(1, step(b(), b()))]), "construction");
+    reuse_bad(&with(vec![home(2, root(0))], vec![bind(2, b()), bind(1, step(b(), n()))]), "construction");
+    // A loop: a call returned leaves no write for its next turn; one kept in n at the result does.
+    let looped = |homes, last: Stmt| {
+        let mut m = with(homes, vec![bind(3, fresh(a)), st(at(), StmtKind::While(yes(), block(vec![last], unit())))]);
+        m.fns[0].ret_local.as_mut().unwrap().by = ResultBy::Unnamed;
+        m.fns[0].body.as_mut().unwrap().value = Some(Box::new(b()));
+        m
+    };
+    check(&looped(vec![], st(at(), StmtKind::Return(Some(step(b(), c())))))).unwrap();
+    // The V-13 of an assignment is at its tail, as of a function with homes.
+    let mut made = with(
+        vec![],
+        vec![
+            bind(1, b()),
+            put(root(1), Expr::new(a, at(), ExprKind::Array(vec![known_at(Types::U32, local_at(a, 1), int(0))]))),
+        ],
+    );
+    assert!(check(&made).unwrap_err().message.contains("overlap during construction"));
+    made.fns[0].reuse = None;
+    assert_eq!(check(&made).unwrap_err().rule, Rule::V13);
+    reuse_bad(&looped(vec![home(2, root(1))], bind(2, step(b(), c()))), "home read");
 }
 
 #[test]
