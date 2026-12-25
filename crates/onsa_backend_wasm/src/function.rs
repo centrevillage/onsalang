@@ -55,7 +55,8 @@ impl Values {
                 _ => unreachable!(),
             };
             let mut signature = |env| -> Result<Abi> {
-                let a = abi(m, sig.params.iter().copied(), sig.ret, at, out.types.len(), env, false)?;
+                let params = sig.params.iter().map(|&(md, t)| (m.passes(md, t), t));
+                let a = abi(m, params, sig.ret, at, out.types.len(), env, false)?;
                 out.function_type(&a.types, &a.ret);
                 Ok(a)
             };

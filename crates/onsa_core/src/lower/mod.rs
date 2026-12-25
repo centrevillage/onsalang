@@ -1065,7 +1065,7 @@ impl<'a> Lowerer<'a> {
 
     /// The parameters of the function `fid` at `span` as Core passes them ([`Self::passes`]):
     /// of a body, one written `move` and borrowed so is a new local, which its head copies to
-    /// the local of its name where it is written (`let h = h0`; a `move _` has none), as `move`
+    /// the local of its name at its name (`let h = h0`; a `move _` has none), as `move`
     /// gives the callee a value of its own (§5.2, R-664).
     pub(crate) fn pass_params(
         &mut self,
@@ -1082,7 +1082,7 @@ impl<'a> Lowerer<'a> {
                 p.mode = mode;
                 continue;
             }
-            let at = self.m.written.get(&fid).and_then(|w| w.params.get(i)).copied().unwrap_or(span);
+            let at = self.m.written.get(&fid).and_then(|w| w.names.get(i)).copied().unwrap_or(span);
             let h0 = LocalId(locals.len() as u32);
             locals.push(Local::value(format!("{name}0"), p.ty));
             heads.push(build::stmt(at, StmtKind::Let(p.local, Expr::new(p.ty, at, ExprKind::Local(h0)))));

@@ -613,6 +613,8 @@ impl TestMark {
 #[derive(Debug, Clone, Default)]
 pub struct WrittenFn {
     pub params: Vec<Span>,
+    /// The names of the parameters, where a `move` one is copied at the head (R-664).
+    pub names: Vec<Span>,
     pub ret: Option<Span>,
     pub instance: Option<(Span, Vec<crate::GenericArg>)>,
 }

@@ -354,8 +354,9 @@ pub(crate) fn bind_params(lw: &mut Lowerer, cx: &mut FnCx, d: DefId, f: &SFnDef)
     if !lw.a.modules.is_std(def.module) {
         let id = cx.fid.expect("binding a function");
         let params = ast_params.iter().map(|p| p.ty.map_or(p.span, |t| cx.ast.ty(t).span)).collect();
+        let names = ast_params.iter().map(|p| p.name.span()).collect();
         let instance = (!cx.args.is_empty()).then(|| (lw.made_by[&id].0, cx.args.clone()));
-        lw.m.written.insert(id, WrittenFn { params, ret: f.ret_span, instance });
+        lw.m.written.insert(id, WrittenFn { params, names, ret: f.ret_span, instance });
     }
     // Sema declares parameter locals first, in order, skipping `_`.
     let mut next_local = 0usize;

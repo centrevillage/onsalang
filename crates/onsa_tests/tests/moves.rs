@@ -2341,6 +2341,63 @@ fn build_notes_the_large_copies_by_stage() {
     assert_eq!(got, [(23, 13, true, Some(ClockStage::SAMPLE))], "{noted:?}");
 }
 
+/// M11-02 U3f: the copy at the head of a body of a Copy aggregate taken by `move` (R-664) is noted
+/// at the name of its parameter, quoting it: of a function, of `self` and of an anonymous function.
+#[test]
+fn build_notes_a_move_parameter_at_its_name() {
+    let mut input = onsa_driver::PackageInput::single_file("t.onsa", MOVE_PARAM_NOTES_SRC);
+    input.manifest = Some(onsa_driver::ManifestSource {
+        path: "onsa.toml".into(),
+        text: "[package]\nname = 't'\nedition = '2026'\n[export]\nprefix = 't_'\n\
+               [targets.src]\nkind = 'source'\nlang = 'c'\nplatform = 'aarch64-unknown-linux-gnu'\n"
+            .into(),
+        form: onsa_driver::ManifestForm::File,
+    });
+    let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let built = onsa_driver::build::build_analyzed(&loaded, &analyzed, "src").unwrap_or_else(|e| panic!("{e:?}"));
+    let noted = onsa_driver::copies::noted_copies(&built.module, &loaded.sources);
+    let lines: Vec<String> = noted.iter().map(onsa_driver::copies::NotedCopy::shown).collect();
+    let every = "(2 KiB) is copied in flow `t.f`, in the stage that runs every sample (§12.7)";
+    assert_eq!(
+        lines,
+        [
+            format!("t.onsa:5:24: `self` {every}"),
+            format!("t.onsa:10:15: `h` {every}"),
+            format!("t.onsa:18:20: `k` {every}"),
+        ]
+    );
+}
+
+const MOVE_PARAM_NOTES_SRC: &str = r#"pub struct Big: Default {
+  v: [F32; 512],
+}
+impl Big {
+  pub rt fn first(move self, x: F32) -> F32 {
+    self.v[0] = x
+    self.v[0]
+  }
+}
+rt fn rd(move h: Big, x: F32) -> F32 {
+  h.v[1] = x
+  h.v[1]
+}
+rt fn apply(b: Big, g: rt fn!(move Big) -> F32) -> F32 {
+  g.(b)
+}
+rt fn via(b: Big, x: F32) -> F32 {
+  apply(b, fn(move k: Big) -> F32 {
+    k.v[2] = x
+    k.v[2]
+  })
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let b: Big = Big.default()
+  rd(b, x) + b.first(x) + via(b, x)
+}
+"#;
+
 /// M11-02 K4: the copies of one run of each root, of the forms whose old value a writer's call
 /// may read first (the old reads, of a caller and of a callee), each in a module of its own
 /// source as the design measured it: below the body or in nested blocks (a loop, an arm, the

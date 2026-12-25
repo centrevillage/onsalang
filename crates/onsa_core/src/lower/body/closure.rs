@@ -88,10 +88,11 @@ pub(crate) fn lower_closure(lw: &mut Lowerer, lit: &Literal, g: FnId) -> R<()> {
     });
     if !a.modules.is_std(a.def(lit.decl).module) {
         let ast = &m.parsed.ast;
+        let names = params.iter().map(|p| p.name.span()).collect();
         let params = params.iter().map(|p| p.ty.map_or(p.span, |t| ast.ty(t).span)).collect();
         let ret = ret.map(|t| ast.ty(t).span);
         let instance = lw.m.written.get(&lit.outer).and_then(|w| w.instance.clone());
-        lw.m.written.insert(g, WrittenFn { params, ret, instance });
+        lw.m.written.insert(g, WrittenFn { params, names, ret, instance });
     }
     let ret = Binding { ty: f.ret, at: span, decl: span };
     let mut cx = FnCx::of(lw, (lit.decl, lit.args.clone()), info, Ret::Of(ret), wild.collect())?;

@@ -619,6 +619,15 @@ pub enum ParamName {
     SelfParam(Span),
 }
 
+impl ParamName {
+    pub fn span(&self) -> Span {
+        match self {
+            ParamName::Ident(i) => i.span,
+            ParamName::Wild(s) | ParamName::SelfParam(s) => *s,
+        }
+    }
+}
+
 /// `uses {A, B}`
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EffectRow {
