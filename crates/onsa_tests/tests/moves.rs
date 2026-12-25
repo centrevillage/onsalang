@@ -2340,7 +2340,7 @@ fn build_notes_the_large_copies_by_stage() {
 }
 
 /// M11-02 K4: the copies of one run of each root, of the forms whose old value a writer's call
-/// may read first (the old reads, `Home.save` and `save_fields`), each in a module of its own
+/// may read first (the old reads and `save_fields`), each in a module of its own
 /// source as the design measured it: below the body or in nested blocks (a loop, an arm, the
 /// variable of a `for`, a `let` index in a `while`), indices proved by a condition or an `assert`
 /// only, an index written later, constant indices out of range (alone, and in a module that
@@ -2357,7 +2357,7 @@ fn copies_of_the_reads_of_an_old_value() {
         (K4_CALLEE, K4_CALLEE_COPIES),
         (K4_MISS, K4_MISS_COPIES),
         (K4_MISS_PAIR, K4_MISS_PAIR_COPIES),
-        (&budget, &[("run", 12)]),
+        (&budget, &[("run", 0)]),
     ] {
         let m = source(src);
         got.extend(want.iter().map(|&(name, _)| (name, run_copies(&m, name))));
@@ -2389,7 +2389,7 @@ const K4_P1_COPIES: &[(&str, usize)] = &[
     ("e_loop", 0),
     ("e_arm", 0),
     ("e_for", 0),
-    ("h_var", 0),
+    ("h_var", 1),
 ];
 
 const K4_P1: &str = r#"
@@ -2572,7 +2572,7 @@ pub fn h_panic(x: F32, p: U32) -> F32 {
 }
 "#;
 
-const K4_X7_COPIES: &[(&str, usize)] = &[("t2", 0), ("t3", 2), ("t4", 0), ("t5", 0), ("t6", 0), ("e6", 0)];
+const K4_X7_COPIES: &[(&str, usize)] = &[("t2", 0), ("t3", 2), ("t4", 1), ("t5", 0), ("t6", 0), ("e6", 0)];
 
 const K4_X7: &str = r#"
 rt fn put(b: [F32; 64], p: U32, x: F32) -> [F32; 64] {
@@ -2664,7 +2664,7 @@ pub fn use_t(x: F32, p: U32) -> F32 {
 }
 "#;
 
-const K4_ADV_COPIES: &[(&str, usize)] = &[("s8", 0), ("g1", 0), ("g2", 0), ("g3", 0), ("h3", 0), ("h5", 0), ("h6", 0)];
+const K4_ADV_COPIES: &[(&str, usize)] = &[("s8", 0), ("g1", 0), ("g2", 0), ("g3", 0), ("h3", 0), ("h5", 1), ("h6", 1)];
 
 const K4_ADV: &str = r#"
 const N: U32 = 4096

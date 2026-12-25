@@ -96,10 +96,6 @@ pub enum TyKind {
 }
 
 impl TyKind {
-    pub(crate) fn is_numeric(&self) -> bool {
-        matches!(self, Self::Int(_) | Self::Float(_))
-    }
-
     /// The parts of a form, in the order of `lower::limits::part_mut`.
     pub fn parts(&self) -> impl Iterator<Item = CTy> + '_ {
         let (one, many, params, ret): (_, &[CTy], &[(Mode, CTy)], _) = match self {
@@ -489,33 +485,12 @@ pub enum ResultBy {
 /// Storage of a value local or one field of a tuple (V-38).
 #[derive(Debug, Clone)]
 pub struct Home {
-    /// The element Let to save immediately before this reuse call (V-38).
-    pub save: Option<LocalId>,
     pub local: LocalId,
     pub part: Option<u32>,
     pub at: Place,
 }
 
 impl FnDef {
-    /// Index the recorded reads by their Let, for consumers of V-38.
-    pub fn saved_reads(&self) -> HashMap<LocalId, &Expr> {
-        let wanted: HashSet<_> = self.homes.iter().filter_map(|h| h.save).collect();
-        let mut reads = HashMap::new();
-        if !wanted.is_empty()
-            && let Some(b) = &self.body
-        {
-            crate::walk::walk_decls(b, &mut |d| {
-                if let crate::walk::Met::Decl(s, l) = d
-                    && wanted.contains(&l)
-                    && let StmtKind::Let(_, e) = &s.kind
-                {
-                    reads.insert(l, e);
-                }
-            });
-        }
-        reads
-    }
-
     pub fn skips_fill(&self, l: LocalId) -> bool {
         self.no_fill.binary_search(&l).is_ok()
     }
@@ -681,7 +656,7 @@ pub struct Module {
     pub moves: Vec<MoveSite>,
     /// Caller, callee and upper bound on calls per invocation, after placement.
     pub move_calls: Vec<(FnId, FnId, Option<u32>)>,
-    /// A candidate saved read is waiting for its constant index to be evaluated.
+    /// A read of an old value waits for its constant index to be evaluated (`lower::old_reads`).
     pub pending_save: bool,
     /// The functions whose reads of old values are decided (`lower::old_reads`), each once.
     pub old_reads: std::collections::HashSet<FnId>,

@@ -40,8 +40,6 @@ pub(crate) struct FnEmitter<'a, 'm> {
     indent: usize,
     locals: HashMap<LocalId, LocalC>,
     split: HashMap<LocalId, Vec<String>>,
-    saved_names: HashMap<LocalId, String>,
-    saved: HashMap<LocalId, &'m Expr>,
     used_names: Scope,
     temps: u32,
     /// Whether the C names `out`, the local of the result (§12.7): else
@@ -97,8 +95,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             indent: 1,
             locals: HashMap::new(),
             split: HashMap::new(),
-            saved: def.saved_reads(),
-            saved_names: HashMap::new(),
             used_names: Scope::default(),
             temps: 0,
             out_named: Cell::new(false),

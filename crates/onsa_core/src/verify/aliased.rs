@@ -537,8 +537,7 @@ impl V<'_> {
     /// alone the use ends (`finish`); of a name of V-38, the root of a write
     /// (`write`) is no use of what it lost. A use of a root not through a
     /// home (through a view of it) is one of the root too.
-    /// `saved` marks the base of the one element read checked at the reuse call.
-    pub(super) fn alias_used(&mut self, l: LocalId, finish: bool, saved: bool, write: bool) -> R<()> {
+    pub(super) fn alias_used(&mut self, l: LocalId, finish: bool, write: bool) -> R<()> {
         let mut chain = self.aliased.chain.take();
         let mut raw = Vec::new();
         if self.homes.on() {
@@ -546,7 +545,7 @@ impl V<'_> {
                 let lost =
                     || self.aliased.lost.iter().zip(&self.aliased.name).any(|(w, n)| n.is_some() && !w.is_empty());
                 if ps.contains(&None) {
-                    if !self.homes.stale.is_empty() || lost() {
+                    if lost() {
                         return Err(self.err(Rule::V38, "unknown view while a home is lost"));
                     }
                     // A use of each name: in a loop, of its later turns.
@@ -561,9 +560,6 @@ impl V<'_> {
             }
             let paths = chain.get_or_insert_with(|| Path::of_place(self.aliases, &Place::Local(l)));
             for p in paths {
-                if !saved && self.homes.stale.contains(&p.root) {
-                    return Err(self.err(Rule::V38, "extra use after saved reuse"));
-                }
                 let home = if finish { self.home_use(p, false)? } else { self.homes.resolve(p).is_some() };
                 let a = &self.aliased;
                 if !home && a.root_name(p.root) && a.slot(p.root) != a.slot(l) {
@@ -571,13 +567,12 @@ impl V<'_> {
                 }
             }
         }
-        // The whole argument at the call already checked the saved read.
-        for (k, p) in raw.into_iter().filter(|_| !saved && !write) {
+        for (k, p) in raw.into_iter().filter(|_| !write) {
             self.alias_lost(k, &[p])?;
         }
         let Some(k) = self.aliased.slot(l) else { return Ok(()) };
         let at = chain.unwrap_or_else(|| self.aliased.named[k].path.clone());
-        if !(saved || write && self.aliased.name[k].is_some()) {
+        if !(write && self.aliased.name[k].is_some()) {
             self.alias_lost(k, &at)?;
         }
         if !finish {

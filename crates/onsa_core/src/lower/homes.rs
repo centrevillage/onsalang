@@ -80,16 +80,11 @@ struct Scan<'a> {
     aliases: alias::Table,
     locals: Vec<LocalInfo>,
     log: Vec<Access>,
-    // Where each panic is logged: a guard between may prove an index of a saved read.
-    panics: Vec<usize>,
     unknown: Option<usize>,
     targets: HashMap<*const Expr, Place>,
     constructing: HashMap<LocalId, Vec<Construction>>,
     backs: Vec<(LocalId, Option<u32>, Place, Point, bool)>,
     reads: Vec<(LocalId, Option<u32>, Place)>,
-    elements: HashMap<LocalId, (LocalId, Option<LocalId>, bool)>,
-    pending_save: bool,
-    saves: Vec<(LocalId, LocalId, LocalId)>,
     budget: usize,
     exits: usize,
     // Of the statements whose value is the result's, where the first starts.
@@ -98,7 +93,7 @@ struct Scan<'a> {
     reused: Option<(LocalId, LocalId)>,
 }
 
-pub(super) fn collect(m: &Module, f: &FnDef, pending_save: &mut bool) -> Vec<Home> {
+pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
     let Some(body) = &f.body else { return vec![] };
     if !f.locals.iter().any(|l| m.tys.is_aggregate(l.ty) && m.facts(l.ty).copy) {
         return vec![];
@@ -106,16 +101,6 @@ pub(super) fn collect(m: &Module, f: &FnDef, pending_save: &mut bool) -> Vec<Hom
     let mut s = scan(m, f, body);
     s.reused = f.reuse.zip(f.result_local());
     finish(&mut s);
-    *pending_save |= s.pending_save;
-    // Only a later read home actually puts the argument in the output.
-    for (call, old, y) in std::mem::take(&mut s.saves) {
-        let i = call.0 as usize;
-        if let Some(h) = &s.locals[i].slot.home
-            && s.locals[old.0 as usize].slot.home.as_ref().is_some_and(|o| o.at.same_text(&h.at))
-        {
-            s.locals[i].slot.home.as_mut().unwrap().save = Some(y);
-        }
-    }
     homes(s).collect()
 }
 
@@ -204,15 +189,11 @@ fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
         aliases: alias::with_views(f, &m.tys, &|t| m.facts(t).views),
         locals: f.locals.iter().map(|_| LocalInfo::default()).collect(),
         log: vec![],
-        panics: vec![],
         unknown: None,
         targets: HashMap::new(),
         constructing: HashMap::new(),
         backs: vec![],
         reads: vec![],
-        elements: HashMap::new(),
-        pending_save: false,
-        saves: vec![],
         budget: 0,
         exits: 0,
         first: None,
@@ -416,7 +397,7 @@ impl Scan<'_> {
         {
             return;
         }
-        let home = Home { local: l, part, at, save: None };
+        let home = Home { local: l, part, at };
         if !self.reserve_window(&home, def, source, back, close) {
             return;
         }
@@ -436,64 +417,14 @@ impl Scan<'_> {
     // The path of the reused argument, read in the initializer. In a flow this
     // authorizes a later read home (End.copy); in buf = put(buf, ...) it is
     // the destination itself. No other argument may see it.
-    fn reuse_candidate(
-        &self,
-        slot: &Slot,
-        dest: &Path,
-        def: Point,
-        back: Option<Point>,
-        budget: &mut usize,
-        pending: &mut bool,
-    ) -> Option<(Path, Option<LocalId>)> {
-        let (place, fork) = slot.reuse.as_ref()?;
+    fn reuse_candidate(&self, slot: &Slot, dest: &Path, def: Point) -> Option<Path> {
+        let (place, _) = slot.reuse.as_ref()?;
         let path = Path::one(Path::of_place(&self.aliases, place))?;
         let old = &self.locals[path.root.0 as usize].slot;
         let mut at = place.clone();
         self.resolve(&mut at);
-        if Path::one(Path::of_place(&self.aliases, &at)).is_some_and(|p| self.same(&p, dest)) || old.last < def.end {
-            return Some((path, None));
-        }
-        let &Place::Local(a) = place else { return None };
-        // The argument and exactly one later direct element read.
-        if back.is_none() || old.previous.is_none_or(|k| k >= def.end) || self.unknown.is_some_and(|k| k >= def.start) {
-            return None;
-        }
-        let &(y, index, ready) = self.elements.get(&a).filter(|_| !fork)?;
-        let read = &self.locals[y.0 as usize];
-        let p = read.def?;
-        if read.fixed
-            || read.looped
-            || p.block != def.block
-            || p.start < def.end
-            || old.last < p.start
-            || old.last >= p.end
-            || self.panics.get(self.panics.partition_point(|&k| k < def.start)).is_some_and(|&k| k < p.start)
-        {
-            return None;
-        }
-        if let Some(i) = index {
-            let j = &self.locals[i.0 as usize];
-            if self.f.locals[i.0 as usize].kind != LocalKind::Value
-                || j.def.is_some_and(|d| d.end > def.start)
-                || j.fixed && (j.def.is_some() || j.looped)
-            {
-                return None;
-            }
-        }
-        if !ready {
-            *pending = true;
-            return None;
-        }
-        // Charge the whole interval even if a jump or write rules it out.
-        *budget = budget.checked_sub(p.start - def.start)?;
-        for entry in &self.log[def.start..p.start] {
-            match entry {
-                Access::Jump(_) => return None,
-                Access::Use(Some(q), true) if index == Some(q.root) => return None,
-                _ => {}
-            }
-        }
-        Some((path, Some(y)))
+        (Path::one(Path::of_place(&self.aliases, &at)).is_some_and(|p| self.same(&p, dest)) || old.last < def.end)
+            .then_some(path)
     }
 
     fn reserve_window(
@@ -531,11 +462,7 @@ impl Scan<'_> {
             }
             (if part.is_some() { def.start } else { def.end }, self.log.len())
         };
-        let mut budget = self.budget;
-        let mut pending = false;
-        let reuse = self.reuse_candidate(slot, &dest, def, back, &mut budget, &mut pending);
-        self.budget = budget;
-        let arg = reuse.as_ref().map(|(a, _)| a);
+        let arg = self.reuse_candidate(slot, &dest, def);
         // A Let copying the destination itself keeps it (the same bytes).
         let same = x.copy.as_ref().filter(|c| fields_only(c)).is_some_and(|c| {
             let mut c = c.clone();
@@ -588,7 +515,7 @@ impl Scan<'_> {
                     }
                     if !*write
                         && k < def.end
-                        && (same || arg.is_some_and(|a| a.root == p.root && p.steps.starts_with(&a.steps)))
+                        && (same || arg.as_ref().is_some_and(|a| a.root == p.root && p.steps.starts_with(&a.steps)))
                     {
                         continue;
                     }
@@ -600,7 +527,7 @@ impl Scan<'_> {
             }
         }
         // A writer with no copy back (`spent`) writes its argument, the destination, at its Let.
-        if (back.is_some() || reuse.is_some()) && !same {
+        if (back.is_some() || arg.is_some()) && !same {
             // The only read in the initializer may be the old value
             // itself, copied to this very field in one of the arms.
             // A later use would put at least this copy in previous.
@@ -616,10 +543,6 @@ impl Scan<'_> {
             self.budget -= writes.len();
             let Access::End(_, writes) = &mut self.log[def.end - 1] else { unreachable!() };
             writes.push((dest, copy.or(arg.filter(|a| a.steps.is_empty()).map(|a| a.root))));
-            self.pending_save |= pending;
-            if let Some((a, Some(y))) = reuse {
-                self.saves.push((l, a.root, y));
-            }
         }
         true
     }
@@ -864,20 +787,6 @@ impl Scan<'_> {
                         self.log.push(Access::Jump(matches!(s.kind, StmtKind::Leave(_)).then_some(self.exits)));
                     }
                     if let StmtKind::Let(l, e) = &s.kind {
-                        if let ExprKind::Index { base, index, .. } = &e.kind
-                            && let ExprKind::Local(a) = base.kind
-                            && self.m.tys.kind(e.ty).is_numeric()
-                        {
-                            let i = match index.kind {
-                                ExprKind::Local(i) => Some((Some(i), true)),
-                                ExprKind::Lit(_) => Some((None, true)),
-                                ExprKind::Const(c) => Some((None, self.m.const_value(c).is_some())),
-                                _ => None,
-                            };
-                            if let Some((i, ready)) = i {
-                                self.elements.insert(a, (*l, i, ready));
-                            }
-                        }
                         let reuse = self.writer(e, start);
                         let fields = self.fields(e, start);
                         let x = &mut self.locals[l.0 as usize];
@@ -1011,9 +920,6 @@ impl Scan<'_> {
                 });
                 for (p, write) in uses {
                     self.access(p, write);
-                }
-                if matches!(e.kind, ExprKind::Panic { .. }) {
-                    self.panics.push(self.log.len());
                 }
                 let mut k = 0;
                 let exits = usize::from(matches!(e.kind, ExprKind::Exits { .. }));

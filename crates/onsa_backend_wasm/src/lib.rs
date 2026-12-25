@@ -344,7 +344,6 @@ struct Body<'a> {
     fp: Reg,
     frame: &'a memory::Frame,
     def: Option<FnId>, // Entry wrappers have no Core body.
-    saved: HashMap<LocalId, &'a Expr>,
     split: HashMap<(LocalId, u32), Loc>,
     locals: Vec<Option<Loc>>,
     ret: Option<Loc>,
@@ -412,7 +411,6 @@ impl<'a> Body<'a> {
         {
             locals[l.0 as usize] = ret;
         }
-        code.saved = f.saved_reads();
         code.ret = ret;
         code.locals = locals;
         if let Some((i, p)) = flow.and_then(|fns| export::param_call(m, fns, f, body)) {
@@ -468,7 +466,6 @@ impl<'a> Body<'a> {
             frame,
             fp,
             def: None,
-            saved: HashMap::new(),
             split: HashMap::new(),
             locals: vec![],
             ctl: None,

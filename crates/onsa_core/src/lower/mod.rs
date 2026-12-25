@@ -590,7 +590,7 @@ pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
         if module.form == Form::Normal {
-            module.fns[i].homes = homes::collect(module, &module.fns[i], &mut pending_save);
+            module.fns[i].homes = homes::collect(module, &module.fns[i]);
             module.fns[i].no_fill = crate::bounds::collect_no_fill(module, &module.fns[i], &mut tables);
         }
     }

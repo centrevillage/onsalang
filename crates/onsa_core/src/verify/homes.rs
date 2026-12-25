@@ -1,8 +1,8 @@
 //! V-38. A local with a home and the root of its place are names of V-21
 //! (`aliased.rs`): a write through a home loses the root there, until a
 //! write through the root or a copy of the same storage there; the roots
-//! kept are lost nowhere at an exit. The shape, the overlaps of a call
-//! and of a construction, and `save` are checked here.
+//! kept are lost nowhere at an exit. The shape and the overlaps of a call
+//! and of a construction are checked here.
 use super::{R, Rule, V};
 use crate::{
     ir::*,
@@ -36,29 +36,16 @@ pub(super) fn check_reuse(m: &Module, form: super::Form, f: &FnDef, b: LocalId) 
     })
 }
 
-struct Pending<'a> {
-    old: LocalId,
-    base: &'a Expr,
-    index: Option<LocalId>,
-    block: &'a Block,
-}
-
 #[derive(Default)]
-pub(super) struct Homes<'a> {
-    reads: HashMap<LocalId, &'a Expr>,
-    pending: HashMap<LocalId, Pending<'a>>,
-    pub(super) stale: HashSet<LocalId>,
-    pub(super) saved_base: Option<&'a Expr>,
+pub(super) struct Homes {
     slots: HashMap<Key, Path>,
     split: HashSet<LocalId>,
     dest: HashMap<*const Expr, Place>,
     // Homes no write goes through.
     readonly: HashSet<Key>,
-    // The blocks around, of `save`.
-    pub(super) blocks: Vec<&'a Block>,
 }
 
-impl Homes<'_> {
+impl Homes {
     pub(super) fn on(&self) -> bool {
         !self.slots.is_empty()
     }
@@ -110,7 +97,7 @@ impl<'a> V<'a> {
             return Err(self.home_error("homes out of order or before normalization"));
         }
         let params: HashSet<_> = f.params.iter().map(|p| p.local).collect();
-        let mut h = Homes { reads: f.saved_reads(), ..Homes::default() };
+        let mut h = Homes::default();
         for x in &f.homes {
             let (l, r) = (x.local, x.at.root());
             let local = &f.locals[l.0 as usize];
@@ -149,9 +136,6 @@ impl<'a> V<'a> {
         if let (Some(b), Some(r)) = (f.reuse, f.result_local()) {
             h.slots.insert((b, None), Path { root: r, steps: vec![] });
         }
-        if f.homes.iter().filter_map(|x| x.save).count() != h.reads.len() {
-            return Err(self.home_error("missing or duplicate saved read"));
-        }
         if let (Some(l), Some(v)) = (f.result_local(), &body.value) {
             h.to(Place::Local(l), v);
         }
@@ -165,71 +149,8 @@ impl<'a> V<'a> {
         }
         Ok(())
     }
-    // Open the interval before evaluating even the call arguments.
-    // Only the base of the exact later Let is exempt from the stale read check.
-    fn saved_stmt(&mut self, f: &FnDef, s: &Stmt) -> R<()> {
-        if let StmtKind::ForRange { local, .. } = s.kind
-            && (self.homes.pending.contains_key(&local) || self.homes.pending.values().any(|v| v.index == Some(local)))
-        {
-            return Err(self.home_error("loop redefines saved local"));
-        }
-        if s.kind.way().is_some() && !self.homes.pending.is_empty() {
-            return Err(self.home_error("jump before saved read"));
-        }
-        if let StmtKind::Let(l, e) = &s.kind {
-            let current = *self.homes.blocks.last().unwrap();
-            if let Some(saved) = self.homes.pending.remove(l) {
-                if !std::ptr::eq(current, saved.block) || !std::ptr::eq(self.homes.reads[l], e) {
-                    return Err(self.home_error("saved read outside call block"));
-                }
-                self.homes.saved_base = Some(saved.base);
-            }
-            for h in f.homes_of(*l) {
-                let Some(y) = h.save else { continue };
-                let x = self.homes.reads[&y];
-                let ExprKind::Index { base, index, bounds } = &x.kind else {
-                    return Err(self.home_error("invalid saved read"));
-                };
-                let i = match index.kind {
-                    ExprKind::Lit(Lit::Int(_)) => None,
-                    ExprKind::Const(c) if self.const_(c)?.value().is_some() => None,
-                    ExprKind::Local(i)
-                        if self.visible.get(i.0 as usize) == Some(&true)
-                            && f.locals[i.0 as usize].kind == LocalKind::Value =>
-                    {
-                        Some(i)
-                    }
-                    _ => return Err(self.home_error("invalid saved index")),
-                };
-                // A later guard may establish Known only at the original Let.
-                if *bounds == Bounds::Known && !self.env.proved(index, base.ty, crate::bounds::Base::Expr(base)) {
-                    return Err(self.home_error("saved index not known at call"));
-                }
-                if h.part.is_none()
-                    && !self.visible[y.0 as usize]
-                    && self.lets[y.0 as usize].is_none()
-                    && self.kind(x.ty)?.is_numeric()
-                    && let ExprKind::Local(old) = base.kind
-                    && !f.homes_of(old).is_empty()
-                    && let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind
-                    && let Some(a) = self.callee(*g)?.reuse_index().and_then(|k| args.get(k))
-                    && matches!(a.expr.kind, ExprKind::Local(v) if v == old)
-                    && f.same_storage(&Place::Local(*l), base)
-                    && let std::collections::hash_map::Entry::Vacant(entry) = self.homes.pending.entry(y)
-                {
-                    entry.insert(Pending { old, base, index: i, block: current });
-                } else {
-                    return Err(self.home_error("invalid saved element for reuse"));
-                }
-            }
-        }
-        Ok(())
-    }
     pub(super) fn home_stmt(&mut self, s: &Stmt) -> R<()> {
         let Some(f) = self.f.filter(|_| self.homes.on()) else { return Ok(()) };
-        if !self.homes.reads.is_empty() {
-            self.saved_stmt(f, s)?;
-        }
         // The `Let` of a name writes at its tails ([`V::home_tail`]).
         match (&s.kind, f.result_local()) {
             (StmtKind::Let(l, v), result) if !f.homes_of(*l).is_empty() => {
@@ -252,9 +173,6 @@ impl<'a> V<'a> {
         Ok(())
     }
     pub(super) fn home_exit(&mut self) -> R<()> {
-        if !self.homes.pending.is_empty() {
-            return Err(self.home_error("missing saved element"));
-        }
         if self.f.is_some_and(|f| f.homes.iter().any(|h| self.lets[h.local.0 as usize].is_none())) {
             return Err(self.home_error("home without let"));
         }
@@ -293,9 +211,6 @@ impl<'a> V<'a> {
         if !h.on() {
             return Ok(false);
         }
-        if write && h.pending.values().any(|v| v.index == Some(p.root)) {
-            return Err(self.home_error("write to saved index"));
-        }
         if let Some(key) = h.resolve(p) {
             if write && h.readonly.contains(&key) {
                 return Err(self.home_error("home not writable"));
@@ -313,9 +228,6 @@ impl<'a> V<'a> {
             self.alias_assigned(&local)?;
         } else if !f.homes_of(l).is_empty() && self.lets[l.0 as usize].is_some() {
             return Err(self.home_error("second home let"));
-        }
-        for y in f.homes_of(l).iter().filter_map(|x| x.save) {
-            self.homes.stale.insert(self.homes.pending[&y].old);
         }
         self.alias_named(l, &local);
         Ok(())
@@ -342,14 +254,6 @@ impl<'a> V<'a> {
             roots.entry(p.as_ref().map(|q| q.root)).or_default().push((x, p));
         });
         for (x, p) in writes {
-            if self
-                .homes
-                .pending
-                .values()
-                .any(|v| v.index.is_some() && p.as_ref().is_none_or(|p| Some(p.root) == v.index))
-            {
-                return Err(self.home_error("inout of saved index"));
-            }
             let meets = |(y, q): &(_, Option<Path>)| x != *y && paths::meets(p.as_ref(), q.as_ref());
             let hit = match &p {
                 Some(p) => [Some(p.root), None].iter().filter_map(|r| roots.get(r)).flatten().any(meets),

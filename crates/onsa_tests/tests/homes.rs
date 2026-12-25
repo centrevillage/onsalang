@@ -49,12 +49,8 @@ fn copies_agree_with_the_interpreter() {
     let expected = records(&interp, seq);
     let mut m = out.module;
     let f = &mut m.fns[id.0 as usize];
-    f.homes = vec![Home {
-        save: None,
-        local: local(f, "t"),
-        part: Some(1),
-        at: Place::Field(Box::new(Place::Local(local(f, "s"))), 0),
-    }];
+    f.homes =
+        vec![Home { local: local(f, "t"), part: Some(1), at: Place::Field(Box::new(Place::Local(local(f, "s"))), 0) }];
     assert_ne!(expected, records(&Interp::new(&onsa_interp::with_homes(&m)), seq));
 }
 
@@ -196,7 +192,7 @@ fn host_and_prev_homes() {
                 let want = records(&plain, seq);
                 let id = plain.fn_by_name(seq.fn_.as_ref().unwrap()).unwrap();
                 let f = &mut m.fns[id.0 as usize];
-                f.homes = vec![Home { save: None, local: local(f, "c"), part: None, at: Place::Local(local(f, "a")) }];
+                f.homes = vec![Home { local: local(f, "c"), part: None, at: Place::Local(local(f, "a")) }];
                 assert_ne!(want, records(&Interp::new(&onsa_interp::with_homes(&m)), seq));
             } else {
                 // shift outputs the old p after constructing the new state.
@@ -205,7 +201,6 @@ fn host_and_prev_homes() {
                 let id = plain.fn_by_name("copies_flow_c.shift.__tick").unwrap();
                 let f = &mut m.fns[id.0 as usize];
                 f.homes.push(Home {
-                    save: None,
                     local: local(f, "p"),
                     part: None,
                     at: Place::Field(Box::new(Place::Local(f.params[0].local)), 0),

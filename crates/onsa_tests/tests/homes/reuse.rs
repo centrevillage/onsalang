@@ -42,11 +42,6 @@ fn reuse_rings() {
             let name = if matches!(i, 10 | 23) { format!("rings.run{i}") } else { format!("rings.run{i}.__tick") };
             let id = plain.fn_by_name(&name).unwrap();
             let f = m.fn_(id);
-            assert_eq!(
-                f.homes.iter().filter(|h| h.save.is_some()).count(),
-                usize::from(matches!(i, 2 | 19..=24 | 29)),
-                "{name}"
-            );
             let mut recorded = 0;
             walk::walk_decls(f.body.as_ref().unwrap(), &mut |decl| {
                 if let walk::Met::Decl(stmt, l) = decl
@@ -78,14 +73,6 @@ fn reuse_rings() {
                 set_samples(seq, &want);
             }
         }
-        let seq = &frag.test.host[4];
-        let mut missing = m.clone();
-        let id = plain.fn_by_name("rings.run2.__tick").unwrap();
-        for h in &mut missing.fns[id.0 as usize].homes {
-            h.save = None;
-        }
-        let wrong = onsa_interp::with_homes(&missing);
-        assert_ne!(samples(&plain, seq), samples(&Interp::new(&wrong), seq));
         // Force the forbidden overlap in both(old,old). The second
         // argument must see the first store only in the cloned callee.
         let seq = &frag.test.host[(ROWS.len() - 1) * 2];
@@ -95,7 +82,7 @@ fn reuse_rings() {
         let at = f.homes_of(local(f, "b"))[0].at.clone();
         let old = local(f, "old");
         assert!(f.homes_of(old).is_empty());
-        f.homes.push(Home { save: None, local: old, part: None, at });
+        f.homes.push(Home { local: old, part: None, at });
         f.homes.sort_by_key(|h| h.local.0);
         let wrong = onsa_interp::with_homes(&broken);
         assert_ne!(samples(&plain, seq), samples(&Interp::new(&wrong), seq));
@@ -166,7 +153,7 @@ pub fn run(p: U32, i: U32) -> U32 {
     let (frag, out) = build_order(&text);
     let m = &out.module;
     let id = Interp::new(m).fn_by_name("order.run").unwrap();
-    assert_eq!(m.fn_(id).saved_reads().len(), 1);
+    assert_eq!(copies(m, id), 0);
     let bound = onsa_interp::with_homes(m);
     for it in [Interp::new(m), Interp::new(&bound)] {
         for (p, site) in [(4, "o[p]"), (0, "old[i]")] {
@@ -176,7 +163,7 @@ pub fn run(p: U32, i: U32) -> U32 {
     }
     // A missing guard may appear to pass both panic cases by reading
     // beyond the array. Check before executing the generated C.
-    assert!(out.unit.source.contains("i < UINT32_C(4) ? a.a[i] : 0;"), "{}", out.unit.source);
+    assert!(out.unit.source.contains("if (i < UINT32_C(4)) {"), "{}", out.unit.source);
     let run = host::run_target("t", &[&frag.test.host[0]], &out);
     assert_eq!(run.results.len(), 1);
     assert!(matches!(run.results[0].outcome, host::Outcome::Passed { .. }), "{run:?}");
@@ -239,7 +226,7 @@ pub fn {name}(p: U32) -> U32 {{
         Some(onsa_core::bounds::Val::Of(onsa_core::bounds::Iv { lo: 0, hi: 5 }))
     );
     for (name, index) in cases {
-        assert_eq!(m.fn_(id(name)).saved_reads().len(), usize::from(name != "many"), "{index}");
+        assert_eq!(copies(m, id(name)), usize::from(name == "many"), "{index}");
     }
     // The value of `CALL` is known only after the evaluation, which marks the bounds again.
     let mut known = 0;
@@ -285,15 +272,14 @@ pub fn run(p: U32) -> U32 {{
             );
         let m = build_order(&text).1.module;
         let id = Interp::new(&m).fn_by_name("order.run").unwrap();
-        assert_eq!(m.fn_(id).saved_reads().len(), 2, "{i} {j}");
+        assert_eq!(copies(&m, id), 0, "{i} {j}");
     }
 }
 
 #[test]
 fn saved_read_budget() {
-    // All calls precede all reads. Each overlapping window also pays
-    // for the interval from the call to the read, out of 32 per log entry.
-    for (n, saves) in [(29, 29), (30, 24)] {
+    // All calls precede all reads, out of 32 per log entry.
+    for (n, want) in [(49, 0), (50, 6)] {
         let mut text = ORDER.to_owned() + PUT + "@export\npub fn run(p: U32) -> U32 {\n";
         for i in 0..n {
             writeln!(text, " var r{i} = [1;6]\n let o{i} = r{i}\n let b{i} = put(o{i},p)").unwrap();
@@ -308,6 +294,11 @@ fn saved_read_budget() {
         text.push_str(" t\n}\n");
         let m = build_order(&text).1.module;
         let id = Interp::new(&m).fn_by_name("order.run").unwrap();
-        assert_eq!(m.fn_(id).saved_reads().len(), saves, "{n}");
+        assert_eq!(copies(&m, id), want, "{n}");
     }
+}
+
+/// The copies of `f` (`onsa_core::Module::moves`).
+fn copies(m: &onsa_core::Module, f: onsa_core::FnId) -> usize {
+    m.moves.iter().filter(|s| s.fn_ == f && !matches!(s.kind, onsa_core::MoveKind::Payload)).count()
 }

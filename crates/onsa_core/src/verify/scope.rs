@@ -175,7 +175,6 @@ enum Step<'a> {
     Stmt(&'a Stmt, bool, bool),
     Value(&'a Expr, Role, bool),
     Stood(normal::Saved),
-    CloseBlock,
     Child(Child<'a>),
     LeaveBlock(u32, Option<crate::bounds::Saved>),
     After(Child<'a>, Context),
@@ -243,7 +242,6 @@ impl<'a> V<'a> {
                     self.start_expr(&mut stack, v)?;
                 }
                 Step::Stood(saved) => self.stood(saved),
-                Step::CloseBlock => _ = self.homes.blocks.pop(),
                 Step::Child(c) => self.child(&mut stack, c)?,
                 Step::LeaveBlock(opens, saved) => {
                     self.opens -= opens;
@@ -314,10 +312,6 @@ impl<'a> V<'a> {
     /// end of an arm of an `Exits` when it is (`V::end`) and has no value.
     fn start_block(&mut self, stack: &mut Stack<'a>, b: &'a Block, dest: bool) {
         let end = std::mem::take(&mut self.end) && b.value.is_none();
-        if self.homes.on() {
-            self.homes.blocks.push(b);
-        }
-        stack.steps.push(Step::CloseBlock);
         let base = stack.steps.len();
         block_children(b, Role::Read, &mut |p| {
             let i = stack.steps.len() - base;
@@ -380,7 +374,7 @@ impl<'a> V<'a> {
         if let StmtKind::Assign(p, _) = &s.kind {
             self.owned_place(Of::Stmt(s), p, PlaceRole::Write)?;
             self.alias_chain(|t| Some(Path::of_place(t, p)));
-            self.alias_used(p.root(), true, false, true)?;
+            self.alias_used(p.root(), true, true)?;
         }
         // With homes each assignment tail records its non-copy writes.
         if let Some(p) = stmt_written(s)
@@ -430,8 +424,7 @@ impl<'a> V<'a> {
         self.expr_end(e, here, form)?;
         match e.kind {
             ExprKind::Local(l) => {
-                let saved = self.homes.saved_base.is_some_and(|base| std::ptr::eq(base, e));
-                self.alias_used(l, true, saved, false)?;
+                self.alias_used(l, true, false)?;
                 self.owned_read(e, l)?;
             }
             ExprKind::Payload { .. } => {
@@ -464,7 +457,7 @@ impl<'a> V<'a> {
         self.place_here(p, role)?;
         self.place_end(p)?;
         match p {
-            Place::Local(l) => self.alias_used(*l, role != PlaceRole::Write, false, role == PlaceRole::Write),
+            Place::Local(l) => self.alias_used(*l, role != PlaceRole::Write, role == PlaceRole::Write),
             Place::Field(..) | Place::Index(..) | Place::Payload(..) | Place::Pick { .. } => Ok(()),
         }
     }

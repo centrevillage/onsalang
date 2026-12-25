@@ -83,7 +83,6 @@ fn pipe() {
         .into_iter()
         .enumerate()
         .map(|(i, l)| Home {
-            save: None,
             local: LocalId(l),
             part: None,
             at: Place::Field(Box::new(Place::Local(LocalId(3))), i as u32),
@@ -360,7 +359,7 @@ fn records() {
     let mut m = case(1, |a| {
         vec![full(1), bind(2, repeat(a, 1, one())), st(at(), Assign(Place::Local(LocalId(0)), local_at(a, 2)))]
     });
-    m.fns[0].homes.push(Home { save: None, local: LocalId(2), part: None, at: Place::Local(LocalId(0)) });
+    m.fns[0].homes.push(Home { local: LocalId(2), part: None, at: Place::Local(LocalId(0)) });
     bad(m);
 }
 

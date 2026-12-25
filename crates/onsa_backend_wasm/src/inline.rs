@@ -127,7 +127,6 @@ impl Body<'_> {
         // frame. Its Exit is the nearest one until content closes it.
         let outer = (
             self.def,
-            std::mem::take(&mut self.saved),
             std::mem::take(&mut self.split),
             std::mem::take(&mut self.locals),
             self.ret,
@@ -141,7 +140,7 @@ impl Body<'_> {
             self.fp = Reg::allocate(&mut self.types, I32);
         }
         self.content(id, &params, ret, None)?;
-        (self.def, self.saved, self.split, self.locals, self.ret, self.ctl, self.leaving, self.fp, self.frame) = outer;
+        (self.def, self.split, self.locals, self.ret, self.ctl, self.leaving, self.fp, self.frame) = outer;
         if !aggregate && let Some(r) = ret {
             self.load(r);
         }

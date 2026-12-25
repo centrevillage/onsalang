@@ -341,7 +341,7 @@ struct V<'a> {
     aliases: &'a crate::alias::Table,
     /// Whether the aliases may be used where a node is (V-21).
     aliased: aliased::Aliased,
-    homes: homes::Homes<'a>,
+    homes: homes::Homes,
     /// The states the owned locals may be in where a node is (V-11).
     owned: owned::Owned,
     /// The trees of the normal form and what is written in them (`normal.rs`).

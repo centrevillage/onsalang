@@ -8,7 +8,7 @@ use onsa_diag::Span;
 
 /// Decide each function once over the passes of the storage, when its windows no
 /// longer wait for evaluation: a constant on the path may be a panic that closes
-/// them (`constants::resolve`), and a saved read may wait for its constant index: then
+/// them (`constants::resolve`), and a leaf may wait for its constant index: then
 /// whether one waits, to evaluate the module again (`Module::pending_save`).
 pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) -> bool {
     let mut pending = false;
@@ -19,10 +19,9 @@ pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) -> boo
         if !any {
             continue;
         }
-        // The windows as they are: a call that already reuses its argument (`Home.save`) stays.
         let mut waits = false;
         walk::walk_block(body, &mut |e| waits |= matches!(e.kind, ExprKind::ConstOnPath(_)));
-        let was = windows(m, m.fns[i].clone(), &mut waits);
+        let was = windows(m, m.fns[i].clone());
         if waits {
             continue;
         }
@@ -38,7 +37,7 @@ pub(super) fn module(m: &mut Module, tables: &mut Option<bounds::Tables>) -> boo
                 pending = true;
                 break;
             }
-            let f = windows(m, f, &mut false);
+            let f = windows(m, f);
             let mut kept = true;
             for (new, old, saves, split) in done {
                 // A split copies once itself.
@@ -72,9 +71,9 @@ fn writers(m: &Module, b: &Block, f: &mut dyn FnMut(LocalId, LocalId)) {
     });
 }
 
-fn windows(m: &Module, mut f: FnDef, pending: &mut bool) -> FnDef {
+fn windows(m: &Module, mut f: FnDef) -> FnDef {
     f.hoisted = super::storage::hoisted(m, &f);
-    f.homes = homes::collect(m, &f, pending);
+    f.homes = homes::collect(m, &f);
     f
 }
 
