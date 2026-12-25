@@ -1,0 +1,296 @@
+// `if~` / `match~` で書いた物（*_t）と、前の `let` に出して `if` / `match` で選ぶ物（*_l）が同じ値になる。
+// 機械で直せなかった形（腕の束縛、`par~` の本体、`^`、イベント、遅いレート）を、手で書いて比べる。
+
+pub enum V { A(F32), B }
+
+impl Default for V {
+  rt fn default() -> V { V.B }
+}
+
+const XS: [F32; 12] = [0.5, 1.5, 2.5, 0.25, 3.0, 1.0, 0.75, 2.0, 4.0, 0.1, 1.25, 3.5]
+const KS: [U32; 12] = [0, 1, 3, 2, 0, 5, 1, 4, 2, 0, 3, 1]
+const US: [U32; 12] = [2, 3, 4, 6, 5, 8, 10, 7, 9, 12, 14, 11]
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow hit(x: U32 at sample, k: U32 at param) -> U32 at event {
+  if x % k == 0 { Some(x) } else { None }
+}
+
+flow cnt(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow sum4(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow scale(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  acc~(x * g)
+}
+
+// 1. 腕の束縛を flow に渡す（Option）
+pub flow option_t(x: F32 at sample) -> F32 at sample {
+  let o = if x > 1.0 { Some(x) } else { None }
+  match~ o {
+    Some(v) => acc~(v),
+    None => -1.0,
+  }
+}
+pub flow option_l(x: F32 at sample) -> F32 at sample {
+  let o = if x > 1.0 { Some(x) } else { None }
+  let v = match o { Some(u) => u, None => 0.0 }
+  let a = acc~(v)
+  match o {
+    Some(_) => a,
+    None => -1.0,
+  }
+}
+
+// 2. 束縛を読むガードと、複数の束縛
+pub flow guard_t(k: U32 at sample, x: F32 at sample) -> F32 at sample {
+  match~ (k, x) {
+    (n, y) if n > 1 && y > 1.0 => acc~(F32.from(n) + y),
+    (n, _) => acc~(F32.from(n) * 0.5),
+  }
+}
+pub flow guard_l(k: U32 at sample, x: F32 at sample) -> F32 at sample {
+  let high = k > 1 && x > 1.0
+  let a = acc~(if high { F32.from(k) + x } else { 0.0 })
+  let b = acc~(if high { 0.0 } else { F32.from(k) * 0.5 })
+  if high { a } else { b }
+}
+
+// 3. par~ の本体の中の分岐
+pub flow par_t(x: F32 at sample) -> [F32; 3] at sample {
+  par~ i in 0 ..< 3 { if~ x > F32.from(i) { acc~(x) } else { prev~(x) } }
+}
+pub flow par_l(x: F32 at sample) -> [F32; 3] at sample {
+  let a = par~ i in 0 ..< 3 { acc~(x) }
+  let b = par~ i in 0 ..< 3 { prev~(x) }
+  par i in 0 ..< 3 { if x > F32.from(i) { a[i] } else { b[i] } }
+}
+
+// 4. par~ の本体を一つの flow にする
+flow one(x: F32 at sample, i: U32 at init) -> F32 at sample {
+  let a = acc~(x)
+  let b = prev~(x)
+  if x > F32.from(i) { a } else { b }
+}
+pub flow par_f(x: F32 at sample) -> [F32; 3] at sample {
+  par~ i in 0 ..< 3 { one~(x, i) }
+}
+
+// 5. 入れ子の par~ と、添字で変わる腕
+pub flow nested_t(k: U32 at sample) -> [F32; 4] at sample {
+  let r = par~ i in 0 ..< 2 {
+    par~ j in 0 ..< 2 {
+      match~ k + i * 2 + j {
+        0 => 0.0,
+        n => acc~(F32.from(n)),
+      }
+    }
+  }
+  [r[0][0], r[0][1], r[1][0], r[1][1]]
+}
+pub flow nested_l(k: U32 at sample) -> [F32; 4] at sample {
+  let a = par~ i in 0 ..< 2 { par~ j in 0 ..< 2 { acc~(F32.from(k + i * 2 + j)) } }
+  let r = par i in 0 ..< 2 { par j in 0 ..< 2 { if k + i * 2 + j == 0 { 0.0 } else { a[i][j] } } }
+  [r[0][0], r[0][1], r[1][0], r[1][1]]
+}
+
+// 6. 後ろの名前（`^v`）で選ぶ分岐
+pub flow caret_t(x: F32 at sample) -> F32 at sample {
+  let y = prev~(match~ ^v { V.A(b) => acc~(x) + b, V.B => acc~(x * 2.0) })
+  let v: V = if x + y * 0.01 > 1.0 { V.A(x) } else { V.B }
+  y + x
+}
+pub flow caret_l(x: F32 at sample) -> F32 at sample {
+  let y = prev~(^w)
+  let v: V = if x + y * 0.01 > 1.0 { V.A(x) } else { V.B }
+  let a = acc~(x)
+  let c = acc~(x * 2.0)
+  let w: F32 = match v { V.A(b) => a + b, V.B => c }
+  y + x
+}
+
+// 7. 後ろの名前で選ぶ分岐の、遅延の長さが束縛
+pub flow length_t(x: F32 at sample) -> F32 at sample {
+  let y = prev~(match~ ^v { V.A(b) => vdelay~(x, b, 8), V.B => 0.0 })
+  let v: V = if x > 1.0 { V.A(x) } else { V.B }
+  y + x
+}
+pub flow length_l(x: F32 at sample) -> F32 at sample {
+  let y = prev~(^w)
+  let v: V = if x > 1.0 { V.A(x) } else { V.B }
+  let b = match v { V.A(u) => u, V.B => 0.0 }
+  let d = vdelay~(x, b, 8)
+  let w: F32 = match v { V.A(_) => d, V.B => 0.0 }
+  y + x
+}
+
+// 8. 前のサンプルの自分を読む腕（時計の形）
+pub flow timer_t(start: Bool at sample, p: F32 at sample) -> F32 at sample {
+  let t = if~ start { p } else { prev~(^t) + 1.0 }
+  t
+}
+pub flow timer_l(start: Bool at sample, p: F32 at sample) -> F32 at sample {
+  let q = prev~(^t)
+  let t = if start { p } else { q + 1.0 }
+  t
+}
+
+// 9. イベントの束縛と、イベントの計算
+pub flow event_t(x: U32 at sample) -> U32 at sample {
+  let m = hit~(x, 2)
+  match~ m {
+    v if v > 6 => cnt~(v),
+    w => prev~(w),
+  }
+}
+pub flow event_l(x: U32 at sample) -> U32 at sample {
+  let m = hit~(x, 2)
+  let a = cnt~(if m > 6 { m } else { 0 })
+  let b = prev~(if m > 6 { 0 } else { m })
+  if m > 6 { a } else { b }
+}
+pub flow payload_t(x: U32 at sample) -> U32 at sample {
+  let m = hit~(x, 2)
+  if~ x % 2 == 1 { prev~(x) + m * 2 } else { cnt~(m) }
+}
+pub flow payload_l(x: U32 at sample) -> U32 at sample {
+  let m = hit~(x, 2)
+  let p = prev~(x)
+  let d = m * 2
+  let c = cnt~(m)
+  if x % 2 == 1 { p + d } else { c }
+}
+
+// 10. 遅いレートと速いレートの部品、param の束縛つき
+flow steps(g: F32 at param) -> F32 at sample {
+  let y = prev~(^y) + g
+  y
+}
+pub flow rate_t(k: U32 at param, x: F32 at sample) -> F32 at sample {
+  match~ k {
+    0 => steps~(1.0).down~(4) at sample,
+    1 => acc~(x).up~(2).down~(2),
+    n => steps~(F32.from(n)).down~(4) at sample,
+  }
+}
+pub flow rate_l(k: U32 at param, x: F32 at sample) -> F32 at sample {
+  let a = steps~(1.0).down~(4)
+  let b = acc~(x).up~(2).down~(2)
+  let c = steps~(if k > 1 { F32.from(k) } else { 0.0 }).down~(4)
+  match k {
+    0 => a at sample,
+    1 => b,
+    _ => c at sample,
+  }
+}
+
+// 11. 三つ以上の枝、入れ子、修飾子
+pub flow chain_t(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  if~ x > 3.0 { acc~(1.0) } else if x > 1.0 {
+    match~ k { 0 => acc~(10.0).reset_if~(x > 2.0), _ => delay~(x, 3) }
+  } else { acc~(x).when~(k > 0) }
+}
+pub flow chain_l(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  let a = acc~(1.0)
+  let b = acc~(10.0).reset_if~(x > 2.0)
+  let c = delay~(x, 3)
+  let d = acc~(x).when~(k > 0)
+  if x > 3.0 { a } else if x > 1.0 {
+    match k { 0 => b, _ => c }
+  } else { d }
+}
+
+// 12. param の束縛（段は束縛の式の段のまま）
+pub flow stage_t(k: U32 at param, x: F32 at sample) -> F32 at sample {
+  match~ k {
+    n if n > 2 => scale~(x, F32.from(n)),
+    _ => prev~(x),
+  }
+}
+pub flow stage_l(k: U32 at param, x: F32 at sample) -> F32 at sample {
+  let g = if k > 2 { F32.from(k) } else { 0.0 }
+  let a = scale~(x, g)
+  let b = prev~(x)
+  if k > 2 { a } else { b }
+}
+
+test "1 option" {
+  let a = option_t.render(XS, 8.0)
+  let b = option_l.render(XS, 8.0)
+  for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+}
+test "2 guard" {
+  let a = guard_t.render(guard_t.In { k: KS, x: XS }, 8.0)
+  let b = guard_l.render(guard_l.In { k: KS, x: XS }, 8.0)
+  for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+}
+test "3 par" {
+  let a = par_t.render(XS, 8.0)
+  let b = par_l.render(XS, 8.0)
+  for i in 0 ..< 12 { for c in 0 ..< 3 { assert a.out[c][i] == b.out[c][i] } }
+}
+test "4 par as a flow" {
+  let a = par_t.render(XS, 8.0)
+  let b = par_f.render(XS, 8.0)
+  for i in 0 ..< 12 { for c in 0 ..< 3 { assert a.out[c][i] == b.out[c][i] } }
+}
+test "5 nested par" {
+  let a = nested_t.render(KS, 8.0)
+  let b = nested_l.render(KS, 8.0)
+  for i in 0 ..< 12 { for c in 0 ..< 4 { assert a.out[c][i] == b.out[c][i] } }
+}
+test "6 caret" {
+  let a = caret_t.render(XS, 8.0)
+  let b = caret_l.render(XS, 8.0)
+  for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+}
+test "7 caret length" {
+  let a = length_t.render(XS, 8.0)
+  let b = length_l.render(XS, 8.0)
+  for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+}
+test "8 timer" {
+  let s: [Bool; 12] = [true, false, false, true, true, false, false, false, false, true, false, false]
+  let a = timer_t.render(timer_t.In { start: s, p: XS }, 8.0)
+  let b = timer_l.render(timer_l.In { start: s, p: XS }, 8.0)
+  for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+}
+test "9 event binding" {
+  let a = event_t.render(US, 8.0)
+  let b = event_l.render(US, 8.0)
+  for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+}
+test "9 event payload" {
+  let a = payload_t.render(US, 8.0)
+  let b = payload_l.render(US, 8.0)
+  for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+}
+test "10 rates" {
+  for k in 0 ..< 4 {
+    let a = rate_t.render(rate_t.Params { k: k }, XS, 8.0)
+    let b = rate_l.render(rate_l.Params { k: k }, XS, 8.0)
+    for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+  }
+}
+test "11 chain" {
+  let a = chain_t.render(chain_t.In { x: XS, k: KS }, 8.0)
+  let b = chain_l.render(chain_l.In { x: XS, k: KS }, 8.0)
+  for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+}
+test "12 stage" {
+  for k in 0 ..< 5 {
+    let a = stage_t.render(stage_t.Params { k: k }, XS, 8.0)
+    let b = stage_l.render(stage_l.Params { k: k }, XS, 8.0)
+    for i in 0 ..< 12 { assert a.out[i] == b.out[i] }
+  }
+}

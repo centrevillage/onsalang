@@ -1,0 +1,144 @@
+// イベントの三つの書き方の違い。新しい形（枝に直に書く）は、今のコンパイラでは動かないので、
+// イベントを選んで通す flow を挟んで、同じ動きを手で作ってある（選びが param か、イベントそのもので決まる時だけ作れる）。
+
+pub enum Msg {
+  Note(I32),
+  Prog(I32),
+}
+
+impl Default for Msg {
+  rt fn default() -> Msg { Msg.Prog(0) }
+}
+
+rt fn note_of(m: Msg) -> I32 {
+  match m {
+    Msg.Note(n) => n,
+    Msg.Prog(_) => 0,
+  }
+}
+
+/// 押しているノートの数
+flow held(gate: I32 at event) -> I32 at sample {
+  let n = prev~(^n) + gate
+  n
+}
+
+/// 音色の番号。同じ入力のイベントで変わる。
+rt fn next_mode(m: Msg, last: I32) -> I32 {
+  match m {
+    Msg.Prog(p) => p,
+    Msg.Note(_) => last,
+  }
+}
+
+/// 選ばれているイベントだけを通す
+flow chosen(m: Msg at event, want: I32 at init) -> I32 at event {
+  let last = prev~(^mode)
+  let mode = next_mode(m, last)
+  if mode == want { Some(note_of(m)) } else { None }
+}
+
+/// 1. 全部止める。新しい書き方:
+///   match mode { 0 => held~(note_of(m)), _ => held~(note_of(m)) * 10 }
+pub flow all_stop(m: Msg at event) -> I32 at sample {
+  let last = prev~(^mode)
+  let mode = next_mode(m, last)
+  let a = held~(chosen~(m, 0)).when~(mode == 0)
+  let b = held~(chosen~(m, 1)).when~(mode != 0)
+  if mode == 0 { a } else { b * 10 }
+}
+
+/// 2. 音だけ止めて、イベントは届ける（今も新しい形でも同じ）
+pub flow sound_stop(m: Msg at event) -> I32 at sample {
+  let last = prev~(^mode)
+  let mode = next_mode(m, last)
+  let a = held~(note_of(m)).when~(mode == 0)
+  let b = held~(note_of(m)).when~(mode != 0)
+  if mode == 0 { a } else { b * 10 }
+}
+
+/// 選び直した時に初めから。選ばれていない間、戻し続ける（今も新しい形でも同じ）
+pub flow from_start(m: Msg at event) -> I32 at sample {
+  let last = prev~(^mode)
+  let mode = next_mode(m, last)
+  let a = held~(note_of(m)).when~(mode == 0).reset_if~((mode at sample) != 0)
+  let b = held~(note_of(m)).when~(mode != 0).reset_if~((mode at sample) == 0)
+  if mode == 0 { a } else { b * 10 }
+}
+
+/// 悪い形。切り替えと同じ位置のノートが、届いた後の sample の刻みで消える
+pub flow from_start_bad(m: Msg at event) -> I32 at sample {
+  let last = prev~(^mode)
+  let mode = next_mode(m, last)
+  let begins = (mode at sample) != prev~(mode at sample)
+  let a = held~(chosen~(m, 0)).reset_if~(begins).when~(mode == 0)
+  let b = held~(chosen~(m, 1)).reset_if~(begins).when~(mode != 0)
+  if mode == 0 { a } else { b * 10 }
+}
+
+test "切り替えている間に離したノート" {
+  // 押す、1 番へ、離す、0 番へ戻す
+  let a = all_stop.render([
+    all_stop.Event.m(0, Msg.Note(1)),
+    all_stop.Event.m(1, Msg.Prog(1)),
+    all_stop.Event.m(2, Msg.Note(-1)),
+    all_stop.Event.m(3, Msg.Prog(0)),
+  ], 5, 48000.0)
+  let b = sound_stop.render([
+    sound_stop.Event.m(0, Msg.Note(1)),
+    sound_stop.Event.m(1, Msg.Prog(1)),
+    sound_stop.Event.m(2, Msg.Note(-1)),
+    sound_stop.Event.m(3, Msg.Prog(0)),
+  ], 5, 48000.0)
+  let c = from_start.render([
+    from_start.Event.m(0, Msg.Note(1)),
+    from_start.Event.m(1, Msg.Prog(1)),
+    from_start.Event.m(2, Msg.Note(-1)),
+    from_start.Event.m(3, Msg.Prog(0)),
+  ], 5, 48000.0)
+  let wa: [I32; 5] = [1, 0, -10, 1, 1] // 0 番は、離した事を知らない
+  let wb: [I32; 5] = [1, 10, 0, 0, 0]
+  let wc: [I32; 5] = [1, 0, -10, 0, 0]
+  for j in 0 ..< 5 {
+    assert a.out[j] == wa[j]
+    assert b.out[j] == wb[j]
+    assert c.out[j] == wc[j]
+  }
+}
+
+test "切り替えと同じ位置で押したノート" {
+  let a = all_stop.render([all_stop.Event.m(2, Msg.Prog(1)), all_stop.Event.m(2, Msg.Note(1))], 4, 48000.0)
+  let c = from_start.render([from_start.Event.m(2, Msg.Prog(1)), from_start.Event.m(2, Msg.Note(1))], 4, 48000.0)
+  let d = from_start_bad.render([from_start_bad.Event.m(2, Msg.Prog(1)), from_start_bad.Event.m(2, Msg.Note(1))], 4, 48000.0)
+  let w: [I32; 4] = [0, 0, 10, 10]
+  for j in 0 ..< 4 {
+    assert a.out[j] == w[j]
+    assert c.out[j] == w[j]
+    assert d.out[j] == 0
+  }
+}
+
+/// `k` が `sample` の値の時の書き方（枝に直に書くと誤り）
+pub flow by_sample(k: U32 at sample, m: I32 at event) -> I32 at sample {
+  let a = held~(m).when~(k == 0)
+  let b = held~(m).when~(k != 0)
+  match k {
+    0 => a,
+    _ => b * 10,
+  }
+}
+
+test "k が sample の値の時は、前の let の when~ で書く" {
+  let k: [U32; 8] = [0, 0, 1, 1, 1, 0, 0, 1]
+  let e = [
+    by_sample.Event.m(0, 1),
+    by_sample.Event.m(3, -1),
+    by_sample.Event.m(4, 1),
+    by_sample.Event.m(6, 1),
+  ]
+  let o = by_sample.render(e, k, 48000.0)
+  let w: [I32; 8] = [1, 1, 10, 0, 10, 1, 2, 20]
+  for j in 0 ..< 8 {
+    assert o.out[j] == w[j]
+  }
+}
