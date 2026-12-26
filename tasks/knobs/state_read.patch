@@ -1,0 +1,26 @@
+--- a/runtime/c/plugin/onsa__plugin.h
++++ b/runtime/c/plugin/onsa__plugin.h
+@@ -364,17 +364,20 @@
+     if (!n || onsa__next(in) != '=' || onsa__next(in) != ' ') return false;
+     char s[19];
+     n = 0;
++    bool fits = true;
+     while ((c = onsa__next(in)) != '\n') {
+-      if (c <= 0 || n == sizeof s - 1) return false;
+-      s[n++] = (char)c;
++      if (c < 0) return false;
++      if (!c || n == sizeof s - 1) fits = false;
++      else s[n++] = (char)c;
+     }
+     s[n] = 0;
+     uint32_t i = 0;
+     while (i < f->param_count && strcmp(id, f->params[i].info->id)) i++;
+     bool known = i < f->param_count;
+     double x = NAN;
+-    if (!onsa__state_value(s, known ? f->params[i].info->kind : UINT32_MAX, &x)) return false;
+     if (!known) continue;
++    /* A value of another form leaves x as NaN: the default. */
++    if (fits) (void)onsa__state_value(s, f->params[i].info->kind, &x);
+     if (!isnan(tmp[i])) return false;
+     tmp[i] = isfinite(x) ? x : onsa__bounds(&f->params[i]).def;
+   }
