@@ -1,0 +1,21 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§5.1", "§18.1"]
+// fixes = 0
+
+// R-677 (§4.5: "この版の const パラメータは `U32` だけで、他の型の const パラメータの宣言は E0200"; §5.1: a parameter of the list is seen in the whole list;
+// §18.1: a candidate changes the text): a type parameter named `U32` after a const parameter makes the `U32` of the const parameter's type name it, and the type of the
+// const parameter is the E0200 of this version, the first error of the unit (the E0304 of the type parameter is after it). The candidate of that E0200 writes `U32`,
+// which is written there already, so it has none (`fixes = 0`). The forms: a struct, a fn, an enum and an `impl`.
+
+struct M[const R: U32, U32] {}   //~ E0200 @19
+
+pub fn count[const N: U32, U32]() -> U32 {   //~ E0200 @23
+  1
+}
+
+enum E[const R: (U32), U32] { A }   //~ E0200 @17
+
+struct P[const R: U32] {}
+
+impl[const R: U32, U32] P[R] {}   //~ E0200 @15

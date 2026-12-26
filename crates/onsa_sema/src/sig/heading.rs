@@ -118,9 +118,13 @@ impl<'p> Sema<'p> {
             let GenericParam::Const { ty, .. } = g else { continue };
             let (t, te) = (self.lower_type(&whole, *ty), cx.ast.ty(*ty));
             if !matches!(self.a.types.get(t), Ty::Int(IntKind::U32) | Ty::Error) {
-                let d = Feature::ConstGenericKinds.diagnostic(Stage::Names, te.span, &[]);
-                // S-1342: the E0200 has the candidate to write `U32`, the one type of this version (§4.5).
-                self.report(cx.def, d.with_fix(Fix::replace("write `U32`", te.inside, "U32")));
+                let (mut d, to) = (Feature::ConstGenericKinds.diagnostic(Stage::Names, te.span, &[]), "U32");
+                // S-1342: the E0200 has the candidate to write `U32`, the one type of this version (§4.5);
+                // none where `U32` is written, the name of a type parameter of the list (§18.1, R-677).
+                if src(cx, te.inside) != to {
+                    d = d.with_fix(Fix::replace("write `U32`", te.inside, to));
+                }
+                self.report(cx.def, d);
             }
             out[cx.generics.len() + i].kind = GenericKind::Const(t);
         }
