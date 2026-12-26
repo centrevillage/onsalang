@@ -1,0 +1,77 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§9.2"]
+
+// M11-10 U1a/t, S-1546: the `init` stage of a part in a branch (§11.5: "選ぶ側の全てがその段までに決まる（§11.3）ときは取る枝の
+// ものだけが動き、そうでなければ選びによらず動く。`init` の段が動かない部品の状態は、初期化せず、読まない"), and the constant of a
+// choosing side that is false ("ただし、選ぶ側が定数でその枝が選ばれないときは…コンパイル時にも評価しない").
+
+const NEVER: Bool = false
+
+const ZERO: I32 = 0
+
+flow from_init(x: F32 at sample, k: I32 at init) -> F32 at sample {
+  let y = x + prev~(^y, F32.from(k))
+  y
+}
+
+flow inner_divide(x: F32 at sample, k: I32 at init) -> F32 at sample {
+  x * F32.from(100 / k)
+}
+
+pub flow chosen_by_init(x: F32 at sample, n: I32 at init) -> F32 at sample {
+  if n != 0 { from_init~(x, 100 / n) } else { x }
+}
+
+pub flow chosen_by_init_inner(x: F32 at sample, n: I32 at init) -> F32 at sample {
+  if n != 0 { inner_divide~(x, n) } else { x }
+}
+
+// Chosen by a parameter, so the part's init stage runs whatever d is.
+pub flow chosen_by_param(x: F32 at sample, d: Bool at param, n: I32 at init) -> F32 at sample {
+  if d { from_init~(x, 100 / n) } else { x }
+}
+
+pub flow never_chosen(x: F32 at sample) -> F32 at sample {
+  if NEVER { from_init~(x, 1 / ZERO) } else { x }
+}
+
+test "a choosing side of init guards the init stage of the part" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let a = chosen_by_init.render(chosen_by_init.Config { n: 0 }, xs, 8.0)
+  assert a.out[0] == 1.0
+  assert a.out[2] == 3.0
+  // n = 4: k = 25, the delay starts from 25: 26, 28, 31.
+  let b = chosen_by_init.render(chosen_by_init.Config { n: 4 }, xs, 8.0)
+  assert b.out[0] == 26.0
+  assert b.out[1] == 28.0
+  assert b.out[2] == 31.0
+  let c = chosen_by_init_inner.render(chosen_by_init_inner.Config { n: 0 }, xs, 8.0)
+  assert c.out[0] == 1.0
+  assert c.out[2] == 3.0
+}
+
+test "a part chosen by a parameter is initialized and starts from its init value" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let off = chosen_by_param.render(chosen_by_param.Config { n: 4 }, chosen_by_param.Params { d: false }, xs, 8.0)
+  assert off.out[0] == 1.0
+  assert off.out[2] == 3.0
+  let on = chosen_by_param.render(chosen_by_param.Config { n: 4 }, chosen_by_param.Params { d: true }, xs, 8.0)
+  assert on.out[0] == 26.0
+  assert on.out[1] == 28.0
+  assert on.out[2] == 31.0
+}
+
+test "the init stage of a part chosen by a parameter runs whatever the parameter is" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = chosen_by_param.render(chosen_by_param.Config { n: 0 }, chosen_by_param.Params { d: false }, xs, 8.0) //~ PANIC "the init stage of a part chosen by a parameter runs whatever the parameter is"
+  assert o.out[0] == 1.0
+}
+
+test "a choosing side that is a false constant does not evaluate the branch, not at compile time either" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = never_chosen.render(xs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 2.0
+}

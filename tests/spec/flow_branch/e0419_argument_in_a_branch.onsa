@@ -1,0 +1,30 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§9.2"]
+
+// M11-10 U1a/t, S-1546: the argument that a part in a branch reads at its `init` or `param` stage is not read as an expression
+// of a choosing place, so a constant one is evaluated at compile time whatever chooses the branch (§11.5: "条件の位置の式
+// （§11.3）として扱わず…その中の定数のクロックの式は、§11.3 の本則のとおりコンパイル時に評価する。ただし、選ぶ側が定数でその枝が
+// 選ばれないときは…コンパイル時にも評価しない"). The case of a false constant side is in stage_init.onsa.
+
+const ZERO: I32 = 0
+
+flow add_param(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  x + F32.from(g)
+}
+
+flow add_sample(x: F32 at sample, g: I32 at sample) -> F32 at sample {
+  x + F32.from(g)
+}
+
+pub flow chosen_by_a_parameter(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  if k { add_param~(x, 1 / ZERO) } else { x } //~ E0419
+}
+
+pub flow chosen_by_a_sample(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { add_param~(x, 1 / ZERO) } else { x } //~ E0419
+}
+
+pub flow given_to_an_input_of_sample(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { add_sample~(x, 1 / ZERO) } else { x } //~ E0419
+}

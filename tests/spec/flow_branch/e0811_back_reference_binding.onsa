@@ -1,0 +1,36 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.5", "§18.1"]
+// fixes = 0
+
+// M11-10 U1a/t, S-1546 7: the binding of an arm of a `match` chosen by a back reference, read by the thing with state, is E0811
+// and not the E0801 it was (§11.2: "引数に読む形は E0801 でなく上の E0811"). The thing reads a binding, so there is no
+// candidate (§11.5).
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub enum Voice {
+  On(F32),
+  Off,
+}
+
+pub flow the_binding_to_a_flow(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(match ^v { Voice.On(b) => acc~(b), Voice.Off => 0.0 }) //~ E0811
+  let v: Voice = if x > 0.0 { Voice.On(x) } else { Voice.Off }
+  y
+}
+
+pub flow the_binding_to_a_modifier(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(match ^v { Voice.On(b) => acc~(x).when~(b > 0.0), Voice.Off => 0.0 }) //~ E0811
+  let v: Voice = if x > 0.0 { Voice.On(x) } else { Voice.Off }
+  y
+}
+
+pub flow the_binding_to_a_delay(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(match ^v { Voice.On(b) => prev~(b), Voice.Off => 0.0 }) //~ E0811
+  let v: Voice = if x > 0.0 { Voice.On(x) } else { Voice.Off }
+  y
+}

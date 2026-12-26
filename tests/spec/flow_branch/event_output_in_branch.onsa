@@ -1,0 +1,25 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.11"]
+
+// M11-10 U1a/t, S-1546 (補い 2): a call that gives events is in a branch when the clock of no expression of an enclosing
+// branch is the clock of those events (§11.5, E0815 3). The errors are in e0815_branch_event_tick.onsa.
+
+flow det(x: U32 at sample) -> U32 at event { if x != 0 { Some(x) } else { None } }
+
+// The condition is a sample, so the expression is one of sample.
+pub flow by_a_sample(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  let v = if g { det~(x) } else { 0 }
+  v at sample
+}
+
+// The value is read at sample inside the branch, so the expression of the branch is one of sample.
+pub flow read_at_sample_in_the_branch(x: U32 at sample, k: Bool at param) -> U32 at sample {
+  if k { det~(x) at sample } else { 0 }
+}
+
+// The inner branch is one of sample, so the outer one is not of the clock of the events.
+pub flow inner_side_of_sample(x: U32 at sample, k: Bool at param, g: Bool at sample) -> U32 at sample {
+  let v = if k { if g { det~(x) } else { 0 } } else { 0 }
+  v at sample
+}

@@ -1,0 +1,70 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§3.5", "§9.2"]
+
+// M11-10 U1a/t, S-1546: nothing of a branch that is not chosen is computed (§11.5: "指さない間は、`init`・`param` の段（下）を
+// 除き、引数も修飾子の条件も評価せず、部品のどの段も動かず"). Every d here is 0 on a sample that does not choose the division.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow divide(d: I32 at sample) -> F32 at sample {
+  let y = F32.from(100 / d) + prev~(^y)
+  y
+}
+
+pub flow argument_not_evaluated(d: I32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { acc~(F32.from(100 / d)) } else { -1.0 }
+}
+
+pub flow part_not_run(d: I32 at sample) -> F32 at sample {
+  if d != 0 { divide~(d) } else { -1.0 }
+}
+
+pub flow condition_not_evaluated(d: I32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { acc~(1.0).reset_if~(100 / d == 100) } else { -1.0 }
+}
+
+pub flow arm_not_evaluated(d: I32 at sample) -> F32 at sample {
+  match d {
+    0 => -1.0,
+    _ => acc~(F32.from(100 / d)),
+  }
+}
+
+test "the argument of a call in a branch that is not chosen is not evaluated" {
+  // d = 5 0 20, c = T F T: 100 / 5 = 20, then 100 / 20 = 5: 25.
+  let ds: [I32; 3] = [5, 0, 20]
+  let cs: [Bool; 3] = [true, false, true]
+  let o = argument_not_evaluated.render(argument_not_evaluated.In { d: ds, c: cs }, 8.0)
+  assert o.out[0] == 20.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == 25.0
+}
+
+test "a part in a branch that is not chosen does not run" {
+  let ds: [I32; 3] = [5, 0, 20]
+  let o = part_not_run.render(ds, 8.0)
+  assert o.out[0] == 20.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == 25.0
+  let a = arm_not_evaluated.render(ds, 8.0)
+  assert a.out[0] == 20.0
+  assert a.out[1] == -1.0
+  assert a.out[2] == 25.0
+}
+
+test "the condition of a modifier in a branch that is not chosen is not evaluated" {
+  // d = 1 0 2 1, c = T F T T. 100 / 1 == 100 initializes (1), sample 1 is not chosen, 100 / 2 == 50 does not (2),
+  // 100 / 1 initializes (1).
+  let ds: [I32; 4] = [1, 0, 2, 1]
+  let cs: [Bool; 4] = [true, false, true, true]
+  let o = condition_not_evaluated.render(condition_not_evaluated.In { d: ds, c: cs }, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == 2.0
+  assert o.out[3] == 1.0
+}

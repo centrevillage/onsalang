@@ -1,0 +1,56 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.2", "§11.9", "§11.11"]
+
+// M11-10 U1a/t, S-1546: forms of a branch that hold state and pass (§11.5). The values are in the other files of the
+// directory; here the forms that have no test of their values.
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow thru(x: F32 at sample) -> F32 at sample { x }
+
+pub flow a_chain_of_modifiers(x: F32 at sample, c: Bool at sample, d: Bool at sample, r: Bool at sample) -> F32 at sample {
+  if c { acc~(x).when~(d).reset_if~(r) } else { 0.0 }
+}
+
+pub flow a_block_and_a_slow_grid_inside(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  match c {
+    true => thru~(x).up~(2).down~(2),
+    false => acc~(x).up~(4).down~(4),
+  }
+}
+
+// The condition reads the back reference only as the argument of an inner delay, so its branches hold state.
+pub flow a_back_reference_through_a_delay(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(if prev~(^y) > 0.0 { acc~(x) } else { x })
+  y
+}
+
+flow add_param(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  x + F32.from(g)
+}
+
+flow add_sample(x: F32 at sample, g: I32 at sample) -> F32 at sample {
+  x + F32.from(g)
+}
+
+// The choosing sides are of param only, so the binding is a value of param and fits the param input.
+pub flow a_binding_of_param(x: F32 at sample, n: I32 at param) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match o {
+    Some(v) => add_param~(x, v),
+    None => x,
+  }
+}
+
+// A side of sample makes the binding a value of sample, which fits an input of sample.
+pub flow a_binding_of_sample(x: F32 at sample, n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match o {
+    Some(v) if gate => add_sample~(x, v),
+    _ => x,
+  }
+}

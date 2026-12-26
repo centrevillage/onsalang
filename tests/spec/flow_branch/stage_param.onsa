@@ -1,0 +1,143 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§9.2"]
+
+// M11-10 U1a/t, S-1546: the `init` and `param` stages of a part in a branch. §11.5: "部品の `init`・`param` の段と、その段で
+// 読む引数は、選ぶ側の全てがその段までに決まる（§11.3）ときは取る枝のものだけが動き、そうでなければ選びによらず動く", and the
+// code example of §11.5 (`d` is a parameter, `x` and `gate` are samples). "部品が `init`・`param`・イベントの段で読む引数と修飾子の
+// 条件は…部品のその段が動くときに評価する（段は §11.3 の読み替えの後で決める）".
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow add_param(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  let y = x + prev~(^y)
+  y + F32.from(g)
+}
+
+flow add_sample(x: F32 at sample, g: I32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y + F32.from(g)
+}
+
+// A param expression inside the part.
+flow inner_divide(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  x * F32.from(100 / g)
+}
+
+// The choosing side d != 0 is decided at the param stage: the part's param stage and the argument run only if chosen.
+pub flow guarded_param_input(x: F32 at sample, d: I32 at param) -> F32 at sample {
+  if d != 0 { add_param~(x, 100 / d) } else { x }
+}
+
+// The input is declared at sample and given a value of param: it is read at the param stage all the same.
+pub flow guarded_sample_input(x: F32 at sample, d: I32 at param) -> F32 at sample {
+  if d != 0 { add_sample~(x, 100 / d) } else { x }
+}
+
+pub flow guarded_arm(x: F32 at sample, d: I32 at param) -> F32 at sample {
+  match d {
+    0 => x,
+    _ => add_param~(x, 100 / d),
+  }
+}
+
+pub flow guarded_inner(x: F32 at sample, d: I32 at param) -> F32 at sample {
+  if d != 0 { inner_divide~(x, d) } else { x }
+}
+
+// Chosen by a sample: the part's param stage runs whatever the choice.
+pub flow chosen_by_sample(x: F32 at sample, d: I32 at param) -> F32 at sample {
+  if x > 0.0 { add_param~(x, 100 / d) } else { x }
+}
+
+// The outer side is a sample, so the param stage of the part runs even where d == 0 (§11.5, the third line of the
+// example: "同じく panic する").
+pub flow sample_outside(x: F32 at sample, d: I32 at param, gate: Bool at sample) -> F32 at sample {
+  if gate { if d != 0 { add_param~(x, 100 / d) } else { x } } else { x }
+}
+
+pub flow chosen_by_param(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  if k { acc~(x) } else { -1.0 }
+}
+
+test "a choosing side of param guards the argument and the part's param stage" {
+  // d = 0: 100 / d and 100 / g are not evaluated, the output is x.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let a = guarded_param_input.render(guarded_param_input.Params { d: 0 }, xs, 8.0)
+  let b = guarded_sample_input.render(guarded_sample_input.Params { d: 0 }, xs, 8.0)
+  let c = guarded_arm.render(guarded_arm.Params { d: 0 }, xs, 8.0)
+  let e = guarded_inner.render(guarded_inner.Params { d: 0 }, xs, 8.0)
+  assert a.out[0] == 1.0
+  assert a.out[2] == 3.0
+  assert b.out[0] == 1.0
+  assert b.out[2] == 3.0
+  assert c.out[0] == 1.0
+  assert c.out[2] == 3.0
+  assert e.out[0] == 1.0
+  assert e.out[2] == 3.0
+  // d = 5: the sum of x plus 20.
+  let f = guarded_param_input.render(guarded_param_input.Params { d: 5 }, xs, 8.0)
+  let g = guarded_sample_input.render(guarded_sample_input.Params { d: 5 }, xs, 8.0)
+  assert f.out[0] == 21.0
+  assert f.out[2] == 26.0
+  assert g.out[0] == 21.0
+  assert g.out[2] == 26.0
+}
+
+test "a part chosen by param stops and goes on across the calls of process" {
+  // d = 0, 5, 0, 5: the sum adds 10 and 1000 only, and 100 / 5 = 20 is added in the chosen calls.
+  let xs: [F32; 4] = [1.0, 10.0, 100.0, 1000.0]
+  var out: [F32; 4] = [0.0; 4]
+  var st = guarded_param_input.init(8.0)
+  guarded_param_input.process(inout st, guarded_param_input.Params { d: 0 }, xs.slice(0, 1), inout out.slice(0, 1))
+  guarded_param_input.process(inout st, guarded_param_input.Params { d: 5 }, xs.slice(1, 2), inout out.slice(1, 2))
+  guarded_param_input.process(inout st, guarded_param_input.Params { d: 0 }, xs.slice(2, 3), inout out.slice(2, 3))
+  guarded_param_input.process(inout st, guarded_param_input.Params { d: 5 }, xs.slice(3, 4), inout out.slice(3, 4))
+  assert out[0] == 1.0
+  assert out[1] == 30.0
+  assert out[2] == 100.0
+  assert out[3] == 1030.0
+}
+
+test "a choice of param stops the instance from one call to the next" {
+  // k = true: 1, 3. k = false: -1. k = true: the sum goes on: 103.
+  let xs: [F32; 5] = [1.0, 2.0, 10.0, 20.0, 100.0]
+  var out: [F32; 5] = [0.0; 5]
+  var st = chosen_by_param.init(8.0)
+  chosen_by_param.process(inout st, chosen_by_param.Params { k: true }, xs.slice(0, 2), inout out.slice(0, 2))
+  chosen_by_param.process(inout st, chosen_by_param.Params { k: false }, xs.slice(2, 4), inout out.slice(2, 4))
+  chosen_by_param.process(inout st, chosen_by_param.Params { k: true }, xs.slice(4, 5), inout out.slice(4, 5))
+  assert out[0] == 1.0
+  assert out[1] == 3.0
+  assert out[2] == -1.0
+  assert out[3] == -1.0
+  assert out[4] == 103.0
+}
+
+test "a part chosen by a sample runs as the sample chooses when d is not zero" {
+  // d = 5: the chosen samples are 1 and 3, the sum 2 and 6, plus 20.
+  let xs: [F32; 4] = [-1.0, 2.0, -3.0, 4.0]
+  let o = chosen_by_sample.render(chosen_by_sample.Params { d: 5 }, xs, 8.0)
+  assert o.out[0] == -1.0
+  assert o.out[1] == 22.0
+  assert o.out[2] == -3.0
+  assert o.out[3] == 26.0
+}
+
+test "the param stage of a part chosen by a sample runs whatever the choice" {
+  // No sample chooses the branch, but 100 / d is read at the param stage of the part: d = 0 panics.
+  let xs: [F32; 2] = [-1.0, -2.0]
+  let o = chosen_by_sample.render(chosen_by_sample.Params { d: 0 }, xs, 8.0) //~ PANIC "the param stage of a part chosen by a sample runs whatever the choice"
+  assert o.out[0] == -1.0
+}
+
+test "a side of sample outside a side of param does not guard the param stage" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let gs: [Bool; 2] = [false, false]
+  let o = sample_outside.render(sample_outside.Params { d: 0 }, sample_outside.In { x: xs, gate: gs }, 8.0) //~ PANIC "a side of sample outside a side of param does not guard the param stage"
+  assert o.out[0] == 1.0
+}

@@ -1,0 +1,35 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.11", "§15.1"]
+
+// Parts of another module in the branches (S-1546; §11.5 as replaced). The else branch holds a maker that receives the event from outside (chosen by a param, so it may) and a receiver of the event it makes. Every value is worked out by hand.
+
+use util
+use util.acc
+
+pub flow pick(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k {
+    acc~(m)
+  } else {
+    100 + util.acc~(util.fwd~(m))
+  }
+}
+
+test "the parts of another module take the events of their branch only" {
+  // Call 1 (k true): a = 1. Call 2 (k false): b gets 5 through the maker. Call 3 (k true): a is still 1.
+  var st = pick.init(8.0)
+  let on: pick.Params = pick.Params { k: true }
+  let off: pick.Params = pick.Params { k: false }
+  let e1: [pick.Event; 1] = [pick.Event.m(0, 1)]
+  let e2: [pick.Event; 1] = [pick.Event.m(0, 5)]
+  var y1: [U32; 2] = [9; 2]
+  var y2: [U32; 2] = [9; 2]
+  var y3: [U32; 2] = [9; 2]
+  pick.process(inout st, on, e1, inout y1)
+  pick.process(inout st, off, e2, inout y2)
+  pick.process(inout st, on, e1.slice(0, 0), inout y3)
+  assert y1 == [1, 1]
+  assert y2 == [105, 105]
+  assert y3 == [1, 1]
+}

@@ -1,0 +1,86 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.11"]
+
+// `par` in a branch and a branch in a `par`, with events (S-1546, S-1551; §11.5 as replaced: "枝には flow の呼び出し（修飾子の連鎖を含む）と、組込みの遅延を含まない `par` を書ける"). Every value is worked out by hand.
+
+flow scaled(e: U32 at event, i: U32 at init) -> U32 at sample {
+  let n = prev~(^n) + e * (i + 1)
+  n
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+pub flow bank(k: Bool at param, m: U32 at event) -> U32 at sample {
+  let ys = if k {
+    par i in 0 ..< 2 {
+      scaled~(m, i)
+    }
+  } else {
+    [0, 0]
+  }
+  ys[0] * 100 + ys[1]
+}
+
+pub flow router(k: U32 at param, m: U32 at event) -> U32 at sample {
+  let ys = par i in 0 ..< 2 {
+    if k == i {
+      acc~(m)
+    } else {
+      0
+    }
+  }
+  ys[0] * 100 + ys[1]
+}
+
+test "a par in a branch takes the events only while the branch is chosen" {
+  // The replicas sum m and 2 m. Call 1: 1 and 2 (102). Call 2 (not chosen): 0, the event 5 is discarded. Call 3: 102 again.
+  var st = bank.init(8.0)
+  let on: bank.Params = bank.Params { k: true }
+  let off: bank.Params = bank.Params { k: false }
+  let e1: [bank.Event; 1] = [bank.Event.m(0, 1)]
+  let e2: [bank.Event; 1] = [bank.Event.m(0, 5)]
+  var y1: [U32; 1] = [9; 1]
+  var y2: [U32; 1] = [9; 1]
+  var y3: [U32; 1] = [9; 1]
+  bank.process(inout st, on, e1, inout y1)
+  bank.process(inout st, off, e2, inout y2)
+  bank.process(inout st, on, e1.slice(0, 0), inout y3)
+  assert y1 == [102]
+  assert y2 == [0]
+  assert y3 == [102]
+}
+
+test "a branch in a par: each replica takes the events only while its own branch is chosen" {
+  // k = 0: replica 0 has 1 (100). k = 1: replica 1 has 2 (2). k = 0: replica 0 has 4 (400). k = 1: replica 1 has 2 (2). k = 2: no replica takes the event (0). k = 0: 400.
+  var st = router.init(8.0)
+  let k0: router.Params = router.Params { k: 0 }
+  let k1: router.Params = router.Params { k: 1 }
+  let k2: router.Params = router.Params { k: 2 }
+  let e1: [router.Event; 1] = [router.Event.m(0, 1)]
+  let e2: [router.Event; 1] = [router.Event.m(0, 2)]
+  let e3: [router.Event; 1] = [router.Event.m(0, 3)]
+  let e5: [router.Event; 1] = [router.Event.m(0, 9)]
+  var y1: [U32; 1] = [9; 1]
+  var y2: [U32; 1] = [9; 1]
+  var y3: [U32; 1] = [9; 1]
+  var y4: [U32; 1] = [9; 1]
+  var y5: [U32; 1] = [9; 1]
+  var y6: [U32; 1] = [9; 1]
+  router.process(inout st, k0, e1, inout y1)
+  router.process(inout st, k1, e2, inout y2)
+  router.process(inout st, k0, e3, inout y3)
+  router.process(inout st, k1, e1.slice(0, 0), inout y4)
+  router.process(inout st, k2, e5, inout y5)
+  router.process(inout st, k0, e1.slice(0, 0), inout y6)
+  assert y1 == [100]
+  assert y2 == [2]
+  assert y3 == [400]
+  assert y4 == [2]
+  assert y5 == [0]
+  assert y6 == [400]
+}

@@ -1,0 +1,55 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.9", "§18.1"]
+// fixes = 0
+
+// M11-10 U1a/t, S-1546 6: a call whose input or output clock, with the rates of its chain applied, is a tick slower than
+// the body's `sample` cannot be in a branch (§11.5, E0815 2: "入力か出力のクロック（連鎖のレートを当てたもの、§11.9）が、本体の
+// `sample` より遅い周期の刻みのもの（`lf~().down~(4)`、`avg_down16~(x)`）"). No candidate. Each value is read back at `sample`
+// inside the branch, so the only rule broken is the one of the call. One error per flow.
+
+use std.dsp.avg_down16
+
+flow lf(x: F32 at sample) -> F32 at sample { x }
+
+// No sample input, so it can be run at a slower rate by a modifier alone.
+flow count() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+flow slow_input(v: F32 at (sample / 4)) -> F32 at sample {
+  v at sample
+}
+
+pub flow a_modifier_down(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { count~().down~(4) at sample } else { x } //~ E0815
+}
+
+pub flow in_an_arm_of_a_param(x: F32 at sample, n: U32 at param) -> F32 at sample {
+  match n {
+    0 => count~().down~(4) at sample, //~ E0815
+    _ => x,
+  }
+}
+
+pub flow a_slow_output_of_std(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { avg_down16~(x) at sample } else { 0.0 } //~ E0815
+}
+
+pub flow a_slow_input_given_a_param(p: F32 at param, c: Bool at sample) -> F32 at sample {
+  if c { slow_input~(p) } else { 0.0 } //~ E0815
+}
+
+pub flow a_slow_input_given_a_slow_value(k: Bool at param) -> F32 at sample {
+  let v = count~().down~(4)
+  if k { slow_input~(v) } else { 0.0 } //~ E0815
+}
+
+pub flow in_a_par_in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { (par i in 0 ..< 2 { count~().down~(4) at sample })[1] } else { x } //~ E0815
+}
+
+pub flow inside_the_argument_of_a_call(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { lf~(avg_down16~(x) at sample) } else { 0.0 } //~ E0815
+}

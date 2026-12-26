@@ -1,0 +1,127 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.10", "§11.11"]
+
+// `reset_if~` with the value of an event, on a part in a branch (S-1546; §11.5 as replaced: "指さない間は…引数も修飾子の条件も評価せず、部品のどの段も動かず", "外の部品に付けた `reset_if~` と生成する `reset` は、止まっている部品の状態も戻す";
+// §11.10: "イベントの条件は、そのイベントの刻みで初期化する"; §11.11: `acc~(m).reset_if~(m != 0)` resets and then adds). Every value is worked out by hand.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+pub flow count_on_param(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k {
+    count~().reset_if~(m != 0)
+  } else {
+    0
+  }
+}
+
+pub flow acc_on_param(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k {
+    acc~(m).reset_if~(m > 9)
+  } else {
+    500 + acc~(m)
+  }
+}
+
+pub flow acc_on_event(m: U32 at event) -> U32 at sample {
+  if m % 2 == 1 {
+    acc~(m).reset_if~(m > 5)
+  } else {
+    100 + acc~(m)
+  }
+}
+
+flow inner(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k {
+    acc~(m)
+  } else {
+    100 + acc~(m)
+  }
+}
+
+pub flow reset_outside(k: Bool at param, m: U32 at event, r: U32 at event) -> U32 at sample {
+  inner~(k, m).reset_if~(r != 0)
+}
+
+test "reset_if of an event does not act while the branch is not chosen, and acts again when it is chosen" {
+  // Call 1: 1 2, the reset of the event at position 2 before that frame: 1, then 2. Call 2 (not chosen): the reset at position 1 does nothing. Call 3: the counter goes on from 2: 3 4 5.
+  // Call 4: the event 0 does not reset (6, 7), the event 7 does (1).
+  var st = count_on_param.init(8.0)
+  let on: count_on_param.Params = count_on_param.Params { k: true }
+  let off: count_on_param.Params = count_on_param.Params { k: false }
+  let e1: [count_on_param.Event; 1] = [count_on_param.Event.m(2, 1)]
+  let e2: [count_on_param.Event; 1] = [count_on_param.Event.m(1, 1)]
+  let e4: [count_on_param.Event; 2] = [count_on_param.Event.m(1, 0), count_on_param.Event.m(2, 7)]
+  var y1: [U32; 4] = [9; 4]
+  var y2: [U32; 3] = [9; 3]
+  var y3: [U32; 3] = [9; 3]
+  var y4: [U32; 3] = [9; 3]
+  count_on_param.process(inout st, on, e1, inout y1)
+  count_on_param.process(inout st, off, e2, inout y2)
+  count_on_param.process(inout st, on, e1.slice(0, 0), inout y3)
+  count_on_param.process(inout st, on, e4, inout y4)
+  assert y1 == [1, 2, 1, 2]
+  assert y2 == [0, 0, 0]
+  assert y3 == [3, 4, 5]
+  assert y4 == [6, 7, 1]
+}
+
+test "a receiver of the events with reset_if in a branch: reset and add while chosen, nothing while not" {
+  // Call 1 (k true): 3; 10 resets and is added (10); 12. Call 2 (k false): b gets 20, the reset condition of a is not read. Call 3 (k true): a is 12 and then 13.
+  var st = acc_on_param.init(8.0)
+  let on: acc_on_param.Params = acc_on_param.Params { k: true }
+  let off: acc_on_param.Params = acc_on_param.Params { k: false }
+  let e1: [acc_on_param.Event; 3] = [acc_on_param.Event.m(0, 3), acc_on_param.Event.m(1, 10), acc_on_param.Event.m(2, 2)]
+  let e2: [acc_on_param.Event; 1] = [acc_on_param.Event.m(1, 20)]
+  let e3: [acc_on_param.Event; 1] = [acc_on_param.Event.m(1, 1)]
+  var y1: [U32; 3] = [9; 3]
+  var y2: [U32; 2] = [9; 2]
+  var y3: [U32; 2] = [9; 2]
+  acc_on_param.process(inout st, on, e1, inout y1)
+  acc_on_param.process(inout st, off, e2, inout y2)
+  acc_on_param.process(inout st, on, e3, inout y3)
+  assert y1 == [3, 10, 12]
+  assert y2 == [500, 520]
+  assert y3 == [12, 13]
+}
+
+test "a reset that would be true for an event of the other branch does nothing" {
+  // a is the odd branch, b the even one. 1 -> a = 1. 8 -> b = 8 (8 > 5 does not reset a). 3 -> a = 4. 7 -> a is reset and gets 7. 2 -> b = 10.
+  let ev: [acc_on_event.Event; 5] = [acc_on_event.Event.m(0, 1), acc_on_event.Event.m(1, 8), acc_on_event.Event.m(2, 3), acc_on_event.Event.m(3, 7), acc_on_event.Event.m(4, 2)]
+  let o = acc_on_event.render(ev, 5, 8.0)
+  let w: [U32; 5] = [1, 108, 4, 7, 110]
+  for i in 0 ..< 5 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "a reset_if on the part around the branches puts back the state of the stopped part too" {
+  // a = 5 (k true), b = 7 (k false). The reset of r in call 3 puts both back; k false reads b = 0, k true reads a = 0.
+  var st = reset_outside.init(8.0)
+  let on: reset_outside.Params = reset_outside.Params { k: true }
+  let off: reset_outside.Params = reset_outside.Params { k: false }
+  let e1: [reset_outside.Event; 1] = [reset_outside.Event.m(0, 5)]
+  let e2: [reset_outside.Event; 1] = [reset_outside.Event.m(0, 7)]
+  let e3: [reset_outside.Event; 1] = [reset_outside.Event.r(0, 1)]
+  var y1: [U32; 1] = [9; 1]
+  var y2: [U32; 1] = [9; 1]
+  var y3: [U32; 1] = [9; 1]
+  var y4: [U32; 1] = [9; 1]
+  reset_outside.process(inout st, on, e1, inout y1)
+  reset_outside.process(inout st, off, e2, inout y2)
+  reset_outside.process(inout st, off, e3, inout y3)
+  reset_outside.process(inout st, on, e1.slice(0, 0), inout y4)
+  assert y1 == [5]
+  assert y2 == [107]
+  assert y3 == [100]
+  assert y4 == [0]
+}

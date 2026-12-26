@@ -1,0 +1,48 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.2"]
+
+// M11-10 U1a/t, S-1546: a branch in the first argument of a delay holds flow calls; the choice is made where it is
+// written (§11.3: "遅延の第 1 引数の中の分岐でも、選びは書いた位置で一度決める"). A name of the back reference inside the first
+// argument of an inner delay of the condition is the output of that delay, so it does not count (§11.2: "条件、対象、ガードの
+// 中の、入れ子の遅延の第 1 引数の中の `^名前` は、その遅延の出力なので数えない").
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow in_the_argument(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  prev~(if c { acc~(x) } else { x })
+}
+
+pub flow by_the_previous_output() -> F32 at sample {
+  let y: F32 = prev~(if prev~(^y) < 1.0 { acc~(1.0) } else { 0.0 })
+  y
+}
+
+test "a branch in the argument of prev~ runs its call only on the samples it is chosen" {
+  // c = T F T T: the values are 1, 2, 4, 8 (acc adds x = 1, 3, 4 at the samples 0, 2, 3), and prev~ gives them one late.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let cs: [Bool; 4] = [true, false, true, true]
+  let o = in_the_argument.render(in_the_argument.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 2.0
+  assert o.out[3] == 4.0
+}
+
+test "a condition that reads the back reference through an inner delay chooses a flow call" {
+  // y[n] is the value saved at n - 1; the condition reads y[n - 1] (0 before the first). The value saved at n:
+  // n = 0: y[-1] = 0 < 1: acc gives 1.   n = 1: y[0] = 0: acc gives 2.   n = 2: y[1] = 1: 0.
+  // n = 3: y[2] = 2: 0.                  n = 4: y[3] = 0: acc gives 3.   n = 5: y[4] = 0: acc gives 4.
+  // y = 0, 1, 2, 0, 0, 3.
+  let o = by_the_previous_output.render(6, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 2.0
+  assert o.out[3] == 0.0
+  assert o.out[4] == 0.0
+  assert o.out[5] == 3.0
+}

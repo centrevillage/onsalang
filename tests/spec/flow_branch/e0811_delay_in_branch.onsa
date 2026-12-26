@@ -1,0 +1,96 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§18.1"]
+// fixes = 1
+
+// M11-10 U1a/t, S-1546 3: a delay written in a branch is E0811 wherever in the branch it is (§11.5: "組込みの遅延（E0811）。
+// 呼び出しの引数の中、内側の分岐の条件と対象、枝の中の `par` の中に書いたものも同じである。修正候補は前の `let` に出す形（下）").
+// The one candidate lifts the outermost thing that cannot be written there (the delay, or the `par` that holds it) into a
+// new `let` before the statement of the body; a flow call around the delay stays in the branch. After it the flow has no
+// error (the default of the runner). One error per flow; the marker is on the line of the delay, its column is not fixed.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+rt fn wrap(x: F32) -> F32 {
+  x
+}
+
+rt fn sum2(a: [F32; 2]) -> F32 {
+  a[0] + a[1]
+}
+
+pub flow a_prev(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { prev~(x) } else { 0.0 } //~ E0811
+}
+
+pub flow a_delay(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { delay~(x, 3) } else { 0.0 } //~ E0811
+}
+
+pub flow a_vdelay_in_else(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { 0.0 } else { vdelay~(x, 2.0, 4) } //~ E0811
+}
+
+pub flow in_the_body_of_an_else_if(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { 0.0 } else if x > 0.0 { prev~(x) } else { 1.0 } //~ E0811
+}
+
+pub flow in_an_arm(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match k {
+    0 => prev~(x, 1.0), //~ E0811
+    _ => 0.0,
+  }
+}
+
+pub flow in_a_branch_of_a_param(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  if k { prev~(x) } else { 0.0 } //~ E0811
+}
+
+pub flow in_the_argument_of_a_fn(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { wrap(prev~(x)) } else { 0.0 } //~ E0811
+}
+
+pub flow in_the_argument_of_a_flow(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { acc~(prev~(x)) } else { 0.0 } //~ E0811
+}
+
+pub flow around_a_flow_call(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { prev~(acc~(x)) } else { 0.0 } //~ E0811
+}
+
+pub flow with_a_modifier(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
+  if c { prev~(x).when~(d) } else { 0.0 } //~ E0811
+}
+
+pub flow in_a_par(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { sum2(par i in 0 ..< 2 { prev~(x * F32.from(i)) }) } else { 0.0 } //~ E0811
+}
+
+pub flow in_an_inner_condition(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { if prev~(x) > 0.0 { 1.0 } else { 2.0 } } else { 0.0 } //~ E0811
+}
+
+pub flow in_an_inner_scrutinee(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { match prev~(x > 0.0) { true => 1.0, false => 2.0 } } else { 0.0 } //~ E0811
+}
+
+pub flow in_the_condition_of_a_nested_else(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { 0.0 } else { if prev~(x) > 0.0 { 1.0 } else { 2.0 } } //~ E0811
+}
+
+pub flow in_a_nested_branch(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
+  if c { if d { prev~(x) } else { 1.0 } } else { 0.0 } //~ E0811
+}
+
+pub flow in_the_value_of_a_let(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = if c { prev~(x) } else { 0.0 } //~ E0811
+  a * 2.0
+}
+
+pub flow a_delay_of_its_own_output(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = if c { prev~(^y) } else { x } //~ E0811
+  y
+}

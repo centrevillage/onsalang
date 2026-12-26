@@ -1,0 +1,107 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.11"]
+
+// E0815 1 of the calls in a branch (S-1546; §11.5 as replaced: "枝の外から届くイベントを受けるもので、選ぶ側がそのイベントの段で読めないもの。受けるのは、イベントの入力への引数と、イベントのクロックの `reset_if~` の条件である…読めないのは、周期の刻みの値と別のイベントの値である"; 補い (1):
+// every selecting side around the call counts). Here the selecting sides have a value of a periodic clock. No fix is offered (§11.5: "修正候補は無く、note で直し方を示す").
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+flow det(x: U32 at sample) -> U32 at event {
+  if x != 0 { Some(x) } else { None }
+}
+
+flow arp(m: U32 at event) -> U32 at event {
+  Some(m)
+}
+
+flow wrap(m: U32 at event) -> U32 at sample {
+  acc~(m)
+}
+
+flow scaled(e: U32 at event, i: U32 at init) -> U32 at sample {
+  let n = prev~(^n) + e * (i + 1)
+  n
+}
+
+pub flow by_gate(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { acc~(m) } else { 0 } //~ E0815
+}
+
+pub flow in_the_else(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { 0 } else { acc~(m) } //~ E0815
+}
+
+pub flow by_a_let(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  let g = gate
+  if g { acc~(m) } else { 0 } //~ E0815
+}
+
+pub flow by_match(mode: U32 at sample, m: U32 at event) -> U32 at sample {
+  match mode { 0 => acc~(m), _ => 0 } //~ E0815
+}
+
+pub flow by_the_event_lifted(m: U32 at event) -> U32 at sample {
+  let s = m at sample
+  if s != 0 { acc~(m) } else { 0 } //~ E0815
+}
+
+pub flow by_the_event_and_a_gate(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if m > 0 && gate { acc~(m) } else { 0 } //~ E0815
+}
+
+pub flow by_its_guard(k: U32 at param, gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  match k { 0 if gate => acc~(m), _ => 0 } //~ E0815
+}
+
+pub flow by_an_earlier_guard(k: U32 at param, gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  match k { 0 if gate => 0, _ => acc~(m) } //~ E0815
+}
+
+pub flow by_an_else_if(k: Bool at param, gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if k { 0 } else if gate { acc~(m) } else { 0 } //~ E0815
+}
+
+pub flow by_an_outer_branch(k: Bool at param, gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { if k { acc~(m) } else { 0 } } else { 0 } //~ E0815
+}
+
+pub flow by_an_inner_branch(k: Bool at param, gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if k { if gate { acc~(m) } else { 0 } } else { 0 } //~ E0815
+}
+
+pub flow a_reset_of_an_event(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { count~().reset_if~(m != 0) } else { 0 } //~ E0815
+}
+
+pub flow under_when(gate: Bool at sample, k: Bool at param, m: U32 at event) -> U32 at sample {
+  if gate { acc~(m).when~(k) } else { 0 } //~ E0815
+}
+
+pub flow through_a_flow(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { wrap~(m) } else { 0 } //~ E0815
+}
+
+pub flow an_event_made_outside(gate: Bool at sample, x: U32 at sample) -> U32 at sample {
+  let e = det~(x)
+  if gate { acc~(e) } else { 0 } //~ E0815
+}
+
+pub flow in_a_par(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  let ys = if gate { par i in 0 ..< 2 { scaled~(m, i) } } else { [0, 0] } //~ E0815
+  ys[0] + ys[1]
+}
+
+pub flow by_a_slow_value(m: U32 at event) -> U32 at sample {
+  let s = count~().down~(4)
+  let y = if s == 0 { arp~(m) } else { 0 } //~ E0815
+  y at sample
+}

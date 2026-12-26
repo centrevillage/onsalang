@@ -1,0 +1,173 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.10", "§11.4", "§11.9", "§11.6"]
+
+// M11-10 U1a/t, S-1546: modifiers and ticks of a part in a branch. §11.5: "中の刻みの数え方と順…は、連鎖の一番外に `when~` を
+// 書いた形と同じである。出力は保持しない", "指さない間は…引数も修飾子の条件も評価せず、部品のどの段も動かず", "外の部品に付けた
+// `reset_if~` と生成する `reset` は、止まっている部品の状態も戻す".
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow when_in_branch(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
+  if c { acc~(x).when~(d) } else { -1.0 }
+}
+
+pub flow reset_in_branch(x: F32 at sample, c: Bool at sample, r: Bool at sample) -> F32 at sample {
+  if c { acc~(x).reset_if~(r) } else { -1.0 }
+}
+
+// The condition is read only while the branch is chosen, where !c is false: the instance is never initialized again.
+pub flow reset_by_not_c_in_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { acc~(x).reset_if~(!c) } else { -1.0 }
+}
+
+pub flow gated(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { acc~(x) } else { -1.0 }
+}
+
+pub flow reset_around(x: F32 at sample, c: Bool at sample, r: Bool at sample) -> F32 at sample {
+  gated~(x, c).reset_if~(r)
+}
+
+pub flow by_sign(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 { acc~(x) } else { -1.0 }
+}
+
+// n counts the ticks that ran, sample_tick() is the time of the outside (§11.4: "枝で止まる部品…の中は外と同じ").
+flow stamp() -> U32 at sample {
+  let n: U32 = prev~(^n) + 1
+  n * 100 + sample_tick()
+}
+
+pub flow stamped(c: Bool at sample) -> U32 at sample {
+  if c { stamp~() } else { 0 }
+}
+
+flow count() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+// count runs at sample / 2; the grid is counted in the ticks that the part ran (§11.9, §11.5).
+flow half() -> F32 at sample {
+  let s = count~().down~(2)
+  s at sample
+}
+
+pub flow half_in_branch(c: Bool at sample) -> F32 at sample {
+  if c { half~() } else { -1.0 }
+}
+
+flow thru(x: F32 at sample) -> F32 at sample { x }
+
+// A block of 2 (§11.9): two samples late, counted in the samples that run; its gathering stops with it (§11.10).
+pub flow block_in_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { thru~(x).up~(2).down~(2) } else { -1.0 }
+}
+
+test "when~ in a branch: the branch and the condition both have to run it" {
+  // c = T T F T T, d = T F T T F. It runs on the samples 0 and 3 (1, 1001). Sample 1 and 4: the branch is chosen and
+  // the instance stopped, so the held output. Sample 2: d is true but the branch is not chosen.
+  let xs: [F32; 5] = [1.0, 10.0, 100.0, 1000.0, 10000.0]
+  let cs: [Bool; 5] = [true, true, false, true, true]
+  let ds: [Bool; 5] = [true, false, true, true, false]
+  let o = when_in_branch.render(when_in_branch.In { x: xs, c: cs, d: ds }, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 1001.0
+  assert o.out[4] == 1001.0
+}
+
+test "a reset_if~ in a branch is not read while the branch is not chosen" {
+  // c = T T F T T T, r = F F T F T F. The r of sample 2 is not read: 1, 11, -, 1011. Sample 4 initializes: 10000,
+  // then 110000.
+  let xs: [F32; 6] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0]
+  let cs: [Bool; 6] = [true, true, false, true, true, true]
+  let rs: [Bool; 6] = [false, false, true, false, true, false]
+  let o = reset_in_branch.render(reset_in_branch.In { x: xs, c: cs, r: rs }, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 11.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 1011.0
+  assert o.out[4] == 10000.0
+  assert o.out[5] == 110000.0
+  let p = reset_by_not_c_in_branch.render(reset_by_not_c_in_branch.In { x: xs, c: cs }, 8.0)
+  assert p.out[0] == 1.0
+  assert p.out[1] == 11.0
+  assert p.out[2] == -1.0
+  assert p.out[3] == 1011.0
+  assert p.out[4] == 11011.0
+  assert p.out[5] == 111011.0
+}
+
+test "a reset_if~ around the flow initializes the stopped part too" {
+  // c = T T F F T, r = F F T F F. 1, 11, -, -, and the sum starts again at the sample 4: 10000 (not 10011).
+  let xs: [F32; 5] = [1.0, 10.0, 100.0, 1000.0, 10000.0]
+  let cs: [Bool; 5] = [true, true, false, false, true]
+  let rs: [Bool; 5] = [false, false, true, false, false]
+  let o = reset_around.render(reset_around.In { x: xs, c: cs, r: rs }, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 11.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == -1.0
+  assert o.out[4] == 10000.0
+}
+
+test "the state of a branch lasts across the calls of process, and reset initializes it" {
+  // 1, 11, -, 111 across two calls; after reset the sum starts again: 1000, 11000.
+  let xs: [F32; 6] = [1.0, 10.0, -1.0, 100.0, 1000.0, 10000.0]
+  var out: [F32; 6] = [0.0; 6]
+  var st = by_sign.init(8.0)
+  by_sign.process(inout st, xs.slice(0, 3), inout out.slice(0, 3))
+  by_sign.process(inout st, xs.slice(3, 4), inout out.slice(3, 4))
+  by_sign.reset(inout st)
+  by_sign.process(inout st, xs.slice(4, 6), inout out.slice(4, 6))
+  assert out[0] == 1.0
+  assert out[1] == 11.0
+  assert out[2] == -1.0
+  assert out[3] == 111.0
+  assert out[4] == 1000.0
+  assert out[5] == 11000.0
+}
+
+test "sample_tick() in a branch goes on while the branch is stopped" {
+  // c = F T F T T: the part runs on the samples 1, 3, 4 with n = 1, 2, 3.
+  let cs: [Bool; 5] = [false, true, false, true, true]
+  let o = stamped.render(cs, 8.0)
+  assert o.out[0] == 0
+  assert o.out[1] == 101
+  assert o.out[2] == 0
+  assert o.out[3] == 203
+  assert o.out[4] == 304
+}
+
+test "the slow grid of a part in a branch is counted in the samples that run" {
+  // c = T T F T T T: the running samples are 0 1 3 4 5, numbered 0 .. 4 by the part; count steps at 0, 2, 4.
+  let cs: [Bool; 6] = [true, true, false, true, true, true]
+  let o = half_in_branch.render(cs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 2.0
+  assert o.out[4] == 2.0
+  assert o.out[5] == 3.0
+}
+
+test "a block of 2 in a branch is two running samples late" {
+  // c = T T F F T T T: the part sees x = 1 2 5 6 7 (the samples that run) and gives 0 0 1 2 5.
+  let xs: [F32; 7] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+  let cs: [Bool; 7] = [true, true, false, false, true, true, true]
+  let o = block_in_branch.render(block_in_branch.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == -1.0
+  assert o.out[4] == 1.0
+  assert o.out[5] == 2.0
+  assert o.out[6] == 5.0
+}

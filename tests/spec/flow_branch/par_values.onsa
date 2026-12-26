@@ -1,0 +1,84 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5"]
+
+// M11-10 U1a/t, S-1546, S-1551: a `par` with state in a branch, and a branch in the body of a `par` (§11.5: "枝には
+// flow の呼び出し…と、組込みの遅延を含まない `par` を書ける"; "枝の中の呼び出しは、選ぶ側を先に評価し、取る枝のものだけを行う",
+// each replica of a `par` by its own choosing side).
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+rt fn sum2(a: [F32; 2]) -> F32 {
+  a[0] + a[1]
+}
+
+pub flow par_in_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { sum2(par i in 0 ..< 2 { acc~(x * F32.from(i + 1)) }) } else { -1.0 }
+}
+
+// Each replica has a choosing side of its own (k == i), so each instance stops on its own.
+pub flow branch_in_par(x: F32 at sample, k: U32 at sample) -> [F32; 3] at sample {
+  par i in 0 ..< 3 { if k == i { acc~(x) } else { -1.0 } }
+}
+
+// An inner choice (k == i, by replica) inside an outer one (c).
+pub flow par_branch_in_branch(x: F32 at sample, c: Bool at sample, k: U32 at sample) -> [F32; 2] at sample {
+  if c {
+    par i in 0 ..< 2 { if k == i { acc~(x) } else { 0.0 } }
+  } else {
+    [-1.0; 2]
+  }
+}
+
+test "a par in a branch stops as a whole" {
+  // c = T F T T: the replicas add x and 2 x at the samples 0, 2, 3: 1, 101, 1101 and 2, 202, 2202.
+  let xs: [F32; 4] = [1.0, 10.0, 100.0, 1000.0]
+  let cs: [Bool; 4] = [true, false, true, true]
+  let o = par_in_branch.render(par_in_branch.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 3.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == 303.0
+  assert o.out[3] == 3303.0
+}
+
+test "a branch in a par stops the instance of its replica only" {
+  // k = 0 1 0 2 1: replica 0 adds the samples 0, 2 (1, 101), replica 1 the samples 1, 4 (10, 10010), replica 2 the sample 3.
+  let xs: [F32; 5] = [1.0, 10.0, 100.0, 1000.0, 10000.0]
+  let ks: [U32; 5] = [0, 1, 0, 2, 1]
+  let o = branch_in_par.render(branch_in_par.In { x: xs, k: ks }, 8.0)
+  assert o.out[0][0] == 1.0
+  assert o.out[0][1] == -1.0
+  assert o.out[0][2] == 101.0
+  assert o.out[0][3] == -1.0
+  assert o.out[0][4] == -1.0
+  assert o.out[1][0] == -1.0
+  assert o.out[1][1] == 10.0
+  assert o.out[1][2] == -1.0
+  assert o.out[1][3] == -1.0
+  assert o.out[1][4] == 10010.0
+  assert o.out[2][0] == -1.0
+  assert o.out[2][1] == -1.0
+  assert o.out[2][2] == -1.0
+  assert o.out[2][3] == 1000.0
+  assert o.out[2][4] == -1.0
+}
+
+test "both choosing sides have to point to an instance in a par in a branch" {
+  // c = T F T T, k = 0 0 0 1: replica 0 adds the samples 0, 2 (1, 101), replica 1 only the sample 3 (1000).
+  let xs: [F32; 4] = [1.0, 10.0, 100.0, 1000.0]
+  let cs: [Bool; 4] = [true, false, true, true]
+  let ks: [U32; 4] = [0, 0, 0, 1]
+  let o = par_branch_in_branch.render(par_branch_in_branch.In { x: xs, c: cs, k: ks }, 8.0)
+  assert o.out[0][0] == 1.0
+  assert o.out[0][1] == -1.0
+  assert o.out[0][2] == 101.0
+  assert o.out[0][3] == 0.0
+  assert o.out[1][0] == 0.0
+  assert o.out[1][1] == -1.0
+  assert o.out[1][2] == 0.0
+  assert o.out[1][3] == 1000.0
+}

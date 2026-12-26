@@ -1,0 +1,52 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§15.1"]
+
+// M11-10 U1a/t, S-1546: a flow of another module in a branch, by its qualified name and by a `use`, and a flow that holds a
+// delay (§11.5: the delay is not written in the branch; wrapped into one flow it stops together).
+
+use util
+use util.acc
+
+pub flow qualified(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { util.acc~(x) } else { -1.0 }
+}
+
+pub flow imported(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  match c {
+    true => acc~(x),
+    false => -1.0,
+  }
+}
+
+pub flow wrapped_delay(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { util.previous~(x) } else { -1.0 }
+}
+
+test "a flow of another module stops with its branch" {
+  // c = T F T T: 1, -, 101, 1101.
+  let xs: [F32; 4] = [1.0, 10.0, 100.0, 1000.0]
+  let cs: [Bool; 4] = [true, false, true, true]
+  let a = qualified.render(qualified.In { x: xs, c: cs }, 8.0)
+  let b = imported.render(imported.In { x: xs, c: cs }, 8.0)
+  assert a.out[0] == 1.0
+  assert a.out[1] == -1.0
+  assert a.out[2] == 101.0
+  assert a.out[3] == 1101.0
+  assert b.out[0] == 1.0
+  assert b.out[1] == -1.0
+  assert b.out[2] == 101.0
+  assert b.out[3] == 1101.0
+}
+
+test "a delay wrapped in a flow holds the last value of the samples that ran" {
+  // c = T F T T: the delay sees 1, 100, 1000 and gives 0, 1, 100.
+  let xs: [F32; 4] = [1.0, 10.0, 100.0, 1000.0]
+  let cs: [Bool; 4] = [true, false, true, true]
+  let o = wrapped_delay.render(wrapped_delay.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == 1.0
+  assert o.out[3] == 100.0
+}

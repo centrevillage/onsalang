@@ -1,0 +1,137 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.10", "§11.11"]
+
+// Branches chosen by `sample` values that hold no receiver of an event from outside, but use its value: an event value passed to a `sample` input, a `when~` of the level of an event, a `reset_if~` of a `sample` condition made of it, and a first
+// branch chosen by a `param` above a `sample` `else if` (S-1546; §11.5 as replaced, E0815 1: "受けるのは、イベントの入力への引数と、イベントのクロックの `reset_if~` の条件である", "枝の **選ぶ側** は…`if` はその条件…と、囲む全ての分岐の同じ式である（`else if`
+// は `else { if … }` と同じに数える）"; §11.11: "イベントの値を `sample`・`sample / N` の入力へ渡すと最後の値で読み"). Every value is worked out by hand.
+
+flow rs(x: U32 at sample) -> U32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+flow held(m: U32 at event) -> U32 at sample {
+  m at sample
+}
+
+pub flow feed(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate {
+    rs~(m)
+  } else {
+    999
+  }
+}
+
+pub flow feed_arms(mode: U32 at sample, m: U32 at event) -> U32 at sample {
+  match mode {
+    0 => rs~(m),
+    _ => 100 + rs~(m),
+  }
+}
+
+pub flow level(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  let on = m != 0
+  if gate {
+    count~().when~(on)
+  } else {
+    999
+  }
+}
+
+pub flow cleared(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate {
+    count~().reset_if~((m at sample) != 0)
+  } else {
+    999
+  }
+}
+
+pub flow first_arm(k: Bool at param, gate: Bool at sample, m: U32 at event, x: U32 at sample) -> U32 at sample {
+  if k {
+    held~(m)
+  } else if gate {
+    rs~(x)
+  } else {
+    0
+  }
+}
+
+test "an event value passed to a sample input in a branch chosen by sample is read as the last value, only while chosen" {
+  // gate = t t f t t, the events 2 at 1 and 5 at 3: the sum is 0, 2, (not chosen), 7, 12.
+  let gate: [Bool; 5] = [true, true, false, true, true]
+  let ev: [feed.Event; 2] = [feed.Event.m(1, 2), feed.Event.m(3, 5)]
+  let o = feed.render(ev, gate, 8.0)
+  let w: [U32; 5] = [0, 2, 999, 7, 12]
+  for i in 0 ..< 5 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "match on a sample value: each arm sums the last value on the frames it runs" {
+  // mode = 0 1 0 1, the event 3 at 0: each arm sums 3 on its own two frames.
+  let mode: [U32; 4] = [0, 1, 0, 1]
+  let ev: [feed_arms.Event; 1] = [feed_arms.Event.m(0, 3)]
+  let o = feed_arms.render(ev, mode, 8.0)
+  let w: [U32; 4] = [3, 103, 6, 106]
+  for i in 0 ..< 4 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "when~ of the level of an event in a branch: the count goes on where the branch is chosen and the level holds" {
+  // gate = t t t f f t t, the events 1 at 1, 0 at 4, 1 at 6. The level m != 0 is f t t t f f t. Runs: frames 1, 2, 6. At the frame 0 nothing has run (0), at the frame 5 the part is chosen and stopped (2 is kept).
+  let gate: [Bool; 7] = [true, true, true, false, false, true, true]
+  let ev: [level.Event; 3] = [level.Event.m(1, 1), level.Event.m(4, 0), level.Event.m(6, 1)]
+  let o = level.render(ev, gate, 8.0)
+  let w: [U32; 7] = [0, 1, 2, 999, 999, 2, 3]
+  for i in 0 ..< 7 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "a reset_if of a sample condition made of an event acts only on the frames the branch is chosen" {
+  // gate = t t t f t t, the events 1 at 1 and 0 at 4. The condition is true at the frames 1 2 3, the frame 3 is not chosen. 1, 1 (reset), 1 (reset), 999, 2, 3.
+  let gate: [Bool; 6] = [true, true, true, false, true, true]
+  let ev: [cleared.Event; 2] = [cleared.Event.m(1, 1), cleared.Event.m(4, 0)]
+  let o = cleared.render(ev, gate, 8.0)
+  let w: [U32; 6] = [1, 1, 1, 999, 2, 3]
+  for i in 0 ..< 6 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "the first branch of a chain is chosen by its own condition only: a param above a sample else if may hold a receiver" {
+  // Call 1 (k true): held gets 7. Call 2 (k false, gate = t f t): the event 9 is discarded, rs sums 4 and 6. Call 3 (k true): held is still 7. Call 4 (k false): rs is 10 + 1.
+  var st = first_arm.init(8.0)
+  let on: first_arm.Params = first_arm.Params { k: true }
+  let off: first_arm.Params = first_arm.Params { k: false }
+  let e1: [first_arm.Event; 1] = [first_arm.Event.m(1, 7)]
+  let e2: [first_arm.Event; 1] = [first_arm.Event.m(0, 9)]
+  let g1: [Bool; 3] = [true, true, true]
+  let g2: [Bool; 3] = [true, false, true]
+  let g3: [Bool; 2] = [true, true]
+  let g4: [Bool; 1] = [true]
+  let x1: [U32; 3] = [1, 2, 3]
+  let x2: [U32; 3] = [4, 5, 6]
+  let x3: [U32; 2] = [100, 100]
+  let x4: [U32; 1] = [1]
+  var y1: [U32; 3] = [9; 3]
+  var y2: [U32; 3] = [9; 3]
+  var y3: [U32; 2] = [9; 2]
+  var y4: [U32; 1] = [9; 1]
+  first_arm.process(inout st, on, e1, first_arm.In { gate: g1, x: x1 }, inout y1)
+  first_arm.process(inout st, off, e2, first_arm.In { gate: g2, x: x2 }, inout y2)
+  first_arm.process(inout st, on, e1.slice(0, 0), first_arm.In { gate: g3, x: x3 }, inout y3)
+  first_arm.process(inout st, off, e1.slice(0, 0), first_arm.In { gate: g4, x: x4 }, inout y4)
+  assert y1 == [0, 7, 7]
+  assert y2 == [4, 0, 10]
+  assert y3 == [7, 7]
+  assert y4 == [11]
+}

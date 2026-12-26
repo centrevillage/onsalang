@@ -1,0 +1,10 @@
+// The flows of the other module of module_pkg.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow previous(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}

@@ -1,0 +1,10 @@
+// The module that main.onsa takes its flows from.
+
+pub flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+pub flow fwd(m: U32 at event) -> U32 at event {
+  Some(m)
+}

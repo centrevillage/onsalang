@@ -1,0 +1,177 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.11", "§11.10"]
+
+// The branches of `if` / `match` chosen by a `param` hold flows that receive events (S-1546; §11.5 as replaced: "枝の中の部品は、選ぶ側がその枝を指す間だけ動く。指さない間は…部品のどの段も動かず、部品へのイベントは捨てて後から届けない。状態は保ち、
+// 選び直すと続きから動く"; §11.11: "呼び出しのイベントの段は、その呼び出しの `params` を読む"). `acc` sums the events it gets. Every value is worked out by hand.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow held(m: U32 at event) -> U32 at sample {
+  m at sample
+}
+
+flow tally(m: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + 1
+  n * 100 + (m at sample)
+}
+
+pub flow by_bool(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k {
+    acc~(m)
+  } else {
+    1000 + acc~(m)
+  }
+}
+
+pub flow by_value(k: U32 at param, m: U32 at event) -> U32 at sample {
+  match k {
+    0 => acc~(m),
+    1 => 100 + acc~(m),
+    _ => 7,
+  }
+}
+
+pub flow hold(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k {
+    held~(m)
+  } else {
+    999
+  }
+}
+
+pub flow count_while_chosen(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k {
+    tally~(m)
+  } else {
+    0
+  }
+}
+
+pub flow muted(k: Bool at param, g: Bool at sample, m: U32 at event) -> U32 at sample {
+  if k {
+    acc~(m).when~(g)
+  } else {
+    999
+  }
+}
+
+test "an event reaches only the part of the chosen branch of the call's param, and is not given later" {
+  // a is the part of `then`, b of `else` (read as 1000 + b). Call 1 (k true): a = 3 from position 1, 8 from 3. Call 2 (k false): b = 7 at position 0, 8 from 2. Call 3 (k true, no event): a is 8 (7 and 1 went to b and are not given to a).
+  // Call 4 (k false): b is 8, then 10 from position 1. Call 5 (k true): the event 1 at position 0 goes to the branch of this call: a = 9.
+  var st = by_bool.init(8.0)
+  let on: by_bool.Params = by_bool.Params { k: true }
+  let off: by_bool.Params = by_bool.Params { k: false }
+  let e1: [by_bool.Event; 2] = [by_bool.Event.m(1, 3), by_bool.Event.m(3, 5)]
+  let e2: [by_bool.Event; 2] = [by_bool.Event.m(0, 7), by_bool.Event.m(2, 1)]
+  let e4: [by_bool.Event; 1] = [by_bool.Event.m(1, 2)]
+  let e5: [by_bool.Event; 1] = [by_bool.Event.m(0, 1)]
+  var y1: [U32; 4] = [9; 4]
+  var y2: [U32; 4] = [9; 4]
+  var y3: [U32; 3] = [9; 3]
+  var y4: [U32; 2] = [9; 2]
+  var y5: [U32; 2] = [9; 2]
+  by_bool.process(inout st, on, e1, inout y1)
+  by_bool.process(inout st, off, e2, inout y2)
+  by_bool.process(inout st, on, e1.slice(0, 0), inout y3)
+  by_bool.process(inout st, off, e4, inout y4)
+  by_bool.process(inout st, on, e5, inout y5)
+  assert y1 == [0, 3, 3, 8]
+  assert y2 == [1007, 1007, 1008, 1008]
+  assert y3 == [8, 8, 8]
+  assert y4 == [1008, 1010]
+  assert y5 == [9, 9]
+}
+
+test "a match on a param value: each arm has its own part, the arm with no part discards the event" {
+  // k = 0: a = 1. k = 2: the event 5 has no part. k = 1: b = 0 (position 0), 4 (position 1). k = 0: a is still 1. Then a = 1 + 2 = 3.
+  var st = by_value.init(8.0)
+  let k0: by_value.Params = by_value.Params { k: 0 }
+  let k1: by_value.Params = by_value.Params { k: 1 }
+  let k2: by_value.Params = by_value.Params { k: 2 }
+  let e1: [by_value.Event; 1] = [by_value.Event.m(0, 1)]
+  let e2: [by_value.Event; 1] = [by_value.Event.m(0, 5)]
+  let e3: [by_value.Event; 1] = [by_value.Event.m(1, 4)]
+  let e5: [by_value.Event; 1] = [by_value.Event.m(0, 2)]
+  var y1: [U32; 2] = [9; 2]
+  var y2: [U32; 2] = [9; 2]
+  var y3: [U32; 2] = [9; 2]
+  var y4: [U32; 2] = [9; 2]
+  var y5: [U32; 1] = [9; 1]
+  by_value.process(inout st, k0, e1, inout y1)
+  by_value.process(inout st, k2, e2, inout y2)
+  by_value.process(inout st, k1, e3, inout y3)
+  by_value.process(inout st, k0, e1.slice(0, 0), inout y4)
+  by_value.process(inout st, k0, e5, inout y5)
+  assert y1 == [1, 1]
+  assert y2 == [7, 7]
+  assert y3 == [100, 104]
+  assert y4 == [1, 1]
+  assert y5 == [3]
+}
+
+test "a part that holds the last event it got keeps it: an event that came while it was not chosen is not its last event" {
+  // Call 1: nothing before position 1, then 4. Call 2 (not chosen): the event 9 is discarded. Call 3: the part still holds 4. Call 4: 4 at position 0, 6 from position 1.
+  var st = hold.init(8.0)
+  let on: hold.Params = hold.Params { k: true }
+  let off: hold.Params = hold.Params { k: false }
+  let e1: [hold.Event; 1] = [hold.Event.m(1, 4)]
+  let e2: [hold.Event; 1] = [hold.Event.m(0, 9)]
+  let e4: [hold.Event; 1] = [hold.Event.m(1, 6)]
+  var y1: [U32; 2] = [9; 2]
+  var y2: [U32; 2] = [9; 2]
+  var y3: [U32; 2] = [9; 2]
+  var y4: [U32; 2] = [9; 2]
+  hold.process(inout st, on, e1, inout y1)
+  hold.process(inout st, off, e2, inout y2)
+  hold.process(inout st, on, e1.slice(0, 0), inout y3)
+  hold.process(inout st, on, e4, inout y4)
+  assert y1 == [0, 4]
+  assert y2 == [999, 999]
+  assert y3 == [4, 4]
+  assert y4 == [4, 6]
+}
+
+test "the sample stage of a part that is not chosen does not run either, and goes on from where it stopped" {
+  // The part counts its frames (n) and adds the last event it got: n * 100 + m. Call 1: 101, 201, 301 (m = 1). Call 2 (not chosen): the counter and the event 2 do not reach it. Call 3: 401, 501.
+  var st = count_while_chosen.init(8.0)
+  let on: count_while_chosen.Params = count_while_chosen.Params { k: true }
+  let off: count_while_chosen.Params = count_while_chosen.Params { k: false }
+  let e1: [count_while_chosen.Event; 1] = [count_while_chosen.Event.m(0, 1)]
+  let e2: [count_while_chosen.Event; 1] = [count_while_chosen.Event.m(0, 2)]
+  var y1: [U32; 3] = [9; 3]
+  var y2: [U32; 3] = [9; 3]
+  var y3: [U32; 2] = [9; 2]
+  count_while_chosen.process(inout st, on, e1, inout y1)
+  count_while_chosen.process(inout st, off, e2, inout y2)
+  count_while_chosen.process(inout st, on, e1.slice(0, 0), inout y3)
+  assert y1 == [101, 201, 301]
+  assert y2 == [0, 0, 0]
+  assert y3 == [401, 501]
+}
+
+test "when~ in a chosen branch stops the sound but takes the events; a branch that is not chosen takes none" {
+  // Call 1 (k true, g = t f f t): the events 1 2 4 are summed (1, 3, 7) although the part is stopped at positions 1 and 2, where the output kept is 1. Call 2 (k false): the event 100 is discarded.
+  // Call 3 (k true, g = f t): the output kept at position 0 is 7, the run at position 1 reads 7.
+  var st = muted.init(8.0)
+  let on: muted.Params = muted.Params { k: true }
+  let off: muted.Params = muted.Params { k: false }
+  let e1: [muted.Event; 3] = [muted.Event.m(0, 1), muted.Event.m(1, 2), muted.Event.m(3, 4)]
+  let e2: [muted.Event; 1] = [muted.Event.m(0, 100)]
+  let g1: [Bool; 4] = [true, false, false, true]
+  let g2: [Bool; 2] = [true, true]
+  let g3: [Bool; 2] = [false, true]
+  var y1: [U32; 4] = [9; 4]
+  var y2: [U32; 2] = [9; 2]
+  var y3: [U32; 2] = [9; 2]
+  muted.process(inout st, on, e1, g1, inout y1)
+  muted.process(inout st, off, e2, g2, inout y2)
+  muted.process(inout st, on, e1.slice(0, 0), g3, inout y3)
+  assert y1 == [1, 1, 1, 7]
+  assert y2 == [999, 999]
+  assert y3 == [7, 7]
+}

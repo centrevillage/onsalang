@@ -1,0 +1,50 @@
+// onsa.toml
+// [package]
+// name = "events_host_param_select"
+// edition = "2026"
+//
+// [export]
+// prefix = "ev_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.5", "§11.11", "§11.6", "§14.2"]
+//
+// # S-1546: a branch chosen by a param holds receivers of events; the C boundary gives the same values as the interpreter (events_param_select_values.onsa). a is the part of `then`, b of `else` (1000 + b). Call 1: a = 3 at 1, 8 at 3.
+// # Call 2 (k false): b = 7, then 8 at 2. Call 3 (k true, no event): a is 8. Call 4 (k false): b is 8, 10 at 1. Call 5 (k true): the event 1 at 0 goes to a: 9.
+// [[test.host]]
+// name = "events reach the part of the chosen branch only"
+// target = "host"
+// flow = "events_host_param_select.by_bool"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { k = true }, frames = 4, events = [[1, "m", 3], [3, "m", 5]], status = 0, output = [0, 3, 3, 8] },
+//   { call = "process", params = { k = false }, frames = 4, events = [[0, "m", 7], [2, "m", 1]], status = 0, output = [1007, 1007, 1008, 1008] },
+//   { call = "process", params = { k = true }, frames = 3, status = 0, output = [8, 8, 8] },
+//   { call = "process", params = { k = false }, frames = 2, events = [[1, "m", 2]], status = 0, output = [1008, 1010] },
+//   { call = "process", params = { k = true }, frames = 2, events = [[0, "m", 1]], status = 0, output = [9, 9] },
+// ]
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+@export
+pub flow by_bool(
+  @param(default: false)
+  k: Bool at param,
+  m: U32 at event,
+) -> U32 at sample {
+  if k {
+    acc~(m)
+  } else {
+    1000 + acc~(m)
+  }
+}

@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.11", "§18.1"]
+// fixes = 0
+
+// M11-10 U1a/t, S-1546 (補い 2): a call cannot be in a branch when the clock of an expression of an enclosing branch is the
+// clock of the events the call gives (§11.5, E0815 3: "囲むいずれかの分岐の式のクロックが、この呼び出しが出すイベントのクロックに
+// なるもの（`if k { det~(x) } else { 0 }`、`k` は `param`）"). No candidate. The forms that pass are in event_output_in_branch.onsa.
+
+flow det(x: U32 at sample) -> U32 at event { if x != 0 { Some(x) } else { None } }
+
+const ON: Bool = true
+
+pub flow by_a_parameter(x: U32 at sample, k: Bool at param) -> U32 at sample {
+  let v = if k { det~(x) } else { 0 } //~ E0815
+  v at sample
+}
+
+pub flow in_an_arm(x: U32 at sample, k: Bool at param) -> U32 at sample {
+  let v = match k {
+    true => det~(x), //~ E0815
+    false => 0,
+  }
+  v at sample
+}
+
+pub flow in_the_else_branch(x: U32 at sample, k: Bool at param) -> U32 at sample {
+  let v = if k { 0 } else { det~(x) } //~ E0815
+  v at sample
+}
+
+pub flow by_a_constant(x: U32 at sample) -> U32 at sample {
+  let v = if ON { det~(x) } else { 0 } //~ E0815
+  v at sample
+}
+
+// The inner branch is chosen by a parameter, so it is the one whose clock is that of the events.
+pub flow by_an_inner_parameter(x: U32 at sample, k: Bool at param, g: Bool at sample) -> U32 at sample {
+  let v = if g { if k { det~(x) } else { 0 } } else { 0 } //~ E0815
+  v at sample
+}

@@ -1,0 +1,27 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.5", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "26:34"
+// code = "E0811"
+// candidate = 1
+// clean = true
+
+// M11-10 U1a/t, S-1546: a flow called without `~` in a branch is the E0811 of the missing mark, and after `~` is put the
+// flow has no error any more, since a branch holds flow calls and a `par` without a delay (§11.5: "枝には flow の呼び出し
+// （修飾子の連鎖を含む）と、組込みの遅延を含まない `par` を書ける"). The call is inside a `par` inside the branch.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+rt fn sum2(a: [F32; 2]) -> F32 {
+  a[0] + a[1]
+}
+
+pub flow in_a_par_in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { sum2(par i in 0 ..< 2 { acc~(x) }) } else { 0.0 } //~ E0811
+}

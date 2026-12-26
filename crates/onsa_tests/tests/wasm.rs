@@ -112,11 +112,22 @@ fn run() {
     let root = case::repo_root();
     let (paths, errors) = case::host_paths(&root);
     assert!(errors.is_empty(), "{errors:?}");
+    // As `run::reconcile`: a whole case listed holds all its sequences, `<path>::<name>` the
+    // sequence of that name (a test of that name runs no sequence here).
+    let list = onsa_tests::pending::Pending::load(&root).unwrap();
+    let listed: Vec<_> = list.of_kind(onsa_tests::pending::Kind::TestCase).map(|e| e.target.as_str()).collect();
+    let held = std::sync::atomic::AtomicUsize::new(0);
     let paths = std::sync::Mutex::new(paths.into_iter());
     let groups = onsa_tests::single_files::on_stacks(3, |_| {
         run_batch(std::iter::from_fn(|| {
-            let path = paths.lock().unwrap().next()?;
-            Some(path.read(&root))
+            let mut case = paths.lock().unwrap().next()?.read(&root);
+            if let Ok(setup) = case.setup.as_mut() {
+                let before = setup.test.host.len();
+                let whole = listed.contains(&case.path.as_str());
+                setup.test.host.retain(|h| !whole && !listed.contains(&format!("{}::{}", case.path, h.name).as_str()));
+                held.fetch_add(before - setup.test.host.len(), std::sync::atomic::Ordering::Relaxed);
+            }
+            Some(case)
         }))
     });
     let mut skipped = BTreeMap::new();
@@ -148,8 +159,10 @@ fn run() {
     );
     assert_eq!(boundary_checks, 2);
     eprintln!(
-        "{packages} builds {sequences} sequences {} steps, including {flows} flows / {flow_steps} steps, skipped {skipped:?}",
-        steps - 3
+        "{packages} builds {sequences} sequences {} steps, including {flows} flows / {flow_steps} steps, skipped {skipped:?}, \
+         pending {} sequences",
+        steps - 3,
+        held.into_inner()
     );
 }
 

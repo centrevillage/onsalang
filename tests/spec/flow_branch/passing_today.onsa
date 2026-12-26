@@ -1,0 +1,141 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.10", "§11.2", "§11.9"]
+
+// M11-10 U1a/t, S-1546: the forms that already pass today and stay as they are (tests/README.md: forms that pass today are
+// not mixed with the forms of a later work). The two ways to write "every branch runs" and "from the start every time it
+// is chosen" (§11.5, §11.10), the places that were and stay free to hold state (the first condition, the scrutinee), the
+// `when~` forms that the branches of this directory must equal on the chosen samples (§11.5 "連鎖の一番外に `when~` を書いた
+// 形と同じ"), and a back-reference branch with a `par` without state.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// The calls in `let`s before the branch run on every sample (§11.3: "前の `let` に出すと選びによらず動く").
+pub flow lifted(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = acc~(x)
+  let b = acc~(x * 2.0)
+  if c { a } else { b }
+}
+
+pub flow from_the_start(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = acc~(x).when~(c).reset_if~(!c)
+  if c { y } else { -1.0 }
+}
+
+pub flow first_condition(x: F32 at sample) -> F32 at sample {
+  if acc~(x) > 1.5 { 1.0 } else { 0.0 }
+}
+
+pub flow scrutinee(x: F32 at sample) -> F32 at sample {
+  match acc~(x) > 1.5 {
+    true => 1.0,
+    false => 0.0,
+  }
+}
+
+flow count() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+flow half() -> F32 at sample {
+  let s = count~().down~(2)
+  s at sample
+}
+
+pub flow half_when(c: Bool at sample) -> F32 at sample {
+  let y = half~().when~(c)
+  if c { y } else { -1.0 }
+}
+
+flow thru(x: F32 at sample) -> F32 at sample { x }
+
+pub flow block_when(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = thru~(x).up~(2).down~(2).when~(c)
+  if c { y } else { -1.0 }
+}
+
+rt fn sum2(a: [F32; 2]) -> F32 {
+  a[0] + a[1]
+}
+
+pub flow back_reference_with_a_plain_par(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(if ^y > 0.0 { sum2(par i in 0 ..< 2 { x }) } else { 1.0 })
+  y
+}
+
+test "calls before the branch run on every sample" {
+  // a = 1, 11, 111, 1111 and b = 2, 22, 222, 2222; c = F T F T.
+  let xs: [F32; 4] = [1.0, 10.0, 100.0, 1000.0]
+  let cs: [Bool; 4] = [false, true, false, true]
+  let o = lifted.render(lifted.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 2.0
+  assert o.out[1] == 11.0
+  assert o.out[2] == 222.0
+  assert o.out[3] == 1111.0
+}
+
+test "when~(c).reset_if~(!c) starts again every time it is chosen" {
+  // c = T T F T T F T: 1, 11, -, 1000, 11000, -, 1000000.
+  let xs: [F32; 7] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0]
+  let cs: [Bool; 7] = [true, true, false, true, true, false, true]
+  let o = from_the_start.render(from_the_start.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 11.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 1000.0
+  assert o.out[4] == 11000.0
+  assert o.out[5] == -1.0
+  assert o.out[6] == 1000000.0
+}
+
+test "the first condition and the scrutinee hold state and always run" {
+  // acc(1.0) = 1, 2, 3.
+  let xs: [F32; 3] = [1.0, 1.0, 1.0]
+  let a = first_condition.render(xs, 8.0)
+  let b = scrutinee.render(xs, 8.0)
+  assert a.out[0] == 0.0
+  assert a.out[1] == 1.0
+  assert a.out[2] == 1.0
+  assert b.out[0] == 0.0
+  assert b.out[1] == 1.0
+  assert b.out[2] == 1.0
+}
+
+test "when~ around the slow grid: the chosen samples" {
+  let cs: [Bool; 6] = [true, true, false, true, true, true]
+  let o = half_when.render(cs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 2.0
+  assert o.out[4] == 2.0
+  assert o.out[5] == 3.0
+}
+
+test "when~ around a block of 2: the chosen samples" {
+  let xs: [F32; 7] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+  let cs: [Bool; 7] = [true, true, false, false, true, true, true]
+  let o = block_when.render(block_when.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == -1.0
+  assert o.out[4] == 1.0
+  assert o.out[5] == 2.0
+  assert o.out[6] == 5.0
+}
+
+test "a back reference chooses a par without state" {
+  // y[0] = 0, the saved value: y[0] > 0 no: 1. y[1] = 1 > 0: 2 x[1] = 10. y[2] = 10: 2 x[2] = 14. y[3] = 14.
+  let xs: [F32; 4] = [3.0, 5.0, 7.0, 9.0]
+  let o = back_reference_with_a_plain_par.render(xs, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 10.0
+  assert o.out[3] == 14.0
+}

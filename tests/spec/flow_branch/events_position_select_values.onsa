@@ -1,0 +1,57 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.11", "§11.4", "§11.6"]
+
+// The branches chosen by `sample_tick()`, the one periodic value that the stage of an event reads (S-1546; §11.5 as replaced, E0815 1: "読めないのは、周期の刻みの値と別のイベントの値である（§11.11。`sample_tick()` は読める）"; §11.4: "イベントの段の式ではその位置の値").
+// An event at the position where the choice changes goes to the branch that is chosen at that position. Every value is worked out by hand.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+pub flow from_four(m: U32 at event) -> U32 at sample {
+  if sample_tick() >= 4 {
+    1000 + acc~(m)
+  } else {
+    acc~(m)
+  }
+}
+
+pub flow by_twos(m: U32 at event) -> U32 at sample {
+  if sample_tick() % 4 < 2 {
+    acc~(m)
+  } else {
+    1000 + acc~(m)
+  }
+}
+
+test "an event at the position of the change goes to the new branch" {
+  // a gets the events at the positions 1 and 3 (1, 3), b those at 4 and 5 (4, 12).
+  let ev: [from_four.Event; 4] = [from_four.Event.m(1, 1), from_four.Event.m(3, 2), from_four.Event.m(4, 4), from_four.Event.m(5, 8)]
+  let o = from_four.render(ev, 8, 8.0)
+  let w: [U32; 8] = [0, 1, 1, 3, 1004, 1012, 1012, 1012]
+  for i in 0 ..< 8 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "the branches take turns by the position, the same when the frames are cut into two calls" {
+  // The positions 0 1 4 5 are a, 2 3 6 7 are b. a: 1 (0), 9 (4). b: 2 (2), 6 (3), 22 (6).
+  let all: [by_twos.Event; 5] = [by_twos.Event.m(0, 1), by_twos.Event.m(2, 2), by_twos.Event.m(3, 4), by_twos.Event.m(4, 8), by_twos.Event.m(6, 16)]
+  let o = by_twos.render(all, 8, 8.0)
+  let w: [U32; 8] = [1, 1, 1002, 1006, 9, 9, 1022, 1022]
+  for i in 0 ..< 8 {
+    assert o.out[i] == w[i]
+  }
+  var st = by_twos.init(8.0)
+  let head: [by_twos.Event; 2] = [by_twos.Event.m(0, 1), by_twos.Event.m(2, 2)]
+  let tail: [by_twos.Event; 3] = [by_twos.Event.m(0, 4), by_twos.Event.m(1, 8), by_twos.Event.m(3, 16)]
+  var y1: [U32; 3] = [9; 3]
+  var y2: [U32; 5] = [9; 5]
+  by_twos.process(inout st, head, inout y1)
+  by_twos.process(inout st, tail, inout y2)
+  assert y1 == [1, 1, 1002]
+  assert y2 == [1006, 9, 9, 1022, 1022]
+}

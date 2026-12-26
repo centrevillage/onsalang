@@ -1,0 +1,45 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.11"]
+
+// E0815 3 (S-1546 補い (2); §11.5 as replaced: "囲むいずれかの分岐の式のクロックが、この呼び出しが出すイベントのクロックになるもの（`if k { det~(x) } else { 0 }`、`k` は `param`）"). No fix is offered (§11.5).
+
+flow det(x: U32 at sample) -> U32 at event {
+  if x != 0 { Some(x) } else { None }
+}
+
+flow arp(m: U32 at event) -> U32 at event {
+  Some(m)
+}
+
+pub flow by_a_param(k: Bool at param, x: U32 at sample) -> U32 at sample {
+  if k { det~(x) } else { 0 } //~ E0815
+}
+
+pub flow by_an_init(i: Bool at init, x: U32 at sample) -> U32 at sample {
+  if i { det~(x) } else { 0 } //~ E0815
+}
+
+pub flow by_match(k: Bool at param, x: U32 at sample) -> U32 at sample {
+  match k { true => det~(x), false => 0 } //~ E0815
+}
+
+pub flow a_receiver_that_gives(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k { arp~(m) } else { 0 } //~ E0815
+}
+
+pub flow in_the_else(k: Bool at param, x: U32 at sample) -> U32 at sample {
+  if k { 0 } else { det~(x) } //~ E0815
+}
+
+pub flow by_a_guard(k: U32 at param, j: Bool at param, x: U32 at sample) -> U32 at sample {
+  match k { 0 if j => det~(x), _ => 0 } //~ E0815
+}
+
+pub flow a_receiver_with_a_reset(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k { arp~(m).reset_if~(m != 0) } else { 0 } //~ E0815
+}
+
+pub flow only_the_call_that_gives_the_value(k: Bool at param, x: U32 at sample) -> U32 at sample {
+  if k { arp~(det~(x)) } else { 0 } //~ E0815
+}

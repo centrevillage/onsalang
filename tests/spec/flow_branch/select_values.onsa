@@ -1,0 +1,191 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U1a/t, S-1546: a branch of an `if` or a `match` that holds a flow call runs only while it is chosen
+// (§11.5: "枝の中の部品は、選ぶ側がその枝を指す間だけ動く。指さない間は…引数も修飾子の条件も評価せず、部品のどの段も動かず…状態は
+// 保ち、選び直すと続きから動く").
+//
+// acc(x) is the running sum of the inputs that reach it: acc~(x) in a branch sums only the x of the samples that
+// choose the branch. The x of a test are powers of ten, so the sum says which samples were added (every sum is
+// below 2^24, exact in F32). -1.0 is the value of the branch that holds no instance.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow one_if(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { acc~(x) } else { -1.0 }
+}
+
+// Three instances, one per branch of the chain.
+pub flow chain(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  if k >= 3 { acc~(x) } else if k >= 2 { acc~(x) } else { acc~(x) }
+}
+
+// A guard chooses between two arms of the same pattern: three instances.
+pub flow guarded(x: F32 at sample, k: U32 at sample, g: Bool at sample) -> F32 at sample {
+  match k {
+    0 if g => acc~(x),
+    0 => acc~(x),
+    _ => acc~(x),
+  }
+}
+
+pub flow arm_binding(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  match o {
+    Some(v) => acc~(v + 1.0),
+    None => -1.0,
+  }
+}
+
+pub struct NoDefault {
+  v: F32,
+}
+
+// The payload has no Default: nothing is bound for an arm that is not chosen, so no E0816.
+pub flow arm_binding_without_default(x: F32 at sample) -> F32 at sample {
+  let o: Option[NoDefault] = if x > 0.0 { Some(NoDefault { v: x }) } else { None }
+  match o {
+    Some(p) => acc~(p.v),
+    None => -1.0,
+  }
+}
+
+pub flow nested(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  if k >= 2 { if k >= 3 { acc~(x) } else { acc~(x) } } else { acc~(x) }
+}
+
+// The condition of an `if` written in `else { … }` is inside the branch (§11.5: "`else { if … }` と入れ子に書いた形の
+// 条件は枝の中"), so a flow call there is allowed and runs only on the samples of the else.
+pub flow condition_in_else(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { -1.0 } else { if acc~(x) > 2.0 { 1.0 } else { 0.0 } }
+}
+
+// The output type has no Default: the output of a branch is not held (§11.5 "出力は保持しない"), so none is needed.
+pub flow make(x: F32 at sample) -> NoDefault at sample {
+  let y = x + prev~(^y)
+  NoDefault { v: y }
+}
+
+pub flow output_without_default(x: F32 at sample, c: Bool at sample) -> NoDefault at sample {
+  if c { make~(x) } else { NoDefault { v: -1.0 } }
+}
+
+pub struct Tag[T] {
+  v: T,
+}
+
+rt fn untag[T](t: Tag[T]) -> T {
+  t.v
+}
+
+// A generic struct and a generic rt fn around the call in the branch.
+pub flow generic_around(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { untag(Tag { v: acc~(x) }) } else { untag(Tag { v: -1.0 }) }
+}
+
+test "a branch stops while it is not chosen and goes on where it was" {
+  // c = F T F T T F T. acc adds x[1], x[3], x[4], x[6]: 10, 1010, 11010, 1011010.
+  let xs: [F32; 7] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0]
+  let cs: [Bool; 7] = [false, true, false, true, true, false, true]
+  let o = one_if.render(one_if.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == -1.0
+  assert o.out[1] == 10.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 1010.0
+  assert o.out[4] == 11010.0
+  assert o.out[5] == -1.0
+  assert o.out[6] == 1011010.0
+}
+
+test "each branch of an else-if chain has its own instance" {
+  // k = 1 2 3 2 1 3. else: samples 0, 4 (1, 10001). k >= 2: samples 1, 3 (10, 1010). k >= 3: samples 2, 5 (100, 100100).
+  let xs: [F32; 6] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0]
+  let ks: [U32; 6] = [1, 2, 3, 2, 1, 3]
+  let o = chain.render(chain.In { x: xs, k: ks }, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 10.0
+  assert o.out[2] == 100.0
+  assert o.out[3] == 1010.0
+  assert o.out[4] == 10001.0
+  assert o.out[5] == 100100.0
+}
+
+test "only the arm the pattern and the guard choose runs" {
+  // k = 0 0 1 0 0 1, g = T F T T F F. arm 1: samples 0, 3 (1, 1001). arm 2: samples 1, 4 (10, 10010).
+  // arm 3: samples 2, 5 (100, 100100).
+  let xs: [F32; 6] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0]
+  let ks: [U32; 6] = [0, 0, 1, 0, 0, 1]
+  let gs: [Bool; 6] = [true, false, true, true, false, false]
+  let o = guarded.render(guarded.In { x: xs, k: ks, g: gs }, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 10.0
+  assert o.out[2] == 100.0
+  assert o.out[3] == 1001.0
+  assert o.out[4] == 10010.0
+  assert o.out[5] == 100100.0
+}
+
+test "an arm that binds runs only on the samples that match it" {
+  // x = 1 -1 2 -1 4. The Some arm adds v + 1.0 on the samples 0, 2, 4: 2, 5, 10.
+  let xs: [F32; 5] = [1.0, -1.0, 2.0, -1.0, 4.0]
+  let o = arm_binding.render(xs, 8.0)
+  assert o.out[0] == 2.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == 5.0
+  assert o.out[3] == -1.0
+  assert o.out[4] == 10.0
+  // The same with a payload that has no Default: 1, 3, 7.
+  let p = arm_binding_without_default.render(xs, 8.0)
+  assert p.out[0] == 1.0
+  assert p.out[1] == -1.0
+  assert p.out[2] == 3.0
+  assert p.out[3] == -1.0
+  assert p.out[4] == 7.0
+}
+
+test "a branch in a branch runs only when every choosing side points to it" {
+  // k = 0 2 3 1 3 2. outer else: samples 0, 3 (1, 1001). inner then (k >= 3): samples 2, 4 (100, 10100).
+  // inner else: samples 1, 5 (10, 100010).
+  let xs: [F32; 6] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0]
+  let ks: [U32; 6] = [0, 2, 3, 1, 3, 2]
+  let o = nested.render(nested.In { x: xs, k: ks }, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 10.0
+  assert o.out[2] == 100.0
+  assert o.out[3] == 1001.0
+  assert o.out[4] == 10100.0
+  assert o.out[5] == 100010.0
+}
+
+test "a flow call in the condition of a nested if in else runs on the samples of the else" {
+  // c = F T T F F. acc(1.0) counts on the samples 0, 3, 4: 1, 2, 3. Chosen: 1 > 2.0 no, 2 > 2.0 no, 3 > 2.0 yes.
+  let xs: [F32; 5] = [1.0, 1.0, 1.0, 1.0, 1.0]
+  let cs: [Bool; 5] = [false, true, true, false, false]
+  let o = condition_in_else.render(condition_in_else.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 0.0
+  assert o.out[4] == 1.0
+}
+
+test "a branch that gives a type without Default, and a generic value around a call" {
+  // c = T F F T: the instance adds x[0] and x[3]: 1, 1001.
+  let xs: [F32; 4] = [1.0, 10.0, 100.0, 1000.0]
+  let cs: [Bool; 4] = [true, false, false, true]
+  let o = output_without_default.render(output_without_default.In { x: xs, c: cs }, 8.0)
+  assert o.v[0] == 1.0
+  assert o.v[1] == -1.0
+  assert o.v[2] == -1.0
+  assert o.v[3] == 1001.0
+  let g = generic_around.render(generic_around.In { x: xs, c: cs }, 8.0)
+  assert g.out[0] == 1.0
+  assert g.out[1] == -1.0
+  assert g.out[2] == -1.0
+  assert g.out[3] == 1001.0
+}

@@ -1,0 +1,60 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.11"]
+
+// E0815 1 of the calls in a branch, the selecting side reading the value of another event (S-1546; §11.5 as replaced: "読めないのは、周期の刻みの値と別のイベントの値である"; decision 4 of S-1546). No fix is offered.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+flow arp(m: U32 at event) -> U32 at event {
+  Some(m)
+}
+
+pub flow direct(m: U32 at event, n: U32 at event) -> U32 at sample {
+  if n != 0 { acc~(m) } else { 0 } //~ E0815
+}
+
+pub flow by_a_let(m: U32 at event, n: U32 at event) -> U32 at sample {
+  let c = n != 0
+  if c { acc~(m) } else { 0 } //~ E0815
+}
+
+pub flow by_a_kept_value(m: U32 at event, n: U32 at event) -> U32 at sample {
+  let was = prev~(n)
+  if was != 0 { acc~(m) } else { 0 } //~ E0815
+}
+
+pub flow by_match(m: U32 at event, n: U32 at event) -> U32 at sample {
+  match n { 0 => acc~(m), _ => 0 } //~ E0815
+}
+
+pub flow by_a_guard(k: U32 at param, m: U32 at event, n: U32 at event) -> U32 at sample {
+  let c = n != 0
+  match k { 0 if c => acc~(m), _ => 0 } //~ E0815
+}
+
+pub flow by_an_outer_branch(k: Bool at param, m: U32 at event, n: U32 at event) -> U32 at sample {
+  if n != 0 { if k { acc~(m) } else { 0 } } else { 0 } //~ E0815
+}
+
+pub flow by_an_inner_branch(k: Bool at param, m: U32 at event, n: U32 at event) -> U32 at sample {
+  let c = n != 0
+  if k { if c { acc~(m) } else { 0 } } else { 0 } //~ E0815
+}
+
+pub flow a_reset_by_the_other_event(m: U32 at event, n: U32 at event) -> U32 at sample {
+  if m != 0 { count~().reset_if~(n != 0) } else { 0 } //~ E0815
+}
+
+pub flow an_event_made_of_the_other(m: U32 at event, n: U32 at event) -> U32 at sample {
+  let e = arp~(n)
+  if m != 0 { acc~(e) } else { 0 } //~ E0815
+}

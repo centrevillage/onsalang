@@ -1,0 +1,47 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.11"]
+
+// One call that meets two of the conditions has one E0815 (S-1546; §11.5 as replaced: "次に当たる呼び出し…一つの呼び出しに二つ以上当たれば、次の順で最初の一つ"). A call that receives only events made inside the same branch is not counted
+// (補い (3)), so a line with such a call and a call that receives from outside has one diagnostic.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow arp(m: U32 at event) -> U32 at event {
+  Some(m)
+}
+
+flow det(x: U32 at sample) -> U32 at event {
+  if x != 0 { Some(x) } else { None }
+}
+
+flow hit(a: U32 at event, b: U32 at event) -> U32 at sample {
+  acc~(a).reset_if~(b != 0)
+}
+
+pub flow an_argument_and_a_reset(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { acc~(m).reset_if~(m != 0) } else { 0 } //~ E0815
+}
+
+pub flow two_arguments(gate: Bool at sample, m: U32 at event, n: U32 at event) -> U32 at sample {
+  if gate { hit~(m, n) } else { 0 } //~ E0815
+}
+
+pub flow the_same_event_twice(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { hit~(m, m) } else { 0 } //~ E0815
+}
+
+pub flow one_made_inside_one_outside(gate: Bool at sample, m: U32 at event, x: U32 at sample) -> U32 at sample {
+  if gate { hit~(det~(x), m) } else { 0 } //~ E0815
+}
+
+pub flow the_outside_and_a_slow_output(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { acc~(m).down~(4) at sample } else { 0 } //~ E0815
+}
+
+pub flow only_the_inner_call_receives_from_outside(gate: Bool at sample, m: U32 at event) -> U32 at sample {
+  if gate { acc~(arp~(m)) } else { 0 } //~ E0815
+}
