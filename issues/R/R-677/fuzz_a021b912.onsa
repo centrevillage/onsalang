@@ -1,0 +1,1 @@
+struct M[const R:U32,d U32]{}
