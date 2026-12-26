@@ -1,0 +1,50 @@
+pub struct Note: Default {
+  key: F32,
+  vel: F32,
+}
+
+rt fn transpose(m: Note, n: F32) -> Note {
+  Note { key: m.key + n, vel: m.vel }
+}
+
+// an event-stage inner `let` that is computed only while its branch is taken
+pub flow only_taken(x: F32 at sample, m: Note at event, k: I32 at param) -> F32 at sample {
+  let p: Note = prev~(^n)
+  let n: Note = if k == 0 { transpose(m, 12.0) } else { p }
+  match k { 0 => x + n.vel, _ => 0.0 }
+}
+
+// the `let` before the match
+pub flow before(x: F32 at sample, m: Note at event, k: I32 at param) -> F32 at sample {
+  let n = transpose(m, 12.0)
+  match k { 0 => x + n.vel, _ => 0.0 }
+}
+
+// computed where it is reached
+pub flow reached(x: F32 at sample, m: Note at event, k: I32 at param) -> F32 at sample {
+  match k { 0 => x + transpose(m at sample, 12.0).vel, _ => 0.0 }
+}
+
+test "only_taken" {
+  var a = only_taken.init(48000.0)
+  var o = [0.0]
+  only_taken.process(inout a, only_taken.Params { k: 1 }, [only_taken.Event.m(0, Note { key: 60.0, vel: 0.9 })], [0.0], inout o)
+  only_taken.process(inout a, only_taken.Params { k: 0 }, [], [0.0], inout o)
+  assert o[0] == 0.9
+}
+
+test "before" {
+  var a = before.init(48000.0)
+  var o = [0.0]
+  before.process(inout a, before.Params { k: 1 }, [before.Event.m(0, Note { key: 60.0, vel: 0.9 })], [0.0], inout o)
+  before.process(inout a, before.Params { k: 0 }, [], [0.0], inout o)
+  assert o[0] == 0.9
+}
+
+test "reached" {
+  var a = reached.init(48000.0)
+  var o = [0.0]
+  reached.process(inout a, reached.Params { k: 1 }, [reached.Event.m(0, Note { key: 60.0, vel: 0.9 })], [0.0], inout o)
+  reached.process(inout a, reached.Params { k: 0 }, [], [0.0], inout o)
+  assert o[0] == 0.9
+}

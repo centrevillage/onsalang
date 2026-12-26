@@ -1,0 +1,195 @@
+flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+// 1: the plain split
+pub flow a1(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~(0.5 * ^z + x)
+  z
+}
+pub flow a2(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~({
+    let a = 0.5 * ^z
+    a + x
+  })
+  z
+}
+
+// 2: two steps, and a name read twice
+pub flow b1(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~((0.5 * ^z + 0.1) * (0.5 * ^z + 0.1) - x)
+  z
+}
+pub flow b2(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~({
+    let a = 0.5 * ^z
+    let b = a + 0.1
+    b * b - x
+  })
+  z
+}
+
+// 3: a nested delay inside, with its own loop
+pub flow c1(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~(lp~(prev~(^z), 0.3) * 0.4 + 0.2 * ^z)
+  z
+}
+pub flow c2(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~({
+    let l = lp~(prev~(^z), 0.3)
+    let a = 0.2 * ^z
+    l * 0.4 + a
+  })
+  z
+}
+
+// 4: a stateless branch chosen by the past value
+pub flow d1(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~(if 0.5 * ^z > 0.2 { 0.5 * ^z - 0.1 } else { 0.3 * ^z })
+  z
+}
+pub flow d2(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~({
+    let a = 0.5 * ^z
+    if a > 0.2 { a - 0.1 } else { 0.3 * ^z }
+  })
+  z
+}
+
+// 5: the variable delay, its first argument and its length
+pub flow e1(x: F32 at sample) -> F32 at sample {
+  let z = x + 0.5 * vdelay~(0.7 * ^z - x, 3.5, 16)
+  z
+}
+pub flow e2(x: F32 at sample) -> F32 at sample {
+  let z = x + 0.5 * vdelay~({
+    let a = 0.7 * ^z
+    a - x
+  }, 3.5, 16)
+  z
+}
+
+// 6: par
+pub flow f1(x: [F32; 2] at sample) -> [F32; 2] at sample {
+  let z: [F32; 2] = par~ c in 0 ..< 2 { x[c] + prev~(0.5 * ^z[1 - c] + x[c]) }
+  z
+}
+pub flow f2(x: [F32; 2] at sample) -> [F32; 2] at sample {
+  let z: [F32; 2] = par~ c in 0 ..< 2 {
+    x[c] + prev~({
+      let a = 0.5 * ^z[1 - c]
+      a + x[c]
+    })
+  }
+  z
+}
+
+// 7: a clock slower than `sample`, and an input at `param`
+pub flow h1(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let z = x + prev~(p * 0.5 * ^z)
+  z
+}
+pub flow h2(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let z = x + prev~({
+    let g = p * 0.5
+    let a = g * ^z
+    a
+  })
+  z
+}
+
+const IMP: [F32; 12] = [1.0, 0.0, 0.0, 0.7, -0.4, 0.0, 0.0, 0.2, 0.0, 0.0, 0.3, 0.0]
+
+test "a" {
+  let p = a1.render(IMP, 48000.0)
+  let q = a2.render(IMP, 48000.0)
+  for i in 0 ..< 12 { assert p.out[i].to_bits() == q.out[i].to_bits() }
+  assert p.out[5] != 0.0
+}
+
+test "b" {
+  let p = b1.render(IMP, 48000.0)
+  let q = b2.render(IMP, 48000.0)
+  for i in 0 ..< 12 { assert p.out[i].to_bits() == q.out[i].to_bits() }
+  assert p.out[5] != 0.0
+}
+
+test "c" {
+  let p = c1.render(IMP, 48000.0)
+  let q = c2.render(IMP, 48000.0)
+  for i in 0 ..< 12 { assert p.out[i].to_bits() == q.out[i].to_bits() }
+  assert p.out[5] != 0.0
+}
+
+test "d" {
+  let p = d1.render(IMP, 48000.0)
+  let q = d2.render(IMP, 48000.0)
+  for i in 0 ..< 12 { assert p.out[i].to_bits() == q.out[i].to_bits() }
+  assert p.out[5] != 0.0
+}
+
+test "e" {
+  let p = e1.render(IMP, 48000.0)
+  let q = e2.render(IMP, 48000.0)
+  for i in 0 ..< 12 { assert p.out[i].to_bits() == q.out[i].to_bits() }
+  assert p.out[8] != 0.0
+}
+
+test "f" {
+  let p = f1.render([IMP, IMP], 48000.0)
+  let q = f2.render([IMP, IMP], 48000.0)
+  for i in 0 ..< 12 { assert p.out[1][i].to_bits() == q.out[1][i].to_bits() }
+}
+test "h" {
+  let p = h1.render(h1.Params { p: 0.8 }, IMP, 48000.0)
+  let q = h2.render(h2.Params { p: 0.8 }, IMP, 48000.0)
+  for i in 0 ..< 12 { assert p.out[i].to_bits() == q.out[i].to_bits() }
+  assert p.out[5] != 0.0
+}
+
+// 8: in a branch without state and in a `par` inside the delay
+pub flow k1(x: [F32; 2] at sample, on: Bool at param) -> [F32; 2] at sample {
+  let w: [F32; 2] = prev~(par c in 0 ..< 2 { if on { 0.5 * ^y[c] + x[c] } else { 0.0 } })
+  let y: [F32; 2] = [(x[0] + w[0]) * 0.9, (x[1] + w[1]) * 0.8]
+  y
+}
+pub flow k2(x: [F32; 2] at sample, on: Bool at param) -> [F32; 2] at sample {
+  let w: [F32; 2] = prev~(par c in 0 ..< 2 {
+    let a = 0.5 * ^y[c]
+    if on {
+      let b = a + x[c]
+      b
+    } else { 0.0 }
+  })
+  let y: [F32; 2] = [(x[0] + w[0]) * 0.9, (x[1] + w[1]) * 0.8]
+  y
+}
+test "k" {
+  let p = k1.render(k1.Params { on: true }, [IMP, IMP], 48000.0)
+  let q = k2.render(k2.Params { on: true }, [IMP, IMP], 48000.0)
+  for i in 0 ..< 12 { assert p.out[1][i].to_bits() == q.out[1][i].to_bits() }
+  assert p.out[1][5] != 0.0
+}
+
+// 9: a loop of a `let` of the block, through a delay of the block
+pub flow m1(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~(^b)
+  let a = 0.5 * prev~(^b)
+  let b = x + a + 0.2 * z
+  z
+}
+pub flow m2(x: F32 at sample) -> F32 at sample {
+  let z = x + prev~({
+    let a = 0.5 * prev~(^b)
+    let b = x + a + 0.2 * ^z
+    b
+  })
+  z
+}
+test "m" {
+  let p = m1.render(IMP, 48000.0)
+  let q = m2.render(IMP, 48000.0)
+  for i in 0 ..< 12 { assert p.out[i].to_bits() == q.out[i].to_bits() }
+  assert p.out[5] != 0.0
+}

@@ -1,0 +1,1270 @@
+common = '''
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = prev~(^y) + x
+  y
+}
+flow res(x: F32 at sample, k: F32 at sample) -> F32 at sample {
+  let s = prev~(^s) * k + x
+  s
+}
+'''
+
+[[case]]
+name = "const_outside_the_let"
+from = "式の定数だけ"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.1)
+    d * 2.0
+  } else {
+    let d = res~(x, 0.9)
+    d * 3.0
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.1)
+    d * 2.5
+  } else {
+    let d = res~(x, 0.9)
+    d * 3.0
+  }
+  z
+}
+'''
+moves = ["z.d.s.prev_0", "z.d._1.s.prev_0"]
+init = []
+
+[[case]]
+name = "branches_swapped"
+from = "枝の入れ替え"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.1)
+    d * 2.0
+  } else {
+    let d = res~(x, 0.9)
+    d * 3.0
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x <= 0.0 {
+    let d = res~(x, 0.9)
+    d * 3.0
+  } else {
+    let d = res~(x, 0.1)
+    d * 2.0
+  }
+  z
+}
+'''
+moves = ["z.d.s.prev_0 -> z.d._1.s.prev_0", "z.d._1.s.prev_0 -> z.d.s.prev_0"]
+init = []
+
+[[case]]
+name = "one_constant"
+from = "片方の枝の係数"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.1)
+    d * 2.0
+  } else {
+    let d = res~(x, 0.9)
+    d * 3.0
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.2)
+    d * 2.0
+  } else {
+    let d = res~(x, 0.9)
+    d * 3.0
+  }
+  z
+}
+'''
+moves = ["z.d.s.prev_0", "z.d._1.s.prev_0"]
+init = []
+
+[[case]]
+name = "both_constants"
+from = "両方の係数。順番で"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.1)
+    d * 2.0
+  } else {
+    let d = res~(x, 0.9)
+    d * 3.0
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.2)
+    d * 2.0
+  } else {
+    let d = res~(x, 0.8)
+    d * 3.0
+  }
+  z
+}
+'''
+moves = ["z.d.s.prev_0", "z.d._1.s.prev_0"]
+init = []
+
+[[case]]
+name = "branch_added_in_front"
+from = "前に枝を足す"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let d = res~(x, 0.1)
+    d * 2.0
+    },
+    1 => {
+    let d = res~(x, 0.9)
+    d * 3.0
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let d = res~(x, 0.5)
+    d * 1.0
+    },
+    1 => {
+    let d = res~(x, 0.1)
+    d * 2.0
+    },
+    2 => {
+    let d = res~(x, 0.9)
+    d * 3.0
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+moves = ["z.d.s.prev_0 -> z.d._1.s.prev_0", "z.d._1.s.prev_0 -> z.d._2.s.prev_0"]
+init = ["z.d.s.prev_0"]
+
+[[case]]
+name = "branch_added_and_one_edited"
+from = "足すと同時に一つ直す"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let d = res~(x, 0.1)
+    d * 2.0
+    },
+    1 => {
+    let d = res~(x, 0.9)
+    d * 3.0
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let d = res~(x, 0.5)
+    d * 1.0
+    },
+    1 => {
+    let d = res~(x, 0.2)
+    d * 2.0
+    },
+    2 => {
+    let d = res~(x, 0.9)
+    d * 3.0
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+moves = ["z.d._1.s.prev_0 -> z.d._2.s.prev_0"]
+init = ["z.d.s.prev_0", "z.d._1.s.prev_0"]
+
+[[case]]
+name = "branch_removed"
+from = "枝を消す"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let d = res~(x, 0.1)
+    d * 2.0
+    },
+    1 => {
+    let d = res~(x, 0.9)
+    d * 3.0
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let d = res~(x, 0.9)
+    d * 3.0
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+moves = ["z.d._1.s.prev_0 -> z.d.s.prev_0"]
+init = []
+
+[[case]]
+name = "inner_renamed"
+from = "中の名前を変える"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let a = acc~(x)
+    let b = res~(x, 0.5)
+    a + b
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let q = acc~(x)
+    let b = res~(x, 0.5)
+    q + b
+  }
+  z
+}
+'''
+moves = ["z.b.s.prev_0"]
+init = ["z.q.y.prev_0"]
+
+[[case]]
+name = "inner_reordered"
+from = "中の let の並べ替え"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let a = acc~(x)
+    let b = acc~(x * 2.0)
+    a + b
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let b = acc~(x * 2.0)
+    let a = acc~(x)
+    a + b
+  }
+  z
+}
+'''
+moves = ["z.a.y.prev_0", "z.b.y.prev_0"]
+init = []
+
+[[case]]
+name = "block_put_in_a_branch"
+from = "ブロックを枝で囲む"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let a = res~(x, 0.1)
+    a
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let a = res~(x, 0.2)
+    a
+  } else { 0.0 }
+  z
+}
+'''
+moves = ["z.a.s.prev_0"]
+init = []
+
+[[case]]
+name = "split_into_an_inner_let"
+from = "式を中の let に切り出す（本体の let と同じ、初めから）"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = res~(x, 0.1) * 2.0
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let a = res~(x, 0.1)
+    a * 2.0
+  }
+  z
+}
+'''
+moves = []
+init = ["z.a.s.prev_0"]
+
+[[case]]
+name = "split_into_a_body_let"
+from = "比べ: 本体の let に切り出す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = res~(x, 0.1) * 2.0
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  let z = a * 2.0
+  z
+}
+'''
+moves = []
+init = ["a.s.prev_0"]
+
+[[case]]
+name = "moved_to_another_let"
+from = "別の let の中へ移す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let a = res~(x, 0.1)
+    a
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let w = {
+    let a = res~(x, 0.1)
+    a
+  }
+  let z = w * 1.0
+  z
+}
+'''
+moves = []
+init = ["w.a.s.prev_0"]
+
+[[case]]
+name = "same_part_outside_and_inside"
+from = "外の鍵と中の鍵の同じ本文"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = acc~(x) + ({
+    let a = acc~(x)
+    a * 0.5
+  })
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = ({
+    let a = acc~(x)
+    a * 0.5
+  }) + acc~(x)
+  z
+}
+'''
+moves = ["z.acc_0.y.prev_0", "z.a.y.prev_0"]
+init = []
+
+[[case]]
+name = "call_swapped_with_its_block"
+from = "引数のブロックごと入れ替え"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = res~({
+    let a = acc~(x)
+    a * 1.0
+  }, 0.1) - res~({
+    let a = acc~(x)
+    a * 1.0
+  }, 0.9)
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = res~({
+    let a = acc~(x)
+    a * 1.0
+  }, 0.9) - res~({
+    let a = acc~(x)
+    a * 1.0
+  }, 0.1)
+  z
+}
+'''
+moves = ["z.res_0.s.prev_0 -> z.res_1.s.prev_0", "z.res_1.s.prev_0 -> z.res_0.s.prev_0", "z.a.y.prev_0 -> z.a._1.y.prev_0", "z.a._1.y.prev_0 -> z.a.y.prev_0"]
+init = []
+
+[[case]]
+name = "block_wrapped_and_edited"
+from = "ブロックを部品で包み、中の係数も直す。経路は中の let から"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let a = res~(x, 0.1)
+    a
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = acc~({
+    let a = res~(x, 0.2)
+    a
+  })
+  z
+}
+'''
+moves = ["z.a.s.prev_0"]
+init = ["z.y.prev_0"]
+
+[[case]]
+name = "two_pars_swapped"
+from = "二つの par。中の let は同じ字"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = (par~ i in 0 ..< 2 {
+    let l = acc~(x)
+    res~(l, 0.1)
+  })[0] - (par~ i in 0 ..< 2 {
+    let l = acc~(x)
+    res~(l, 0.9)
+  })[0]
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = (par~ i in 0 ..< 2 {
+    let l = acc~(x)
+    res~(l, 0.9)
+  })[0] - (par~ i in 0 ..< 2 {
+    let l = acc~(x)
+    res~(l, 0.1)
+  })[0]
+  z
+}
+'''
+moves = ["z.par_0[0].l.y.prev_0 -> z.par_1[0].l.y.prev_0", "z.par_0[0].res_0.s.prev_0 -> z.par_1[0].res_0.s.prev_0", "z.par_0[1].l.y.prev_0 -> z.par_1[1].l.y.prev_0", "z.par_0[1].res_0.s.prev_0 -> z.par_1[1].res_0.s.prev_0", "z.par_1[0].l.y.prev_0 -> z.par_0[0].l.y.prev_0", "z.par_1[0].res_0.s.prev_0 -> z.par_0[0].res_0.s.prev_0", "z.par_1[1].l.y.prev_0 -> z.par_0[1].l.y.prev_0", "z.par_1[1].res_0.s.prev_0 -> z.par_0[1].res_0.s.prev_0"]
+init = []
+
+[[case]]
+name = "par_count_grows"
+from = "par の数を増やし、係数も直す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = par~ i in 0 ..< 2 {
+    let l = res~(x, 0.1)
+    l
+  }
+  z[0]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = par~ i in 0 ..< 3 {
+    let l = res~(x, 0.2)
+    l
+  }
+  z[0]
+}
+'''
+moves = ["z[0].l.s.prev_0", "z[1].l.s.prev_0"]
+init = ["z[2].l.s.prev_0"]
+
+[[case]]
+name = "par_added_around"
+from = "par で囲む"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let l = res~(x, 0.1)
+    l
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = par~ i in 0 ..< 2 {
+    let l = res~(x, 0.1)
+    l
+  }
+  z[0]
+}
+'''
+moves = []
+init = ["z[0].l.s.prev_0", "z[1].l.s.prev_0"]
+
+[[case]]
+name = "nested_par"
+from = "入れ子の par"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = par~ i in 0 ..< 2 {
+    let r = par~ j in 0 ..< 2 {
+      let l = acc~(x)
+      l
+    }
+    r[0]
+  }
+  z[0]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = par~ i in 0 ..< 2 {
+    let r = par~ j in 0 ..< 3 {
+      let l = acc~(x * 2.0)
+      l
+    }
+    r[0]
+  }
+  z[0]
+}
+'''
+moves = ["z[0].r[0].l.y.prev_0", "z[0].r[1].l.y.prev_0", "z[1].r[0].l.y.prev_0", "z[1].r[1].l.y.prev_0"]
+init = ["z[0].r[2].l.y.prev_0", "z[1].r[2].l.y.prev_0"]
+
+[[case]]
+name = "output_block"
+from = "出力の式の中"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  {
+    let a = res~(x, 0.1)
+    a
+  }
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  {
+    let a = res~(x, 0.2)
+    a * 2.0
+  }
+}
+'''
+moves = ["_out.a.s.prev_0"]
+init = []
+
+[[case]]
+name = "output_and_body_let"
+from = "本体の let を出力のブロックの中へ"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = res~(x, 0.1)
+  a
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  {
+    let a = res~(x, 0.1)
+    a
+  }
+}
+'''
+moves = []
+init = ["_out.a.s.prev_0"]
+
+[[case]]
+name = "nameless_inner"
+from = "名前の無い中の let"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let _ = acc~(x)
+    let _ = res~(x, 0.1)
+    x
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let _ = res~(x, 0.2)
+    let _ = acc~(x)
+    x
+  }
+  z
+}
+'''
+moves = ["z.acc_0.y.prev_0", "z.res_0.s.prev_0"]
+init = []
+
+[[case]]
+name = "inner_destructured"
+from = "分解"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let (a, b) = (acc~(x), res~(x, 0.1))
+    a + b
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let (a, c) = (acc~(x), res~(x, 0.2))
+    a + c
+  }
+  z
+}
+'''
+moves = ["z.acc_0.y.prev_0", "z.res_0.s.prev_0"]
+init = []
+
+[[case]]
+name = "held_values_swapped"
+from = "イベントで決めた値。枝の入れ替え"
+old = '''
+@export
+pub flow f(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let h = (e * 2.0) at sample
+    acc~(h)
+  } else {
+    let h = (e * 3.0) at sample
+    acc~(h)
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  let z = if~ x <= 0.0 {
+    let h = (e * 3.0) at sample
+    acc~(h)
+  } else {
+    let h = (e * 2.0) at sample
+    acc~(h)
+  }
+  z
+}
+'''
+moves = ["z._hoist_0 -> z._hoist_1", "z._hoist_1 -> z._hoist_0", "z.acc_0.y.prev_0 -> z.acc_1.y.prev_0", "z.acc_1.y.prev_0 -> z.acc_0.y.prev_0"]
+init = []
+
+[[case]]
+name = "held_value_edited"
+from = "イベントで決めた値。式を直す"
+old = '''
+@export
+pub flow f(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let h = (e * 2.0) at sample
+    acc~(h)
+  } else {
+    let h = (e * 3.0) at sample
+    acc~(h)
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let h = (e * 2.5) at sample
+    acc~(h)
+  } else {
+    let h = (e * 3.0) at sample
+    acc~(h)
+  }
+  z
+}
+'''
+moves = ["z._hoist_0", "z._hoist_1", "z.acc_0.y.prev_0", "z.acc_1.y.prev_0"]
+init = []
+
+[[case]]
+name = "same_part_text_swapped"
+from = "部品の字が同じで残りが違う二つの let d の入れ替え"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = acc~(x) * 2.0
+    d
+  } else {
+    let d = acc~(x) * 3.0
+    d
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x <= 0.0 {
+    let d = acc~(x) * 3.0
+    d
+  } else {
+    let d = acc~(x) * 2.0
+    d
+  }
+  z
+}
+'''
+moves = ["z.d.acc_0.y.prev_0 -> z.d._1.acc_0.y.prev_0", "z.d._1.acc_0.y.prev_0 -> z.d.acc_0.y.prev_0"]
+init = []
+
+[[case]]
+name = "same_part_text_swapped_direct"
+from = "比べ: let に分けない形"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 { acc~(x) * 2.0 } else { acc~(x) * 3.0 }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x <= 0.0 { acc~(x) * 3.0 } else { acc~(x) * 2.0 }
+  z
+}
+'''
+moves = ["z.acc_0.y.prev_0 -> z.acc_1.y.prev_0", "z.acc_1.y.prev_0 -> z.acc_0.y.prev_0"]
+init = []
+
+[[case]]
+name = "event_lets_swapped"
+from = "イベントの let を直接読む"
+old = '''
+@export
+pub flow f(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let h = e * 2.0
+    acc~(h at sample)
+  } else {
+    let h = e * 3.0
+    acc~(h at sample)
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  let z = if~ x <= 0.0 {
+    let h = e * 3.0
+    acc~(h at sample)
+  } else {
+    let h = e * 2.0
+    acc~(h at sample)
+  }
+  z
+}
+'''
+moves = ["z._hoist_0 -> z._hoist_1", "z._hoist_1 -> z._hoist_0", "z.acc_0.y.prev_0 -> z.acc_1.y.prev_0", "z.acc_1.y.prev_0 -> z.acc_0.y.prev_0"]
+init = []
+
+[[case]]
+name = "part_moved_between_same_names"
+from = "片方から一つ減らし、もう片方に一つ足し、係数も直す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.1) + res~(x, 0.2)
+    d
+  } else {
+    let d = res~(x, 0.5)
+    d
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.1)
+    d
+  } else {
+    let d = res~(x, 0.55) + res~(x, 0.6)
+    d
+  }
+  z
+}
+'''
+moves = ["?"]
+init = ["?"]
+
+[[case]]
+name = "one_let_grows_and_other_edited"
+from = "片方に一つ足し、もう片方の係数を直す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.1) + res~(x, 0.2)
+    d
+  } else {
+    let d = res~(x, 0.5)
+    d
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let d = res~(x, 0.15) + res~(x, 0.2) + res~(x, 0.3)
+    d
+  } else {
+    let d = res~(x, 0.55)
+    d
+  }
+  z
+}
+'''
+moves = ["?"]
+init = ["?"]
+
+[[case]]
+name = "coef_in_a_let_swapped"
+from = "係数を let に分けた枝の入れ替え。部品の字は同じ res~(x, c)"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let c = 0.1
+    res~(x, c)
+  } else {
+    let c = 0.9
+    res~(x, c)
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x <= 0.0 {
+    let c = 0.9
+    res~(x, c)
+  } else {
+    let c = 0.1
+    res~(x, c)
+  }
+  z
+}
+'''
+moves = ["z.res_0.s.prev_0 -> z.res_1.s.prev_0", "z.res_1.s.prev_0 -> z.res_0.s.prev_0"]
+init = []
+
+[[case]]
+name = "coef_in_a_let_branch_added"
+from = "前に枝を足す。部品の字は全て同じ"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let c = 0.1
+    res~(x, c)
+    },
+    1 => {
+    let c = 0.9
+    res~(x, c)
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let c = 0.5
+    res~(x, c)
+    },
+    1 => {
+    let c = 0.1
+    res~(x, c)
+    },
+    2 => {
+    let c = 0.9
+    res~(x, c)
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+moves = ["z.res_0.s.prev_0 -> z.res_1.s.prev_0", "z.res_1.s.prev_0 -> z.res_2.s.prev_0"]
+init = ["z.res_0.s.prev_0"]
+
+[[case]]
+name = "coef_in_a_let_branch_removed"
+from = "前の枝を消す"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let c = 0.1
+    res~(x, c)
+    },
+    1 => {
+    let c = 0.9
+    res~(x, c)
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let c = 0.9
+    res~(x, c)
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+moves = ["z.res_1.s.prev_0 -> z.res_0.s.prev_0"]
+init = []
+
+[[case]]
+name = "coef_in_a_let_edited"
+from = "片方の係数だけ直す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let c = 0.1
+    res~(x, c)
+  } else {
+    let c = 0.9
+    res~(x, c)
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let c = 0.2
+    res~(x, c)
+  } else {
+    let c = 0.9
+    res~(x, c)
+  }
+  z
+}
+'''
+moves = ["z.res_0.s.prev_0", "z.res_1.s.prev_0"]
+init = []
+
+[[case]]
+name = "coef_direct_branch_added"
+from = "比べ: 係数を直接書いた形"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    res~(x, 0.1)
+    },
+    1 => {
+    res~(x, 0.9)
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    res~(x, 0.5)
+    },
+    1 => {
+    res~(x, 0.1)
+    },
+    2 => {
+    res~(x, 0.9)
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+moves = ["z.res_0.s.prev_0 -> z.res_1.s.prev_0", "z.res_1.s.prev_0 -> z.res_2.s.prev_0"]
+init = ["z.res_0.s.prev_0"]
+
+[[case]]
+name = "coef_in_a_let_added_and_edited"
+from = "前に足し、次も直す"
+old = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let c = 0.1
+    res~(x, c)
+    },
+    1 => {
+    let c = 0.9
+    res~(x, c)
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let z = match~ n {
+    0 => {
+    let c = 0.5
+    res~(x, c)
+    },
+    1 => {
+    let c = 0.2
+    res~(x, c)
+    },
+    2 => {
+    let c = 0.9
+    res~(x, c)
+    },
+    _ => 0.0,
+  }
+  z
+}
+'''
+moves = ["z.res_1.s.prev_0 -> z.res_2.s.prev_0"]
+init = ["z.res_0.s.prev_0", "z.res_1.s.prev_0"]
+
+[[case]]
+name = "nested_blocks"
+from = "入れ子のブロックの内側だけ直す"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let c = 0.1
+    if~ x > 1.0 {
+      let q = 0.3
+      res~(x, q)
+    } else {
+      let q = 0.4
+      res~(x, q * c)
+    }
+  } else {
+    let c = 0.9
+    res~(x, c)
+  }
+  z
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = if~ x > 0.0 {
+    let c = 0.1
+    if~ x > 1.0 {
+      let q = 0.35
+      res~(x, q)
+    } else {
+      let q = 0.4
+      res~(x, q * c)
+    }
+  } else {
+    let c = 0.9
+    res~(x, c)
+  }
+  z
+}
+'''
+moves = ["z.res_0.s.prev_0", "z.res_1.s.prev_0", "z.res_2.s.prev_0"]
+init = []
+
+[[case]]
+name = "arm_binding_reordered"
+from = "腕の束縛を読む部品。腕の並べ替え"
+old = '''
+pub enum M { A(F32), B(F32), C(F32) }
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let m = match n {
+    0 => M.A(x),
+    1 => M.B(x),
+    _ => M.C(x),
+  }
+  let z = match~ m {
+    M.A(v) => res~(x, v),
+    M.B(v) => res~(x, v),
+    M.C(v) => res~(x, v),
+  }
+  z
+}
+'''
+new = '''
+pub enum M { A(F32), B(F32), C(F32) }
+@export
+pub flow f(x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  let m = match n {
+    0 => M.A(x),
+    1 => M.B(x),
+    _ => M.C(x),
+  }
+  let z = match~ m {
+    M.C(v) => res~(x, v),
+    M.A(v) => res~(x, v),
+    M.B(v) => res~(x, v),
+  }
+  z
+}
+'''
+moves = ["z.res_0.s.prev_0 -> z.res_1.s.prev_0", "z.res_1.s.prev_0 -> z.res_2.s.prev_0", "z.res_2.s.prev_0 -> z.res_0.s.prev_0"]
+init = []
+
+[[case]]
+name = "in_a_child"
+from = "部品の本体の中の中の let"
+old = '''
+flow g(x: F32 at sample) -> F32 at sample {
+  let w = if~ x > 0.0 {
+    let d = res~(x, 0.1)
+    d
+  } else { 0.0 }
+  w
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  g~(x)
+}
+'''
+new = '''
+flow g(x: F32 at sample) -> F32 at sample {
+  let w = if~ x > 0.0 {
+    let d = res~(x, 0.2)
+    d
+  } else { 0.0 }
+  w
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  g~(x)
+}
+'''
+moves = ["_out.g_0.w.d.s.prev_0"]
+init = []

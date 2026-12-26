@@ -1,0 +1,32 @@
+flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+pub flow f(x: F32 at sample, on: Bool at param, c: F32 at param) -> F32 at sample {
+  let z = 2.0 * (if~ on {
+    let d = lp~(x, 0.2)
+    let g = c * 3.0
+    let e = 0.5 * prev~(^e) + d * g
+    e * (c + 1.0)
+  } else {
+    let d = lp~(x, 0.3)
+    let k = d + lp~(d, 0.5)
+    k
+  })
+  let saws = par~ i in 0 ..< 2 {
+    let p = lp~(x, 0.1)
+    let q = p + lp~(p, 0.2) * (c * 2.0)
+    let _ = lp~(q, 0.4)
+    let (a, b) = (prev~(q), q)
+    a + b * lp~(q, 0.3)
+  }
+  let t = x + 0.25 * (par~ i in 0 ..< 2 {
+    let p = lp~(x, 0.7)
+    p * p
+  })[1]
+  z + t + (if x > 0.0 {
+    let t2 = saws[0] * (c + 0.5)
+    t2 * t2
+  } else { saws[1] })
+}

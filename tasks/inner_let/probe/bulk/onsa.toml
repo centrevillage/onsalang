@@ -1,0 +1,12 @@
+[package]
+name = "bk"
+edition = "2026"
+
+[export]
+prefix = "bk_"
+
+[targets.mcu]
+kind = "staticlib"
+platform = "host"
+fp = "strict"
+memory.bulk = true
