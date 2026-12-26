@@ -87,7 +87,7 @@ fn writers(m: &Module, b: &Block, f: &mut dyn FnMut(LocalId, LocalId)) {
 
 fn windows(m: &Module, mut f: FnDef) -> FnDef {
     f.hoisted = super::storage::hoisted(m, &f);
-    f.homes = homes::collect(m, &f);
+    f.homes = homes::collect(m, &f).0;
     f
 }
 

@@ -7,6 +7,7 @@ use crate::{
     paths::{self, Path},
     walk::{self, Child, Eval, Of, Part, Role},
 };
+use onsa_diag::Span;
 use std::collections::{HashMap, HashSet};
 
 type BlockId = *const Block;
@@ -52,7 +53,8 @@ struct LocalInfo {
     built: bool,
     split: bool,
     fixed: bool,
-    written: bool,
+    // Where it is first written.
+    written: Option<Span>,
     // Copied back whole by a writer of a statement's value (`Scan::closes`).
     closed: bool,
     // The place its `Let` copies.
@@ -80,28 +82,37 @@ struct Scan<'a> {
     aliases: alias::Table,
     locals: Vec<LocalInfo>,
     log: Vec<Access>,
+    // Of each entry of `log`: the expression read or written, the value of the statement ended.
+    spans: Vec<Span>,
+    at: Span,
     unknown: Option<usize>,
     targets: HashMap<*const Expr, Place>,
     constructing: HashMap<LocalId, Vec<Construction>>,
-    backs: Vec<(LocalId, Option<u32>, Place, Point, bool)>,
-    reads: Vec<(LocalId, Option<u32>, Place)>,
+    // With the span of the value the home would hold (`Module::copy_why`).
+    backs: Vec<(LocalId, Option<u32>, Place, Point, bool, Span)>,
+    reads: Vec<(LocalId, Option<u32>, Place, Span)>,
     budget: usize,
     exits: usize,
     // Of the statements whose value is the result's, where the first starts.
     first: Option<usize>,
     // The parameter `reuse` and the result's local, one root to compare (`Scan::root`).
     reused: Option<(LocalId, LocalId)>,
+    // Of the value tried, the homes refused and why (`Scan::refuse`).
+    value: Span,
+    refused: Vec<(Span, LocalId, CopyWhy)>,
 }
 
-pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
-    let Some(body) = &f.body else { return vec![] };
+/// The homes of `f`, and of the homes refused, the span of the value, the local and why.
+pub(super) fn collect(m: &Module, f: &FnDef) -> (Vec<Home>, Vec<(Span, LocalId, CopyWhy)>) {
+    let Some(body) = &f.body else { return (vec![], vec![]) };
     if !f.locals.iter().any(|l| m.tys.is_aggregate(l.ty) && m.facts(l.ty).copy) {
-        return vec![];
+        return (vec![], vec![]);
     }
     let mut s = scan(m, f, body);
     s.reused = f.reuse.zip(f.result_local());
     finish(&mut s);
-    homes(s).collect()
+    let refused = std::mem::take(&mut s.refused);
+    (homes(s).collect(), refused)
 }
 
 fn homes(s: Scan<'_>) -> impl Iterator<Item = Home> {
@@ -155,7 +166,7 @@ pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
     // same storage on through more than one copy.
     let mut shared = vec![false; f.locals.len()];
     shared[b.0 as usize] = true;
-    for (l, part, src) in &s.reads {
+    for (l, part, src, _) in &s.reads {
         let i = l.0 as usize;
         if shared[src.root().0 as usize] && m.tys.is_aggregate(f.locals[i].ty) {
             if s.locals[i].info(*part)?.last >= first {
@@ -189,6 +200,8 @@ fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
         aliases: alias::with_views(f, &m.tys, &|t| m.facts(t).views),
         locals: f.locals.iter().map(|_| LocalInfo::default()).collect(),
         log: vec![],
+        spans: vec![],
+        at: f.span,
         unknown: None,
         targets: HashMap::new(),
         constructing: HashMap::new(),
@@ -198,6 +211,8 @@ fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
         exits: 0,
         first: None,
         reused: None,
+        value: f.span,
+        refused: vec![],
     };
     for p in &f.params {
         s.locals[p.local.0 as usize].param = Some(p.mode);
@@ -216,7 +231,8 @@ fn finish(s: &mut Scan<'_>) {
     // Bound the total work even for a long row of overlapping windows.
     // Once spent, leave the remaining copies in place.
     s.budget = 32 * s.log.len();
-    for (l, part, p, back, chain) in std::mem::take(&mut s.backs).into_iter().rev() {
+    for (l, part, p, back, chain, value) in std::mem::take(&mut s.backs).into_iter().rev() {
+        s.value = value;
         // An ordinary copy Let can pass on a later window.
         if chain {
             let n = p.root();
@@ -230,7 +246,8 @@ fn finish(s: &mut Scan<'_>) {
             s.try_home(l, part, p, Some(back));
         }
     }
-    for (l, part, p) in std::mem::take(&mut s.reads) {
+    for (l, part, p, value) in std::mem::take(&mut s.reads) {
+        s.value = value;
         s.try_home(l, part, p, None);
     }
 }
@@ -356,7 +373,7 @@ impl Scan<'_> {
         let Some(def) = x.def else { return };
         let local = &self.f.locals[i];
         let ty = match (part, self.m.tys.kind(local.ty)) {
-            (Some(k), TyKind::Tuple(ts)) if !x.whole && !x.written => ts[k as usize],
+            (Some(k), TyKind::Tuple(ts)) if !x.whole && x.written.is_none() => ts[k as usize],
             (None, _) => local.ty,
             _ => return,
         };
@@ -448,13 +465,18 @@ impl Scan<'_> {
             return false;
         }
         let Some(dest) = Path::one(Path::of_place(&self.aliases, at)) else { return false };
+        // Of the refusals: the last use of `l`, its Let.
+        let (last, made) = (self.spans[slot.last], self.spans[def.end - 1]);
         let (start, end) = if let Some(p) = back {
             if p.block != def.block || p.start < def.end || slot.last >= p.end {
                 return false;
             }
             (def.start, p.end)
         } else {
-            if x.written || self.unknown.is_some_and(|k| k >= def.start) {
+            if let Some(write) = x.written {
+                return self.refuse(l, CopyWhy::Written { write, read: None });
+            }
+            if self.unknown.is_some_and(|k| k >= def.start) {
                 return false;
             }
             for build in self.constructing.get(&l).into_iter().flatten() {
@@ -494,7 +516,7 @@ impl Scan<'_> {
                             && (*b != def.block || (*copy != Some(l) && own.is_none()) || !self.same(&dest, q))
                     }) =>
                 {
-                    return false;
+                    return self.refuse(l, CopyWhy::Written { write: self.spans[k], read: Some(last) });
                 }
                 Access::Use(Some(_), true) if back.is_some_and(|p| p.assign && k == p.start) => {}
                 Access::Jump(_) if own.is_some() => {}
@@ -526,7 +548,8 @@ impl Scan<'_> {
                         continue;
                     }
                     if !self.apart(&dest, p) {
-                        return false;
+                        let (write, read) = if *write { (self.spans[k], last) } else { (made, self.spans[k]) };
+                        return self.refuse(l, CopyWhy::Written { write, read: Some(read) });
                     }
                 }
                 _ => {}
@@ -551,6 +574,12 @@ impl Scan<'_> {
             writes.push((dest, copy.or(arg.filter(|a| a.steps.is_empty()).map(|a| a.root))));
         }
         true
+    }
+
+    // Refuse the home of `l` of the value tried, for `collect`.
+    fn refuse(&mut self, l: LocalId, why: CopyWhy) -> bool {
+        self.refused.push((self.value, l, why));
+        false
     }
 
     fn apart(&self, dest: &Path, p: &Path) -> bool {
@@ -711,11 +740,11 @@ impl Scan<'_> {
     fn kept(&self, l: LocalId, p: &Place, back: Point) -> bool {
         let x = &self.locals[l.0 as usize];
         let (Some(d), Some(c)) = (x.def, &x.copy) else { return false };
-        if x.closed && fields_only(c) && !x.written && !self.locals[c.root().0 as usize].written {
+        if x.closed && fields_only(c) && x.written.is_none() && self.locals[c.root().0 as usize].written.is_none() {
             return true;
         }
         let Some(dest) = Path::one(Path::of_place(&self.aliases, p)) else { return false };
-        self.reads.iter().any(|(c, part, src)| {
+        self.reads.iter().any(|(c, part, src, _)| {
             src.root() == p.root()
                 && self.locals[c.0 as usize].info(*part).is_some_and(|y| d.start <= y.last && y.last < back.start)
                 && Path::one(Path::of_place(&self.aliases, src)).is_some_and(|q| !paths::disjoint(&dest, &q))
@@ -738,14 +767,14 @@ impl Scan<'_> {
 
     fn back(&mut self, e: &Expr, point: Point, p: Place, result_let: bool) {
         if let Some(l) = super::result::whole(e) {
-            self.backs.push((l, None, p, point, false));
+            self.backs.push((l, None, p, point, false, e.span));
         } else if let Some(Place::Field(b, k)) = e.as_place()
             && let Place::Local(l) = *b
         {
-            self.backs.push((l, Some(k), p, point, false));
+            self.backs.push((l, Some(k), p, point, false, e.span));
         } else if let Some(l) = self.closes(e, point.start) {
             self.locals[l.0 as usize].closed = true;
-            self.backs.push((l, None, p, point, false));
+            self.backs.push((l, None, p, point, false, e.span));
         } else if result_let
             || matches!(self.f.ret_local, Some(ResultLocal {local,by: ResultBy::Unnamed}) if local == p.root())
         {
@@ -755,15 +784,17 @@ impl Scan<'_> {
                 if let Some(l) = super::result::whole(x)
                     && self.logged(point.start, l) == 1
                 {
-                    self.backs.push((l, None, Place::Field(Box::new(p.clone()), i), point, false));
+                    self.backs.push((l, None, Place::Field(Box::new(p.clone()), i), point, false, x.span));
                 }
             }
         }
     }
 
     fn block(&mut self, b: &Block) {
+        let outer = self.at;
         walk::block_children(b, Role::Read, &mut |part| {
             let start = self.log.len();
+            let mut value = None;
             let assign = matches!(&part, Part::Stmt(s) if matches!(s.kind, StmtKind::Assign(..)));
             let v = match part {
                 Part::Stmt(s) => {
@@ -788,11 +819,13 @@ impl Scan<'_> {
                         }
                         _ => None,
                     };
+                    self.at = s.span;
                     walk::stmt_children(s, &mut |c| self.child(c, false));
                     if s.kind.way().is_some() {
-                        self.log.push(Access::Jump(matches!(s.kind, StmtKind::Leave(_)).then_some(self.exits)));
+                        self.push(Access::Jump(matches!(s.kind, StmtKind::Leave(_)).then_some(self.exits)), s.span);
                     }
                     if let StmtKind::Let(l, e) = &s.kind {
+                        value = Some(e.span);
                         let reuse = self.writer(e, start);
                         let fields = self.fields(e, start);
                         let x = &mut self.locals[l.0 as usize];
@@ -808,13 +841,13 @@ impl Scan<'_> {
                             self.back(e, point, Place::Local(*l), true);
                         } else if let Some(src) = e.as_place() {
                             if let Place::Local(from) = src {
-                                self.backs.push((from, None, Place::Local(*l), point, true));
+                                self.backs.push((from, None, Place::Local(*l), point, true, e.span));
                             } else if let Place::Field(b, k) = &src
                                 && let Place::Local(from) = **b
                             {
-                                self.backs.push((from, Some(*k), Place::Local(*l), point, true));
+                                self.backs.push((from, Some(*k), Place::Local(*l), point, true, e.span));
                             }
-                            self.reads.push((*l, None, src));
+                            self.reads.push((*l, None, src, e.span));
                         } else if matches!(self.m.tys.kind(e.ty), TyKind::Tuple(_)) {
                             let mut tails = 0;
                             crate::owns::tails(e, &mut |v| {
@@ -838,7 +871,7 @@ impl Scan<'_> {
                                     && slot.copies.len() == tails
                                     && slot.copies.iter().all(|&v| v == from)
                                 {
-                                    self.reads.push((*l, Some(k), Place::Local(from)));
+                                    self.reads.push((*l, Some(k), Place::Local(from), e.span));
                                 }
                             }
                         } else if let Some(t) = self.closes(e, start)
@@ -846,7 +879,7 @@ impl Scan<'_> {
                             && self.locals[t.0 as usize].copy.is_none()
                         {
                             // The reuse chain: `let n2 = push(t, x)` passes on a later window.
-                            self.backs.push((t, None, Place::Local(*l), point, true));
+                            self.backs.push((t, None, Place::Local(*l), point, true, e.span));
                         }
                     }
                     v
@@ -856,7 +889,8 @@ impl Scan<'_> {
                     Some(v)
                 }
             };
-            self.log.push(Access::End(b, vec![]));
+            // Of a statement but a Let, `at` is back to its span.
+            self.push(Access::End(b, vec![]), value.or(v.map(|v| v.span)).unwrap_or(self.at));
             if let Some(v) = v
                 && let Some(p) = self.targets.remove(&std::ptr::from_ref(v))
             {
@@ -866,6 +900,12 @@ impl Scan<'_> {
                 self.back(v, Point { block: b, start, end: self.log.len(), exits: self.exits, assign }, p, false);
             }
         });
+        self.at = outer;
+    }
+
+    fn push(&mut self, a: Access, at: Span) {
+        self.log.push(a);
+        self.spans.push(at);
     }
 
     fn access(&mut self, p: Option<Path>, write: bool) {
@@ -873,7 +913,9 @@ impl Scan<'_> {
             let x = &mut self.locals[p.root.0 as usize];
             x.slot.previous = Some(x.slot.last);
             x.slot.last = self.log.len();
-            x.written |= write;
+            if write {
+                x.written = x.written.or(Some(self.at));
+            }
             if let Some(paths::Step::Field(k)) = p.steps.first() {
                 if let Some(y) = x.parts.get_mut(*k as usize) {
                     y.previous = Some(y.last);
@@ -886,7 +928,7 @@ impl Scan<'_> {
             // An unknown view may be a later use of any copied local.
             self.unknown = Some(self.log.len());
         }
-        self.log.push(Access::Use(p, write));
+        self.push(Access::Use(p, write), self.at);
     }
 
     fn child(&mut self, c: Child<'_>, base: bool) {
@@ -902,6 +944,7 @@ impl Scan<'_> {
                 walk::place_children(p, role, &mut |c| self.child(c, matches!(c, Child::Place(..))));
             }
             Child::Expr(e, ..) => {
+                let outer = std::mem::replace(&mut self.at, e.span);
                 if let ExprKind::Build { var, .. } = e.kind {
                     self.locals[var.0 as usize].looped = true;
                 }
@@ -935,6 +978,7 @@ impl Scan<'_> {
                     k += 1;
                 });
                 self.exits -= exits;
+                self.at = outer;
             }
         }
     }

@@ -6,7 +6,7 @@
 //! mean no copy.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use onsa_core::{FlowMeta, FnId, Module, MoveKind};
+use onsa_core::{CopyWhy, FlowMeta, FnId, Module, MoveKind};
 use onsa_diag::{SourceMap, Span};
 use onsa_sema::clock::{ClockStage, Ratio};
 
@@ -30,11 +30,13 @@ pub struct NotedCopy {
     pub stage: Option<ClockStage>,
     pub flows: BTreeSet<String>,
     pub what: String,
+    /// Where the copy is needed, as `file:line:col` (S-1520 (4)).
+    pub why: Option<CopyWhy<String>>,
 }
 
 /// The copies of `NOTED_COPY_BYTES` or more of the exported flows, in every
 /// stage but `init` and `reset`, one per place and stage, by file, line and
-/// column.
+/// column, and of a place and stage one per reason (S-1520 D2).
 pub fn noted_copies(m: &Module, sources: &SourceMap) -> Vec<NotedCopy> {
     let exported = || m.exports.flows.iter().map(|&(_, i)| &m.flows[i]);
     let of_flow: HashMap<FnId, &FlowMeta> =
@@ -53,8 +55,14 @@ pub fn noted_copies(m: &Module, sources: &SourceMap) -> Vec<NotedCopy> {
         });
         let file = sources.file(site.span.file);
         let at = file.line_col(site.span.start);
+        let why = site.why.map(|w| {
+            w.map(|s| {
+                let (f, at) = (sources.file(s.file), sources.file(s.file).line_col(s.start));
+                format!("{}:{}:{}", f.name(), at.line, at.col)
+            })
+        });
         for (fl, stage) in staged.chain(in_process) {
-            let key = (file.name().to_string(), at.line, at.col, stage);
+            let key = (file.name().to_string(), at.line, at.col, stage, why.clone());
             let line = lines.entry(key).or_insert_with(|| NotedCopy {
                 file: file.name().into(),
                 line: at.line,
@@ -64,6 +72,7 @@ pub fn noted_copies(m: &Module, sources: &SourceMap) -> Vec<NotedCopy> {
                 stage,
                 flows: BTreeSet::new(),
                 what: what(&file.text()[site.span.start as usize..site.span.end as usize], site.kind),
+                why: why.clone(),
             });
             if bytes > line.bytes {
                 (line.bytes, line.span) = (bytes, site.span);
@@ -124,6 +133,15 @@ impl NotedCopy {
         };
         let (file, line, col, what, b) = (&self.file, self.line, self.col, &self.what, size(self.bytes));
         let s = if flows.len() == 1 { "" } else { "s" };
-        format!("{file}:{line}:{col}: {what} ({b}) is copied in flow{s} {}, {when} (§12.7)", flows.join(", "))
+        // Not of the order in time: a write and a read of one statement.
+        let why = match &self.why {
+            None => String::new(),
+            Some(CopyWhy::Written { write, read: Some(r) }) => {
+                format!("; its place is written at {write} while it is read at {r}")
+            }
+            Some(CopyWhy::Written { write, read: None }) => format!("; it is written at {write}"),
+            Some(CopyWhy::Chosen(c)) => format!("; the arm at {c} takes the value from another place"),
+        };
+        format!("{file}:{line}:{col}: {what} ({b}) is copied in flow{s} {}, {when}{why} (§12.7)", flows.join(", "))
     }
 }

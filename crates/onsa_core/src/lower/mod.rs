@@ -561,6 +561,7 @@ fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, Lowe
 
 pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
     let (mut tables, mut pending_save) = (None, false);
+    module.copy_why.clear();
     if module.form == Form::Normal {
         for f in &mut module.fns {
             f.homes.clear();
@@ -598,7 +599,11 @@ pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
         if module.form == Form::Normal {
-            module.fns[i].homes = homes::collect(module, &module.fns[i]);
+            let (homes, why) = homes::collect(module, &module.fns[i]);
+            module.fns[i].homes = homes;
+            for (span, l, why) in why {
+                module.copy_why.entry((FnId(i as u32), span, l)).or_insert(why);
+            }
             module.fns[i].no_fill = crate::bounds::collect_no_fill(module, &module.fns[i], &mut tables);
         }
     }

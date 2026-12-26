@@ -119,6 +119,13 @@ pub(super) fn table(m: &Module) -> R<()> {
             return fail("the copies", Some(mv.span), format!("a copy of {e}"));
         }
     }
+    for &(f, span, l) in m.copy_why.keys() {
+        if let Some(e) = fn_out(f).or_else(|| {
+            (l.0 as usize >= m.fns[f.0 as usize].locals.len()).then(|| format!("local {} out of range", l.0))
+        }) {
+            return fail("the copies", Some(span), format!("a reason of {e}"));
+        }
+    }
     for &(caller, callee, _) in &m.move_calls {
         if let Some(e) = fn_out(caller).or_else(|| fn_out(callee)) {
             return fail("the copies", None, format!("a call with {e}"));

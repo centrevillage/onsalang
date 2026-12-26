@@ -2337,9 +2337,178 @@ fn build_notes_the_large_copies_by_stage() {
     let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
     let built = onsa_driver::build::build_analyzed(&loaded, &analyzed, "host").unwrap_or_else(|e| panic!("{e:?}"));
     let noted = onsa_driver::copies::noted_copies(&built.module, &loaded.sources);
-    let got: Vec<_> = noted.iter().map(|c| (c.line, c.col, c.bytes >= 256 * 1024, c.stage)).collect();
-    assert_eq!(got, [(23, 13, true, Some(ClockStage::SAMPLE))], "{noted:?}");
+    let got: Vec<_> = noted.iter().map(|c| (c.line, c.col, c.bytes >= 256 * 1024, c.stage, c.why.clone())).collect();
+    let why = written("m.onsa:24:14", Some("m.onsa:25:14"));
+    assert_eq!(got, [(23, 13, true, Some(ClockStage::SAMPLE), why)], "{noted:?}");
 }
+
+fn written(write: &str, read: Option<&str>) -> Option<onsa_core::CopyWhy<String>> {
+    Some(onsa_core::CopyWhy::Written { write: write.into(), read: read.map(str::to_owned) })
+}
+
+/// M11-02 U4d-1 (S-1520 (4)): the reason of a copy, of a home refused (a write of its place while
+/// it is read, a local written) and of a choice (its arm); none of a value put in two places of the
+/// state (W03). Two copies of one place and stage are two lines by their reasons (S-1520 D2): of
+/// the two `prev~` of `two` at the head of the flow, an early return (`trace`) and a loop (`spread`).
+#[test]
+fn build_notes_the_reason_of_a_copy() {
+    use onsa_core::CopyWhy;
+    use onsa_sema::clock::{ClockStage, EventSrc};
+    let mut input = onsa_driver::PackageInput::single_file("m.onsa", REASON_NOTES_SRC);
+    input.manifest = Some(onsa_driver::ManifestSource {
+        path: "onsa.toml".into(),
+        text: "[package]\nname = 'm'\nedition = '2026'\n[export]\nprefix = 'm_'\n\
+               [targets.src]\nkind = 'source'\nlang = 'c'\nplatform = 'aarch64-unknown-linux-gnu'\n"
+            .into(),
+        form: onsa_driver::ManifestForm::File,
+    });
+    let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let built = onsa_driver::build::build_analyzed(&loaded, &analyzed, "src").unwrap_or_else(|e| panic!("{e:?}"));
+    let noted = onsa_driver::copies::noted_copies(&built.module, &loaded.sources);
+    let got: Vec<_> = noted.iter().map(|c| (c.line, c.col, c.bytes / 1024, c.stage, c.why.clone())).collect();
+    let sample = Some(ClockStage::SAMPLE);
+    assert_eq!(
+        got,
+        [
+            (23, 12, 4, sample, None),
+            (25, 11, 4, sample, None),
+            (33, 11, 8, sample, None),
+            (46, 1, 4, sample, written("m.onsa:48:11", Some("m.onsa:48:17"))),
+            (46, 1, 8, sample, written("m.onsa:49:11", Some("m.onsa:49:18"))),
+            (53, 1, 4, sample, written("m.onsa:55:11", Some("m.onsa:55:17"))),
+            (61, 19, 4, sample, written("m.onsa:63:14", Some("m.onsa:64:3"))),
+            (76, 13, 4, sample, written("m.onsa:77:14", Some("m.onsa:78:3"))),
+            (97, 14, 4, sample, Some(CopyWhy::Chosen("m.onsa:100:18".into()))),
+            (119, 3, 2, Some(ClockStage::Event(EventSrc::input(0))), None),
+        ],
+        "{noted:?}"
+    );
+}
+
+const REASON_NOTES_SRC: &str = r#"const N: U32 = 1024
+
+struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+struct Wide: Default {
+  buf: [F32; 2048],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+
+// no reuse: an early return before the copy
+rt fn trace(s: Line, x: F32, run: Bool) -> Line {
+  if !run {
+    return s
+  }
+  var n = s
+  n.buf[s.w] = x
+  n.w = (s.w + 1) % N
+  n
+}
+
+// no reuse: the parameter is read in a loop after the copy
+rt fn spread(b: Wide, x: F32) -> Wide {
+  var n = b
+  for k in 0..<4 {
+    n.buf[k] = x + b.buf[(k + 1) % 4]
+  }
+  n.w = (b.w + 1) % 2048
+  n
+}
+
+// a fresh value from the parameter: no copy in the callee
+rt fn fresh(l: Line, x: F32) -> Line {
+  Line { buf: [x; N], w: l.w }
+}
+
+@export
+pub flow two(x: F32 at sample, @param(default: true) run: Bool at param) -> F32 at sample {
+  let a = trace(prev~(^a), x, run)
+  let b = spread(prev~(^b), x)
+  a.buf[0] + b.buf[0]
+}
+
+@export
+pub flow three(x: F32 at sample) -> F32 at sample {
+  let a = fresh(prev~(^a), x)
+  a.buf[0]
+}
+
+@export
+pub flow four(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let w = old.w
+  let line = push(old, x)
+  old.buf[w] + line.buf[0]
+}
+
+rt fn record(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[l.w] = x
+  n.w = (l.w + 1) % N
+  n
+}
+
+@export
+pub flow direct(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = record(old, x)
+  old.buf[old.w]
+}
+
+pub enum Cmd {
+  Rec,
+  Hold,
+  Clear,
+}
+
+rt fn advance(l: Line) -> Line {
+  var n = l
+  n.w = (l.w + 1) % N
+  n
+}
+
+@export
+pub flow chosen(x: F32 at sample, @param(min: 0.0, max: 2.0, default: 0.0) m: F32 at param) -> F32 at sample {
+  let cmd = if m < 1.0 { Cmd.Rec } else if m < 2.0 { Cmd.Hold } else { Cmd.Clear }
+  let old = prev~(^line)
+  let line = match cmd {
+    Cmd.Rec => record(old, x),
+    Cmd.Hold => advance(old),
+    Cmd.Clear => Line.default(),
+  }
+  line.buf[line.w]
+}
+
+struct Box: Default {
+  v: [U32; 512],
+  n: U32,
+}
+
+rt fn put(b: Box, e: U32) -> Box {
+  var o = b
+  o.v[o.n % 512] = e
+  o.n = o.n + 1
+  o
+}
+
+@export
+pub flow inbox(e: U32 at event) -> U32 at sample {
+  let b = put(prev~(^b), e)
+  let s = b at sample
+  s.n
+}
+"#;
 
 /// M11-02 U3f: the copy at the head of a body of a Copy aggregate taken by `move` (R-664) is noted
 /// at the name of its parameter, quoting it: of a function, of `self` and of an anonymous function.
@@ -2358,15 +2527,17 @@ fn build_notes_a_move_parameter_at_its_name() {
     let built = onsa_driver::build::build_analyzed(&loaded, &analyzed, "src").unwrap_or_else(|e| panic!("{e:?}"));
     let noted = onsa_driver::copies::noted_copies(&built.module, &loaded.sources);
     let lines: Vec<String> = noted.iter().map(onsa_driver::copies::NotedCopy::shown).collect();
-    let every = "(2 KiB) is copied in flow `t.f`, in the stage that runs every sample (§12.7)";
+    let every = "(2 KiB) is copied in flow `t.f`, in the stage that runs every sample";
     assert_eq!(
         lines,
         [
-            format!("t.onsa:5:24: `self` {every}"),
-            format!("t.onsa:10:15: `h` {every}"),
-            format!("t.onsa:18:20: `k` {every}"),
+            format!("t.onsa:5:24: `self` {every}; it is written at t.onsa:6:5 (§12.7)"),
+            format!("t.onsa:10:15: `h` {every}; it is written at t.onsa:11:3 (§12.7)"),
+            format!("t.onsa:18:20: `k` {every}; it is written at t.onsa:19:5 (§12.7)"),
         ]
     );
+    let why: Vec<_> = noted.iter().map(|c| c.why.clone()).collect();
+    assert_eq!(why, [written("t.onsa:6:5", None), written("t.onsa:11:3", None), written("t.onsa:19:5", None)]);
 }
 
 const MOVE_PARAM_NOTES_SRC: &str = r#"pub struct Big: Default {

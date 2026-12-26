@@ -396,8 +396,18 @@ fn the_tables_of_a_module_are_checked_before_its_items() {
     rejected(&m, Rule::V20, "hoisted local 4 out of range");
     // The copies, the facts.
     let mut m = with_g(base(), one());
-    m.moves.push(MoveSite { fn_: FnId(9), span: sp(), ty: Types::U32, kind: MoveKind::Copy, count: Some(1) });
+    m.moves.push(MoveSite {
+        fn_: FnId(9),
+        span: sp(),
+        ty: Types::U32,
+        kind: MoveKind::Copy,
+        count: Some(1),
+        why: None,
+    });
     rejected(&m, Rule::V20, "a copy of fn 9 out of range");
+    let mut m = with_g(base(), one());
+    m.copy_why.insert((FnId(0), sp(), LocalId(4)), CopyWhy::Chosen(sp()));
+    rejected(&m, Rule::V20, "a reason of local 4 out of range");
     let err = rejected_as_is(&with_g(base(), one()), Rule::V20, "the facts do not cover the type table");
     assert_eq!(err.fn_name, "the facts");
     // The functions and the types of a flow.
@@ -484,7 +494,7 @@ fn each_term_of_the_tables_is_checked() {
     m.types
         .push(TypeDef { name: "T".into(), kind: TypeDefKind::Enum { variants: vec![("A".into(), vec![foreign(n)])] } });
     rejected_as_is(&m, Rule::V20, &format!("ty {n} out of range"));
-    let copy = |fn_, ty| MoveSite { fn_, span: sp(), ty, kind: MoveKind::Copy, count: Some(1) };
+    let copy = |fn_, ty| MoveSite { fn_, span: sp(), ty, kind: MoveKind::Copy, count: Some(1), why: None };
     let mut m = with_g(base(), one());
     m.moves.push(copy(FnId(0), foreign(n)));
     rejected_as_is(&m, Rule::V20, &format!("ty {n} out of range"));

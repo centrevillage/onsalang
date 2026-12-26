@@ -33,7 +33,7 @@
 //! value returned goes to the local of the result (`FnDef::ret_local`): a
 //! tail that reads it (NRVO) is none, as of an assignment.
 
-use crate::ir::{Block, Callee, Expr, ExprKind, FnId, Lit, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
+use crate::ir::{Block, Callee, CopyWhy, Expr, ExprKind, FnId, Lit, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
 use crate::owns::tails as tails_of;
 use crate::walk::{Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children};
 use onsa_sema::clock::ClockStage;
@@ -146,7 +146,8 @@ impl Cx<'_> {
                 // The element expression is evaluated once. Only its copy repeats.
                 if self.m.tys.is_aggregate(elem.ty) {
                     let count = product(self.count, Some(*n));
-                    self.out.push(MoveSite { fn_: self.f, span: e.span, ty: elem.ty, kind: MoveKind::Copy, count });
+                    let (ty, kind) = (elem.ty, MoveKind::Copy);
+                    self.out.push(MoveSite { fn_: self.f, span: e.span, ty, kind, count, why: None });
                 }
                 return self.expr(elem, Role::Dest, None, true);
             }
@@ -278,13 +279,20 @@ impl Cx<'_> {
         }
         let itself = |v: &&Expr| dest.is_some_and(|p| self.kept(p, v));
         let tails: Vec<&Expr> = tails.into_iter().filter(|v| !itself(v)).collect();
-        let Some(one) = tails.iter().find_map(|v| self.copied(v, dest)) else { return };
+        let Some((v, one)) = tails.iter().find_map(|v| Some((*v, self.copied(v, dest)?))) else { return };
         let kind = match role {
             Role::Consume => MoveKind::MoveArg,
             _ if tails.len() > 1 => MoveKind::Branch,
             _ => one,
         };
-        self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, kind, count });
+        // Of the home refused (`lower::homes`): of the local of the Let, else of the root it copies.
+        let why = |l: Option<Place>| self.m.copy_why.get(&(self.f, e.span, l?.root())).copied();
+        let why = if tails.len() > 1 {
+            Some(CopyWhy::Chosen(v.span))
+        } else {
+            why(dest.filter(|p| matches!(p, Place::Local(_))).cloned()).or_else(|| why(copied_place(self.m, v)))
+        };
+        self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, kind, count, why });
     }
 
     /// Whether `v` put at `p` is there already: of its storage, or the
@@ -316,6 +324,14 @@ impl Cx<'_> {
             _ if v.read_place().is_some() || v.const_chain() => Some(MoveKind::Copy),
             _ => None,
         }
+    }
+}
+
+/// The place tail `v` copies: read, or passed to the reusable parameter of a call.
+fn copied_place(m: &Module, v: &Expr) -> Option<Place> {
+    match &v.kind {
+        ExprKind::Call { callee: Callee::Fn(g), args } => args[m.fn_(*g).reuse_index()?].expr.read_place(),
+        _ => v.read_place(),
     }
 }
 

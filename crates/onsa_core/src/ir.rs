@@ -658,6 +658,9 @@ pub struct Module {
     pub moves: Vec<MoveSite>,
     /// Caller, callee and upper bound on calls per invocation, after placement.
     pub move_calls: Vec<(FnId, FnId, Option<u32>)>,
+    /// Why a home was refused (`lower::homes`), by function, span of the value it would have
+    /// held and local: read by `lower::moves` for `MoveSite::why`.
+    pub copy_why: HashMap<(FnId, Span, LocalId), CopyWhy>,
     /// A read of an old value waits for its constant index to be evaluated (`lower::old_reads`).
     pub pending_save: bool,
     /// The functions whose reads of old values are decided (`lower::old_reads`), each once.
@@ -699,6 +702,25 @@ pub struct MoveSite {
     pub kind: MoveKind,
     /// Upper bound per invocation of `fn_`; unknown for dynamic loops or overflow.
     pub count: Option<u32>,
+    pub why: Option<CopyWhy>,
+}
+
+/// Where a copy is needed (S-1520 (4)), of `P` a span or a shown position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CopyWhy<P = Span> {
+    /// The place it would share is written at `write` while it is read at `read`.
+    Written { write: P, read: Option<P> },
+    /// The arm of a choice whose value is taken from another place.
+    Chosen(P),
+}
+
+impl<P: Copy> CopyWhy<P> {
+    pub fn map<Q>(self, f: impl Fn(P) -> Q) -> CopyWhy<Q> {
+        match self {
+            CopyWhy::Written { write, read } => CopyWhy::Written { write: f(write), read: read.map(&f) },
+            CopyWhy::Chosen(c) => CopyWhy::Chosen(f(c)),
+        }
+    }
 }
 
 impl Module {
