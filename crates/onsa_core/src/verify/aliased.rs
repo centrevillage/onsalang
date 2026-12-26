@@ -51,8 +51,9 @@
 //! Of V-38 (`homes.rs`), a local with a home and the root of its place are
 //! aliases too, its names: a root is lost by a write through a home alone,
 //! and is never forgotten, as a write after its last use is lost at an exit
-//! (nor is a parameter, or any name of a function with an unknown view, which
-//! uses each); a local with a home is forgotten as an alias is. A name
+//! (nor is a parameter, whose uses are not counted where `alias::with_views`
+//! does not walk the body, or any name of a function with an unknown view,
+//! which uses each); a local with a home is forgotten as an alias is. A name
 //! written through, or copied to from the
 //! same storage (`same_storage`), no longer remembers the places under
 //! that place (none, of a place with an index), and the root of a write
