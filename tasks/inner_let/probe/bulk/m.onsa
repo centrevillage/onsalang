@@ -1,0 +1,8 @@
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 4 {
+    @mem(bulk) let b = delay~(x + 0.3 * prev~(^b), 4000)
+    b * F32.from(i)
+  }
+  ys[0] + ys[1] + ys[2] + ys[3]
+}

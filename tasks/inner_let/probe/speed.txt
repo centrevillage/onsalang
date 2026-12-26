@@ -1,0 +1,44 @@
+tasks/usability/inner_let/cases（12-23 の 6 組）、onsa dev 1354cd6d + proto-1354cd6d.patch、x86-64 のクラウド、2026-12-26
+列: 中の let の形、手で flow に分けた形、サンプル数、違うサンプル、ns/sample（中の let / 分けた形）
+-- gcc 13 -O2 -std=c11
+nested   split    2472819 samples, 2472819 nonzero, 0 different; 5.5 / 4.6 ns/sample
+loops_n  loops_s  2604267 samples, 2604267 nonzero, 0 different; 11.0 / 9.3 ns/sample
+taps_n   taps_s   2474896 samples, 2474872 nonzero, 0 different; 15.8 / 14.0 ns/sample
+stages_n stages_s 2525530 samples, 2525530 nonzero, 0 different; 5.7 / 4.7 ns/sample
+arms_n   arms_s   2525372 samples, 2525372 nonzero, 0 different; 7.6 / 7.0 ns/sample
+gate_n   gate_s   2523804 samples, 2434816 nonzero, 0 different; 8.4 / 10.1 ns/sample
+-- clang 18 -O2 -ffp-contract=off
+nested   split    2472819 samples, 2472819 nonzero, 0 different; 3.6 / 3.0 ns/sample
+loops_n  loops_s  2604267 samples, 2604267 nonzero, 0 different; 7.2 / 7.0 ns/sample
+taps_n   taps_s   2474896 samples, 2474872 nonzero, 0 different; 21.7 / 19.4 ns/sample
+stages_n stages_s 2525530 samples, 2525530 nonzero, 0 different; 2.7 / 2.7 ns/sample
+arms_n   arms_s   2525372 samples, 2525372 nonzero, 0 different; 11.2 / 11.0 ns/sample
+gate_n   gate_s   2523804 samples, 2434816 nonzero, 0 different; 7.1 / 7.1 ns/sample
+-- gcc 13 -O2 -std=c11
+nested   split    2472819 samples, 2472819 nonzero, 0 different; 5.5 / 4.7 ns/sample
+loops_n  loops_s  2604267 samples, 2604267 nonzero, 0 different; 11.3 / 9.5 ns/sample
+taps_n   taps_s   2474896 samples, 2474872 nonzero, 0 different; 15.9 / 14.2 ns/sample
+stages_n stages_s 2525530 samples, 2525530 nonzero, 0 different; 5.5 / 4.4 ns/sample
+arms_n   arms_s   2525372 samples, 2525372 nonzero, 0 different; 7.6 / 7.0 ns/sample
+gate_n   gate_s   2523804 samples, 2434816 nonzero, 0 different; 9.0 / 10.7 ns/sample
+-- clang 18 -O2 -ffp-contract=off
+nested   split    2472819 samples, 2472819 nonzero, 0 different; 4.0 / 3.4 ns/sample
+loops_n  loops_s  2604267 samples, 2604267 nonzero, 0 different; 8.2 / 8.2 ns/sample
+taps_n   taps_s   2474896 samples, 2474872 nonzero, 0 different; 24.6 / 22.0 ns/sample
+stages_n stages_s 2525530 samples, 2525530 nonzero, 0 different; 3.1 / 3.1 ns/sample
+arms_n   arms_s   2525372 samples, 2525372 nonzero, 0 different; 12.6 / 12.5 ns/sample
+gate_n   gate_s   2523804 samples, 2434816 nonzero, 0 different; 8.0 / 8.0 ns/sample
+-- gcc 13 -O2 -std=c11
+nested   split    2472819 samples, 2472819 nonzero, 0 different; 6.2 / 5.4 ns/sample
+loops_n  loops_s  2604267 samples, 2604267 nonzero, 0 different; 12.5 / 10.6 ns/sample
+taps_n   taps_s   2474896 samples, 2474872 nonzero, 0 different; 17.8 / 16.0 ns/sample
+stages_n stages_s 2525530 samples, 2525530 nonzero, 0 different; 6.4 / 5.2 ns/sample
+arms_n   arms_s   2525372 samples, 2525372 nonzero, 0 different; 8.5 / 7.8 ns/sample
+gate_n   gate_s   2523804 samples, 2434816 nonzero, 0 different; 9.5 / 11.4 ns/sample
+-- clang 18 -O2 -ffp-contract=off
+nested   split    2472819 samples, 2472819 nonzero, 0 different; 4.0 / 3.4 ns/sample
+loops_n  loops_s  2604267 samples, 2604267 nonzero, 0 different; 8.2 / 8.2 ns/sample
+taps_n   taps_s   2474896 samples, 2474872 nonzero, 0 different; 24.6 / 21.9 ns/sample
+stages_n stages_s 2525530 samples, 2525530 nonzero, 0 different; 3.1 / 3.1 ns/sample
+arms_n   arms_s   2525372 samples, 2525372 nonzero, 0 different; 12.5 / 12.3 ns/sample
+gate_n   gate_s   2523804 samples, 2434816 nonzero, 0 different; 8.0 / 8.1 ns/sample

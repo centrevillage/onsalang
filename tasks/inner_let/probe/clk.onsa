@@ -1,0 +1,14 @@
+flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+flow meter(x: F32 at sample) -> F32 at sample { prev~(x) }
+flow biq(x: F32 at sample, c: F32 at param) -> F32 at sample { x * c + prev~(x) }
+pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let c = {
+    let _ = meter~(x)
+    p * 2.0
+  }
+  biq~(x, c)
+}

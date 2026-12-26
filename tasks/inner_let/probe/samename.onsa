@@ -1,0 +1,19 @@
+// let y = { let y = x + 0.5 * prev~(^y)  改行  y * 0.5 } の ^y の二つの読みを、別名で書いて比べる
+pub flow inner_y(x: F32 at sample) -> F32 at sample {
+  let a = x + 0.5 * prev~(^a)
+  let y = a * 0.5
+  y
+}
+
+pub flow outer_y(x: F32 at sample) -> F32 at sample {
+  let a = x + 0.5 * prev~(^y)
+  let y = a * 0.5
+  y
+}
+
+test "the third sample of an impulse" {
+  let a = inner_y.render([1.0, 0.0, 0.0], 48000.0)
+  let b = outer_y.render([1.0, 0.0, 0.0], 48000.0)
+  assert a.out[2] == 0.125
+  assert b.out[2] == 0.03125
+}

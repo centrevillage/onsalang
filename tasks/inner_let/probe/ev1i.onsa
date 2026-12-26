@@ -1,0 +1,9 @@
+flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+pub struct Note { vel: F32, id: U32 }
+pub flow f(x: F32 at sample, m: Note at event, on: Bool at param) -> F32 at sample {
+  if on { x * (m.vel * 0.5) } else { 0.0 }
+}

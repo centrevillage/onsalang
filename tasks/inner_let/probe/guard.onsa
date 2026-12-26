@@ -1,0 +1,25 @@
+flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let y = x * g + (1.0 - g) * prev~(^y)
+  y
+}
+
+pub flow f(x: F32 at sample, d: I32 at param) -> F32 at sample {
+  if x > 0.0 {
+    let g = 100 / d
+    x * F32.from(g)
+  } else { 0.0 }
+}
+pub flow h(x: F32 at sample, d: I32 at param) -> F32 at sample {
+  if d != 0 {
+    let g = 100 / d
+    x * F32.from(g)
+  } else { 0.0 }
+}
+test "not reached: no panic" {
+  let o = f.render(f.Params { d: 0 }, [-1.0, -0.5], 48000.0)
+  assert o.out[1] == 0.0
+}
+test "guard by param" {
+  let o = h.render(h.Params { d: 0 }, [1.0, 0.5], 48000.0)
+  assert o.out[1] == 0.0
+}
