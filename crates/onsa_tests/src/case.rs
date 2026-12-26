@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use onsa_driver::{Loaded, PackageInput, SourceFile};
 
 use crate::fragment::{self, TestSettings};
+use crate::pending::{Kind, Pending};
 
 /// The directory scanned, relative to the repository root.
 pub const TESTS: &str = "tests";
@@ -111,6 +112,22 @@ fn scan(root: &Path, top: &Path, files: Option<&dyn Fn(&str) -> bool>) -> (Vec<C
     let mut out: Vec<_> = paths.into_iter().map(|p| p.read(root)).collect();
     out.sort_by(|a, b| a.path.cmp(&b.path));
     (out, errors)
+}
+
+/// `case` for a net that runs every case and takes it to have no diagnostic, or to run: `None` when `list` holds
+/// it whole (a `test-case` entry of its path), else without the host sequences `list` holds by name
+/// (`<path>::<name>`), as `run::reconcile` reads the list. A case that cannot be read is kept (its error is never
+/// pending); a test held by name stays in its source.
+pub fn unlisted(list: &Pending, mut case: Case) -> Option<Case> {
+    let path = case.path.clone();
+    let held = |name: &str| list.get(Kind::TestCase, name).is_some();
+    if case.setup.is_ok() && held(&path) {
+        return None;
+    }
+    if let Ok(s) = case.setup.as_mut() {
+        s.test.host.retain(|h| !held(&format!("{path}::{}", h.name)));
+    }
+    Some(case)
 }
 
 /// Defer parsing the fragments so each WASM worker can prepare a whole case.
@@ -282,6 +299,35 @@ pub fn repo_root() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list leaves out the case it names whole, and the host sequence it names, as `run::reconcile` reads it.
+    #[test]
+    fn unlisted_leaves_out_what_the_list_holds() {
+        let seq = |n: &str| {
+            format!(
+                "// [[test.host]]\n// name = \"{n}\"\n// target = \"t\"\n// fn = \"m.f\"\n// steps = [{{ call = \"fn\", args = {{}}, status = 0 }}]\n"
+            )
+        };
+        let text = format!("// onsa.toml\n// [test]\n{}{}\nfn f() {{}}\n", seq("a"), seq("b"));
+        let case = |path: &str| {
+            let test = fragment::parse(&text).unwrap().unwrap().test;
+            let input = PackageInput::default();
+            Case { path: path.into(), kind: CaseKind::File, name: "x".into(), setup: Ok(Setup { input, test }) }
+        };
+        let entry = |t: &str| {
+            format!(
+                "[[pending]]\nkind = \"test-case\"\ntarget = \"{t}\"\nreasons = [\"R-1\"]\nuntil = \"W1-01\"\nnote = \"n\"\n"
+            )
+        };
+        let list = Pending::parse(&(entry("tests/whole.onsa") + &entry("tests/part.onsa::b"))).unwrap();
+        let hosts =
+            |c: Option<Case>| c.map(|c| c.setup.unwrap().test.host.into_iter().map(|h| h.name).collect::<Vec<_>>());
+        assert_eq!(hosts(unlisted(&list, case("tests/whole.onsa"))), None);
+        assert_eq!(hosts(unlisted(&list, case("tests/part.onsa"))), Some(vec!["a".to_string()]));
+        assert_eq!(hosts(unlisted(&list, case("tests/other.onsa"))), Some(vec!["a".to_string(), "b".to_string()]));
+        let unread = Case { setup: Err("bad".into()), ..case("tests/whole.onsa") };
+        assert!(unlisted(&list, unread).is_some());
+    }
 
     #[test]
     fn specialized_flow_inputs() {

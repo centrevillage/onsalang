@@ -112,22 +112,21 @@ fn run() {
     let root = case::repo_root();
     let (paths, errors) = case::host_paths(&root);
     assert!(errors.is_empty(), "{errors:?}");
-    // As `run::reconcile`: a whole case listed holds all its sequences, `<path>::<name>` the
-    // sequence of that name (a test of that name runs no sequence here).
     let list = onsa_tests::pending::Pending::load(&root).unwrap();
-    let listed: Vec<_> = list.of_kind(onsa_tests::pending::Kind::TestCase).map(|e| e.target.as_str()).collect();
     let held = std::sync::atomic::AtomicUsize::new(0);
     let paths = std::sync::Mutex::new(paths.into_iter());
     let groups = onsa_tests::single_files::on_stacks(3, |_| {
         run_batch(std::iter::from_fn(|| {
-            let mut case = paths.lock().unwrap().next()?.read(&root);
-            if let Ok(setup) = case.setup.as_mut() {
-                let before = setup.test.host.len();
-                let whole = listed.contains(&case.path.as_str());
-                setup.test.host.retain(|h| !whole && !listed.contains(&format!("{}::{}", case.path, h.name).as_str()));
-                held.fetch_add(before - setup.test.host.len(), std::sync::atomic::Ordering::Relaxed);
+            loop {
+                let case = paths.lock().unwrap().next()?.read(&root);
+                let hosts = |c: &case::Case| c.setup.as_ref().map_or(0, |s| s.test.host.len());
+                let before = hosts(&case);
+                let case = case::unlisted(&list, case);
+                held.fetch_add(before - case.as_ref().map_or(0, hosts), std::sync::atomic::Ordering::Relaxed);
+                if case.is_some() {
+                    return case;
+                }
             }
-            Some(case)
         }))
     });
     let mut skipped = BTreeMap::new();

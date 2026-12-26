@@ -11,7 +11,7 @@ use onsa_driver::{Loaded, LowerError, PackageInput, TestRun};
 
 use crate::case::Case;
 use crate::fragment::Mode;
-use crate::pending::{Kind, Pending};
+use crate::pending::Pending;
 
 /// The cases of `mode = "test"` under `root/tests`, but those the pending
 /// list holds whole (a known cause); `Err`: a case or a directory that
@@ -20,10 +20,10 @@ pub fn cases(root: &Path) -> Result<Vec<Case>, String> {
     let (cases, errors) = crate::case::collect(root);
     let pending = Pending::load(root)?;
     let mut out = Vec::new();
-    for c in cases {
+    for c in cases.into_iter().filter_map(|c| crate::case::unlisted(&pending, c)) {
         match &c.setup {
             Err(e) => return Err(format!("{}: {e}", c.path)),
-            Ok(s) if s.test.mode == Mode::Test && pending.get(Kind::TestCase, &c.path).is_none() => out.push(c),
+            Ok(s) if s.test.mode == Mode::Test => out.push(c),
             Ok(_) => {}
         }
     }

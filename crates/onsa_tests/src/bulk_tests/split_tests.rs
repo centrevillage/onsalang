@@ -99,10 +99,11 @@ fn sweep(all: bool) {
     };
     let (cases, errors) = if all { collect(&repo_root()) } else { collect_files(&repo_root(), &sample) };
     assert!(errors.is_empty(), "{errors:?}");
+    let list = crate::pending::Pending::load(&repo_root()).unwrap();
     let (mut count, mut split, mut runs, mut samples) = (0, 0, 0, 0);
     let mut panics = 0;
     // The flow suites and runnable cases elsewhere, without expected diagnostics.
-    for c in cases {
+    for c in cases.into_iter().filter_map(|c| crate::case::unlisted(&list, c)) {
         let setup = c.setup.unwrap();
         let (test, input) = (setup.test, setup.input);
         let runs_flow = test.mode == crate::Mode::Test || test.conformance || !test.host.is_empty();

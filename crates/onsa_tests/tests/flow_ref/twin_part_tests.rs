@@ -20,7 +20,9 @@ fn cases() -> Vec<(String, PackageInput)> {
     let (cases, errors) = case::collect(&repo_root());
     assert!(errors.is_empty(), "{errors:?}");
     let setup = |c: &case::Case| c.setup.as_ref().unwrap_or_else(|e| panic!("{}: {e}", c.path)).clone();
-    let mine = cases.iter().filter(|c| c.path.starts_with(CASES)).map(|c| (c.path.clone(), setup(c)));
+    let list = onsa_tests::pending::Pending::load(&repo_root()).unwrap();
+    let mine = cases.into_iter().filter(|c| c.path.starts_with(CASES)).filter_map(|c| case::unlisted(&list, c));
+    let mine = mine.map(|c| (c.path.clone(), setup(&c)));
     mine.filter(|(_, s)| s.test.mode == Mode::Test).map(|(p, s)| (p, s.input)).collect()
 }
 
