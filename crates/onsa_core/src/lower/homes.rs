@@ -123,8 +123,9 @@ fn homes(s: Scan<'_>) -> impl Iterator<Item = Home> {
 // value of the result fits a writer of it (`fit`), one at least reads it whole or passes it on,
 // itself or by a Let that does (`let t = push(b, x); push(t, y)`); the log reads it as the text
 // does; its read homes end, and no view nor unknown use reaches it, before the first write of the
-// result; and taking it loses none of the homes of `f` (`u03`).
-pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
+// result; and taking it loses none of the homes of `f` (`u03`). Of `b` refused for a read of it
+// after the result's Let or a read home that lasts past where the result starts, `b` and why.
+pub(super) fn reuse(m: &Module, f: &FnDef, why: &mut Option<(LocalId, CopyWhy)>) -> Option<LocalId> {
     let body = f.body.as_ref()?;
     let r = f.ret_local?;
     let (tails, defined) = match r.by {
@@ -147,7 +148,15 @@ pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
     })?;
     let mut s = scan(m, f, body);
     let first = match r.by {
-        ResultBy::Let => s.locals[r.local.0 as usize].def.filter(|d| s.locals[b.0 as usize].slot.last < d.end)?.start,
+        ResultBy::Let => {
+            let (d, last) = (s.locals[r.local.0 as usize].def?, s.locals[b.0 as usize].slot.last);
+            if last >= d.end {
+                let read = Some(s.spans[last]);
+                *why = s.locals[r.local.0 as usize].written.map(|write| (b, CopyWhy::Written { write, read }));
+                return None;
+            }
+            d.start
+        }
         _ => s.first?,
     };
     let fed = |t: &Expr| {
@@ -169,7 +178,9 @@ pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
     for (l, part, src, _) in &s.reads {
         let i = l.0 as usize;
         if shared[src.root().0 as usize] && m.tys.is_aggregate(f.locals[i].ty) {
-            if s.locals[i].info(*part)?.last >= first {
+            let last = s.locals[i].info(*part)?.last;
+            if last >= first {
+                *why = Some((b, CopyWhy::Written { write: s.spans[first], read: Some(s.spans[last]) }));
                 return None;
             }
             shared[i] = true;

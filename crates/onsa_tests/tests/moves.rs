@@ -2371,9 +2371,10 @@ fn build_notes_the_reason_of_a_copy() {
     assert_eq!(
         got,
         [
-            (23, 12, 4, sample, None),
-            (25, 11, 4, sample, None),
-            (33, 11, 8, sample, None),
+            // `reuse` refused: a read home lasts past where the result starts; the parameter is read after the Let.
+            (23, 12, 4, sample, written("m.onsa:23:12", Some("m.onsa:28:3"))),
+            (25, 11, 4, sample, written("m.onsa:23:12", Some("m.onsa:28:3"))),
+            (33, 11, 8, sample, written("m.onsa:35:5", Some("m.onsa:37:10"))),
             (46, 1, 4, sample, written("m.onsa:48:11", Some("m.onsa:48:17"))),
             (46, 1, 8, sample, written("m.onsa:49:11", Some("m.onsa:49:18"))),
             (53, 1, 4, sample, written("m.onsa:55:11", Some("m.onsa:55:17"))),

@@ -585,13 +585,17 @@ pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
             // A trial of its own old reads first, kept where it then takes `reuse`.
             let g = old_reads::callee(module, i, &mut tables);
             let f = g.as_ref().unwrap_or(&module.fns[i]);
-            if let Some(b) = homes::reuse(module, f)
+            let (mut why, span) = (None, f.span);
+            if let Some(b) = homes::reuse(module, f, &mut why)
                 && !crate::bounds::collect_no_fill(module, f, &mut tables).contains(&f.result_local().unwrap())
             {
                 if let Some(g) = g {
                     module.fns[i] = g;
                 }
                 module.fns[i].reuse = Some(b);
+            } else if let Some((b, why)) = why {
+                // Of `reuse` refused, by the span of the function (`lower::moves`).
+                module.copy_why.insert((FnId(i as u32), span, b), why);
             }
         }
         pending_save = old_reads::module(module, &mut tables);

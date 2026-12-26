@@ -552,10 +552,14 @@ impl FnDef {
     /// result (by its local or one with a home there, V-40): a backend
     /// copies only when the caller gave two places (M11-02 K3).
     pub fn reused_copy(&self, dest: &Place, e: &Expr) -> bool {
+        self.reuse.is_some_and(|b| self.reused_copy_of(b, dest, e))
+    }
+
+    /// Of [`FnDef::reused_copy`], with `b` for the `reuse` argument, taken or not.
+    pub fn reused_copy_of(&self, b: LocalId, dest: &Place, e: &Expr) -> bool {
         let mut p = dest.clone();
         Self::resolve_home(&mut p, &|l, part| self.home_at(l, part));
-        self.reuse.is_some_and(|b| matches!(e.kind, ExprKind::Local(l) if l == b))
-            && matches!(p, Place::Local(l) if Some(l) == self.result_local())
+        matches!(e.kind, ExprKind::Local(l) if l == b) && matches!(p, Place::Local(l) if Some(l) == self.result_local())
     }
 
     /// Elements of a literal already built in the corresponding field.
@@ -659,7 +663,8 @@ pub struct Module {
     /// Caller, callee and upper bound on calls per invocation, after placement.
     pub move_calls: Vec<(FnId, FnId, Option<u32>)>,
     /// Why a home was refused (`lower::homes`), by function, span of the value it would have
-    /// held and local: read by `lower::moves` for `MoveSite::why`.
+    /// held and local (of `reuse` refused, the span of the function and the parameter): read by
+    /// `lower::moves` for `MoveSite::why`.
     pub copy_why: HashMap<(FnId, Span, LocalId), CopyWhy>,
     /// A read of an old value waits for its constant index to be evaluated (`lower::old_reads`).
     pub pending_save: bool,

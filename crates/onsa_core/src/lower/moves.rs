@@ -287,10 +287,19 @@ impl Cx<'_> {
         };
         // Of the home refused (`lower::homes`): of the local of the Let, else of the root it copies.
         let why = |l: Option<Place>| self.m.copy_why.get(&(self.f, e.span, l?.root())).copied();
+        // Of `reuse` refused (`lower::homes::reuse`): a copy of the parameter whole to the result.
+        let reused = || match (&v.kind, dest) {
+            (&ExprKind::Local(b), Some(p)) if f.reused_copy_of(b, p, v) => {
+                self.m.copy_why.get(&(self.f, f.span, b)).copied()
+            }
+            _ => None,
+        };
         let why = if tails.len() > 1 {
             Some(CopyWhy::Chosen(v.span))
         } else {
-            why(dest.filter(|p| matches!(p, Place::Local(_))).cloned()).or_else(|| why(copied_place(self.m, v)))
+            reused()
+                .or_else(|| why(dest.filter(|p| matches!(p, Place::Local(_))).cloned()))
+                .or_else(|| why(copied_place(self.m, v)))
         };
         self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, kind, count, why });
     }
