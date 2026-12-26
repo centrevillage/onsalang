@@ -4,7 +4,8 @@
 // spec = ["§12.5", "§9.2"]
 
 // The call of a function that only reads counts in the call depth (spec §12.5: the calls that count are all
-// the calls of functions whose body the evaluation runs, the functions of the writer included), also when it
+// the calls of functions whose body the evaluation runs, the functions of the writer included, also those the
+// evaluation leaves out), also when it
 // reads a value that an earlier `let` may write in place. The depth of a `test` body is 0 and the limit is
 // 128. `keep(126, …)` makes 127 nested calls of `keep`; at the bottom, the arm that runs calls no function
 // and each `get` is the 128th call, which passes. `keep(127, …)` makes 128 and the first `get` is the
