@@ -50,7 +50,10 @@
 //! is made.
 //! Of V-38 (`homes.rs`), a local with a home and the root of its place are
 //! aliases too, its names: a root is lost by a write through a home alone,
-//! and a name is never forgotten; a name written through, or copied to from the
+//! and is never forgotten, as a write after its last use is lost at an exit
+//! (nor is a parameter, or any name of a function with an unknown view, which
+//! uses each); a local with a home is forgotten as an alias is. A name
+//! written through, or copied to from the
 //! same storage (`same_storage`), no longer remembers the places under
 //! that place (none, of a place with an index), and the root of a write
 //! through a name is no use of it. The roots of the `inout` parameters and
@@ -238,8 +241,10 @@ impl Aliased {
             }
             let n = a.locals.len();
             (a.named, a.lost) = (vec![Named::default(); n], vec![Vec::new(); n]);
-            // A name is never forgotten: a write after its last use is lost at an exit or an unknown view.
-            let uses = |(&l, n): (&LocalId, &Option<bool>)| if n.is_some() { u32::MAX } else { t.uses(l) };
+            let unknown = (0..f.locals.len()).any(|i| t.views(LocalId(i as u32)).is_some_and(|ps| ps.contains(&None)));
+            let home = |l, n| n == Some(false) && !unknown && f.params.iter().all(|p: &Param| p.local != l);
+            let uses =
+                |(&l, &n): (&LocalId, &Option<bool>)| if n.is_none() || home(l, n) { t.uses(l) } else { u32::MAX };
             a.left = a.locals.iter().zip(&a.name).map(uses).collect();
             let inout = f.params.iter().filter(|p| p.mode == Mode::Inout).map(|p| (p.local, false));
             let kept = inout.chain(f.result_local().map(|r| (r, true)));

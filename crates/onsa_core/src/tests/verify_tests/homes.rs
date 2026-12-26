@@ -1368,3 +1368,35 @@ fn root_first_named_in_a_loop() {
     tick(&mut m, &[a, a, a, Types::U32], vec![home(1, root(2))], vec![times(3, turn)]);
     check(&m).unwrap();
 }
+
+// R-675: a local with a home is forgotten at its last use, as an alias; a use after a write of its root is counted.
+#[test]
+fn home_forgotten_at_its_last_use() {
+    let (mut m, a) = start();
+    let body = vec![bind(1, local_at(a, 0)), read(local_at(a, 1)), put(root(0), fresh(a))];
+    tick(&mut m, &[a, a], vec![home(1, root(0))], body);
+    check(&m).unwrap();
+    m.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 1)));
+    bad(&m, "read after write");
+}
+
+// R-675: of a function with an unknown view, a local with a home is kept after its last use (the capture).
+#[test]
+fn unknown_view_after_the_last_use_of_a_home() {
+    check(&unknown_view_of_a_name(|_, run, w| vec![run, w])).unwrap();
+    bad(&unknown_view_of_a_name(|_, run, w| vec![w, run]), "unknown view");
+}
+
+// R-675: many homes at one root, each `let x{i} at x0 = step(x0); x0 = x{i}`.
+#[test]
+fn many_homes_at_one_root() {
+    let (mut m, a) = start();
+    let n = 64;
+    let step = || call(a, vec![(Mode::Borrow, local_at(a, 0))]);
+    let body = (1..=n).flat_map(|i| [bind(i, step()), put(root(0), local_at(a, i))]).collect();
+    tick(&mut m, &vec![a; n as usize + 1], (1..=n).map(|i| home(i, root(0))).collect(), body);
+    m.fns.push(reusable(a));
+    check(&m).unwrap();
+    m.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 1)));
+    bad(&m, "read after write");
+}
