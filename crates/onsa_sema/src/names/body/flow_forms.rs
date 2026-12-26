@@ -69,6 +69,10 @@ pub(crate) fn no_flow_form(ast: &Ast, e: ExprId) -> Option<NoFlowForm> {
 
 const FUNCTION_VALUES: &str = "function values; call the function directly";
 const ASSIGNMENT: &str = "assignment; every signal is defined once by `let`";
+/// The words of the E0806 of an argument of a flow body with `inout` or
+/// `move` (R-342), and of one to an `inout` parameter with no mark (the
+/// types stage's, S-1548).
+pub(crate) const FLOW_ARG: &str = "`inout` / `move` arguments; signals are read-only values";
 
 impl Walker<'_> {
     /// E0806 at `span` for `what`, which a flow body cannot contain.
@@ -197,7 +201,7 @@ impl Walker<'_> {
         // before.
         match a.mode {
             Mode::Borrow => Ok(()),
-            _ => Err(self.forbidden(a.span, "`inout` / `move` arguments; signals are read-only values")),
+            _ => Err(self.forbidden(a.span, FLOW_ARG)),
         }
     }
 

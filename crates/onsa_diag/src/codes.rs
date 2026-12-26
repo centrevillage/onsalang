@@ -404,7 +404,7 @@ codes! {
         "name used before its definition in a flow (a later `let` is read as `^name` in the first argument of a delay)";
     E0805 = 805, Flow, [Flow], Optional, Optional,
         "a function with effects cannot be called from a flow, nor a value made whose drop needs `Alloc` (an implicit `Alloc`)";
-    E0806 = 806, Flow, [Names, Flow], Optional, Optional,
+    E0806 = 806, Flow, [Names, Types, Flow], Optional, Optional,
         "this form is not allowed in a flow body, nor a thing with state on the right of `&&` / `||`";
     E0807 = 807, Flow, [Flow], Optional, Optional,
         "`delay~` with length 1; write `prev~` instead";

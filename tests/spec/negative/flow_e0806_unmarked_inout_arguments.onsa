@@ -1,0 +1,142 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§5.2", "§18.1"]
+
+// M11-02 R676, R-676, S-1548: in a flow body, an argument of an `inout` parameter is E0806 whether it is marked or not (§11.2: "`inout` の
+// 仮引数に渡す引数（印の有無によらない）"), with no candidate, and is the one error of the argument (no E0703, E0701, E0702 or E0415): a `let`
+// value, an input, the same value twice, a value at `param`, an array, a constant, a temporary, the result of a call, inside an arm, a `match`
+// arm and a `par` body, an argument of a method, and an `inout` `Span` parameter. One error per unit. An unmarked value given to a `move`
+// parameter passes (flow/flow_move_param_unmarked_values.onsa).
+
+pub const C: F32 = 2.0
+
+pub struct Acc {
+  v: F32,
+}
+
+impl Acc {
+  pub rt fn add(self, inout t: F32) -> F32 {
+    t
+  }
+}
+
+pub rt fn io(inout v: F32) -> F32 {
+  v = v + 1.0
+  v
+}
+
+pub rt fn ioa(inout a: [F32; 2]) -> F32 {
+  a[0] = a[0] + 10.0
+  a[0]
+}
+
+pub rt fn two(inout a: F32, inout b: F32) -> F32 {
+  a + b
+}
+
+pub rt fn first(inout s: Span[F32]) -> F32 {
+  s[0]
+}
+
+pub rt fn g(v: F32) -> F32 {
+  v
+}
+
+pub flow let_value(x: F32 at sample) -> F32 at sample {
+  let v = x * 2.0
+  let a = io(v)                                     //~ E0806 @14
+  a + v
+}
+
+pub flow input(x: F32 at sample) -> F32 at sample {
+  io(x)                                             //~ E0806 @6
+}
+
+pub flow same_value_twice(x: F32 at sample) -> F32 at sample {
+  let v = x
+  two(v, v)                                         //~ E0806 @7
+}
+
+pub flow param_value(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let q = p * 1.0
+  let a = io(q)                                     //~ E0806
+  x * q + a
+}
+
+pub flow array_let(x: F32 at sample) -> F32 at sample {
+  let v = [x, x]
+  let a = ioa(v)                                    //~ E0806
+  a + v[0]
+}
+
+pub flow constant(x: F32 at sample) -> F32 at sample {
+  let a = io(C)                                     //~ E0806
+  a + x
+}
+
+pub flow temporary(x: F32 at sample) -> F32 at sample {
+  let a = io(x + 1.0)                               //~ E0806
+  a
+}
+
+pub flow call_result(x: F32 at sample) -> F32 at sample {
+  let a = io(g(x))                                  //~ E0806
+  a
+}
+
+pub flow in_an_if_arm(x: F32 at sample) -> F32 at sample {
+  let v = x
+  let a = if x > 0.0 { io(v) } else { x }           //~ E0806
+  a
+}
+
+pub flow in_a_match_arm(x: F32 at sample) -> F32 at sample {
+  let v = x
+  let a = match x > 0.0 {
+    true => io(v),                                  //~ E0806
+    false => x,
+  }
+  a
+}
+
+pub flow in_a_par_body(x: F32 at sample) -> F32 at sample {
+  let v = x
+  let ys = par i in 0 ..< 2 { io(v) }               //~ E0806
+  ys[0]
+}
+
+pub flow argument_of_a_method(x: F32 at sample) -> F32 at sample {
+  let c = Acc { v: x }
+  let v = x
+  let a = c.add(v)                                  //~ E0806
+  a
+}
+
+pub flow span_parameter(x: F32 at sample) -> F32 at sample {
+  let v = [x, x]
+  let a = first(v)                                  //~ E0806
+  a
+}
+
+pub flow in_an_operand(x: F32 at sample) -> F32 at sample {
+  let a = g(x) + two(1.0, x)                        //~ E0806
+  a
+}
+
+pub flow name_error_first(x: F32 at sample) -> F32 at sample {
+  let z = nope                                      //~ E0302
+  let a = io(x)
+  a + z
+}
+
+pub flow type_error_first(x: F32 at sample) -> F32 at sample {
+  let t: Bool = x                                   //~ E0401
+  let a = io(x)
+  a
+}
+
+pub flow flow_error_first(x: F32 at sample) -> F32 at sample {
+  let c = x at param
+  let a = io(x)                                     //~ E0806
+  a
+}

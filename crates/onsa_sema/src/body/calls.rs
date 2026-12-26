@@ -3,7 +3,7 @@
 use super::conversions::ConversionCall;
 use super::named::Use;
 use super::*;
-use crate::names::body::{PathRes, receiver};
+use crate::names::body::{FLOW_ARG, PathRes, receiver};
 use crate::sources::{Cx, written};
 
 /// What declares the parameters of a call: an item, by their declarations,
@@ -495,6 +495,16 @@ impl<'a> Checker<'a> {
         }
         let why = self.argument_why(e);
         for (k, (arg, &(mode, pt))) in args.iter().zip(params).enumerate() {
+            // S-1548: in a flow body, an argument of an `inout` parameter
+            // with no mark (the marked one is the names stage's) is E0806,
+            // whatever it is, with no candidate.
+            // SPEC-GAP(S-1549): §18.1 puts the E0806 of the body in the names
+            // stage, which does not know the parameters of a method.
+            if mode == Mode::Inout && self.flow.is_some() {
+                let msg = format!("a flow body cannot contain {FLOW_ARG} (§11.2)");
+                let d = Diagnostic::new(Stage::Types, Code::E0806, arg.span, msg);
+                return Err(self.diag(d.with_found(self.src(arg.span))));
+            }
             let view = self.view_param(pt);
             match view {
                 None => {

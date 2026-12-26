@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§5.2"]
+
+// M11-02 R676, S-1548: in a flow body an unmarked value given to a `move` parameter (a function, a method) and a `move self` method pass
+// (§11.2: only the marked `move` argument is E0806), and the values are those of the calls.
+
+pub struct P {
+  n: F32,
+}
+
+impl P {
+  pub rt fn take(self, move t: F32) -> F32 {
+    t + self.n
+  }
+
+  pub rt fn eat(move self) -> F32 {
+    self.n * 2.0
+  }
+}
+
+pub rt fn mv(move v: F32) -> F32 {
+  v + 1.0
+}
+
+pub flow fx(x: F32 at sample) -> F32 at sample {
+  let v = x * 2.0
+  let a = mv(v)
+  let p = P { n: x }
+  let b = p.take(v)
+  let c = P { n: v }.eat()
+  a + b * 10.0 + c * 100.0 + prev~(mv(x)) * 1000.0
+}
+
+test "unmarked values given to move parameters in a flow body" {
+  let r = fx.render([1.0, 2.0], 48000.0)
+  assert r.out[0] == 433.0
+  assert r.out[1] == 2865.0
+}
