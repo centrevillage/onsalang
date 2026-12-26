@@ -1,0 +1,13 @@
+[package]
+name = "g3"
+edition = "2026"
+
+[export]
+prefix = "a_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "poison"
+provides = []

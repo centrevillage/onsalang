@@ -1,0 +1,16 @@
+pub struct P { n: F32 }
+impl P {
+  pub rt fn new(v: F32) -> P { P { n: v } }
+  pub rt fn take(self, move t: F32) -> F32 { t }
+  pub rt fn eat(move self) -> F32 { self.n }
+  pub rt fn bump(inout self) -> F32 { self.n }
+}
+pub rt fn mv(move v: F32) -> F32 { v }
+pub rt fn mvp(move p: P) -> P { p }
+pub rt fn io(inout v: F32) -> F32 { v }
+pub rt fn ap(f: rt fn(move F32) -> F32, x: F32) -> F32 { f.(x) }
+
+pub flow fx(x: F32 at sample) -> F32 at sample {
+  let v = x
+  io(v)
+}

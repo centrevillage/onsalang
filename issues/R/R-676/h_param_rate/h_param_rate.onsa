@@ -1,0 +1,22 @@
+pub const C: F32 = 2.0
+pub const A: [F32; 2] = [1.0, 2.0]
+pub rt fn io(inout v: F32) -> F32 {
+  v = v + 1.0
+  v
+}
+pub rt fn ioa(inout a: [F32; 2]) -> F32 {
+  a[0] = a[0] + 10.0
+  a[0]
+}
+
+pub flow fx(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let g = p * 1.0
+  let a = io(g)
+  x * g + a
+}
+
+test "v" {
+  let r = fx.render(fx.Params { p: 1.0 }, [1.0, 1.0, 1.0], 48000.0)
+  assert(r.out[0] == 4.0)
+  assert(r.out[2] == 8.0)
+}

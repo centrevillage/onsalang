@@ -1,0 +1,530 @@
+const N: U32 = 1024
+pub struct Line: Default { buf: [F32; N], w: U32 }
+pub struct S: Default { buf: [F32; N], i: U32 }
+pub struct Host: Default { h: Line, o: Line }
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+rt fn read(l: Line, d: U32) -> F32 { l.buf[(l.w + N - d) % N] }
+rt fn put(m: [F32; N], i: U32, x: F32) -> [F32; N] {
+  var n = m
+  n[i] = x
+  n
+}
+rt fn step(l: Line, x: F32, c: Bool) -> Line { if c { l } else { push(l, x) } }
+rt fn step_w(l: Line, x: F32, c: Bool) -> Line {
+  var n = l
+  if !c { n = push(n, x) }
+  n
+}
+rt fn push2(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.buf[(n.w + 1) % N] = x
+  n.w = (n.w + 2) % N
+  n
+}
+rt fn chew(move p: Line, v: F32) -> F32 {
+  p.buf[0] = v
+  p.buf[1]
+}
+rt fn rst_w(l: Line, x: F32, c: Bool) -> Line {
+  var n = l
+  if c { n = Line.default() } else { n = push(n, x) }
+  n
+}
+rt fn twice(l: Line, x: F32) -> Line {
+  var n = l
+  n = push(n, x)
+  n = push(n, x)
+  n
+}
+
+pub struct Bank: Default { lines: [[F32; 256]; 4], w: U32 }
+pub struct Par: Default { phase: [F32; 512], amp: [F32; 512] }
+pub enum Cmd { Rec, Hold, Clear }
+rt fn scatter(b: Bank, x: F32) -> Bank {
+  var n = b
+  for k in 0..<4 {
+    n.lines[k][b.w] = x + 0.4 * b.lines[(k + 1) % 4][b.w]
+  }
+  n.w = (b.w + 1) % 256
+  n
+}
+rt fn scatter_w(b: Bank, x: F32) -> Bank {
+  var n = b
+  let first = n.lines[0][n.w]
+  for k in 0..<4 {
+    let next = if k == 3 { first } else { n.lines[k + 1][n.w] }
+    n.lines[k][n.w] = x + 0.4 * next
+  }
+  n.w = (n.w + 1) % 256
+  n
+}
+rt fn spin(p: Par, dp: F32) -> Par {
+  var n = p
+  for i in 0..<512 {
+    let ph = p.phase[i] + dp
+    n.phase[i] = ph - 0.5
+    n.amp[i] = p.amp[i] * 0.999
+  }
+  n
+}
+rt fn spin_w(p: Par, dp: F32) -> Par {
+  var n = p
+  for i in 0..<512 {
+    let ph = n.phase[i] + dp
+    n.phase[i] = ph - 0.5
+    n.amp[i] = n.amp[i] * 0.999
+  }
+  n
+}
+rt fn tape(t: Line, cmd: Cmd, x: F32) -> Line {
+  match cmd {
+    Cmd.Rec => {
+      var n = t
+      n.buf[t.w] = x
+      n.w = (t.w + 1) % N
+      n
+    },
+    Cmd.Hold => t,
+    Cmd.Clear => Line.default(),
+  }
+}
+rt fn tape_w(t: Line, cmd: Cmd, x: F32) -> Line {
+  var n = t
+  match cmd {
+    Cmd.Rec => {
+      n.buf[n.w] = x
+      n.w = (n.w + 1) % N
+    },
+    Cmd.Hold => {},
+    Cmd.Clear => { n = Line.default() },
+  }
+  n
+}
+pub rt fn g3_whole(inout m: [F32; N], x: F32) { m = put(m, 3, x) }
+pub rt fn g3_local(s: S, x: F32) -> F32 {
+  var t = s
+  t.buf = put(t.buf, t.i, x)
+  t.buf[0]
+}
+pub rt fn g3_line(inout s: Host, x: F32) { s.h = push(s.h, x) }
+
+pub rt fn g3_k(inout s: S, x: F32) -> F32 {
+  s.buf = put(s.buf, 3, x)
+  x
+}
+pub rt fn g3_i(inout s: S, x: F32) -> F32 {
+  let i = s.i
+  s.buf = put(s.buf, i, x)
+  x
+}
+
+pub rt fn e1(inout l: Line, x: F32, c: Bool) -> F32 {
+  let n = push(l, x)
+  if c { l = n } else { l = n }
+  x
+}
+pub rt fn e1_w(inout l: Line, x: F32, c: Bool) -> F32 {
+  let n = push(l, x)
+  l = n
+  x
+}
+pub rt fn e2(inout l: Line, x: F32) -> F32 {
+  let n = push(l, x)
+  if x > 3.0 {
+    l = n
+    return 0.0
+  }
+  l = n
+  x
+}
+pub rt fn e2_w(inout l: Line, x: F32) -> F32 {
+  l = push(l, x)
+  if x > 3.0 { return 0.0 }
+  x
+}
+pub rt fn join_read(inout l: Line, x: F32, c: Bool) -> F32 {
+  let n = push(l, x)
+  if c { l = n } else { l = n }
+  n.buf[0]
+}
+pub rt fn join_read_w(inout l: Line, x: F32, c: Bool) -> F32 {
+  l = push(l, x)
+  l.buf[0]
+}
+pub rt fn g3(inout s: S, x: F32) -> F32 {
+  s.buf = put(s.buf, s.i, x)
+  x
+}
+pub rt fn g3_w(inout s: S, x: F32) -> F32 {
+  let old = s.buf
+  s.buf = put(old, s.i, x)
+  x
+}
+pub rt fn g3_w2(inout s: S, x: F32) -> F32 {
+  s.buf[s.i] = x
+  x
+}
+rt fn trace(s: Line, x: F32, run: Bool) -> Line {
+  if !run {
+    return s
+  }
+  var n = s
+  n.buf[s.w] = x
+  n.w = (s.w + 1) % N
+  n
+}
+rt fn trace_w(s: Line, x: F32, run: Bool) -> Line {
+  var n = s
+  if run {
+    n.buf[s.w] = x
+    n.w = (s.w + 1) % N
+  }
+  n
+}
+pub rt fn use_trace(inout l: Line, x: F32, run: Bool) { l = trace(l, x, run) }
+pub rt fn use_trace_w(inout l: Line, x: F32, run: Bool) { l = trace_w(l, x, run) }
+pub rt fn dead_arg(v: F32) -> F32 {
+  let a = push(Line.default(), v)
+  chew(a, v)
+}
+pub rt fn chew_dead(inout s: Host, v: F32) -> F32 {
+  let y = chew(s.h, v)
+  s.h = Line.default()
+  y
+}
+pub rt fn while_upd(inout l: Line, x: F32) -> F32 {
+  var k = 0
+  while k < 4 {
+    let n = push(l, x)
+    if read(n, 1) > 2.0 { break }
+    l = n
+    k = k + 1
+  }
+  x
+}
+pub rt fn ret_in_loop(inout l: Line, x: F32) -> F32 {
+  var n = l
+  for _ in 0..<3 {
+    if n.buf[0] > 2.0 { return x }
+    n = push(n, x)
+  }
+  l = n
+  x
+}
+pub rt fn dup2(inout s: Host, x: F32) {
+  let n = push(s.h, x)
+  s.h = n
+  s.o = n
+}
+pub rt fn dup2_w(inout s: Host, x: F32) {
+  s.h = push(s.h, x)
+  s.o = s.h
+}
+pub rt fn chain4(l: Line, v: F32) -> F32 {
+  let a = push2(l, v)
+  let b = push2(a, v)
+  let c = push2(b, v)
+  let d = push2(c, v)
+  d.buf[0]
+}
+pub rt fn chain4_w(l: Line, v: F32) -> F32 {
+  var n = l
+  n = push2(n, v)
+  n = push2(n, v)
+  n = push2(n, v)
+  n = push2(n, v)
+  n.buf[0]
+}
+
+rt fn e1w(l: Line, x: F32, c: Bool) -> Line {
+  var t = l
+  let _ = e1(inout t, x, c)
+  t
+}
+rt fn g3wr(s: S, x: F32) -> S {
+  var t = s
+  let _ = g3(inout t, x)
+  t
+}
+
+pub rt fn r669a(inout l: Line, x: F32) -> F32 {
+  let n = push(l, x)
+  assert x < 100.0
+  l = n
+  x
+}
+pub rt fn g03(inout l: Line, x: F32) -> F32 {
+  let old = l
+  let n = push(old, x)
+  if x > 100.0 { panic("loud") }
+  l = n
+  x
+}
+pub rt fn g03_w(inout l: Line, x: F32) -> F32 {
+  if x > 100.0 { panic("loud") }
+  l = push(l, x)
+  x
+}
+pub rt fn chew_live(inout s: Host, v: F32) -> F32 { chew(s.h, v) }
+pub rt fn swap2(inout s: Host) {
+  let t = s.h
+  s.h = s.o
+  s.o = t
+}
+
+rt fn pushi(inout l: Line, x: F32) {
+  l.buf[l.w] = x
+  l.w = (l.w + 1) % N
+}
+pub rt fn k09(inout ls: [Line; 2], x: F32) -> F32 {
+  for i in 0..<2 { ls[i] = push(ls[i], x) }
+  x
+}
+pub rt fn k09_w(inout ls: [Line; 2], x: F32) -> F32 {
+  for i in 0..<2 { pushi(inout ls[i], x) }
+  x
+}
+rt fn w_ret(move h: Line, v: F32) -> Line {
+  h.buf[0] = v
+  h
+}
+rt fn w_lit(move h: Line, v: F32) -> Line {
+  h.buf[1] = v
+  h
+}
+pub rt fn fv_ret(inout s: Host, v: F32, c: Bool) {
+  let f = if c { w_ret } else { w_lit }
+  s.h = f.(s.h, v)
+}
+pub rt fn fv_ret_w(inout s: Host, v: F32, c: Bool) {
+  s.h = if c { w_ret(s.h, v) } else { w_lit(s.h, v) }
+}
+rt fn wrap_m(move h: Line, v: F32) -> Line { w_ret(h, v) }
+pub rt fn c_wrap(inout s: Host, v: F32) { s.h = wrap_m(s.h, v) }
+rt fn wrap_b(h: Line, v: F32) -> Line { w_ret(h, v) }
+pub rt fn c_wrap_w(inout s: Host, v: F32) { s.h = wrap_b(s.h, v) }
+rt fn w_tup(move h: Line, v: F32) -> (Line, F32) {
+  h.buf[0] = v
+  (h, h.buf[1])
+}
+pub rt fn c_tup(inout s: Host, v: F32) -> F32 {
+  let (h, y) = w_tup(s.h, v)
+  s.h = h
+  y
+}
+rt fn w_tup2(inout h: Line, v: F32) -> F32 {
+  h.buf[0] = v
+  h.buf[1]
+}
+pub rt fn c_tup_w(inout s: Host, v: F32) -> F32 { w_tup2(inout s.h, v) }
+pub rt fn tchain(inout l: Line, x: F32) -> F32 {
+  let a = push(l, x)
+  let (n, g) = (push(a, x), 2.0)
+  l = n
+  g
+}
+
+@export
+pub flow reset_arm(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2.0 { Line.default() } else { push(old, x) }
+  read(line, 7)
+}
+
+@export
+pub flow chain_direct(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(push(old, x), x)
+  read(line, 7)
+}
+
+@export
+pub flow chain_let(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let mid = push(old, x)
+  let line = push(mid, x)
+  read(line, 7)
+}
+
+@export
+pub flow chain_arm(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2.0 { old } else { push(push(old, x), x) }
+  read(line, 7)
+}
+
+@export
+pub flow chain_w(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2.0 { old } else { push2(old, x) }
+  read(line, 7)
+}
+
+@export
+pub flow chain_var(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = twice(old, x)
+  read(line, 7)
+}
+
+@export
+pub flow arm_fn(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = step(old, x, x > 2.0)
+  read(line, 7)
+}
+
+@export
+pub flow arm_fn_w(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = step_w(old, x, x > 2.0)
+  read(line, 7)
+}
+
+@export
+pub flow tup_arm(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let (line, g) = if x > 2.0 { (old, 1.0) } else { (push(old, x), 2.0) }
+  read(line, 7) * g
+}
+
+@export
+pub flow tup_direct(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let (line, g) = (push(old, x), 2.0)
+  read(line, 7) * g
+}
+
+@export
+pub flow tup_w(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2.0 { old } else { push(old, x) }
+  let g = if x > 2.0 { 1.0 } else { 2.0 }
+  read(line, 7) * g
+}
+
+@export
+pub flow tail_old(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  old.buf[old.w]
+}
+
+@export
+pub flow tail_old_w(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^line)
+  let y = old.buf[old.w]
+  let line = push(old, x)
+  y
+}
+
+@export
+pub flow tail_old_fn(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  read(old, 3)
+}
+
+@export
+pub flow dup_two(x: F32 at sample) -> F32 at sample {
+  let a = push(prev~(^a), x)
+  let y = read(prev~(^b), 3)
+  let b = a
+  y + read(a, 1)
+}
+
+@export
+pub flow chain_twice_arm(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = if x > 2.0 { old } else { twice(old, x) }
+  read(line, 7)
+}
+
+@export
+pub flow tail_let(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  let y = read(old, 3)
+  y
+}
+
+@export
+pub flow reset_arm_w(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = rst_w(old, x, x > 2.0)
+  read(line, 7)
+}
+
+@export
+pub flow scatter_p(x: F32 at sample) -> F32 at sample {
+  let bank = scatter(prev~(^bank), x)
+  bank.lines[0][bank.w]
+}
+
+@export
+pub flow scatter_pw(x: F32 at sample) -> F32 at sample {
+  let bank = scatter_w(prev~(^bank), x)
+  bank.lines[0][bank.w]
+}
+
+@export
+pub flow spin_p(x: F32 at sample) -> F32 at sample {
+  let p = spin(prev~(^p), x)
+  p.phase[0]
+}
+
+@export
+pub flow spin_pw(x: F32 at sample) -> F32 at sample {
+  let p = spin_w(prev~(^p), x)
+  p.phase[0]
+}
+
+@export
+pub flow tape_p(x: F32 at sample) -> F32 at sample {
+  let t = tape(prev~(^t), if x > 1.0 { Cmd.Rec } else if x > 0.0 { Cmd.Hold } else { Cmd.Clear }, x)
+  read(t, 1)
+}
+
+@export
+pub flow tape_pw(x: F32 at sample) -> F32 at sample {
+  let t = tape_w(prev~(^t), if x > 1.0 { Cmd.Rec } else if x > 0.0 { Cmd.Hold } else { Cmd.Clear }, x)
+  read(t, 1)
+}
+
+@export
+pub flow tail_const(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  old.buf[3]
+}
+
+@export
+pub flow tail_w_idx(x: F32 at sample) -> F32 at sample {
+  let old = prev~(^line)
+  let line = push(old, x)
+  old.buf[old.w % 4]
+}
+
+@export
+pub flow e1_flow(x: F32 at sample) -> F32 at sample {
+  let l = e1w(prev~(^l), x, x > 1.0)
+  read(l, 1)
+}
+
+@export
+pub flow g3_flow(x: F32 at sample) -> F32 at sample {
+  let s = g3wr(prev~(^s), x)
+  s.buf[0]
+}
+
+@export
+pub flow trace_flow(x: F32 at sample) -> F32 at sample {
+  let l = trace(prev~(^l), x, x > 1.0)
+  read(l, 1)
+}

@@ -1,0 +1,9 @@
+[package]
+name = 'p'
+edition = '2026'
+[export]
+prefix = 'p_'
+[targets.src]
+kind = 'source'
+lang = 'c'
+platform = 'aarch64-unknown-linux-gnu'
