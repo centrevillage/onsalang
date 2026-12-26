@@ -1,5 +1,5 @@
-//! The candidates of the E0811 of a plain branch, of a guard and of a condition of a chain, and of the E0806 of the right of `&&` / `||`
-//! (W7-06 U1/t; spec §2.6, §11.5; S-110, S-394, S-1172, S-1183).
+//! The candidates of the E0811 of a delay in a plain branch, of a guard and of a condition of a chain, and of the E0806 of the right of
+//! `&&` / `||` (W7-06 U1/t, M11-10 U3; spec §2.6, §11.5; S-394, S-1172, S-1546).
 //!
 //! What the case files in `tests/spec/` cannot pin (the runner compares a text after a candidate only through the copy `.fixK`, which
 //! the implementation writes, and the spec does not fix the name of the new `let`): the shape of the lift into a `let`
@@ -69,18 +69,18 @@ fn the_lift_cases() -> Vec<(&'static str, String, &'static str, &'static str)> {
         (
             "then_branch",
             flow(
-                "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { acc~(x) } else { 0.0 }\n}\n",
+                "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { prev~(x) } else { 0.0 }\n}\n",
             ),
             "E0811",
-            "acc~(x)",
+            "prev~(x)",
         ),
         (
             "arm",
             flow(
-                "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  match k {\n    0 => acc~(x),\n    _ => 0.0,\n  }\n}\n",
+                "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  match k {\n    0 => prev~(x),\n    _ => 0.0,\n  }\n}\n",
             ),
             "E0811",
-            "acc~(x)",
+            "prev~(x)",
         ),
         (
             "inside_a_call",
@@ -139,10 +139,10 @@ fn the_lift_cases() -> Vec<(&'static str, String, &'static str, &'static str)> {
         (
             "names_a_naive_name_would_clash_with",
             flow(
-                "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  let acc_0 = x * 2.0\n  let state_0 = x * 3.0\n  let prev_0 = x * 4.0\n  let a = if c { acc~(x) } else { 0.0 }\n  a + acc_0 + state_0 + prev_0\n}\n",
+                "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  let acc_0 = x * 2.0\n  let state_0 = x * 3.0\n  let prev_0 = x * 4.0\n  let a = if c { prev~(x) } else { 0.0 }\n  a + acc_0 + state_0 + prev_0\n}\n",
             ),
             "E0811",
-            "acc~(x)",
+            "prev~(x)",
         ),
     ]
 }
@@ -206,30 +206,25 @@ fn the_lift_into_a_let_moves_the_outermost_thing_before_its_statement() {
 
 // ---- which candidates there are (spec §2.6, §11.5; S-394, S-1172) ---------------------------------------------
 
-/// A branch has two candidates, in the order of the spec: the `~` after the `if` / `match` (`if~` / `match~`), then the lift
-/// into a `let`.
+/// A delay in a branch has one candidate, the lift into a `let` (§11.5); no `~` after the `if` / `match` (§18.1, S-1546).
 #[test]
-fn a_branch_has_the_tilde_and_then_the_lift() {
+fn a_branch_has_the_lift_only() {
     let cases = [
         (
             "if",
-            "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { acc~(x) } else { 0.0 }\n}\n",
+            "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { prev~(x) } else { 0.0 }\n}\n",
         ),
         (
             "match",
-            "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  match k {\n    0 => acc~(x),\n    _ => 0.0,\n  }\n}\n",
+            "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  match k {\n    0 => prev~(x),\n    _ => 0.0,\n  }\n}\n",
         ),
     ];
     for (tag, flow) in cases {
         let source = program(flow);
         let (code, fixes) = the_error(tag, &source);
         assert_eq!(code, "E0811", "{tag}");
-        assert_eq!(fixes.len(), 2, "{tag}: {fixes:?}");
-        assert_eq!(inserted(&fixes[0]).trim(), "~", "{tag}: the first candidate is the `~`");
-        assert!(inserted(&fixes[1]).contains("let "), "{tag}: the second candidate is the lift");
-        let tilde = edited(&source, &fixes[0]);
-        let word = if tag == "if" { "if~ c" } else { "match~ k" };
-        assert!(tilde.contains(word), "{tag}: the `~` is right after the keyword:\n{tilde}");
+        let (lifts, tildes) = split(&fixes);
+        assert_eq!((fixes.len(), lifts.len(), tildes.len()), (1, 1, 0), "{tag}: {fixes:?}");
     }
 }
 
@@ -248,8 +243,8 @@ fn a_guard_a_chain_condition_and_an_operand_have_only_the_lift() {
     }
 }
 
-/// S-1172, S-394 (X1): no lift when the thing reads a binding of the arm or is in the body of a `par`; the guard then has no candidate
-/// at all (E0811 is still reported); a branch has the `~` only.
+/// S-1172, S-394 (X1): no lift when the thing reads a binding of the arm or is in the body of a `par`; the error then has no candidate
+/// at all (E0811 is still reported).
 #[test]
 fn the_lift_is_not_made_where_it_cannot_be() {
     let guard_binding = program(
@@ -269,26 +264,16 @@ fn the_lift_is_not_made_where_it_cannot_be() {
     );
 
     let arm_binding = program(
-        "pub flow f(x: F32 at sample) -> F32 at sample {\n  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }\n  match o {\n    Some(v) => acc~(v),\n    None => 0.0,\n  }\n}\n",
+        "pub flow f(x: F32 at sample) -> F32 at sample {\n  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }\n  match o {\n    Some(v) => prev~(v),\n    None => 0.0,\n  }\n}\n",
     );
     let (code, fixes) = the_error("arm_binding", &arm_binding);
-    let (lifts, tildes) = split(&fixes);
-    assert_eq!(
-        (code.as_str(), fixes.len(), lifts.len(), tildes.len()),
-        ("E0811", 1, 0, 1),
-        "an arm that reads a binding: {fixes:?}"
-    );
+    assert_eq!((code.as_str(), fixes.len()), ("E0811", 0), "an arm that reads a binding: {fixes:?}");
 
     let branch_in_par = program(
-        "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {\n  par i in 0 ..< 2 {\n    if c { acc~(x * F32.from(i)) } else { 0.0 }\n  }\n}\n",
+        "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {\n  par i in 0 ..< 2 {\n    if c { prev~(x * F32.from(i)) } else { 0.0 }\n  }\n}\n",
     );
     let (code, fixes) = the_error("branch_in_par", &branch_in_par);
-    let (lifts, tildes) = split(&fixes);
-    assert_eq!(
-        (code.as_str(), fixes.len(), lifts.len(), tildes.len()),
-        ("E0811", 1, 0, 1),
-        "a branch in a `par`: {fixes:?}"
-    );
+    assert_eq!((code.as_str(), fixes.len()), ("E0811", 0), "a branch in a `par`: {fixes:?}");
 
     let right_in_par = program(
         "pub flow f(x: F32 at sample) -> [F32; 2] at sample {\n  par i in 0 ..< 2 {\n    if x > 0.0 && acc~(x) > F32.from(i) { 1.0 } else { 0.0 }\n  }\n}\n",
@@ -327,7 +312,7 @@ fn the_lift_applied_to_a_nested_branch_stops_in_one_round() {
     let nested = [
         (
             "if_in_if",
-            "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { if x > 1.0 { acc~(x) } else { 0.0 } } else { 0.0 }\n}\n",
+            "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { if x > 1.0 { prev~(x) } else { 0.0 } } else { 0.0 }\n}\n",
         ),
         (
             "match_in_if",
@@ -335,7 +320,7 @@ fn the_lift_applied_to_a_nested_branch_stops_in_one_round() {
         ),
         (
             "if_in_arm",
-            "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  match k { 0 => if x > 0.0 { acc~(x) } else { 0.0 }, _ => 0.0 }\n}\n",
+            "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  match k { 0 => if x > 0.0 { prev~(x) } else { 0.0 }, _ => 0.0 }\n}\n",
         ),
     ];
     for (tag, flow) in nested {
@@ -343,44 +328,4 @@ fn the_lift_applied_to_a_nested_branch_stops_in_one_round() {
         let counts = applied_until_clean(tag, &source, &|fixes: &[Value]| fixes.len() - 1, 3);
         assert_eq!(counts, vec![1, 0], "{tag}: one error, then none");
     }
-}
-
-/// S-1183 1: the `~` candidate of the innermost branch is shown although the outer branch stays an error; the
-/// first candidate applied again and again ends, with one error each round and no more rounds than the branches are deep. The `if~` of the
-/// candidate is read after the check of `if~` (W7-06 U2), the `match~` of the next test after that of `match~` (W7-06 U3a).
-const NESTED_IF: [(&str, &str); 1] = [(
-    "if_in_if",
-    "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { if x > 1.0 { acc~(x) } else { 0.0 } } else { 0.0 }\n}\n",
-)];
-
-const NESTED_MATCH: [(&str, &str); 2] = [
-    (
-        "match_in_if",
-        "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  if x > 0.0 { match k { 0 => prev~(x), _ => 0.0 } } else { 0.0 }\n}\n",
-    ),
-    (
-        "if_in_arm",
-        "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  match k { 0 => if x > 0.0 { acc~(x) } else { 0.0 }, _ => 0.0 }\n}\n",
-    ),
-];
-
-fn the_first_candidate_stops(nested: &[(&str, &str)]) {
-    for (tag, flow) in nested {
-        let source = program(flow);
-        let counts = applied_until_clean(tag, &source, &|_: &[Value]| 0, 4);
-        assert!(
-            counts.iter().all(|&n| n <= 1) && *counts.last().unwrap() == 0 && counts.len() <= 3,
-            "{tag}: {counts:?}"
-        );
-    }
-}
-
-#[test]
-fn the_tilde_applied_to_a_nested_if_stops() {
-    the_first_candidate_stops(&NESTED_IF);
-}
-
-#[test]
-fn the_tilde_applied_to_a_nested_match_stops() {
-    the_first_candidate_stops(&NESTED_MATCH);
 }

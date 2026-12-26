@@ -6,10 +6,11 @@
 
 use onsa_diag::hash::HashSet;
 use onsa_diag::{Edit, Fix};
-use onsa_syntax::ast::{Ast, ExprId, ExprKind, Ident};
+use onsa_syntax::ast::{Ast, CallKind, ExprId, ExprKind, Ident};
 
 use super::branching::{Pos, positions};
 use super::nodes::{holds_state, holds_state_but};
+use crate::flow_names::FlowBuiltin;
 use crate::names::body::{BindingKind, BodyNames, PathRes};
 use crate::{Analysis, DefId};
 
@@ -100,11 +101,17 @@ fn emptied(ast: &Ast, x: ExprId, thing: ExprId) -> bool {
 }
 
 /// Whether every binding `thing` reads is an input or a `let` of the body,
-/// or is bound in `thing` (the index of a `par` it is).
+/// or is bound in `thing` (the index of a `par` it is), and every `^name`
+/// in it is in the first argument of a delay in it: out of the delay around
+/// it, one would be the E0801 of §11.2.
 fn reads_seen(b: &Body, thing: ExprId) -> bool {
     let span = b.ast.expr(thing).span;
-    let mut todo = vec![thing];
-    while let Some(x) = todo.pop() {
+    let mut todo = vec![(thing, false)];
+    while let Some((x, fed)) = todo.pop() {
+        let kind = &b.ast.expr(x).kind;
+        if matches!(kind, ExprKind::Feedback(_)) && !fed {
+            return false;
+        }
         if let Some(PathRes::Local(id)) = b.names.paths.get(&x) {
             let binding = &b.names.bindings[id.0 as usize];
             let inside = span.start <= binding.span.start && binding.span.end <= span.end;
@@ -112,7 +119,15 @@ fn reads_seen(b: &Body, thing: ExprId) -> bool {
                 return false;
             }
         }
-        todo.extend(b.ast.sub_exprs(x));
+        let first = match kind {
+            ExprKind::Call { callee, kind: CallKind::Flow, args }
+                if matches!(b.names.paths.get(callee), Some(PathRes::FlowBuiltin(FlowBuiltin::Delay(_)))) =>
+            {
+                args.first().map(|a| a.expr)
+            }
+            _ => None,
+        };
+        todo.extend(b.ast.sub_exprs(x).into_iter().map(|y| (y, fed || Some(y) == first)));
     }
     true
 }

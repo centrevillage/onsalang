@@ -44,7 +44,7 @@ mod mix;
 pub(super) mod stages;
 mod to_sample;
 
-use checks::Branching;
+use checks::{Branching, Thing};
 
 /// Whether the receiver and arguments are all constant (§11.3, S-1049).
 fn constant_args(joined: Option<Clock>) -> bool {
@@ -55,8 +55,9 @@ fn constant_args(joined: Option<Clock>) -> bool {
 /// tables of the flow `id` (§11.2–§11.5). The diagnostic is the first in
 /// the order of the file of the walk, of the marking and of the error the
 /// check of the types held ([`FlowCx::held`]), else a call of an `inout
-/// self` method (the modes stage comes after the flow checks, §18.1); with
-/// one, the tables are partial. A body the check of the types did not end
+/// self` method (the modes stage comes after the flow checks, §18.1), else
+/// the E0200 of a part in a branch ([`Walked::branch_part`]); with one, the
+/// tables are partial. A body the check of the types did not end
 /// has the held error only when that check reported none (a type error
 /// comes first, §18.1; it stopped with no diagnostic at a name held as an
 /// error).
@@ -116,10 +117,12 @@ pub(crate) fn finish_flow(
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
     info.tilde_matches = std::mem::take(&mut w.tilde);
-    info.complete = w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() && !fcx.unread;
+    info.complete =
+        w.diag.is_none() && w.inout_call.is_none() && w.branch_part.is_none() && fcx.held.is_none() && !fcx.unread;
     super::plan::record(&mut info, std::mem::take(&mut w.recorded), &mut w);
-    // An erroneous walk may have read arguments without recording their node (E0816).
-    let partial = w.diag.as_ref().map(|_| {
+    // An erroneous walk may have read arguments without recording their node
+    // (E0816); one with a part in a branch is marked as one.
+    let partial = (w.diag.is_some() || w.branch_part.is_some()).then(|| {
         let args = w.node_of.iter().filter(|(e, _)| !info.node_of.contains_key(e));
         (fcx.node_exprs(), args.map(|(&e, &k)| (e, w.nodes[k].args.clone())).collect())
     });
@@ -153,7 +156,7 @@ pub(crate) fn finish_flow(
         info.tilde_matches.clear();
     }
     let diag = Diagnostic::first_in_file([w.diag, diag, fcx.held].into_iter().flatten(), ast.bare());
-    let diag = diag.or(w.inout_call);
+    let diag = diag.or(w.inout_call).or(w.branch_part);
     if let Some(d) = diag {
         a.diagnostics.push(d);
     }
@@ -200,6 +203,10 @@ pub(super) struct Walked {
     /// Stage 2: the first call of an `inout self` method (E0713, §5.2),
     /// reported when the flow checks find no error.
     pub(super) inout_call: Option<Diagnostic>,
+    /// Stage 2: the E0200 of the first part in a branch (§11.5), which this
+    /// version does not lower, reported when the flow checks and E0713 find
+    /// no error.
+    pub(super) branch_part: Option<Diagnostic>,
     /// Stage 2: non-`rt` calls with a nonconstant value at `init` (§11.5).
     /// The marking checks whether a later condition selects them (E0815).
     pub(super) non_rt: HashSet<ExprId>,
@@ -213,15 +220,15 @@ pub(super) struct Walked {
 }
 
 /// A place that is not evaluated on every sample (§11.5), around a part of
-/// the walk; the innermost decides the error of a thing with state in it
-/// (S-1188).
+/// the walk; the innermost that forbids a thing with state in it decides its
+/// error (S-1188, [`Walk::stateful_here`]).
 // S-1188: the innermost place, of a right of `&&` / `||` and a branch
 // one in the other.
 #[derive(Debug, Clone, Copy)]
 enum Site {
-    /// A branch of `if` / `match` (E0811); `head` the `if` that starts its
-    /// chain or the `match`, which the `~` makes evaluate every branch.
-    Branch { head: ExprId },
+    /// A branch of `if` / `match`; `past`: one a `^name` chooses (§11.2,
+    /// [`BodyNames::past_chosen`]).
+    Branch { past: bool },
     /// A guard of a `match` or a condition of a chain after the first, which
     /// chooses (E0811, S-1094, S-394: no `~` makes it evaluated every sample).
     Choose,
@@ -274,6 +281,7 @@ pub(super) struct Walk<'a> {
     frame: ClockFrame,
     diag: Option<Diagnostic>,
     inout_call: Option<Diagnostic>,
+    branch_part: Option<Diagnostic>,
     non_rt: HashSet<ExprId>,
     recorder: NodeBuilder,
     /// A type → its kind and whether its drop needs `Alloc`
@@ -371,6 +379,7 @@ pub(super) fn walk(
         frame: ClockFrame::BODY,
         diag: None,
         inout_call: None,
+        branch_part: None,
         non_rt: HashSet::default(),
         recorder: NodeBuilder::new(&cx.pending, ast, body, names),
         kind_drops: HashMap::default(),
@@ -409,6 +418,7 @@ pub(super) fn walk(
         info: w.out,
         diag: w.diag,
         inout_call: w.inout_call,
+        branch_part: w.branch_part,
         non_rt: w.non_rt,
         nodes: w.node_clocks,
         node_of: w.node_of,
@@ -586,7 +596,7 @@ impl Walk<'_> {
     fn placed(&mut self, x: ExprId, p: Pos) -> Option<Clock> {
         let site = match p {
             Pos::Always | Pos::Cond => return self.expr(x),
-            Pos::Branch { head } => Site::Branch { head },
+            Pos::Branch { head } => Site::Branch { past: self.names.past_chosen.contains(&head) },
             Pos::Choose => Site::Choose,
             Pos::Right => Site::Right,
             Pos::Link => onsa_diag::internal::bug(self.span(x), "a later `if` of a chain walked as a part"),
@@ -749,8 +759,20 @@ impl Walk<'_> {
         if let (Some(t), Some(first)) = (tilde.filter(|_| self.checking()), chain.links.first()) {
             self.check_tilde(t, Branching::If, chain.links.iter().map(|l| l.then).chain(chain.last), first.cond);
         }
+        // A branch is in the `else` of every link before it (§11.3, §11.5): a
+        // `^name` chooses it when a condition of the links to it reads one
+        // (§11.2), the last `else` of every link.
+        // SPEC-GAP(S-1563): a `^name` in a later condition leaves the branches before it free (a nested chain).
+        let names = self.names;
+        let past = |k: usize| chain.links.iter().take(k + 1).any(|l| names.past_chosen.contains(&l.at));
         let parts = super::positions(self.ast, e).filter(|&(_, p)| p != Pos::Link);
-        let ops: Vec<Op> = parts.map(|(x, p)| (Some(x), self.placed(x, p))).collect();
+        let ops: Vec<Op> = parts
+            .enumerate()
+            .map(|(i, (x, p))| match p {
+                Pos::Branch { .. } => (Some(x), self.at(Site::Branch { past: past(i / 2) }, |w| w.expr(x))),
+                _ => (Some(x), self.placed(x, p)),
+            })
+            .collect();
         let (mut c, mut rest) = (chain.last.and_then(|_| ops.last()?.1), chain.last);
         let later = if self.checking() { chain.links.len() } else { 1 };
         for (k, l) in chain.links.iter().enumerate().take(later).skip(1).rev() {
@@ -800,14 +822,15 @@ impl Walk<'_> {
     }
 
     /// `par` (§11.5): its index at `init`, its body, and its node; one whose
-    /// body holds state is a thing with state, in no branch.
+    /// body holds state is a thing with state, of a delay if it holds one.
     fn par(&mut self, e: ExprId, body: ExprId) -> Option<Clock> {
         let Some(&(var, from, count, end)) = self.cx.pars.get(&e) else {
             onsa_diag::internal::bug(self.span(e), "a `par` the check did not record")
         };
         let (check, span) = (self.checking(), self.ast.expr(e).span);
         let holds = super::nodes::holds_state(self.ast, body);
-        if holds && !self.stateful_here(e, crate::flow_names::PAR, Some(ClockFrame::BODY)) {
+        let thing = if self.holds_delay(body) { Thing::Delay } else { Thing::Part };
+        if holds && !self.stateful_here(e, thing, crate::flow_names::PAR, Some(ClockFrame::BODY)) {
             return Some(Clock::Error);
         }
         self.bind_local(var, Some(Clock::Init));
@@ -889,6 +912,7 @@ impl Walk<'_> {
         if let Some(call) = call
             && !self.stateful_here(
                 e,
+                Thing::of(&call.kind),
                 super::plan::names::kind(self.a, &call.kind),
                 lift_frame(call, frame.unwrap_or(ClockFrame::BODY)),
             )
@@ -1073,7 +1097,8 @@ impl Walk<'_> {
     /// read at, in the order of the text (its slot and its node before its
     /// arguments', §11.6; the error of its node after theirs, §18.1).
     fn node(&mut self, e: ExprId, call: &NodeCall) -> Option<Clock> {
-        if !self.stateful_here(e, super::plan::names::kind(self.a, &call.kind), lift_frame(call, ClockFrame::BODY)) {
+        let (thing, kind) = (Thing::of(&call.kind), super::plan::names::kind(self.a, &call.kind));
+        if !self.stateful_here(e, thing, kind, lift_frame(call, ClockFrame::BODY)) {
             return Some(Clock::Error);
         }
         let span = self.ast.expr(e).span;

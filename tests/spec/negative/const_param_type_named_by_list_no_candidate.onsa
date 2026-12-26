@@ -19,3 +19,8 @@ enum E[const R: (U32), U32] { A }   //~ E0200 @17
 struct P[const R: U32] {}
 
 impl[const R: U32, U32] P[R] {}   //~ E0200 @15
+
+// Of another type, writing `U32` names the type parameter too, and the E0200 stays: no candidate.
+pub fn other[const N: I32, U32](x: [F32; N]) -> F32 {   //~ E0200 @23
+  0.0
+}

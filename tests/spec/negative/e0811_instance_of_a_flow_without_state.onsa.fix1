@@ -1,13 +1,13 @@
 // onsa.toml
 // [test]
 // spec = ["§2.6", "§11.5", "§18.1"]
-// fixes = 2
+// fixes = 1
 
-// W7-06 U1/t (carried over from U0/b), S-1177, S-1551 (§11.5: "本体に状態を持つもの（インスタンス、組込みの遅延、入れ子の状態を持つ `par`）がある `par` は
+// W7-06 U1/t (carried over from U0/b), M11-10 U3/t, S-1177, S-1551 (§11.5: "本体に状態を持つもの（インスタンス、組込みの遅延、入れ子の状態を持つ `par`）がある `par` は
 // 状態を持つもの … 中身（呼び先の種類と入れ子）で決める"): the instance of a flow is a thing with state by the kind of the callee,
 // whether or not that flow holds a state of its own (`twice` below holds none). A `par` whose body is only such an instance is
-// no error where the flow runs it every sample, and in a branch of a plain `if` the instance is E0811. The branch has two candidates
-// (`if~` and the lift into a `let`, `fixes = 2`). The same judgement through a `par` is in e0811_par_state_by_content.onsa. One error
+// no error where the flow runs it every sample, and in a guard of a `match` the instance is E0811 (§11.5: a guard holds nothing with state; a
+// branch may hold the call, M11-10). The guard has one candidate, the lift into a `let` (`fixes = 1`). The same judgement through a `par` is in e0811_par_state_by_content.onsa. One error
 // per flow (P-01); the marker is on the line of the offending construct.
 
 pub flow twice(x: F32 at sample) -> F32 at sample {
@@ -23,6 +23,7 @@ pub flow par_with_the_instance_in_a_let(x: F32 at sample) -> F32 at sample {
   ys[0] + ys[1]
 }
 
-pub flow in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if~ c { twice~(x) } else { 0.0 } //~ E0811
+pub flow in_a_guard(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  let twice_0 = twice~(x)
+  match k { 0 if twice_0 > 1.0 => 1.0, _ => 0.0 } //~ E0811
 }

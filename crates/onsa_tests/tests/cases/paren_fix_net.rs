@@ -51,7 +51,7 @@ const NEAR: usize = 2;
 /// candidate, and the root. The roots of H-1 (`target/notes/228/w823/h1adv_report.md`), the forms of W8-18 C4 (the
 /// text the cases `tests/spec/*/paren_range_*.onsa` have with no pair), and the forms that the first net let by:
 /// the delay of an event value with the call cut and its pair left, the number of an `@param` and the type of a
-/// constant written again with the pair they were in, the type that a rate wraps, the call that is lifted.
+/// constant written again with the pair they were in, the type that a rate wraps, the delay that is lifted.
 const ROOTS: &[(&str, &str, &str, &str, &str)] = &[
     ("tests/spec/fixes/e0821_at_expression.onsa", "cast", "x", "E0821", "1 the clock taken off"),
     ("tests/spec/negative/e0806_right_operand.onsa", "stmt", "match x > 0.0", "E0806", "1 a new `let`"),
@@ -65,7 +65,6 @@ const ROOTS: &[(&str, &str, &str, &str, &str)] = &[
     ("tests/spec/fixes/paren_range_type_clock.onsa", "ptype", "F32", "E0821", "R-571 the clock of a parameter"),
     ("tests/spec/fixes/paren_range_type_clock.onsa", "rtype", "F32", "E0821", "R-571 the clock of a result"),
     ("tests/spec/fixes/paren_range_if_match_tilde.onsa", "stmt", "if~ c { x }", "E0812", "the `~` of an `if~`"),
-    ("tests/spec/fixes/paren_range_if_match_tilde.onsa", "let", "if c { lp~(x) }", "E0811", "the `~` after `if`"),
     (
         "tests/spec/flow/paren_range_delay_one.onsa",
         "stmt",
@@ -154,11 +153,11 @@ const ROOTS: &[(&str, &str, &str, &str, &str)] = &[
         "R-598 the type that the rate of an output wraps",
     ),
     (
-        "tests/spec/fixes/paren_range_if_match_tilde.onsa",
+        "tests/spec/flow_branch/e0811_delay_in_branch.onsa",
         "stmt",
-        "lp~(x)",
+        "prev~(x)",
         "E0811",
-        "the call of a branch lifted to a new `let`",
+        "the delay of a branch lifted to a new `let`",
     ),
 ];
 

@@ -10,7 +10,7 @@
 //          `sample` (as the output, with `at sample`).
 //   E0810: `render`, `process`, `process_inplace` of the std flows themselves (a call and a path bound with `let`). The `@export` of a flow that has a port at `sample * 2` is in e0810_conversion_flow_boundary.onsa.
 //   E0401: a value that is not `F32` into either flow (a `F64` input, a `F64` pack, a `F64` taker of the up).
-//   E0811: the pair in an arm of an `if` or a `match` (a state in a branch that is not taken; `if~` runs all, see iir_combos.onsa).
+//   E0811: the pair in the guard of a `match`, in a later condition of an `if` chain, or in a branch chosen by a back name (`^`, §11.5).
 
 use std.dsp.{iir_up2, iir_down2}
 use std.dsp.test.impulse
@@ -134,19 +134,20 @@ pub flow f64_input_into_the_round_trip(x: F64 at sample) -> F32 at sample {
   iir_down2~(iir_up2~(x))                                   //~ E0401
 }
 
-// ---------------------------------------------------------------- a state in a branch that is not always taken (E0811)
+// ---------------------------------------------------------------- a state where it is not always evaluated (E0811)
 
-pub flow the_pair_in_an_if_arm(x: F32 at sample, c: Bool at param) -> F32 at sample {
-  if c { round_trip~(x) } else { x }                        //~ E0811
-}
-
-pub flow the_pair_in_the_else_arm(x: F32 at sample, c: Bool at param) -> F32 at sample {
-  if c { x } else { iir_down2~(iir_up2~(x)) }               //~ E0811
-}
-
-pub flow the_pair_in_a_match_arm(x: F32 at sample, n: U32 at param) -> F32 at sample {
+pub flow the_pair_in_a_guard(x: F32 at sample, n: U32 at param) -> F32 at sample {
   match n {
-    0 => x,
-    _ => round_trip~(x),                                    //~ E0811
+    0 if round_trip~(x) > 0.5 => 1.0,                       //~ E0811
+    _ => x,
   }
+}
+
+pub flow the_pair_in_a_later_condition(x: F32 at sample, c: Bool at param) -> F32 at sample {
+  if c { x } else if iir_down2~(iir_up2~(x)) > 0.5 { 1.0 } else { 0.0 }   //~ E0811
+}
+
+pub flow the_pair_in_a_branch_chosen_by_a_back_name(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(if ^y > 0.0 { round_trip~(x) } else { x })   //~ E0811
+  y
 }

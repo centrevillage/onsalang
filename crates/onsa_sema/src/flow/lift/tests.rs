@@ -68,10 +68,10 @@ pub flow f(prev_0: F32 at sample, c: Bool at sample) -> F32 at sample {
 fn the_name_is_of_the_kind_of_the_node() {
     // a flow instance is named after its flow, a `par` is `par`
     let src = "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if c { acc~(x) } else { 0.0 }
+  if c { 0.0 } else if acc~(x) > 0.0 { x } else { 0.0 }
 }
 ";
-    let want = src.replace("  if c { acc~(x) }", "  let acc_0 = acc~(x)\n  if c { acc_0 }");
+    let want = src.replace("  if c { 0.0 } else if acc~(x)", "  let acc_0 = acc~(x)\n  if c { 0.0 } else if acc_0");
     assert_eq!(lifted(src, Code::E0811), format!("{HEAD}{want}"));
     let src = "pub flow f(x: F32 at sample) -> Bool at sample {
   x > 0.0 && pair_sum(par i in 0 ..< 2 { prev~(x * F32.from(i)) }) > 1.0
@@ -105,14 +105,14 @@ fn the_let_stands_right_before_the_statement_at_the_indent_of_its_first_line() {
     let src = "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   let b = x * 2.0
   let a = if c {
-    acc~(x)
+    prev~(x)
   } else {
     b
   }
   a + b
 }
 ";
-    let want = src.replace("  let a = if c {\n    acc~(x)", "  let acc_0 = acc~(x)\n  let a = if c {\n    acc_0");
+    let want = src.replace("  let a = if c {\n    prev~(x)", "  let prev_0 = prev~(x)\n  let a = if c {\n    prev_0");
     assert_eq!(lifted(src, Code::E0811), format!("{HEAD}{want}"));
 }
 
@@ -131,35 +131,54 @@ fn a_thing_that_reads_a_previous_value_is_moved() {
 #[test]
 fn no_lift_where_the_let_would_not_see_what_the_thing_reads_or_would_leave_a_replication() {
     let opt = "let o: Option[F32] = if x > 2.0 { Some(x) } else { None }";
-    // a branch that reads a binding of its arm: the `~` only
+    // a branch that reads a binding of its arm: no candidate
     let arm = format!(
         "pub flow f(x: F32 at sample) -> F32 at sample {{\n  {opt}\n  match o {{\n    Some(v) => prev~(v),\n    None => 0.0,\n  }}\n}}\n"
     );
-    assert_eq!(kinds(&arm), (Code::E0811, 1, 0));
+    assert_eq!(kinds(&arm), (Code::E0811, 0, 0));
     // a guard that reads one: no candidate
     let guard = format!(
         "pub flow f(x: F32 at sample) -> F32 at sample {{\n  {opt}\n  match o {{\n    Some(v) if prev~(v) > 0.5 => v,\n    _ => 0.0,\n  }}\n}}\n"
     );
     assert_eq!(kinds(&guard), (Code::E0811, 0, 0));
-    // in the body of a `par`: a branch has the `~` only, a right of `&&`
-    // nothing, though they read no index
+    // in the body of a `par`: neither a branch nor a right of `&&` has
+    // one, though they read no index
     let branch = "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  par i in 0 ..< 2 { if c { acc~(x) } else { F32.from(i) } }
+  par i in 0 ..< 2 { if c { prev~(x) } else { F32.from(i) } }
 }
 ";
-    assert_eq!(kinds(branch), (Code::E0811, 1, 0));
+    assert_eq!(kinds(branch), (Code::E0811, 0, 0));
     let right = "pub flow f(x: F32 at sample) -> [Bool; 2] at sample {
   par i in 0 ..< 2 { x > F32.from(i) && acc~(x) > 1.0 }
 }
 ";
     assert_eq!(kinds(right), (Code::E0806, 0, 0));
-    // in the body of a `par`, which is itself the E0811 of a `par` with
-    // state (§11.5), the first by place (§18.1): its one candidate the `~`
-    let par = "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  par i in 0 ..< 2 { if c { acc~(x) } else { F32.from(i) } }
 }
-";
-    assert_eq!(kinds(par), (Code::E0811, 1, 0));
+
+/// No lift takes a `^name` out of the first argument of the delay around it
+/// (§11.2, E0801): in a branch, a guard or the right of `&&`, in the `d` of a
+/// delay or out of any delay in a `par`; one in the first argument of a delay
+/// lifted with it stays in it.
+#[test]
+fn no_lift_takes_a_past_value_out_of_its_delay() {
+    let flow = |sig: &str, body: &str| {
+        format!(
+            "pub flow f(x: F32 at sample, c: Bool at sample, k: I32 at sample) -> F32 at sample {{\n  let z = prev~({body})\n  let y{sig} = z + x\n  y\n}}\n"
+        )
+    };
+    let forms = [
+        ("if c { vdelay~(x, ^y, 8) } else { 0.0 }", Code::E0811),
+        ("if ^y > 0.0 { (par i in 0 ..< 2 { acc~(x) + ^y })[0] } else { 0.0 }", Code::E0811),
+        ("match k { 0 if vdelay~(x, ^y, 8) > 0.0 => 1.0, _ => 0.0 }", Code::E0811),
+        ("if c && vdelay~(x, ^y, 8) > 0.0 { 1.0 } else { 0.0 }", Code::E0806),
+    ];
+    for (body, code) in forms {
+        assert_eq!(kinds(&flow("", body)), (code, 0, 0), "{body}");
+    }
+    let src = flow(": F32", "if c { prev~(^y) } else { 0.0 }");
+    let want =
+        src.replace("  let z = prev~(if c { prev~(^y) }", "  let prev_0 = prev~(^y)\n  let z = prev~(if c { prev_0 }");
+    assert_eq!(lifted(&src, Code::E0811), format!("{HEAD}{want}"));
 }
 
 #[test]
@@ -195,14 +214,14 @@ fn under_a_replication_are_its_body_and_its_range() {
 fn the_name_of_a_flow_that_ends_with_an_underscore_has_no_double_underscore() {
     // `foo__0` would be E0320 (§2.3), a name-stage error left by the fix
     let src = "pub flow foo_(x: F32 at sample) -> F32 at sample {\n  x\n}\n\n\
-pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { foo_~(x) } else { 0.0 }\n}\n";
+pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { 0.0 } else if foo_~(x) > 0.0 { x } else { 0.0 }\n}\n";
     let after = lifted(src, Code::E0811);
     assert!(after.contains("let foo_0 = foo_~(x)"), "{after}");
 }
 
-/// The lift of a chain out of a branch computes it on the ticks of its
-/// frame (§11.9), which its title names; of the `sample` of the body, as
-/// of a call with no modifier, `every sample`.
+/// The lift of a chain out of a later condition of a chain computes it on
+/// the ticks of its frame (§11.9), which its title names; of the `sample` of
+/// the body, as of a call with no modifier, `every sample`.
 #[test]
 fn the_lift_of_a_chain_names_the_tick_it_runs_on() {
     for (chain, per) in [
@@ -213,7 +232,7 @@ fn the_lift_of_a_chain_names_the_tick_it_runs_on() {
     ] {
         let src = format!(
             "pub flow lp(x: F32 at sample) -> F32 at sample {{\n  x\n}}\n\n\
-pub flow f(p: F32 at param, c: Bool at sample) -> F32 at sample {{\n  if c {{ {chain} }} else {{ 0.0 }}\n}}\n"
+pub flow f(p: F32 at param, c: Bool at sample) -> F32 at sample {{\n  if c {{ 0.0 }} else if ({chain}) > 0.0 {{ 1.0 }} else {{ 0.0 }}\n}}\n"
         );
         let (d, _) = the_error(&src);
         assert_eq!(d.code, Code::E0811, "{chain}");

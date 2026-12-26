@@ -329,20 +329,19 @@ fn a_candidate_that_cuts_a_call_takes_the_pair_that_groups_its_argument() {
     ]);
 }
 
-/// The call that is lifted out of a branch (§11.5, E0811) is written in a new `let` with no pair, and the branch
-/// has the name of the new `let` in the pair that grouped the call (the name of the `let` is the implementation's).
+/// The delay that is lifted out of a branch (§11.5, E0811) is written in a new `let` with no pair, and the branch
+/// has the name of the new `let` in the pair that grouped the delay (the name of the `let` is the implementation's);
+/// the lift is its one candidate (S-1546).
 #[test]
 fn a_candidate_that_lifts_a_call_leaves_the_pair_in_the_branch() {
     for (pair, name) in [("(", ")"), ("((", "))")] {
         let text = format!(
-            "pub flow lp(x: F32 at sample) -> F32 at sample {{\n  prev~(x)\n}}\n\n\
-             pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  let y = if c {{ {pair}lp~(x){name} }} else {{ x }}\n  y\n}}\n"
+            "pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  let y = if c {{ {pair}prev~(x){name} }} else {{ x }}\n  y\n}}\n"
         );
-        let got = changes(&text, "E0811", 6).expect("one error");
-        assert_eq!(got.len(), 2, "two candidates: {got:?}");
-        assert_eq!(got[0], [format!("let y = if~ c {{ {pair}lp~(x){name} }} else {{ x }}")]);
-        let (new, kept) = (&got[1][0], &got[1][1]);
-        let bound = new.strip_prefix("let ").and_then(|r| r.strip_suffix(" = lp~(x)")).expect("the new `let`");
+        let got = changes(&text, "E0811", 2).expect("one error");
+        assert_eq!(got.len(), 1, "one candidate: {got:?}");
+        let (new, kept) = (&got[0][0], &got[0][1]);
+        let bound = new.strip_prefix("let ").and_then(|r| r.strip_suffix(" = prev~(x)")).expect("the new `let`");
         assert_eq!(kept, &format!("let y = if c {{ {pair}{bound}{name} }} else {{ x }}"), "{got:?}");
     }
 }

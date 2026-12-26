@@ -119,6 +119,14 @@ impl Walker<'_> {
                 }
                 Ok(())
             }
+            // An `if` that chooses by a past value (§11.2); a later `if` of a
+            // chain is one of its own, and the walk of the clocks reads a chain.
+            ExprKind::If { cond, .. } => {
+                if self.reads_past(*cond) {
+                    self.out.past_chosen.insert(e);
+                }
+                self.exprs(ast.sub_exprs(e))
+            }
             _ => self.exprs(ast.sub_exprs(e)),
         }
     }
@@ -302,8 +310,8 @@ impl Walker<'_> {
         let fed = self.feeds_args(arms);
         self.chooser(scrutinee, fed && tilde)?;
         let past = arms.iter().filter_map(|a| a.guard).chain([scrutinee]).any(|x| self.reads_past(x));
-        if past && fed && !tilde {
-            self.out.no_tilde.insert(e);
+        if past {
+            self.out.past_chosen.insert(e);
         }
         for (k, arm) in arms.iter().enumerate() {
             self.open_scope();

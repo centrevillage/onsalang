@@ -101,41 +101,30 @@ fn the_e0811_of_a_guard_that_cannot_be_lifted_has_no_candidate() {
     }
 }
 
-/// §11.5, S-110: a `match~` in a branch of a plain `if` is no help to the thing with state in its own arm: the outer branch is not evaluated
-/// every sample, so the E0811 is the one of the outer `if`, and its first candidate writes the `~` of the outer `if`
-/// (`if c { match~ k { … } } else { … }` → `if~ c { … }`); the program is clean after it.
+/// §11.5, S-1546: a `match~` in a branch of a plain `if` is no help to the delay in its own arm: the outer branch is not evaluated
+/// every sample, so the delay is the E0811 of the outer `if`; it has no candidate (no `~`, §18.1, and no lift, which would leave the
+/// `match~` with no state, S-1183 3).
 #[test]
 fn a_match_tilde_in_a_plain_branch_is_the_e0811_of_the_outer_branch() {
     let source = program(
-        "pub flow f(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { match~ k { 0 => acc~(x), _ => 0.0 } } else { x }\n}\n",
+        "pub flow f(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { match~ k { 0 => prev~(x), _ => 0.0 } } else { x }\n}\n",
     );
     let c = check_file("main.onsa", &source);
     assert_eq!(c.diags.len(), 1, "{:?}", c.diags);
     let d = &c.diags[0];
-    assert_eq!(d.code, "E0811", "{d:?}");
-    assert!(!d.fixes.is_empty(), "{d:?}");
-    assert_eq!(inserted(&d.fixes[0]).trim(), "~", "the first candidate is a `~`");
-    let after = edited(&source, &d.fixes[0]);
-    assert!(after.contains("if~ c {"), "the `~` is right after the outer `if`:\n{after}");
-    assert!(after.contains("match~ k {"), "the inner `match~` is as it was:\n{after}");
-    assert!(check_file("main.onsa", &after).diags.is_empty(), "clean after the candidate:\n{after}");
+    assert_eq!((d.code.as_str(), d.fixes.len()), ("E0811", 0), "{d:?}");
 }
 
-/// §11.5 (the lift is not made for a thing that reads a binding of its arm; the other candidate stays): the E0811 of an arm of a plain `match` that
-/// reads the binding has the `~` candidate only, and the `match~` that it makes checks clean (the binding has a `Default`).
+/// §11.5, S-1546: the E0811 of a delay in an arm of a plain `match` that reads the binding has no candidate (no lift for a thing that
+/// reads a binding of its arm, and no `~`).
 #[test]
-fn the_tilde_candidate_of_an_arm_that_reads_a_binding_makes_a_clean_match_tilde() {
+fn the_e0811_of_a_delay_that_reads_a_binding_of_its_arm_has_no_candidate() {
     let source = program(
-        "pub flow f(x: F32 at sample) -> F32 at sample {\n  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }\n  match o {\n    Some(v) => acc~(v),\n    None => 0.0,\n  }\n}\n",
+        "pub flow f(x: F32 at sample) -> F32 at sample {\n  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }\n  match o {\n    Some(v) => prev~(v),\n    None => 0.0,\n  }\n}\n",
     );
     let c = check_file("main.onsa", &source);
     assert_eq!(c.diags.len(), 1, "{:?}", c.diags);
-    let d = &c.diags[0];
-    assert_eq!((d.code.as_str(), d.fixes.len()), ("E0811", 1), "{:?}", d.fixes);
-    assert_eq!(inserted(&d.fixes[0]).trim(), "~", "the candidate is a `~`");
-    let after = edited(&source, &d.fixes[0]);
-    assert!(after.contains("match~ o {"), "the `~` is right after the `match`:\n{after}");
-    assert!(check_file("main.onsa", &after).diags.is_empty(), "clean after the candidate:\n{after}");
+    assert_eq!((c.diags[0].code.as_str(), c.diags[0].fixes.len()), ("E0811", 0), "{:?}", c.diags[0].fixes);
 }
 
 /// The E0816 of a binding of an arm (§11.5, §18.1) has no candidate: the type has no `Default`, and the spec offers nothing to write.

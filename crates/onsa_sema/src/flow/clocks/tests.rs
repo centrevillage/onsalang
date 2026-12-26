@@ -620,9 +620,11 @@ fn a_port_of_a_derived_clock_in_error_is_quiet_to_its_callers() {
 }
 
 /// R-496: stage 1 knows each check that gives a clock in error (the E0813
-/// of a delay, the E0805 and the non-`rt` E0815 of a call, a node in a
+/// of a delay, the E0805 and the non-`rt` E0815 of a call, a delay in a
 /// branch), so `^b` of a `let` in error is in error and reports nothing
-/// (§18.1), and the error reported is the one of `b`. A tickless clock in
+/// (§18.1), and the error reported is the one of `b`. An instance in a
+/// branch is no error of the walk in either stage (§11.5): the flow waits for
+/// its lowering (E0200), its `let`s at their clocks. A tickless clock in
 /// the first argument of a delay that reads a ⊥ of the loop being solved is
 /// ⊥ there, not an error: the loop is the `sample` of the body (S-567 P3).
 #[test]
@@ -633,7 +635,7 @@ fn stage_one_knows_a_let_in_error() {
         ("prev~(p * 2.0)", onsa_diag::Code::E0813),
         ("noisy(p)", onsa_diag::Code::E0805),
         ("slow(p)", onsa_diag::Code::E0815),
-        ("if c { lp~(x) } else { x }", onsa_diag::Code::E0811),
+        ("if c { prev~(x) } else { x }", onsa_diag::Code::E0811),
     ] {
         let src = format!(
             "{head}pub flow f(x: F32 at sample, p: F32 at param, c: Bool at sample) -> F32 at sample {{\n  let a = prev~(slow(^b))\n  let b = {b}\n  a + x\n}}\n"
@@ -648,6 +650,99 @@ fn stage_one_knows_a_let_in_error() {
     );
     assert!(f.complete, "{:?}", f.walked.diag);
     assert_eq!(f.let_("y"), S);
+    let src = format!(
+        "{head}pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  let a = prev~(^b)\n  let b = if c {{ lp~(x) }} else {{ x }}\n  a + x\n}}\n"
+    );
+    let f = walk_of(&src, "f");
+    assert_eq!(f.code(), None, "{:?}", f.walked.diag);
+    assert_eq!(f.walked.branch_part.as_ref().map(|d| d.code), Some(onsa_diag::Code::E0200));
+    assert!(!f.complete);
+    assert_eq!((f.walked.lets[0], f.walked.lets[1]), (S, S));
+    assert_eq!((f.walked.checked[0], f.walked.checked[1]), (S, S));
+}
+
+/// What may hold state in a branch (§11.5, §11.2, S-1546), one flow per form:
+/// an instance and a `par` with no delay in it are no error of the walk, and
+/// the flow waits for its lowering (E0200, at the first); a built-in delay
+/// is an error in a branch, in the arguments of an instance and in a `par`
+/// too, at the outermost; any thing with state is one in a branch a `^name`
+/// chooses, by the condition of an `if` or any guard of a `match`, in a
+/// guard (one in a branch in a guard too) and on the right of `&&`. A
+/// `^name` in a later condition of a chain leaves the branches before it
+/// as they are (S-1563).
+#[test]
+fn what_holds_state_in_a_branch() {
+    use onsa_diag::Code::{E0200, E0806, E0811};
+    let head = "flow lp(x: F32 at sample) -> F32 at sample {\n  prev~(x) + x\n}\n";
+    let flows = [
+        ("if c { lp~(x) } else { lp~(x * 2.0) }", (E0200, "lp~(x)")),
+        ("if c { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }", (E0200, "(par i in 0 ..< 2 { lp~(x) })")),
+        ("if c { lp~(prev~(x)) } else { x }", (E0811, "prev~(x)")),
+        ("if c { (par i in 0 ..< 2 { prev~(x) })[0] } else { x }", (E0811, "(par i in 0 ..< 2 { prev~(x) })")),
+        ("let y: F32 = prev~(if ^y > 0.0 { lp~(x) } else { x })\n  y", (E0811, "lp~(x)")),
+        ("let y: F32 = prev~(match c { true if ^y > 0.0 => x, _ => lp~(x) })\n  y", (E0811, "lp~(x)")),
+        (
+            "let y: F32 = prev~(if c { lp~(x) } else if ^y > 0.0 { lp~(x * 2.0) } else { x })\n  y",
+            (E0811, "lp~(x * 2.0)"),
+        ),
+        ("match c { true if (if c { lp~(x) } else { x }) > 0.0 => x, _ => 0.0 }", (E0811, "lp~(x)")),
+        ("if c && (if c { lp~(x) } else { x }) > 0.0 { x } else { 0.0 }", (E0806, "lp~(x)")),
+    ];
+    for (body, want) in flows {
+        let src = format!("{head}pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  {body}\n}}\n");
+        let got = reported(&src);
+        assert_eq!(got.iter().map(|(c, t)| (*c, t.as_str())).collect::<Vec<_>>(), [want], "{body}");
+    }
+}
+
+/// The note of a thing with state where it may not be (§11.2, §11.5) is the
+/// one of a flow call there, of the innermost place that forbids one: a
+/// delay in a branch where a flow call may be is wrapped in a flow, one in a
+/// branch a `^name` chooses (an instance too) takes the `if` into a `let`,
+/// and a guard or the right of `&&` around has none.
+#[test]
+fn the_note_of_a_thing_with_state_is_of_a_flow_call_there() {
+    let (wrap, take) = (Some("write the delay in a flow"), Some("`prev~(^t)`"));
+    let head = "flow lp(x: F32 at sample) -> F32 at sample {\n  prev~(x) + x\n}\n";
+    let flows = [
+        ("if c { prev~(x) } else { x }", wrap),
+        ("let y: F32 = prev~(if ^y > 0.0 { prev~(x) } else { x })\n  y", take),
+        ("let y: F32 = prev~(if ^y > 0.0 { lp~(x) } else { x })\n  y", take),
+        ("match c { true if (if c { prev~(x) } else { x }) > 0.0 => x, _ => 0.0 }", None),
+        ("if c && (if c { prev~(x) } else { x }) > 0.0 { x } else { 0.0 }", None),
+    ];
+    for (body, want) in flows {
+        let src = format!("{head}pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  {body}\n}}\n");
+        let a = check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("one diagnostic expected: {:?}\n{src}", a.diagnostics) };
+        let rules: Vec<&str> = d.notes.iter().filter(|n| n.span.is_none()).map(|n| n.message.as_str()).collect();
+        match want {
+            Some(w) => assert!(matches!(&rules[..], [r] if r.contains(w)), "{body}: {rules:?}"),
+            None => assert!(rules.is_empty(), "{body}: {rules:?}"),
+        }
+    }
+}
+
+/// The E0713 of a call of an `inout self` method comes before the E0200 of a
+/// part in a branch, which waits for the flow checks and it (§18.1, §5.2).
+#[test]
+fn an_inout_call_comes_before_a_part_in_a_branch() {
+    let src = "pub struct Pt { x: F32 }
+impl Pt {
+  pub rt fn bump(inout self, v: F32) -> F32 { v }
+}
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = if c { acc~(x) } else { 0.0 }
+  let p = Pt { x: 1.0 }
+  let k = p.bump(x)
+  a + k
+}
+";
+    assert_eq!(reported(src), [(onsa_diag::Code::E0713, "p.bump(x)".to_string())]);
 }
 
 /// `sample_tick()` (§11.4, S-567 K6) takes the clock of the place it is used

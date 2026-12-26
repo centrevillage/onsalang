@@ -166,8 +166,12 @@ pub(crate) struct BodyNames {
     /// too: the one judgment (`flow_order.rs`, D-15), of the E0801 and of
     /// what is evaluated at the end of its stage (`FlowInfo::late`).
     pub past: HashSet<BindingId>,
-    /// The `match`es whose `~` would leave that E0801 (§11.5, no candidate).
-    pub no_tilde: HashSet<ExprId>,
+    /// The `if`s and `match`es in the first argument of a delay that choose
+    /// by a `^name` (§11.2): an `if` by its condition, a `match` by its
+    /// scrutinee or a guard of any arm, through a binding of [`Self::past`]
+    /// too. The one judgment (`flow_order.rs`, D-15) of what may hold state
+    /// in their branches, which the walk of the clocks reads.
+    pub past_chosen: HashSet<ExprId>,
     /// What diverges (§7), which [`crate::body::BodyInfo::diverging`] takes.
     pub diverging: crate::tails::Diverging,
     /// `false` when the walk stopped before the end of the body: at an error

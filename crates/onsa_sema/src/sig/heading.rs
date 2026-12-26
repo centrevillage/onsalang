@@ -120,8 +120,9 @@ impl<'p> Sema<'p> {
             if !matches!(self.a.types.get(t), Ty::Int(IntKind::U32) | Ty::Error) {
                 let (mut d, to) = (Feature::ConstGenericKinds.diagnostic(Stage::Names, te.span, &[]), "U32");
                 // S-1342: the E0200 has the candidate to write `U32`, the one type of this version (§4.5);
-                // none where `U32` is written, the name of a type parameter of the list (§18.1, R-677).
-                if src(cx, te.inside) != to {
+                // none where `U32` is written or names a type parameter of the list (§18.1, R-677).
+                let param = whole.generics.iter().any(|g| g.name == to && matches!(g.kind, GenericKind::Type { .. }));
+                if src(cx, te.inside) != to && !param {
                     d = d.with_fix(Fix::replace("write `U32`", te.inside, to));
                 }
                 self.report(cx.def, d);

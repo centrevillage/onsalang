@@ -228,34 +228,6 @@ note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md)
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow_branch/e0811_back_reference_binding.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/e0811_back_reference.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/e0811_delay_in_branch.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/e0811_delay_no_candidate.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow_branch/e0815_arm_binding_clock.onsa"
 reasons = ["S-1546"]
 until = "M11-10"
@@ -424,41 +396,6 @@ note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md)
 
 [[pending]]
 kind = "fix-contract"
-target = "tests/spec/flow_branch/accepted_forms.onsa:21:13 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/e0811_back_reference.onsa:41:43 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/e0811_back_reference.onsa:73:72 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/e0811_delay_in_branch.onsa:85:17 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/e0811_delay_no_candidate.onsa:34:23 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
 target = "tests/spec/flow_branch/e0811_missing_tilde.onsa:26:34 E0811 fix1"
 reasons = ["S-1546"]
 until = "M11-10"
@@ -466,245 +403,21 @@ note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form
 
 [[pending]]
 kind = "fix-contract"
-target = "tests/spec/flow_branch/e0815_arm_binding_clock.onsa:18:24 E0811 fix1"
+target = "tests/spec/flow_branch/e0811_delay_in_branch.onsa:57:15 E0811 fix1"
 reasons = ["S-1546"]
 until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
+note = "M11-10 U3: the lift leaves a flow call in a branch, which is an E0200 until the lowering of branches (U5 to U8)"
 
 [[pending]]
 kind = "fix-contract"
-target = "tests/spec/flow_branch/e0815_arm_binding_clock.onsa:27:18 E0811 fix1"
+target = "tests/spec/fixes/e0811_lift_branch_forms.onsa:44:15 E0811 fix1"
 reasons = ["S-1546"]
 until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
+note = "M11-10 U3: the lift leaves a flow call in a branch, which is an E0200 until the lowering of branches (U5 to U8)"
 
 [[pending]]
 kind = "fix-contract"
-target = "tests/spec/flow_branch/e0815_arm_binding_clock.onsa:39:24 E0811 fix1"
+target = "tests/spec/negative/flow_option_match_state_arm.onsa:20:18 E0811 fix1"
 reasons = ["S-1546"]
 until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/e0815_branch_event_tick.onsa:39:25 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/e0815_branch_event_tick.onsa:39:25 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/event_output_in_branch.onsa:23:25 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_e0815_other_event_choice.onsa:45:22 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_e0815_other_event_choice.onsa:50:17 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_e0815_periodic_choice.onsa:74:20 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_e0815_periodic_choice.onsa:78:20 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_host_param_select.onsa:46:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_made_inside_values.onsa:50:7 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_made_inside_values.onsa:61:10 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_modules_pkg/main.onsa:13:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_param_select_values.onsa:25:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_param_select_values.onsa:33:10 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_periodic_select_values.onsa:34:10 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_periodic_select_values.onsa:58:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_position_select_values.onsa:16:12 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_position_select_values.onsa:24:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_reset_if_values.onsa:29:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_reset_if_values.onsa:37:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_reset_if_values.onsa:45:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_same_event_select_values.onsa:22:11 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_same_event_select_values.onsa:30:11 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_same_event_select_values.onsa:46:11 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/events_same_event_select_values.onsa:60:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/par_values.onsa:31:5 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/par_values.onsa:31:5 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/select_values.onsa:25:15 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/select_values.onsa:31:15 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/select_values.onsa:53:16 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/select_values.onsa:59:27 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/select_values.onsa:59:27 E0811 fix2"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/stage_param.onsa:60:25 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
+note = "M11-10 U3: the lift leaves a flow call in a branch, which is an E0200 until the lowering of branches (U5 to U8)"

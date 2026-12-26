@@ -5,7 +5,8 @@
 // M5-03 U3/t, S-579, S-1434 (the doc comments of std.dsp `smooth`, `line`, `trig`, S-1449; the heading of each flow is the rule of the use):
 //   `smooth(x: F32 at sample, time: F32 at param) -> F32 at sample`, `line` the same, `trig(e: Bool at event) -> Bool at sample`.
 // The wrong uses; one error per flow (a unit stops at its first error), the marker on the line of the error, the column is not asked. The codes are those of the spec:
-//   E0811  a flow called without the `~` (§2.6, §11.2), and a state in an arm of `if` or `match` (§11.5);
+//   E0811  a flow called without the `~` (§2.6, §11.2), and a flow call in the guard of a `match`, in a later condition of an `if` chain, or in a
+//          branch chosen by a back name (§11.5);
 //   E0806  a state on the right side of `&&` / `||` (§11.5);
 //   E0815  the clock of an argument does not fit the input: a `sample` value or an event value for `time` (a `param` input, §11.5), a `sample` or a `param` value for the event input of `trig` (§11.11);
 //   E0412  the number of arguments is not the one of the heading (§11.4: "the same E0412 as a function and a user flow");
@@ -39,25 +40,29 @@ pub flow smooth_without_tilde_in_a_let(x: F32 at sample, t: F32 at param) -> F32
   y
 }
 
-// ---------------------------------------------------------------- a state in an arm that is not always taken (E0811)
+// ---------------------------------------------------------------- a flow call where it is not always evaluated (E0811)
 
-pub flow smooth_in_an_if_arm(x: F32 at sample, t: F32 at param, c: Bool at param) -> F32 at sample {
-  if c { smooth~(x, t) } else { x }                         //~ E0811
-}
-
-pub flow line_in_an_else_arm(x: F32 at sample, t: F32 at param, c: Bool at param) -> F32 at sample {
-  if c { x } else { line~(x, t) }                           //~ E0811
-}
-
-pub flow smooth_in_a_match_arm(x: F32 at sample, t: F32 at param, n: U32 at param) -> F32 at sample {
+pub flow smooth_in_a_guard(x: F32 at sample, t: F32 at param, n: U32 at param) -> F32 at sample {
   match n {
-    0 => x,
-    _ => smooth~(x, t),                                     //~ E0811
+    0 if smooth~(x, t) > 0.5 => 1.0,                        //~ E0811
+    _ => x,
   }
 }
 
-pub flow trig_in_an_if_arm(e: Bool at event, c: Bool at param) -> Bool at sample {
-  if c { trig~(e) } else { false }                          //~ E0811
+pub flow line_in_a_later_condition(x: F32 at sample, t: F32 at param, c: Bool at param) -> F32 at sample {
+  if c { x } else if line~(x, t) > 0.5 { 1.0 } else { 0.0 }   //~ E0811
+}
+
+pub flow smooth_in_a_branch_chosen_by_a_back_name(x: F32 at sample, t: F32 at param) -> F32 at sample {
+  let y: F32 = prev~(if ^y > 0.0 { smooth~(x, t) } else { x })   //~ E0811
+  y
+}
+
+pub flow trig_in_a_guard(e: Bool at event, n: U32 at param) -> Bool at sample {
+  match n {
+    0 if trig~(e) => true,                                  //~ E0811
+    _ => false,
+  }
 }
 
 // ---------------------------------------------------------------- a state on the right of && and || (E0806)

@@ -1,0 +1,86 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.5", "§18.1"]
+// fixes = 1
+
+// M11-10 U1a/t, S-1546 7: an `if` or `match` that reads a back reference in its condition, scrutinee or any guard, its own or
+// that of an enclosing branch, holds nothing with state in its branches (§11.2: "条件、対象、ガードのどれか（どの腕のものでも、
+// 囲む分岐のものでも）に `^名前` を読む `if`・`match`（`^名前` で選ぶ分岐）の枝には、状態を持つものを書けない（E0811）"). The candidate
+// lifts the thing before the `let` that reads the back reference.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+rt fn sum2(a: [F32; 2]) -> F32 {
+  a[0] + a[1]
+}
+
+pub flow in_the_then_branch(x: F32 at sample) -> F32 at sample {
+  let acc_0 = acc~(x)
+  let y: F32 = prev~(if ^y > 0.0 { acc_0 } else { 1.0 }) //~ E0811
+  y
+}
+
+pub flow in_the_else_branch(x: F32 at sample) -> F32 at sample {
+  let acc_0 = acc~(x)
+  let y: F32 = prev~(if ^y > 0.0 { 1.0 } else { acc_0 }) //~ E0811
+  y
+}
+
+pub flow by_the_scrutinee(x: F32 at sample) -> F32 at sample {
+  let acc_0 = acc~(x)
+  let y: F32 = prev~(match ^y > 0.0 { true => acc_0, false => 1.0 }) //~ E0811
+  y
+}
+
+pub flow by_the_guard_of_another_arm(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  let acc_0 = acc~(x)
+  let y: F32 = prev~(match k { 0 if ^y > 0.0 => 1.0, _ => acc_0 }) //~ E0811
+  y
+}
+
+pub flow by_an_enclosing_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let acc_0 = acc~(x)
+  let y: F32 = prev~(if ^y > 0.0 { if c { acc_0 } else { 0.0 } } else { 1.0 }) //~ E0811
+  y
+}
+
+pub flow by_a_name_defined_below(x: F32 at sample) -> F32 at sample {
+  let acc_0 = acc~(x)
+  let a: F32 = prev~(if ^b > 0.0 { acc_0 } else { 1.0 }) //~ E0811
+  let b = x
+  a + b
+}
+
+pub flow a_delay_in_the_branch(x: F32 at sample) -> F32 at sample {
+  let prev_0 = prev~(x)
+  let y: F32 = prev~(if ^y > 0.0 { prev_0 } else { 1.0 }) //~ E0811
+  y
+}
+
+pub flow a_par_with_state_in_the_branch(x: F32 at sample) -> F32 at sample {
+  let par_0 = par i in 0 ..< 2 { acc~(x) }
+  let y: F32 = prev~(if ^y > 0.0 { sum2(par_0) } else { 1.0 }) //~ E0811
+  y
+}
+
+pub flow a_modified_call_in_the_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let acc_0 = acc~(x).when~(c)
+  let y: F32 = prev~(if ^y > 0.0 { acc_0 } else { 1.0 }) //~ E0811
+  y
+}
+
+pub enum Voice {
+  On(F32),
+  Off,
+}
+
+// The inner match is in an arm of a match chosen by a back reference; the call reads no binding, so it can be lifted.
+pub flow in_an_arm_of_an_inner_match(x: F32 at sample) -> F32 at sample {
+  let acc_0 = acc~(x)
+  let y: F32 = prev~(match ^v { Voice.On(b) => match b > 0.0 { true => acc_0, false => 0.0 }, Voice.Off => 0.0 }) //~ E0811
+  let v: Voice = if x > 0.0 { Voice.On(x) } else { Voice.Off }
+  y
+}

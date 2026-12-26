@@ -1,16 +1,13 @@
 // onsa.toml
 // [test]
 // spec = ["§2.6", "§11.1", "§11.5", "§18.1"]
-// fixes = 2
+// fixes = 1
 
-// W8-18 C4/t, S-1317 (§18.1: the minimal edit of the tokens that change, no error of the stage left): an `if~` or a `match~` in a pair of parentheses. Without state in the branches (or the arms) it is E0812 and
-// the one candidate takes the `~` off (`(if c { x } else { 0.0 })`); a plain `if` or `match` that has state in a branch is E0811, whose two candidates write the `~` of the head (`(if~ c { lp~(x) } else { x })`)
-// or compute the state on every sample in a new `let` before the statement (§11.5); outside a flow the `if~` and `match~` are E0821 whose word is the head, with no candidate (§11.1). The head is the word of the
-// form, the pair around the form is not part of it. The forms without a pair are the same errors. One error per function (P-01).
-
-pub flow lp(x: F32 at sample) -> F32 at sample {
-  prev~(x)
-}
+// W8-18 C4/t, M11-10 U3/t, S-1317 (§18.1: the minimal edit of the tokens that change, no error of the stage left): an `if~` or a `match~` in a pair of
+// parentheses. Without state in the branches (or the arms) it is E0812 and the one candidate takes the `~` off (`(if c { x } else { 0.0 })`); a plain
+// `if` or `match` that has a delay in a branch is E0811, whose one candidate computes the delay in a new `let` before the statement (§11.5); outside a
+// flow the `if~` and `match~` are E0821 whose word is the head, with no candidate (§11.1). The head is the word of the form, the pair around the form
+// is not part of it. The forms without a pair are the same errors. One error per function (P-01).
 
 pub flow stateless_if_tilde_plain(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   if~ c { x } else { 0.0 }   //~ E0812
@@ -29,17 +26,17 @@ pub flow stateless_if_tilde_in_two_pairs(x: F32 at sample, c: Bool at sample) ->
 }
 
 pub flow stateful_if_plain(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let y = if c { lp~(x) } else { x }   //~ E0811
+  let y = if c { prev~(x) } else { x }   //~ E0811
   y
 }
 
 pub flow stateful_if_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let y = (if c { lp~(x) } else { x })   //~ E0811
+  let y = (if c { prev~(x) } else { x })   //~ E0811
   y
 }
 
 pub flow stateful_match_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let y = (match c { true => lp~(x), false => x })   //~ E0811
+  let y = (match c { true => prev~(x), false => x })   //~ E0811
   y
 }
 

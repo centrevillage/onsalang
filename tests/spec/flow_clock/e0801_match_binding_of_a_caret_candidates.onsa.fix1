@@ -1,10 +1,10 @@
 // onsa.toml
 // [test]
 // spec = ["§11.2", "§11.5", "§18.1"]
-// fixes = 2
+// fixes = 1
 
-// S-1245 (a): the `^` of a forward reference in the scrutinee and in a guard (E0801) and the `~` of a `match` (E0811) keep their candidate where no binding of the arms is read in the argument of a flow or the condition of a
-// modifier (it is read by an operation), as before. The forms with no candidate are e0801_match_binding_of_a_caret_no_candidate.onsa.
+// S-1245 (a), M11-10 U3/t: the `^` of a forward reference in the scrutinee and in a guard (E0801) and the lift of a call out of a branch of a `match` chosen by a back name (E0811, §11.5) keep their
+// candidate where no binding of the arms is read in the argument of a flow or the condition of a modifier (it is read by an operation). The forms with no candidate are e0801_match_binding_of_a_caret_no_candidate.onsa.
 
 pub enum V {
   A(F32),
@@ -16,8 +16,9 @@ flow lp(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow the_tilde_of_a_match(x: F32 at sample) -> F32 at sample {
-  let q = prev~(match~ ^v { V.A(b) => lp~(x) + b, V.B => 0.0 })   //~ E0811
+pub flow the_lift_of_a_call(x: F32 at sample) -> F32 at sample {
+  let lp_0 = lp~(x)
+  let q = prev~(match ^v { V.A(b) => lp_0 + b, V.B => 0.0 })   //~ E0811
   let v: V = if x > 0.0 { V.A(x) } else { V.B }
   q
 }

@@ -5,7 +5,8 @@
 //! of a check (§18.1): the comparisons of [`crate::clock`] pass it. The
 //! checks on which the rule of the clock of their expression rests give it
 //! in error when they fail: the E0813 of a delay, the E0805 and the E0815 of
-//! a call of a function (§11.5), a node in a branch (E0811, E0806); the
+//! a call of a function (§11.5), a thing with state where it may not be
+//! (E0811, E0806); the
 //! others leave it as the rules give it (the `k` of `e at k`, the output of
 //! an instance, the clock of a delay by its first argument, a value whose
 //! type holds a function type or is Affine, E0810). A value made with
@@ -83,6 +84,33 @@ impl Branching {
         }
     }
 }
+
+/// A thing with state ([`Walk::stateful_here`], §11.5): a built-in delay or
+/// a `par` whose body holds one, or another (an instance of a flow, a chain
+/// by its head, a `par` whose body holds state but no delay).
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Thing {
+    Delay,
+    Part,
+}
+
+impl Thing {
+    /// The thing a delay or an instance call of the kind `kind` is.
+    pub(super) fn of(kind: &NodeKind) -> Thing {
+        match kind {
+            NodeKind::Delay(..) => Thing::Delay,
+            NodeKind::Instance(_) => Thing::Part,
+        }
+    }
+}
+
+// The errors of a thing with state in a place that forbids it (§11.2, §11.5).
+const BRANCH_DELAY: &str = "a built-in delay, or a `par` that holds one, cannot be in a branch of `if` / `match`, which runs on the samples that take it only (§11.5)";
+const BRANCH_PAST: &str = "a flow instance or a `par` that holds state cannot be in a branch of an `if` / `match` that a `^name` chooses (§11.2)";
+const CHOOSE: &str = "a flow instance, a delay or a `par` that holds state cannot be in a guard or a later condition of a chain, evaluated until one is taken only (§11.5)";
+const RIGHT: &str = "a flow instance, a delay or a `par` that holds state cannot be on the right of `&&` / `||`, evaluated when the left does not decide only (§11.5)";
+const WRAP_DELAY: &str = "write the delay in a flow and call that flow here: a call in a branch stops with it (§11.5)";
+const TAKE_OUT: &str = "take the `if` / `match` into a `let` below what it reads past, and read that: `let t = match v { … }`, then `prev~(^t)` (§11.2)";
 
 impl Walk<'_> {
     /// Whether the checks run: at `Check`.
@@ -412,53 +440,75 @@ impl Walk<'_> {
         bound
     }
 
-    /// Whether a node or a `par` at `e`, of the kind `kind` (§11.6), in the
-    /// frame `frame` (§11.9; none of a delay), may be here: in no place that
-    /// is not evaluated on every sample (§11.5), in every mode (R-496).
-    /// Else, at `Check`, the E0811 of a branch, a guard or a later condition
-    /// of a chain, or the E0806 of the right of `&&` / `||`, of the innermost
-    /// place, at `e` (S-392), with the candidates that can be made (§2.6,
-    /// S-394): the `~` of the innermost branch when every place around it is
-    /// a branch, which leaves the outer branches in error (S-1183 1, 2; none
-    /// in or under a guard, a later condition or the right of `&&` / `||`),
-    /// then the lift into a `let`.
+    /// Whether the thing with state `thing` at `e`, of the kind `kind`
+    /// (§11.6), in the frame `frame` (§11.9; none of a delay), may be here
+    /// (§11.5), in every mode (R-496): a built-in delay in no place that is not
+    /// evaluated on every sample, another thing in a branch of `if` / `match`
+    /// that no `^name` chooses only (§11.2). At `Check`, a thing in a branch
+    /// is kept for the E0200 of this version ([`Walked::branch_part`]). Else,
+    /// at `Check`, the error of the innermost place that forbids it, at `e`
+    /// (S-392): the E0806 of the right of `&&` / `||`, the E0811 of a guard or
+    /// a later condition of a chain or of a branch, a delay in a branch by the
+    /// rule of delays whatever chooses it, with the candidate that lifts it
+    /// into a `let` (§11.5).
     // S-1173: the E0806 at the flow check stage.
     // S-392: the main place of the E0811 / E0806 is the whole thing with
     // state, `lp~(x)`.
     // S-1189: the thing in error has the error clock (its callers give
     // `Clock::Error` on false), so an `at` around it reports nothing.
-    pub(super) fn stateful_here(&mut self, e: ExprId, kind: &str, frame: Option<ClockFrame>) -> bool {
-        let Some(&site) = self.sites.last() else { return true };
-        let span = self.ast.expr(e).span;
-        let bare = self.ast.bare();
+    pub(super) fn stateful_here(&mut self, e: ExprId, thing: Thing, kind: &str, frame: Option<ClockFrame>) -> bool {
+        let delay = matches!(thing, Thing::Delay);
+        let forbids = |delay: bool| {
+            move |s: &&Site| match **s {
+                Site::Branch { past, .. } => past || delay,
+                Site::Choose | Site::Right => true,
+            }
+        };
+        let (span, bare) = (self.ast.expr(e).span, self.ast.bare());
+        let Some(&site) = self.sites.iter().rev().find(forbids(delay)) else {
+            if self.checking() && !self.sites.is_empty() && self.branch_part.is_none() {
+                let d = Feature::BranchParts.diagnostic(Stage::Flow, span, &[]);
+                self.branch_part = Some(d.with_found(self.src(span)));
+            }
+            return true;
+        };
         if !self.checking() || self.diag.as_ref().is_some_and(|d| Diagnostic::place_before(d.span, span, bare)) {
             return false;
         }
-        let (code, place) = match site {
-            Site::Branch { .. } => {
-                (Code::E0811, "in a branch of `if` / `match`, evaluated on the samples that take it only")
-            }
-            Site::Choose => {
-                (Code::E0811, "in a guard or a later condition of a chain, evaluated until one is taken only")
-            }
-            Site::Right => (Code::E0806, "on the right of `&&` / `||`, evaluated when the left does not decide only"),
+        let (code, msg) = match site {
+            Site::Branch { .. } if delay => (Code::E0811, BRANCH_DELAY),
+            Site::Branch { .. } => (Code::E0811, BRANCH_PAST),
+            Site::Choose => (Code::E0811, CHOOSE),
+            Site::Right => (Code::E0806, RIGHT),
         };
-        let msg = format!("a flow instance, a delay or a `par` that holds state cannot be {place} (§11.5)");
+        // The note is of the innermost place that forbids a flow call, one
+        // that wraps a delay too: none, a delay is wrapped (§11.5).
+        let rule = match self.sites.iter().rev().find(forbids(false)) {
+            None => Some(WRAP_DELAY),
+            Some(Site::Branch { .. }) => Some(TAKE_OUT),
+            Some(_) => None,
+        };
         let mut d = Diagnostic::new(Stage::Flow, code, span, msg).with_found(self.src(span));
-        // A `~` that leaves the E0801 of a binding is no candidate (§11.5, S-1245).
-        if let Site::Branch { head } = site
-            && !self.names.no_tilde.contains(&head)
-            && self.sites.iter().all(|s| matches!(s, Site::Branch { .. }))
-        {
-            let at = self.ast.token(head);
-            let word = if matches!(self.ast.expr(head).kind, ExprKind::If { .. }) { "if" } else { "match" };
-            let title = format!("write `{word}~`, which evaluates every branch");
-            d = d.with_fix(Fix::insert(title, at.file, at.end, "~"));
+        if let Some(rule) = rule {
+            d = d.with_rule(rule);
         }
         if let Some(fix) = self.lift(e, kind, frame) {
             d = d.with_fix(fix);
         }
         self.report(d);
+        false
+    }
+
+    /// Whether the body `e` of a `par` holds a built-in delay, by the calls
+    /// the check of the types recorded (`check_let` too). Linear in `e`.
+    pub(super) fn holds_delay(&self, e: ExprId) -> bool {
+        let mut todo = vec![e];
+        while let Some(x) = todo.pop() {
+            if self.calls.get(&x).is_some_and(|&i| matches!(self.cx.calls[i].kind, NodeKind::Delay(..))) {
+                return true;
+            }
+            todo.extend(self.ast.sub_exprs(x));
+        }
         false
     }
 

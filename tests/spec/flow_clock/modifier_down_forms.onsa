@@ -8,7 +8,7 @@
 // §11.3), so a faster stage reads it with `at sample` and an argument is read at the clock of the chain rate (a value of the
 // tickless clocks, or `sample / N` here). The modifiers wrap everything on their left (S-557), so a chain is a composition of
 // the ratios, and the call with no modifier next to it is an instance of its own. The modifier is stateful as the call is: in a
-// branch it is E0811 and in the right operand of `&&` and `||` it is E0806 (§11.10). The clocks of the chains are read as
+// guard of a `match` it is E0811 (§11.5) and in the right operand of `&&` and `||` it is E0806 (§11.10). The clocks of the chains are read as
 // flow_clock/modifier_chain_clocks.onsa has them (W7-09 U3b), so the forms here are read with no diagnostic but the two marked. One error per flow.
 
 const K: U32 = 4
@@ -59,8 +59,8 @@ pub flow the_name_of_a_down_read_in_a_branch_and_a_par(p: F32 at param, c: Bool 
   if c { zs[0] + (y at sample) } else { zs[1] }
 }
 
-pub flow down_in_a_plain_branch(p: F32 at param, c: Bool at sample) -> F32 at sample {
-  if c { lp~(p).down~(4) at sample } else { 0.0 }           //~ E0811
+pub flow down_in_a_guard(p: F32 at param, k: U32 at sample) -> F32 at sample {
+  match k { 0 if (lp~(p).down~(4) at sample) > 0.0 => 1.0, _ => 0.0 }  //~ E0811
 }
 
 pub flow down_in_the_right_operand_of_and(c: Bool at sample, d: Bool at param) -> Bool at sample {

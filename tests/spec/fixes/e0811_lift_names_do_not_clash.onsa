@@ -1,10 +1,10 @@
 // onsa.toml
 // [test]
 // spec = ["§11.5", "§18.1"]
-// fixes = 2
+// fixes = 1
 
-// W7-06 U1/t, S-1172 (§11.5: "名前は本体のどの名前とも重ねない（どの名前にするかは決めない）"): the new `let` of the lift
-// into a `let` takes a name that no name of the body has, whatever the compiler chooses (the spec does not say which, so
+// W7-06 U1/t, M11-10 U3/t, S-1172 (§11.5: "名前は本体のどの名前とも重ねない（どの名前にするかは決めない）"): the new `let` of the lift
+// into a `let` (of a flow call in a guard or a later condition of an `if` chain, and of a delay in a branch) takes a name that no name of the body has, whatever the compiler chooses (the spec does not say which, so
 // this file holds the names that a name made from the callee and a number could be (`acc_0`, `lp_0`, `prev_0`, and a later number)
 // and the names of a fixed word and a number: `state_0`, `hoist_0`, `tmp_0`, `let_0`, `lifted_0`, `n_0`, `v_0`.
 // The runner's default says that the unit has no error of the earlier stages after the
@@ -21,13 +21,21 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
   x * 0.5 + prev~(x) * 0.5
 }
 
-pub flow the_names_of_the_callee_and_a_number(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+pub flow the_names_of_the_callee_and_a_number(x: F32 at sample, k: U32 at sample) -> F32 at sample {
   let acc_0 = x * 2.0
   let lp_0 = x * 3.0
   let prev_0 = x * 4.0
   let acc_1 = x * 5.0
-  let a = if c { acc~(x) } else { 0.0 } //~ E0811
+  let a = match k { 0 if acc~(x) > 1.0 => 1.0, _ => 0.0 } //~ E0811
   a + acc_0 + lp_0 + prev_0 + acc_1
+}
+
+pub flow the_names_of_a_delay_and_a_number(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let prev_0 = x * 2.0
+  let prev_1 = x * 3.0
+  let delay_0 = x * 4.0
+  let a = if c { prev~(x) } else { 0.0 } //~ E0811
+  a + prev_0 + prev_1 + delay_0
 }
 
 pub flow the_names_of_a_fixed_word_and_a_number(x: F32 at sample, c: Bool at sample) -> F32 at sample {
@@ -38,7 +46,7 @@ pub flow the_names_of_a_fixed_word_and_a_number(x: F32 at sample, c: Bool at sam
   let lifted_0 = x * 6.0
   let n_0 = x * 7.0
   let v_0 = x * 8.0
-  let a = if c { lp~(x) } else { 0.0 } //~ E0811
+  let a = if c { 1.0 } else if lp~(x) > 0.0 { 2.0 } else { 0.0 } //~ E0811
   a + state_0 + hoist_0 + tmp_0 + let_0 + lifted_0 + n_0 + v_0
 }
 

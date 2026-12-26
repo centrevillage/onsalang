@@ -5,7 +5,7 @@
 // M5-03 U5/t, S-577, S-1449 (the headings of std.dsp `cut_down16`/`32`/`64`, `avg_down16`/`32`/`64`: `(x: F32 at sample) -> F32 at (sample / N)`, and `lin_up16`/`32`/`64`: `(x: F32 at (sample / N)) -> F32 at sample`; the doc
 // of each: "Call without a rate modifier, and nest conversions for other ratios."): the wrong uses; one error per flow (a unit stops at its first error), the marker on the line of the error, the column is not asked.
 // The codes are those of the spec:
-//   E0811  a flow called without the `~` (2.6, 11.2), and a state in an arm of `if` or `match` (11.5);
+//   E0811  a flow called without the `~` (2.6, 11.2), and a flow call in the guard of a `match` or in a later condition of an `if` chain (11.5);
 //   E0806  a state on the right of `&&` / `||` (11.5);
 //   E0815  the clock of an argument is not below the one of the input, which is read from the call and its chain (11.5, 11.9: "昇格の逆は無い"): a slow value for the fast input (`x: F32 at sample`) of `cut_down` / `avg_down`, a fast
 //          value or the value of another slow ratio for the slow input of `lin_up` (11.3: "周期の刻みのクロックの間は at が要り"), a modifier `.down~(N)` / `.up~(N)` that changes the rate of the part so that the argument is faster than the
@@ -93,20 +93,24 @@ pub flow cut_without_tilde_in_a_let(x: F32 at sample) -> F32 at sample {
   y at sample
 }
 
-// ---------------------------------------------------------------- a state in an arm that is not always taken (E0811)
+// ---------------------------------------------------------------- a flow call in a guard or a later condition (E0811)
 
-pub flow cut_in_an_if_arm(x: F32 at sample, c: Bool at param) -> F32 at sample {
-  if c { cut_down16~(x) at sample } else { x } //~ E0811
+pub flow cut_in_a_guard(x: F32 at sample, n: U32 at param) -> F32 at sample {
+  match n {
+    0 if (cut_down16~(x) at sample) > 0.5 => 1.0, //~ E0811
+    _ => x,
+  }
 }
 
-pub flow lin_in_an_else_arm(p: F32 at param, c: Bool at param) -> F32 at sample {
-  if c { 0.0 } else { lin_up16~(p) } //~ E0811
+pub flow lin_in_a_later_condition(p: F32 at param, c: Bool at param) -> F32 at sample {
+  if c { 0.0 } else if lin_up16~(p) > 0.5 { 1.0 } else { 0.0 } //~ E0811
 }
 
-pub flow avg_in_a_match_arm(x: F32 at sample, n: U32 at param) -> F32 at sample {
+pub flow avg_in_the_guard_of_a_later_arm(x: F32 at sample, n: U32 at param) -> F32 at sample {
   match n {
     0 => x,
-    _ => avg_down32~(x) at sample, //~ E0811
+    1 if (avg_down32~(x) at sample) > 0.5 => 1.0, //~ E0811
+    _ => 0.0,
   }
 }
 

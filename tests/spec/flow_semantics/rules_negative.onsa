@@ -3,7 +3,7 @@
 // spec = ["§11.2", "§11.4", "§11.5", "§2.6", "§6.4"]
 
 // Rejections that belong to the semantic rules of the flow tests in this directory (spec §11.2,
-// §11.4, §11.5, §2.6): state in a branch, `~` without state, no Default for a delay's value type,
+// §11.4, §11.5, §2.6): state in a branch or where it is not always evaluated, `~` without state, no Default for a delay's value type,
 // `^` outside a delay's first argument, and the limits of the delay lengths and of `par`.
 // One error per flow; the marker is on the line of the offending construct (E0817 is the exception:
 // its marker is on the declaration of the flow, as the report is one per collection of flows, §18.1,
@@ -31,18 +31,18 @@ pub struct Plain {
 
 const K: F32 = 1.0
 
-// ---- E0811: something with state in a branch of a plain if / match, or a flow without ~ ----
+// ---- E0811: a delay in a branch of if / match, something with state in a guard or a later condition, or a flow without ~ ----
 
-pub flow if_with_instance(x: F32 at sample) -> F32 at sample {
-  if x > 0.0 { acc~(x) } else { 0.0 }                             //~ E0811
+pub flow guard_with_instance(k: U32 at sample, x: F32 at sample) -> F32 at sample {
+  match k { 0 if acc~(x) > 1.0 => 1.0, _ => 0.0 }                 //~ E0811
 }
 
 pub flow if_with_prev(x: F32 at sample) -> F32 at sample {
   if x > 0.0 { prev~(x) } else { 0.0 }                            //~ E0811
 }
 
-pub flow match_with_instance(k: U32 at sample, x: F32 at sample) -> F32 at sample {
-  match k { 0 => acc~(x), _ => 0.0 }                              //~ E0811
+pub flow later_condition_with_instance(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 { 1.0 } else if acc~(x) > 1.0 { 2.0 } else { 0.0 }   //~ E0811
 }
 
 pub flow if_with_par(x: F32 at sample) -> F32 at sample {

@@ -34,7 +34,7 @@ pub flow call_not_rt_in_a_sum_read_by_delay(x: F32 at sample, p: F32 at param) -
 
 pub flow state_in_a_branch(c: Bool at sample, x: F32 at sample) -> F32 at sample {
   let a = prev~(^b)
-  let b = if c { lp~(x) } else { x }                           //~ E0811
+  let b = if c { prev~(x) } else { x }                         //~ E0811
   a + x
 }
 

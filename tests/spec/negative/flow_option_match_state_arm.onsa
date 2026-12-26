@@ -2,24 +2,22 @@
 // [test]
 // spec = ["§11.5", "§18.1"]
 
-// E0811, K-08 (W5-03 U2/t; spec §11.5: "`if c { a } else { b }` と `match` は点ごとの選択で、fn と同じく取る枝だけを評価する。枝と `match` のガードには、状態を
-// 持つもの（インスタンス、組込みの遅延、`par`）を書けない（E0811 …）。条件と `match` の対象は常に評価されるので書ける"): the replacement
-// of `o.unwrap_or(acc~(1.0))`. The `Option` is matched, and the arm of `None` holds an instance, a delay or a `par`. The arm is taken
-// only on the samples where the `Option` is `None`, so the node would advance on those samples only; the spec says E0811 for the
-// arm of a plain `match`, and `match~` is the form that evaluates every arm. The `Some` arm is the same, and the subject (always
-// evaluated) may hold a node (the last flow is right). One error per flow; the marker is on the line of the arm (the column is not
-// fixed by the spec). This was E0200 (K-08) while the arms of `if~` / `match~` were not checked; E0811 is the code of the spec.
+// E0811, K-08 (W5-03 U2/t), M11-10 U3/t, S-1546 (spec §11.5: "組込みの遅延（E0811）。呼び出しの引数の中…に書いたものも同じである"): the replacement
+// of `o.unwrap_or(prev~(x))`. The `Option` is matched, and an arm holds a delay (written as it is, in an argument of a flow, or in a `par`). The arm
+// is taken only on some samples, and a delay written in it would advance on those only; the spec says E0811 for a delay in an arm of a `match`
+// (an instance of a flow may be there, and stops while the arm is not chosen). The `Some` arm is the same. One error per flow; the marker is on
+// the line of the arm (the column is not fixed by the spec).
 
 pub flow acc(x: F32 at sample) -> F32 at sample {
   let y = x + prev~(^y)
   y
 }
 
-pub flow instance_in_the_none_arm(x: F32 at sample) -> F32 at sample {
+pub flow delay_in_an_argument_in_the_none_arm(x: F32 at sample) -> F32 at sample {
   let o: Option[F32] = if x > 2.0 { Some(x) } else { None }
   match o {
     Some(v) => v,
-    None => acc~(1.0),                                //~ E0811
+    None => acc~(prev~(x)),                           //~ E0811
   }
 }
 
@@ -39,17 +37,17 @@ pub flow par_in_the_none_arm(x: F32 at sample) -> F32 at sample {
   }
 }
 
-pub flow instance_in_the_some_arm(x: F32 at sample) -> F32 at sample {
+pub flow delay_of_a_binding_in_the_some_arm(x: F32 at sample) -> F32 at sample {
   let o: Option[F32] = if x > 2.0 { Some(x) } else { None }
   match o {
-    Some(v) => acc~(v),                               //~ E0811
+    Some(v) => prev~(v),                              //~ E0811
     None => 0.0,
   }
 }
 
-pub flow instance_in_one_line(x: F32 at sample) -> F32 at sample {
+pub flow delay_in_one_line(x: F32 at sample) -> F32 at sample {
   let o: Option[F32] = if x > 2.0 { Some(x) } else { None }
-  match o { Some(v) => v, None => acc~(1.0) }         //~ E0811
+  match o { Some(v) => v, None => delay~(x, 2) }      //~ E0811
 }
 
 pub flow node_in_a_result_arm(x: F32 at sample) -> F32 at sample {

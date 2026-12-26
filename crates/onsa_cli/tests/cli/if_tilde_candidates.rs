@@ -89,9 +89,9 @@ fn the_e0812_has_the_one_candidate_that_takes_the_tilde_out() {
     }
 }
 
-/// §11.5, S-110: an `if~` in a branch of a plain `if` is no help to the thing with state in its own branch: the outer branch is not
-/// evaluated every sample, so the E0811 is the one of the outer `if`, and its first candidate writes the `~` of the outer `if`
-/// (`if c { if~ d { … } else { … } } else { … }` → `if~ c { … }`); the program is clean after it.
+/// §11.5, S-1546: an `if~` in a branch of a plain `if` is no help to the delay in its own branch: the outer branch is not
+/// evaluated every sample, so the delay is the E0811 of the outer `if`; it has no candidate (no `~`, §18.1, and no lift, which would leave
+/// the `if~` with no state, S-1183 3).
 #[test]
 fn an_if_tilde_in_a_plain_branch_is_the_e0811_of_the_outer_branch() {
     let source = program(
@@ -100,13 +100,7 @@ fn an_if_tilde_in_a_plain_branch_is_the_e0811_of_the_outer_branch() {
     let c = check_file("main.onsa", &source);
     assert_eq!(c.diags.len(), 1, "{:?}", c.diags);
     let d = &c.diags[0];
-    assert_eq!(d.code, "E0811", "{d:?}");
-    assert!(!d.fixes.is_empty(), "{d:?}");
-    assert_eq!(inserted(&d.fixes[0]).trim(), "~", "the first candidate is a `~`");
-    let after = edited(&source, &d.fixes[0]);
-    assert!(after.contains("if~ c {"), "the `~` is right after the outer `if`:\n{after}");
-    assert!(after.contains("if~ d {"), "the inner `if~` is as it was:\n{after}");
-    assert!(check_file("main.onsa", &after).diags.is_empty(), "clean after the candidate:\n{after}");
+    assert_eq!((d.code.as_str(), d.fixes.len()), ("E0811", 0), "{d:?}");
 }
 
 /// S-394 (X1): the E0811 of the second condition of an `if~` chain has no `~` candidate (the `if~` is there already, and the condition stays
