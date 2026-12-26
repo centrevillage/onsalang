@@ -10,7 +10,7 @@
 // C is what the arm that is taken gives, and the input is [1, 2, 3], so the output is [C, 1 + C, 2 + C]. `match~` evaluates every arm (§11.5: "全ての枝を評価してから一つを選ぶ"), and the binding of an arm that is not taken is the
 // default of its type, 0 for a number (§11.5: "取られない腕の束縛は、値型の既定値"), so a body of an arm that is not taken is worked out with 0 and not selected (its panic is in the negative case
 // negative/flow_const_match_tilde_panics.onsa). The forms are a number, a tuple, a struct, an `Option` and an enum with payloads as the subject; the arm with a guard that holds and that fails; a `match~` in an arm of another (its
-// subject reads the binding of the outer one); a constant `let` that is read next to a binding; a `par~` whose body has the `match~`. The two last flows have a clock that is NOT constant, so a part of an arm is not a compile-time
+// subject reads the binding of the outer one); a constant `let` that is read next to a binding; a `par` whose body has the `match~`. The two last flows have a clock that is NOT constant, so a part of an arm is not a compile-time
 // expression: a guard that reads the `sample` input makes the bindings of the arms after it `sample` (§11.5), and a subject of `param` has the bindings of `param`; a panic there is a panic of the stage (a frame, the
 // `param` call), not E0419. The values are worked out by hand in each test.
 
@@ -118,7 +118,7 @@ pub flow binding_and_let(x: U32 at sample) -> U32 at sample {
 }
 
 pub flow in_par_tilde(x: U32 at sample) -> U32 at sample {
-  let ys = par~ j in 0 ..< 3 {
+  let ys = par j in 0 ..< 3 {
     match~ MODE {
       n => prev~(x) * n + (n * 10),
     }
@@ -240,7 +240,7 @@ test "an expression that reads a binding and a constant let: n = 2, m = 4" {
   assert o.out[2] == 14
 }
 
-test "the match~ in the body of a par~ has the same constants in each replica" {
+test "the match~ in the body of a par has the same constants in each replica" {
   // Each replica: prev~(x) * 2 + 20. x = 1, 2, 3: prev~(x) = 0, 1, 2: 20, 22, 24; three replicas: 60, 66, 72.
   let xs: [U32; 3] = [1, 2, 3]
   let o = in_par_tilde.render(xs, 8.0)

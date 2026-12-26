@@ -1,4 +1,4 @@
-//! `par~`, `when~`, `if~`, `match~` and a delay line larger than one page of 64 KiB (spec §11.4, §11.5, §11.10, §12.4).
+//! `par`, `when~`, `if~`, `match~` and a delay line larger than one page of 64 KiB (spec §11.4, §11.5, §11.10, §12.4).
 
 use std.dsp.test.impulse
 use std.math.sum
@@ -15,7 +15,7 @@ flow count() -> F32 at sample {
 
 @export
 pub flow bank(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample {
-  let v = par~ i in 0 ..< 4 { leak~(x * F32.from(i + 1)) }
+  let v = par i in 0 ..< 4 { leak~(x * F32.from(i + 1)) }
   sum(v) * g
 }
 

@@ -4,7 +4,7 @@
 
 // A block (with a value or with a statement), an `if`, a `match`, a function value and `unsafe` are outside the grammar of a constant
 // expression (§4.5) and are E0417 wherever a constant expression is written, whatever is in them (S-966). Where the form would take the
-// braces of the `par~` for its own, it is in parentheses, which do not change the code (§2.4).
+// braces of the `par` for its own, it is in parentheses, which do not change the code (§2.4).
 // The places are the heading of an item (a parameter, a result, a field, an alias, the type of a `const`, a const argument) and
 // the repeat and the annotation of a body.
 // One error per unit (§18.1).

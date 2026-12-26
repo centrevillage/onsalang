@@ -1,4 +1,4 @@
-// A bench of `compare.py run-c`: eight feedback combs, the copies of a `par~`, summed. No panic.
+// A bench of `compare.py run-c`: eight feedback combs, the copies of a `par`, summed. No panic.
 
 const V: U32 = 8
 
@@ -22,7 +22,7 @@ pub flow pardelays(
   @param(min: 0.0, max: 0.98, default: 0.7)
   fb: F32 at param,
 ) -> F32 at sample {
-  let vs = par~ i in 0 ..< V {
+  let vs = par i in 0 ..< V {
     comb~(x * F32.from(i + 1), fb)
   }
   sum(vs) * 0.125

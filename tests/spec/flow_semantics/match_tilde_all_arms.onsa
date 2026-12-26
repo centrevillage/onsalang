@@ -7,7 +7,7 @@
 // 状態を持つものが進み、状態を持たない部分も全て評価される"; "評価の順は、選ぶ側を先に、次に全ての枝と腕の本体を書いた順である"): a `match~` advances the
 // state of every arm on every sample, whether the arm is taken or not, and takes the value of the first arm that the pattern and the guard choose. A plain
 // `if` that is written in an arm takes only one of its own branches. The forms nest: a `match~` in an arm of a `match~`, an `if~` in an arm and a
-// `match~` in a branch of an `if~`, and a `match~` in the body of a `par~` (a state for each replica). Every value is worked out by hand. The `if~` forms
+// `match~` in a branch of an `if~`, and a `match~` in the body of a `par` (a state for each replica). Every value is worked out by hand. The `if~` forms
 // are in if_tilde_all_branches.onsa; the panic of an arm that is not taken is in match_tilde_select_order.onsa; the binding of an arm that is not
 // taken is in match_tilde_default_bindings.onsa.
 //
@@ -113,9 +113,9 @@ pub flow a_match_tilde_in_an_if_tilde(x: F32 at sample, k: U32 at sample) -> F32
   }
 }
 
-// A `match~` in the body of a `par~`: each replica has the three counters of its own, and its own target (`k + i`).
+// A `match~` in the body of a `par`: each replica has the three counters of its own, and its own target (`k + i`).
 pub flow a_match_tilde_in_a_par(k: U32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     match~ k + i {
       0 => acc~(1.0),
       1 => acc~(10.0),
@@ -126,7 +126,7 @@ pub flow a_match_tilde_in_a_par(k: U32 at sample) -> [F32; 2] at sample {
 
 // The counter of the arm counts by the index of the replica.
 pub flow the_arm_reads_the_index_of_the_replica(k: U32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     match~ k {
       0 => acc~(F32.from(i) + 1.0),
       _ => 0.0,
@@ -243,7 +243,7 @@ test "a match~ in a branch of an if~ runs when the branch is not taken" {
   assert o.out[3] == 400.0
 }
 
-test "a match~ in a par~ has its own state and target in each replica" {
+test "a match~ in a par has its own state and target in each replica" {
   // k = 0 1 2.  The replica 0 has the target k = 0 1 2 and the replica 1 has k + 1 = 1 2 3; each has its own counters
   // (1s: 1 2 3, 10s: 10 20 30, 100s: 100 200 300).  Replica 0 takes: the 1s, the 10s, the 100s: 1, 20, 300.
   // Replica 1 takes: the 10s, the 100s, the 100s: 10, 200, 300.
@@ -257,7 +257,7 @@ test "a match~ in a par~ has its own state and target in each replica" {
   assert o.out[1][2] == 300.0
 }
 
-test "the arm of a match~ in a par~ reads the index of its replica" {
+test "the arm of a match~ in a par reads the index of its replica" {
   // The counter of the replica 0 adds 1 and that of the replica 1 adds 2: 1 2 3 and 2 4 6.  k = 0 1 0 takes the arm `0` on the
   // samples 0 and 2.
   let ks: [U32; 3] = [0, 1, 0]

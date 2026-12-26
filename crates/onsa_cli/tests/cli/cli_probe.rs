@@ -321,7 +321,7 @@ const TOP: &str = "\
 use parts.{Duo, acc}
 
 flow top(x: F32 at sample) -> F32 at sample {
-  let saws = par~ i in 0 ..< 3 {
+  let saws = par i in 0 ..< 3 {
     acc~(x * F32.from(i))
   }
   let d = Duo { a: x * 2.0, b: x * 8.0 }
@@ -332,7 +332,7 @@ flow top(x: F32 at sample) -> F32 at sample {
 }
 ";
 
-/// A package of two modules, the path left out (§18.2): a replica of `par~` (the number before the node of §11.6), an element
+/// A package of two modules, the path left out (§18.2): a replica of `par` (the number before the node of §11.6), an element
 /// of the array, a field of a generic struct, an element of a tuple, a node in an expression.
 #[test]
 fn signals_of_replicas_fields_elements_and_parts_in_a_package() {

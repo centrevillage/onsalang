@@ -25,13 +25,13 @@ pub flow loop3(x: F32 at sample) -> F32 at sample {
 
 // y[n] = 3 * x[n] + y[n-1]: two replicas, (i + 1) * x each, and half of the reference in each.
 pub flow par_loop(x: F32 at sample) -> F32 at sample {
-  let y = sum(par~ i in 0 ..< 2 { x * F32.from(i + 1) + prev~(^y) * 0.5 })
+  let y = sum(par i in 0 ..< 2 { x * F32.from(i + 1) + prev~(^y) * 0.5 })
   y
 }
 
 // A delay of a par of delays: out[n] = 2 * x[n-2].
 pub flow par_nested(x: F32 at sample) -> F32 at sample {
-  prev~(sum(par~ i in 0 ..< 2 { prev~(x) }))
+  prev~(sum(par i in 0 ..< 2 { prev~(x) }))
 }
 
 test "a run split in two calls equals one call, nested delays with inits" {

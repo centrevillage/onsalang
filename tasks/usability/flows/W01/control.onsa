@@ -77,7 +77,7 @@ pub flow glide(note: F32 at sample, gliding: Bool at sample, time: F32 at param)
 
 /// How much of each of three choices is heard: switching is a short crossfade.
 pub flow choose(index: U8 at param) -> [F32; 3] at sample {
-  par~ i in 0 ..< 3 {
+  par i in 0 ..< 3 {
     follow~(if (index as U32) == i { 1.0 } else { 0.0 }, 0.005)
   }
 }

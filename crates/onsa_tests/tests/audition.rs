@@ -58,7 +58,7 @@ const LP: &str = r#"flow lp_(x: F32 at sample) -> F32 at sample {
   y
 }
 "#;
-// A flow of another module, with `par~` and a generic function.
+// A flow of another module, with `par` and a generic function.
 const MAIN: &str = r#"use dsp.x
 
 pub fn helper() -> U32 { 0 }
@@ -66,7 +66,7 @@ pub fn helper() -> U32 { 0 }
 const DSP: &str = r#"rt fn pick[T: Copy](a: T, b: T, first: Bool) -> T { if first { a } else { b } }
 
 flow x(v: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { prev~(v * (F32.from(i) + 1.0)) }
+  let ys = par i in 0 ..< 3 { prev~(v * (F32.from(i) + 1.0)) }
   pick(ys[0] + ys[2], ys[1], v > 0.0)
 }
 "#;

@@ -35,7 +35,7 @@ flow events(e: F32 at event) -> F32 at sample {
   (a at sample) + (b at sample)
 }
 flow replicas(x: F32 at sample) -> F32 at sample {
-  let xs = par~ i in 0 ..< 2 { part~(x + F32.from(i)) }
+  let xs = par i in 0 ..< 2 { part~(x + F32.from(i)) }
   xs[0] + xs[1]
 }
 flow record(x: F32 at sample) -> F32 at sample {
@@ -201,7 +201,7 @@ fn probe_limits() {
       xs[0]
     }
     @export
-    pub flow f(x: F32 at sample) -> F32 at sample { (par~ i in 0 ..< 70000 { g~(x) })[0] }",
+    pub flow f(x: F32 at sample) -> F32 at sample { (par i in 0 ..< 70000 { g~(x) })[0] }",
     );
     let lower =
         |t: &TargetSettings, on| onsa_driver::lower_evaluated(&a, Purpose::Audition(t, a.analysis.exports[0], on));
@@ -252,7 +252,7 @@ fn probe_shared_child_limit() {
 pub flow f(x: F32 at sample) -> F32 at sample { x }
 @export
 pub flow big(x: F32 at sample) -> F32 at sample {
-  (par~ i in 0 ..< 200000000 { f~(x) })[0]
+  (par i in 0 ..< 200000000 { f~(x) })[0]
 }",
     );
     let lower = |i, on| onsa_driver::lower_evaluated(&a, Purpose::Audition(&t, a.analysis.exports[i], on));

@@ -4,7 +4,7 @@
 // spec = ["§4.5", "§6.6", "§11.3", "§11.4", "§11.5", "§11.9", "§15.2", "§13.4"]
 
 // W9-12 B4/t, R-195, S-50, S-1077 (spec §4.5: "初期化式で計算した定数（`const N2: U32 = N * 2`）は名前で使える" and "値はコンパイル時に評価し"; §11.4 and §11.5: the length of a delay line, the
-// maximum of a `vdelay~` and the ends of a `par` and a `par~` are constant expressions; §11.9 and §11.3: so are the N of a modifier and of a derived clock, in an expression and in the
+// maximum of a `vdelay~` and the ends of a `par` are constant expressions; §11.9 and §11.3: so are the N of a modifier and of a derived clock, in an expression and in the
 // declaration of a port): the value of a constant that a function computes (`const THREE: U32 = three()`), of an expression of the constants (`FOUR - 1`) and of an associated constant is
 // the size, and the size is seen in the output. Every value is worked out by hand from the sizes: THREE is 3 and FOUR is 4 (`three()` is `BASE + 1` and `four()` is `BASE * 2` with
 // `BASE` 2). The last part is the order of the evaluation, where a size needs a value that a function computes by running a flow that has a size of its own: a flow that calls a flow
@@ -85,7 +85,7 @@ pub flow clamped(x: F32 at sample, d: F32 at param) -> F32 at sample {
   vdelay~(x, d, THREE)
 }
 
-// ---------------------------------------------------------------- the ends of a par and a par~
+// ---------------------------------------------------------------- the ends of a par and a par
 
 // The replicas are x * 1, x * 2, x * 3, and the type of the output, which is the length of the array that `par` makes, is the computed constant `THREE` (the value 3).
 pub flow replicated(x: F32 at sample) -> [F32; THREE] at sample {
@@ -105,7 +105,7 @@ pub flow replicated_in_both_levels(x: F32 at sample) -> F32 at sample {
 
 // Each replica has its own accumulator of x + i.
 pub flow accumulators(x: F32 at sample) -> [F32; THREE] at sample {
-  par~ i in 0 ..< THREE { acc~(x + F32.from(i)) }
+  par i in 0 ..< THREE { acc~(x + F32.from(i)) }
 }
 
 // ---------------------------------------------------------------- the N of a modifier
@@ -263,7 +263,7 @@ test "a par inside a par over computed ranges" {
   assert o.out[1] == 126.0
 }
 
-test "each replica of a par~ over a computed range has its own instance" {
+test "each replica of a par over a computed range has its own instance" {
   // x = 1.0 each sample: the replica i accumulates 1 + i: 1 2 3, 2 4 6 and 3 6 9.
   let xs: [F32; 3] = [1.0, 1.0, 1.0]
   let o = accumulators.render(xs, 8.0)

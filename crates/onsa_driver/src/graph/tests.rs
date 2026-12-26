@@ -46,11 +46,11 @@ fn resonator_graph() {
     assert!(dot.contains("  \"y\" -> \"_out\"\n"), "{dot}");
 }
 
-/// The node of a `par~` names the replication with its `~` and its range,
-/// as an instance names its flow (`saw~`, spec/tools.md §1.1, S-745). One
-/// whose body holds no node is named as one with no name (S-1175).
+/// The node of a `par` names the replication with its range (spec/tools.md
+/// §1.1, S-1551). One whose body holds no node is named as one with no name
+/// (S-1175).
 #[test]
-fn a_par_node_is_labelled_with_its_tilde() {
+fn a_par_node_is_labelled_with_its_range() {
     let src = "pub flow f(x: F32 at sample) -> [F32; 2] at sample {\n  let xs = par i in 0 ..< 2 { x }\n  xs\n}\n";
     let analyzed = analyzed(PackageInput::single_file("p.onsa", src));
     let dot = super::graph(&analyzed, "f", None).unwrap();

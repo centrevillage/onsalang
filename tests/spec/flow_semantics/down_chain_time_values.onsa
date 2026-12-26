@@ -101,7 +101,7 @@ pub flow via_so() -> U32 at sample {
 }
 
 pub flow in_par() -> U32 at sample {
-  let ys = par~ i in 0 ..< 2 { (tk~().down~(2) at sample) + i }
+  let ys = par i in 0 ..< 2 { (tk~().down~(2) at sample) + i }
   ys[0] + ys[1] * 100
 }
 
@@ -199,7 +199,7 @@ test "a slow output that reads the time, under two parents with no modifier and 
   assert out == [0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 4, 4, 4, 4, 4, 4, 8, 8, 8, 8]
 }
 
-test "the replicas of a par~ under down 2 each read quot(T, 2), and the index is added" {
+test "the replicas of a par under down 2 each read quot(T, 2), and the index is added" {
   // v = quot(T, 2) = 0 0 1 1 2 2: replica 0 is v, replica 1 is v + 1: v + (v + 1) * 100.
   var out: [U32; 6] = [9; 6]
   var st = in_par.init(8.0)

@@ -9,7 +9,7 @@
 // 2 k and 2 k + 1 of the frame (the time of the `sample * 2` of its body, `tk~().up~(2)` has the same values); `hold2` holds the value of the frame for the 2 elements, `[k, k]`, and `hold2~(sample_tick() *% 2)`
 // is `[2 k, 2 k]`. `gw` takes the element 0 times 1000 plus the element 1, so each element is told from the other: `mkt` is 1000 (2 k) + 2 k + 1 = 2002 k + 1: 1, 2003, 4005, 6007; `hold2` is 1001 k: 0, 1001,
 // 2002, 3003; the doubled one is 2002 k: 0, 2002, 4004, 6006. A slow port reads it at its tick with the time of the caller, not of the tick: `hold4~(sample_tick())` is 0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8
-// (§11.4: the number of the frames of the caller, "`sample / N` の段で読んでも同じ数"). `par~` and `if~` read the time of the frame in each of their bodies.
+// (§11.4: the number of the frames of the caller, "`sample / N` の段で読んでも同じ数"). `par` and `if~` read the time of the frame in each of their bodies.
 
 flow gw(x: U32 at (sample * 2)) -> U32 at sample {
   x[0] *% 1000 +% x[1]
@@ -44,9 +44,9 @@ pub flow slow_port() -> U32 at sample {
   hold4~(sample_tick()) at sample
 }
 
-// The par~ index i is 0 and 1: gw of hold2 of (k + i) is 1001 (k + i), the sum 1001 (2 k + 1).
+// The par index i is 0 and 1: gw of hold2 of (k + i) is 1001 (k + i), the sum 1001 (2 k + 1).
 pub flow held_time_in_a_par() -> U32 at sample {
-  let ys = par~ i in 0 ..< 2 { gw~(hold2~(sample_tick() +% i)) }
+  let ys = par i in 0 ..< 2 { gw~(hold2~(sample_tick() +% i)) }
   ys[0] +% ys[1]
 }
 
@@ -90,7 +90,7 @@ test "a slow port reads the time of the caller at its tick: 0, 4, 8, each held f
   assert out == [0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8]
 }
 
-test "the held time in a par~ is 1001 (2 k + 1) and in an if~ arm is the held time where the frame is odd and 7 where it is not" {
+test "the held time in a par is 1001 (2 k + 1) and in an if~ arm is the held time where the frame is odd and 7 where it is not" {
   var a: [U32; 4] = [9; 4]
   var b: [U32; 4] = [9; 4]
   var sa = held_time_in_a_par.init(8.0)

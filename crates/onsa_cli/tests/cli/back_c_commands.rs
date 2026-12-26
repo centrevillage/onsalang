@@ -2,9 +2,9 @@
 //! `down_two_boundaries_c_commands.rs` (`init`, `process` in the pieces it is given, a piece of 0 frames too, and `reset` after the frames of another run with `x = 101`), each flow in one build and one compile of the driver. The run has
 //! `x = c + 1` at the frame c = 0 .. 11; the values are worked out by hand from §11.4 ("遅延の `e` の中の遅延は、保存の前の出力を読む": `prev~(e)` gives `e` of the frame before, `T.default()` at the frame 0) and §11.3 (a call in the first
 //! argument is done where it is written; the values do not depend on the order), `gg(x) = x + prev~(x)` (gives 2 c + 1 at the frame c):
-//! - `a = prev~(gg~(x))`: `2 c - 1` at c >= 1 (0 at c = 0), a call outside a `par~`.
+//! - `a = prev~(gg~(x))`: `2 c - 1` at c >= 1 (0 at c = 0), a call outside a `par`.
 //! - `e = prev~(pair~(x))` (`pair` gives the array `[x, 2 x]`, a Copy value that is not a number): `e[0] + e[1]` is `3 c` at c >= 1.
-//! - `ys = par~ i in 0 ..< 2 { prev~(gg~(x * (i + 1))) }`: the copy i gives `(i + 1) (2 c - 1)`; the sum is `3 (2 c - 1)`, a call in a `par~`.
+//! - `ys = par i in 0 ..< 2 { prev~(gg~(x * (i + 1))) }`: the copy i gives `(i + 1) (2 c - 1)`; the sum is `3 (2 c - 1)`, a call in a `par`.
 //! - `m = prev~(match~ v { Some(b) => gg~(x) + b, None => 0.0 })` (`v` is `Some(x)` where `x > 3`): the call of the arm is done at every frame (`~`), so the arm at the frame c is `2 c + 1 + c + 1` for c >= 3 and 0 before, and `m` is
 //!   the arm of the frame before: `3 c - 1` for c >= 4 (11 at c = 4), 0 before it.
 //! - `d = prev~(dws4~(x))` (`dws4` gathers the 4 frames before its tick, at `sample / 4`, 0 at its first tick: 0 10 26 ... at the frames 0 4 8; the delay of the grid gives the one before): `d` is 0 0 10 at the grids, 10 at the frames 8 .. 11.
@@ -36,7 +36,7 @@ pub flow calls_in_a_delay(x: F32 at sample) -> F32 at sample {
   let v: Option[F32] = if x > 3.0 { Some(x) } else { None }
   let a = prev~(gg~(x))
   let e = prev~(pair~(x))
-  let ys = par~ i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1))) }
+  let ys = par i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1))) }
   let m = prev~(match~ v { Some(b) => gg~(x) + b, None => 0.0 })
   let d = prev~(dws4~(x))
   a + e[0] + e[1] + (ys[0] + ys[1]) * 100.0 + m * 10000.0 + (d at sample) * 1000000.0
@@ -73,7 +73,7 @@ fn same_in_c(tag: &str, src: &str, flow: &str, want: &[i64]) {
     }
 }
 
-/// The call of a flow in the first argument of a delay: outside a `par~`, in a `par~`, in an arm of a `match~`, of a flow that gives an array, and of a flow that gives `sample / 4`.
+/// The call of a flow in the first argument of a delay: outside a `par`, in a `par`, in an arm of a `match~`, of a flow that gives an array, and of a flow that gives `sample / 4`.
 #[test]
 fn a_call_in_the_first_argument_of_a_delay_gives_the_values_worked_out_in_c() {
     let want = [0, 304, 909, 1514, 112119, 142724, 173329, 203934, 10234539, 10265144, 10295749, 10326354];

@@ -62,7 +62,7 @@ flow bend_semitones(m: midi.Message at event) -> F32 at sample {
   b at sample
 }
 
-// the gate of the channel ch: the channels are separate voices of `par~`
+// the gate of the channel ch: the channels are separate voices of `par`
 flow channel_gate(m: midi.Message at event, ch: U32 at param) -> Bool at sample {
   let mine = (midi.channel(m) as U32) == ch
   let pg = prev~(^g)
@@ -77,7 +77,7 @@ flow channel_gate(m: midi.Message at event, ch: U32 at param) -> Bool at sample 
 }
 
 flow gates(m: midi.Message at event) -> [Bool; 3] at sample {
-  par~ i in 0 ..< 3 { channel_gate~(m, i) }
+  par i in 0 ..< 3 { channel_gate~(m, i) }
 }
 
 // the notes moved up an octave: the ones that would leave the range are dropped, a note on of velocity 0 goes on as a note off, the others pass
@@ -224,9 +224,9 @@ test "a pitch bend moves the pitch by the doc's factor of 8192" {
   }
 }
 
-// par~ over the channels: channel 0 on at 1, off at 3; channel 2 on at 2, a note on of velocity 0 at 5; channel 1 on at 4. A message of one channel does not move the others
+// par over the channels: channel 0 on at 1, off at 3; channel 2 on at 2, a note on of velocity 0 at 5; channel 1 on at 4. A message of one channel does not move the others
 // channel 0: F T T F F F F; channel 1: F F F F T T T; channel 2: F F T T T F F
-test "par~ over the channels: each channel is a voice with its own gate" {
+test "par over the channels: each channel is a voice with its own gate" {
   let evs: [gates.Event; 5] = [
     gates.Event.m(1, midi.Message.note_on(0, 60, 100)),
     gates.Event.m(2, midi.Message.note_on(2, 64, 100)),

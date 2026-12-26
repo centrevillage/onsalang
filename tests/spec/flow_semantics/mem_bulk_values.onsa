@@ -4,7 +4,7 @@
 // spec = ["§12.4", "§17.4", "§11.4", "§11.5", "§11.9"]
 
 // W9-05 U1/t (§12.4: `@mem(bulk)` on a `let` of `delay~` or `vdelay~`; with no `memory.bulk` the attribute is ignored and the values are those of §11.4). By hand: `delay` gives e[n - N] (init before),
-// `vdelay` with d = 1.5 gives 0.5 e[n - 1] + 0.5 e[n - 2]. The forms: `delay~`, `vdelay~`, parentheses (looked through, S-1143) with an init, a sub-instance in `par~` and in an `if~` arm (the arm not taken goes on, §11.5), a slow tick.
+// `vdelay` with d = 1.5 gives 0.5 e[n - 1] + 0.5 e[n - 2]. The forms: `delay~`, `vdelay~`, parentheses (looked through, S-1143) with an init, a sub-instance in `par` and in an `if~` arm (the arm not taken goes on, §11.5), a slow tick.
 
 pub flow tap(x: F32 at sample) -> F32 at sample {
   @mem(bulk) let d = delay~(x, 2)
@@ -22,7 +22,7 @@ pub flow wrapped_init(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow replicas(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { tap~(x * F32.from(i + 1)) }
+  let ys = par i in 0 ..< 2 { tap~(x * F32.from(i + 1)) }
   ys[0] + ys[1] * 10.0
 }
 
@@ -55,7 +55,7 @@ test "delay~, vdelay~ and a delay in parentheses with an init, with the attribut
   assert o == [7.0, 7.0, 7.0, 1.0, 2.0, 3.0]
 }
 
-test "the delay in a replica of par~ and in an arm of if~ has its own state, and the arm that is not taken goes on" {
+test "the delay in a replica of par and in an arm of if~ has its own state, and the arm that is not taken goes on" {
   // replicas: tap(x) = 0 0 1 2 3 4 and tap(2 x) = 0 0 2 4 6 8, the sum is tap(x) + 10 tap(2 x). in_an_arm: tap(x) at the frames where c holds, else 0.
   let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
   var o: [F32; 6] = [9.0; 6]

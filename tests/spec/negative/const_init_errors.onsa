@@ -6,7 +6,7 @@
 // holds local bindings and a `par` (this version rejects both with an E0200 until the evaluation runs them, W9-11 E5), and the errors that the initializers
 // meet on the way: an empty range of a `par` (E0808, also through a constant whose initializer has a binding), a `return` or a `?` that leaves the body of
 // a `par` (the E0200 of §7, which comes before the E0002 that a `return` without a function has, S-1302 (b)),
-// `par~` outside of a flow (E0821), a cycle of constants through bindings (E0312, at the name of the first constant of the collection;
+// a cycle of constants through bindings (E0312, at the name of the first constant of the collection;
 // the constants that read a cycle have no diagnostic), a name that is bound twice (E0304: there is no shadowing, §5.1), a capturing anonymous function as the value of a
 // constant of a function type (E0710, §5.3), a type that cannot be placed statically (E0407) and a failed unit beside a unit of the check error (E0401 and E0419 are both reported, S-1362). A `par` is
 // on one line with its marker, as the spec does not fix the position of the range, of the exit or of the end.
@@ -55,17 +55,7 @@ const TRIES_A_RESULT: [U32; 3] = par i in 0 ..< 3 { parse(i)? }   //~ E0200
 
 const RETURNS_FROM_AN_INNER_PAR: [[U32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { if j == i { return 1 } else { j } } }   //~ E0200
 
-// ---- par~ outside of a flow (E0821) ----
-
-const TILDE_IN_A_CONST: [U32; 2] = par~ i in 0 ..< 2 { i }   //~ E0821
-
 const K_ONE: U32 = 1
-
-const TILDE_IN_A_MATCH_ARM: [U32; 2] = match K_ONE { k => par~ i in 0 ..< 2 { i + k } }   //~ E0821
-
-pub struct WithDefault {
-  v: [U32; 2] = par~ i in 0 ..< 2 { i },   //~ E0821
-}
 
 // ---- a cycle of constants through bindings (E0312) ----
 

@@ -231,7 +231,7 @@ pub rt fn spread(i: U32, n: U32) -> F32 {
 }
 
 pub flow unison(f0: F32 at param, detune: F32 at param) -> F32 at sample {
-  let saws = par~ i in 0..<UNISON {
+  let saws = par i in 0..<UNISON {
     saw~(f0 * (1.0 + (detune * spread(i, UNISON))))
   }
   sum(saws) * 0.25
@@ -511,14 +511,14 @@ fn an_unset_state_is_unset_by_field() {
 }
 
 /// W8-07 U6f: the state of a flow not yet written, its delay lines long,
-/// is opened by field and by replica of a `par~` (V-27), each ring of no
+/// is opened by field and by replica of a `par` (V-27), each ring of no
 /// element written held by its length alone (`ArrayData::Unset`): a value
 /// of a few parts, not of a part by element.
 #[test]
 fn an_unset_state_holds_its_rings_by_their_length() {
     use onsa_core::{TyKind, TypeId};
     use onsa_interp::ArrayData;
-    let src = "use std.math.sum\npub flow d(x: F32 at sample) -> F32 at sample {\n  sum(par~ i in 0 ..< 2 { delay~(x + F32.from(i), 500000) }) + delay~(x, 1000000)\n}\n";
+    let src = "use std.math.sum\npub flow d(x: F32 at sample) -> F32 at sample {\n  sum(par i in 0 ..< 2 { delay~(x + F32.from(i), 500000) }) + delay~(x, 1000000)\n}\n";
     let (_, analyzed) = load(src);
     let module = onsa_driver::lower_core(&analyzed).unwrap();
     let state = module.flows[0].fns.state;

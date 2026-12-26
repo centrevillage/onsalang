@@ -1450,7 +1450,7 @@ from = "tools §2 複製: 両方にある番号だけ"
 old = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<2 {
+  let v = par i in 0..<2 {
     acc~(x * F32.from(i))
   }
   v[0] + v[1]
@@ -1459,7 +1459,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 new = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<3 {
+  let v = par i in 0..<3 {
     acc~(x * F32.from(i))
   }
   v[0] + v[1] + v[2]
@@ -1474,7 +1474,7 @@ from = "tools §2 複製: 両方にある番号だけ"
 old = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<3 {
+  let v = par i in 0..<3 {
     acc~(x)
   }
   v[0] + v[1] + v[2]
@@ -1483,7 +1483,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 new = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<2 {
+  let v = par i in 0..<2 {
     acc~(x)
   }
   v[0] + v[1]
@@ -1498,7 +1498,7 @@ from = "tools §2 複製: 番号は範囲の始めからの順（i の値でな�
 old = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<3 {
+  let v = par i in 0..<3 {
     acc~(x * F32.from(i))
   }
   v[0] + v[1] + v[2]
@@ -1507,7 +1507,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 new = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 1..<4 {
+  let v = par i in 1..<4 {
     acc~(x * F32.from(i))
   }
   v[0] + v[1] + v[2]
@@ -1522,7 +1522,7 @@ from = "tools §2 複製: 本体を同じ規則で辿る"
 old = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<2 {
+  let v = par i in 0..<2 {
     acc~(x)
   }
   v[0] + v[1]
@@ -1531,7 +1531,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 new = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<2 {
+  let v = par i in 0..<2 {
     acc~(x) + prev~(x)
   }
   v[0] + v[1]
@@ -1546,7 +1546,7 @@ from = "tools §2 型と複製: 型は複製の中で比べる"
 old = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<2 {
+  let v = par i in 0..<2 {
     acc~(x) + delay~(x, 10)
   }
   v[0] + v[1]
@@ -1555,7 +1555,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 new = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<3 {
+  let v = par i in 0..<3 {
     acc~(x) + delay~(x, 20)
   }
   v[0] + v[1] + v[2]
@@ -1570,8 +1570,8 @@ from = "tools §2 複製: 入れ子も番号ごと"
 old = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<2 {
-    (par~ j in 0..<2 { acc~(x) })[0]
+  let v = par i in 0..<2 {
+    (par j in 0..<2 { acc~(x) })[0]
   }
   v[0] + v[1]
 }
@@ -1579,8 +1579,8 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 new = '''
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0..<2 {
-    (par~ j in 0..<3 { acc~(x) })[0]
+  let v = par i in 0..<2 {
+    (par j in 0..<3 { acc~(x) })[0]
   }
   v[0] + v[1]
 }

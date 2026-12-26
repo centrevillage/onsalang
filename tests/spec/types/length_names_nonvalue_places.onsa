@@ -7,7 +7,7 @@
 // "値でない名前（型、モジュール、flow、trait、効果など）は E0308"; §15.1: the name is found, so it is not the E0302 of
 // a name that is not found). The three places of the code are the heading of an item (the type of a parameter, a
 // result, a flow input), the repeat `[x; N]` and the annotation of a body, and the places of a flow body (the length
-// of `delay~` and `vdelay~`, the ends of a `par~`, the repeat). The same name has the same code in all of them.
+// of `delay~` and `vdelay~`, the ends of a `par`, the repeat). The same name has the same code in all of them.
 // The cells that the older cases have are not repeated: types/kind_array_lengths.onsa (a type, an alias, a trait,
 // an effect, a flow, a builtin type in the heading and in the repeat of a function), flow/kind_const_places.onsa (a type
 // in the places of a flow body) and packages/kind_signature_places_modules (a module). The modules in the body
@@ -153,7 +153,7 @@ pub flow type_in_a_delay_bound_to_a_let(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow flow_in_a_delay_inside_par(x: F32 at sample) -> F32 at sample {
-  let ds = par~ i in 0..<2 {
+  let ds = par i in 0..<2 {
     delay~(x * F32.from(i), lp)               //~ E0308
   }
   ds[0] + ds[1]
@@ -181,7 +181,7 @@ pub flow trait_in_a_vdelay_with_an_initial_value(x: F32 at sample, d: F32 at sam
   vdelay~(x, d, Show, 0.5)                          //~ E0308
 }
 
-// ---- The ends of a `par~` ----
+// ---- The ends of a `par` ----
 
 pub flow trait_as_the_end_of_a_par(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0..<Show { x * F32.from(i) }     //~ E0308

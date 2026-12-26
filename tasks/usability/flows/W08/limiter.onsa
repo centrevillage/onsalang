@@ -56,7 +56,7 @@ pub flow limiter(
   release: F32 at param,
   amount: F32 at sample,
 ) -> Limited at sample {
-  let peaks = par~ c in 0 ..< 2 { true_peak~(x[c]) }
+  let peaks = par c in 0 ..< 2 { true_peak~(x[c]) }
   let peak = max(peaks[0], peaks[1])
   let need = if peak > ceiling { 1.0 - ceiling / peak } else { 0.0 }
   let hold = max64~(need)

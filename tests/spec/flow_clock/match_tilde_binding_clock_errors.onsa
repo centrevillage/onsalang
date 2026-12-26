@@ -72,7 +72,7 @@ pub flow a_binding_of_an_outer_arm_as_the_scrutinee(x: F32 at sample, k: U32 at 
 }
 
 pub flow in_a_par_tilde_body(x: F32 at sample, k: U32 at param, s: Bool at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     match~ k {
       n if s => lp~(x * F32.from(i), F32.from(n)), //~ E0815
       _ => x,

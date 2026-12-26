@@ -7,7 +7,7 @@
 // W8-03 U4/t (spec §2.5, §7, S-335, S-257): the closed range `..=` at the end of a line goes on, as `..<` does, and the head of the
 // `for` is lowered. It was negative/range_continuation_closed_e0200.onsa, the two heads that this version reported as E0200 (the
 // closed range in the head of a `for` was not lowered); they are now a program, with the `n` on the next line as the end
-// of the range. The same heads with `..<` are in lex/continuation_range.onsa, the heads of a `par~` are in
+// of the range. The same heads with `..<` are in lex/continuation_range.onsa, the heads of a `par` are in
 // flow_semantics/par_closed_continuation.onsa. The values are worked out by hand. `canonical = false`: the spaces round
 // `..=` are those of the old file (`onsa fmt` puts one on each side).
 

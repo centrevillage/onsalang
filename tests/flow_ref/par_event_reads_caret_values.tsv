@@ -18,12 +18,12 @@ out=[0 1 101 102 202 403 405 505 706]
 @ S-1249: the bindings of a match in a match whose object is ^hi are chosen by it too: w is read in a part of the end of the stage
 render par_event_reads_caret_values.par_nested sr=0x41000000 cfg j=1 in x=[1 2 3 4 5 6 7 8 9]
 out=[0 0 100 101 201 402 404 504 705]
-@ S-1249: a par~ around the delay whose guard reads the index: the binding of x is of sample, so p is where it is written (PB)
+@ S-1249: a par around the delay whose guard reads the index: the binding of x is of sample, so p is where it is written (PB)
 render par_event_reads_caret_values.tilde_guard sr=0x41000000 cfg j=1 in x=[1 2 3 4 5 6 7 8 9]
 out=[0 100 101 404 505 1111 2525 2929 4141]
-@ S-1249: a par~ whose guard reads ^hi and the index: v > ^hi + i
+@ S-1249: a par whose guard reads ^hi and the index: v > ^hi + i
 render par_event_reads_caret_values.tilde_sum sr=0x41000000 cfg j=1 in x=[1 2 3 4 5 6 7 8 9]
 out=[0 0 0 304 405 1011 2425 2829 4041]
-@ S-1249: a par~ whose guard has the index in the left side of &&
+@ S-1249: a par whose guard has the index in the left side of &&
 render par_event_reads_caret_values.tilde_and sr=0x41000000 cfg j=1 in x=[1 2 3 4 5 6 7 8 9]
 out=[0 0 1 304 405 1011 2425 2829 4041]

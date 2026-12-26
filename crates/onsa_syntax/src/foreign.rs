@@ -602,6 +602,7 @@ pub enum RowId {
     CalleeExpression,
     SpaceAfterBranchKeyword,
     ElseIfTilde,
+    TildeAfterKeyword,
     ClockOnBinding,
     ClockInType,
     RateAsType,

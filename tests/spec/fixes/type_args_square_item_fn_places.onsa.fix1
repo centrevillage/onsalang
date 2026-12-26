@@ -9,7 +9,7 @@
 // the kind of a type parameter, so the one candidate puts `::` before the `[` (`idf::[U8](250)`) and nothing of the names stage or before is left
 // after it (§4.5: "名前の段で見つける形の修正候補は、中身が一つの名前か整数のリテラルで、当てた後に名前の段までの誤りが残らないときだけ出す"). The
 // form is in the places where a call of a function is right: the body of a function, of a method, of a `test`, of a closure, of the arm of
-// an `if` and of a `match`, an argument, an operand, the body of a flow and of a `par~` (a call of an `rt` function, §11.5), and in a generic function with the
+// an `if` and of a `match`, an argument, an operand, the body of a flow and of a `par` (a call of an `rt` function, §11.5), and in a generic function with the
 // type parameter as the content.
 // Only the form of the call is written here; the forms that get no candidate are in tests/spec/negative/type_args_square_item_*.onsa.
 // One error per function (P-01).

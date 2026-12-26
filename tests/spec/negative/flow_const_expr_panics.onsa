@@ -6,7 +6,7 @@
 // and a panic of it (an overflow, a division by zero, an index out of the range, `panic(…)`) is E0419 at that expression (§6.6: "コンパイル時の評価 … が panic すると …、その式の位置で E0419"), reported by `check`
 // (§18.2: the diagnostics of the lowering and of the evaluation of the units that passed the check). The constants and the literals have no clock and a part of an expression is evaluated at compile time
 // whatever it is a part of (§11.3: "部分式も含めて"), so a failing `(BIG + 1)` in an operand of a `sample` expression is the same error as a `let` of it. The positions are: the output expression and the operand of it, a `let`,
-// the value of a destructuring `let`, an operand that is not an argument of a delay, the body of a `par` and of a `par~`, a `let` of the `init` and of the `param` stage, an expression with an `at`, the condition
+// the value of a destructuring `let`, an operand that is not an argument of a delay, the body of a `par` and of a `par`, a `let` of the `init` and of the `param` stage, an expression with an `at`, the condition
 // of an `if` and the subject of a `match` (these are not positions of a condition, §11.3), the left operand of `&&`, an event output, and the body of a flow that another flow calls (one error, at the expression).
 // Each flow has one failing expression (one marker, on the line of the expression). The expressions of a condition position (an arm of an `if`, the right of `&&`, an arm of a `match`) and the
 // calls of functions are not here. The flows that read a failed `let` and two failures in a flow are in flow_const_expr_failed_reads.onsa. `x` is the `sample` input.
@@ -119,7 +119,7 @@ pub flow event_output(m: U32 at event) -> U32 at event {
   Some(m + (BIG + 1)) //~ E0419
 }
 
-// ---------------------------------------------------------------- an operand of a delay, and the bodies of par and par~
+// ---------------------------------------------------------------- an operand of a delay, and the bodies of par and par
 
 pub flow delay_operand(x: U32 at sample) -> U32 at sample {
   prev~(x) + (BIG + 1) //~ E0419
@@ -133,7 +133,7 @@ pub flow par_body(x: U32 at sample) -> U32 at sample {
 }
 
 pub flow par_tilde_body(x: U32 at sample) -> U32 at sample {
-  let ys = par~ j in 0 ..< 2 {
+  let ys = par j in 0 ..< 2 {
     prev~(x) + (BIG + 1) //~ E0419
   }
   ys[0] + ys[1]
@@ -185,7 +185,7 @@ pub flow fine(x: U32 at sample, p: U32 at param) -> U32 at sample {
   let c = t[IDX - 3]
   let d = if ON != 0 { 3 } else { 4 }
   let (e, f) = (BIG - BIG, 2)
-  let ys = par~ j in 0 ..< 2 {
+  let ys = par j in 0 ..< 2 {
     prev~(x) + (BIG - BIG)
   }
   x + p + a + b + c + d + e + f + ys[0] + ys[1] + ((ONE + 1) at sample)

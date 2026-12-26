@@ -136,8 +136,8 @@ impl Walk<'_> {
         }
     }
 
-    /// §11.3, S-1047 (d): the element of the result of the `par~` at `e` is
-    /// the value of a signal, Copy (E0810 at the `par~`, as of a `let`).
+    /// §11.3, S-1047 (d): the element of the result of the `par` at `e` is
+    /// the value of a signal, Copy (E0810 at the `par`, as of a `let`).
     pub(super) fn check_par(&mut self, e: ExprId) {
         let span = self.ast.expr(e).span;
         if let Ty::Array(elem, _) = self.a.types.get(self.ty_of(e))
@@ -321,15 +321,15 @@ impl Walk<'_> {
         })
     }
 
-    /// The E0815 of the `par~` at `e` whose body gives out the event of the
+    /// The E0815 of the `par` at `e` whose body gives out the event of the
     /// call at `call` in it (§11.5, S-1096).
     pub(super) fn report_par_event(&mut self, e: ExprId, call: Span) {
         let span = self.ast.expr(e).span;
-        let msg = "the event of a call in the body of a `par~` is at a clock of its own in each replica, which have no order, so it is no value of the `par~` (§11.5, §11.11)";
+        let msg = "the event of a call in the body of a `par` is at a clock of its own in each replica, which have no order, so it is no value of the `par` (§11.5, §11.11)";
         let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg).with_found(self.src(span));
         let d = d.with_note(call, "this call gives out the event");
         self.report(d.with_rule(
-            "give the event to an event input in the body, or write `at sample` on it in the body; `at` outside the `par~` does not help (§11.5)",
+            "give the event to an event input in the body, or write `at sample` on it in the body; `at` outside the `par` does not help (§11.5)",
         ));
     }
 
@@ -363,7 +363,7 @@ impl Walk<'_> {
     // S-392: the main place of the E0812 is the `~`.
     // S-1191: a later condition or a guard with state is no branch, so not
     // counted: E0812 too.
-    // S-1192: the `if~` / `match~` of the E0812 keeps its clock, as a `par~`
+    // S-1192: the `if~` / `match~` of the E0812 keeps its clock, as a `par`
     // that holds none.
     pub(super) fn check_tilde(
         &mut self,
@@ -412,36 +412,7 @@ impl Walk<'_> {
         bound
     }
 
-    /// The `~` of the replication `e` written with `tilde`, whose body holds
-    /// state if `holds` (§11.5, S-1177), at its head (S-392): E0811 of a
-    /// `par` that holds it, with the candidate that adds the `~`; E0812 of a
-    /// `par~` that holds none, with the one that takes it off (a space
-    /// between `par` and its index, which it touches).
-    /// In a branch too, where the E0811 of the branch is left (S-1183 1):
-    /// the `par`'s, at the same place, comes first.
-    pub(super) fn par_mark(&mut self, e: ExprId, tilde: Option<Span>, holds: bool) {
-        let span = self.ast.expr(e).span;
-        let head = crate::names::body::par_head(self.ast, e, tilde);
-        let (code, msg, fix) = match (tilde, holds) {
-            (None, true) => {
-                let msg = "this `par` holds state in its body and is written `par~` (§2.6, §11.5)";
-                (Code::E0811, msg, Fix::insert("add `~`", span.file, head.end, "~"))
-            }
-            (Some(t), false) => {
-                let ExprKind::Par { var, .. } = &self.ast.expr(e).kind else {
-                    onsa_diag::internal::bug(Some(span), "the `~` of no replication")
-                };
-                let msg = "this `par~` holds no state in its body and is written `par` (§2.6, §11.5)";
-                let gap = if var.span.start == t.end { " " } else { "" };
-                (Code::E0812, msg, Fix::replace("remove `~`", t, gap))
-            }
-            _ => return,
-        };
-        let found = self.src(head);
-        self.report(Diagnostic::new(Stage::Flow, code, head, msg).with_found(found).with_fix(fix));
-    }
-
-    /// Whether a node or a `par~` at `e`, of the kind `kind` (§11.6), in the
+    /// Whether a node or a `par` at `e`, of the kind `kind` (§11.6), in the
     /// frame `frame` (§11.9; none of a delay), may be here: in no place that
     /// is not evaluated on every sample (§11.5), in every mode (R-496).
     /// Else, at `Check`, the E0811 of a branch, a guard or a later condition
@@ -472,7 +443,7 @@ impl Walk<'_> {
             }
             Site::Right => (Code::E0806, "on the right of `&&` / `||`, evaluated when the left does not decide only"),
         };
-        let msg = format!("a flow instance, a delay or a `par~` cannot be {place} (§11.5)");
+        let msg = format!("a flow instance, a delay or a `par` that holds state cannot be {place} (§11.5)");
         let mut d = Diagnostic::new(Stage::Flow, code, span, msg).with_found(self.src(span));
         // A `~` that leaves the E0801 of a binding is no candidate (§11.5, S-1245).
         if let Site::Branch { head } = site

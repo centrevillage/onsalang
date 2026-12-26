@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.5", "§18.1"]
 
-// W7-14 U3/t, S-257: an empty closed range in the header of `par~` is E0808 (§11.5: "範囲は空であっては
+// W7-14 U3/t, S-257: an empty closed range in the header of `par` is E0808 (§11.5: "範囲は空であっては
 // ならない（`a ..< b` は `a < b`、`a ..= b` は `a <= b` を要し、空の範囲は E0808）"). `a ..= b` is empty
 // when `a > b`, and `a ..= a` is not (one replica, tests/spec/flow_semantics/par_closed_edges.onsa). The
 // count `b - a + 1` is not computed in `U32`: `1 ..= 0` and `4294967295 ..= 0` are empty, not an overflow of

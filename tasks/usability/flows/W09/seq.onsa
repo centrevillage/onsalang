@@ -402,7 +402,7 @@ flow engine(
   let playing: U32 = if bar || !pos.valid { min(knobs.pattern, PATTERNS - 1) } else { playing1 }
 
   let glide_len = U32.trunc_sat(knobs.glide * sample_rate() + 0.5)
-  let outs = par~ t in 0 ..< TRACKS {
+  let outs = par t in 0 ..< TRACKS {
     track~(pos.n, pos.f, pos.valid, pos.fresh, pos.moving, row(words, playing * TRACKS + t), setups[playing * TRACKS + t] ^ DEFAULT_SETUP, t, glide_len, knobs)
   }
   SeqOut {

@@ -13,7 +13,7 @@ use crate::{Analysis, DefId};
 /// The E0810 at `span` of the value type `ty` of a signal that is not
 /// Copy, the one judgment of the inputs and the output
 /// ([`signal_type_error`]), of the `let`s of a flow body and of the elements
-/// of a `par~` (S-1047).
+/// of a `par` (S-1047).
 pub(crate) fn not_copy_signal(a: &Analysis, ty: TyId, span: Span) -> Option<Diagnostic> {
     let k = crate::kind::not_copy(a, ty)?;
     let msg = format!("the value type of a signal must be Copy; `{}` is {k} (§11.3)", a.display_type(ty));

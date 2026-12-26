@@ -48,17 +48,17 @@ flow engine(m: midi.Message at event, k: Knobs at param) -> [F32; 2] at sample {
   let keys = drain(prev~(^keys), inbox at sample, idle)
 
   // 全ての声に共通の、ならした値
-  let levels = par~ i in 0 ..< 4 { glide~(k.ops[i].level) }
-  let mods = par~ i in 0 ..< 6 { glide~(route.mods[i]) }
-  let outs = par~ i in 0 ..< 4 { glide~(route.outs[i]) }
+  let levels = par i in 0 ..< 4 { glide~(k.ops[i].level) }
+  let mods = par i in 0 ..< 6 { glide~(route.mods[i]) }
+  let outs = par i in 0 ..< 4 { glide~(route.outs[i]) }
   let fb = glide~(k.feedback * FB_DEPTH)
   let bend = exp2(glide~(keys.bend * k.bend_range) / 12.0)
   let depth = glide~(DEPTH * (1.0 + keys.wheel * k.wheel_depth))
 
   // 鳴っていない声は止める（止まる前の最後の出力は 0）
   let slots = keys.slots
-  let struck = par~ i in 0 ..< VOICES { slots[i].trig != prev~(slots[i].trig) }
-  let vs: [VoiceOut; 8] = par~ i in 0 ..< VOICES {
+  let struck = par i in 0 ..< VOICES { slots[i].trig != prev~(slots[i].trig) }
+  let vs: [VoiceOut; 8] = par i in 0 ..< VOICES {
     voice~(
       slots[i].trig,
       slots[i].held || slots[i].sustained,
@@ -75,8 +75,8 @@ flow engine(m: midi.Message at event, k: Knobs at param) -> [F32; 2] at sample {
   }
 
   // 等しいパワーの左右の位置
-  let pan_l = par~ i in 0 ..< VOICES { glide~(cos(0.25 * F32.PI * (1.0 + PLACE[i] * k.spread))) }
-  let pan_r = par~ i in 0 ..< VOICES { glide~(sin(0.25 * F32.PI * (1.0 + PLACE[i] * k.spread))) }
+  let pan_l = par i in 0 ..< VOICES { glide~(cos(0.25 * F32.PI * (1.0 + PLACE[i] * k.spread))) }
+  let pan_r = par i in 0 ..< VOICES { glide~(sin(0.25 * F32.PI * (1.0 + PLACE[i] * k.spread))) }
   let left = par i in 0 ..< VOICES { vs[i].x * pan_l[i] }
   let right = par i in 0 ..< VOICES { vs[i].x * pan_r[i] }
   let gain = glide~(db_to_amp(k.volume))
@@ -90,7 +90,7 @@ flow channel(x: [F32; 2] at (sample * 2), c: U32 at param) -> F32 at (sample * 2
 
 flow doubled(m: midi.Message at event, k: Knobs at param) -> [F32; 2] at sample {
   let e = engine~(m, k).up~(2)
-  par~ c in 0 ..< 2 { iir_down2~(channel~(e, c)) }
+  par c in 0 ..< 2 { iir_down2~(channel~(e, c)) }
 }
 
 @export

@@ -59,7 +59,7 @@ out=[0x00000000 0x3f800000 0x3f800000 0x00000000 0x00000000 0x00000000 0x4080000
 init 0 delay_receiver_values.when_vdelay sr=0x41000000
 process 0 frames=8 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000] c=[true true false true false true true true]
 out=[0x00000000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3fc00000 0x40000000]
-@ in a par~: each copy has its own delay, stopped by the same condition
+@ in a par: each copy has its own delay, stopped by the same condition
 init 0 delay_receiver_values.when_in_par sr=0x41000000
 process 0 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000] c=[true true false true false true]
 out=[0x00000000 0x41a80000 0x41a80000 0x42280000 0x42280000 0x42a80000]

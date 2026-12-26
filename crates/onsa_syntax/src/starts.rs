@@ -96,7 +96,7 @@ pub(crate) fn keyword_as_name(kind: TokenKind, operand: bool) -> bool {
 /// candidate would leave an error of its stage): a binary operator, a `,`, a
 /// closing bracket, a postfix `.`, `[`, `(` or `?`, `=`, `=>` and a range
 /// symbol; after a declared name (`declared`) its `:` and the `in` of `for`
-/// and `par~`; after an operand `as`, `at` and in a header (`header`, S-338)
+/// and `par`; after an operand `as`, `at` and in a header (`header`, S-338)
 /// the `{` of the body. A name, a literal or another word after it is a form
 /// of its own (`at sample`, `fn f(in x: I32)`, `let const x`), and the
 /// keyword before it is no name.

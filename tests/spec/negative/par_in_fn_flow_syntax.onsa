@@ -3,14 +3,14 @@
 // spec = ["§2.6", "§7", "§11.1", "§11.5", "§18.1"]
 // fixes = 0
 
-// W8-12 U1/t, S-1177 (replaces the W4-20 file e0821_par_plain_outside_flow.onsa, S-745, where every `par` outside a flow was E0821). §7: "fn・`test`・無名関数の本体と `const` の
-// 初期化式に書ける" (the `par` without the `~`), §11.1: "flow の外 … に、インスタンスの呼び出し `f~(...)`（組込みの遅延を含む）、`~` 無しの flow の呼び出し、帰還の参照 `^名前`、`par~`、
+// W8-12 U1/t, S-1177, S-1551 (replaces the W4-20 file e0821_par_plain_outside_flow.onsa, S-745, where every `par` outside a flow was E0821). §7: "fn・`test`・無名関数の本体と `const` の
+// 初期化式に書ける", §11.1: "flow の外 … に、インスタンスの呼び出し `f~(...)`（組込みの遅延を含む）、`~` 無しの flow の呼び出し、帰還の参照 `^名前`、
 // `if~` / `match~`、レートの `at` … を書くと E0821 で、修正候補は付けない". So the `par` is no error outside a flow, and what is E0821 in its body is the flow-only syntax of the body, as it is
-// anywhere else outside a flow: an instance call (a part of the user, a delay), a call of a flow without the `~`, a feedback reference, an `if~` / `match~` and a `par~`. The error is the one
-// of the syntax in the body, not one of the `par` (§11.5: the E0811 of a `par` that holds state is of the body of a flow, S-1177: "flow の本体で"). It is of the names stage (§18.1: "flow の外の
+// anywhere else outside a flow: an instance call (a part of the user, a delay), a call of a flow without the `~`, a feedback reference, and an `if~` / `match~`. The error is the one
+// of the syntax in the body, not one of the `par` (§11.5: a `par` is no error outside a flow, S-1551). It is of the names stage (§18.1: "flow の外の
 // flow だけの構文（E0821）"), so a type error of the same unit is not reached, and the first form by position is the only error of the unit (P-01). The `par` and the form are on one line
 // (the position is the form's, and the line is also the `par`'s). `fixes = 0`: none of these has a candidate (the `at` of §11.1 is the one with one, and is in fixes/e0821_at_expression.onsa).
-// The `par~` itself outside a flow is in e0821_par_tilde_outside_flow.onsa. The last units are the `par` that has no flow-only syntax in its body, which is no error in each place of the old
+// A `~` after `par` outside a flow is the E0020 of fixes/e0020_par_tilde_outside_flow.onsa. The last units are the `par` that has no flow-only syntax in its body, which is no error in each place of the old
 // file (an `fn`, an `rt fn`, a method, a generic function, a branch, an anonymous function, a `test`) and the right forms in a flow.
 
 pub flow lp(x: F32 at sample) -> F32 at sample {
@@ -51,11 +51,6 @@ pub fn with_an_if_tilde(c: Bool, x: F32) -> F32 {
 pub fn with_a_match_tilde(k: U32, x: F32) -> F32 {
   let ys: [F32; 2] = par i in 0 ..< 2 { match~ k { 0 => x, _ => 0.0 } } //~ E0821
   ys[0]
-}
-
-pub fn with_a_par_tilde(x: F32) -> F32 {
-  let ys: [[F32; 2]; 2] = par i in 0 ..< 2 { par~ j in 0 ..< 2 { x } } //~ E0821
-  ys[0][0]
 }
 
 pub fn with_an_instance_in_an_inner_par(x: F32) -> F32 {
@@ -144,5 +139,5 @@ pub flow right_form(x: F32 at sample) -> [F32; 2] at sample {
 }
 
 pub flow right_form_with_state(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { lp~(x) }
+  par i in 0 ..< 2 { lp~(x) }
 }

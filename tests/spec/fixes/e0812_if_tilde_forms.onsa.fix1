@@ -87,7 +87,7 @@ pub flow an_instance_of_a_flow_without_state(x: F32 at sample, c: Bool at sample
 }
 
 pub flow a_par_tilde_in_a_branch(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  if~ c { par~ i in 0 ..< 2 { prev~(x * F32.from(i)) } } else { [x, x] }
+  if~ c { par i in 0 ..< 2 { prev~(x * F32.from(i)) } } else { [x, x] }
 }
 
 pub flow state_in_a_branch_of_an_if_tilde_in_the_else(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {

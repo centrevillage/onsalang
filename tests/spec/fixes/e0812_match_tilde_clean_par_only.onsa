@@ -8,7 +8,7 @@
 // candidate = 1
 // clean = true
 
-// W7-06 U3a/t, S-110, S-1177 (§11.5: "状態を持つものを枝に含まなければ E0812（修正候補は `~` を外すこと）"; §2.6): a `match~` whose arms hold only a `par` (no state: a `par` is
+// W7-06 U3a/t, S-110, S-1177 (§11.5: "状態を持つものを枝に含まなければ E0812（修正候補は `~` を外すこと）"; §2.6): a `match~` whose arms hold only a `par` (no state: such a `par` is
 // not a thing with state, §11.5, S-1177). The removal of the `~` leaves a plain `match` with the `par` in its arms, which is no error (a `par` without state may stand
 // in an arm, and it is evaluated when the arm is taken). The main position (`at`) is the `~` (S-392, provisional). One error per flow (P-01).
 

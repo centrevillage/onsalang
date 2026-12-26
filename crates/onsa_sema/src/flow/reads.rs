@@ -74,7 +74,7 @@ struct Marker<'a> {
     konst: bool,
     /// Even a literal initial value has a shared entry for init and reset.
     initializers: HashSet<ExprId>,
-    /// The `par~`s of the walk by their expressions, and those whose bodies
+    /// The `par`s of the walk by their expressions, and those whose bodies
     /// hold the expression marked now, the innermost last: its owner.
     par_of: HashMap<ExprId, NodeId>,
     pars: Vec<NodeId>,
@@ -229,7 +229,7 @@ pub(super) fn mark_all(
 /// The locals of the `let`s the initializer of each `let` reads (by its
 /// index; the last, the output), `^y` too, of the edges of the plan
 /// ([`FlowInfo::edges`]): a read by a node is of the outermost `let` or the
-/// output that holds it. One pass of the nodes (a `par~` comes before the
+/// output that holds it. One pass of the nodes (a `par` comes before the
 /// nodes of its body) and one of the edges.
 pub(super) fn deps(info: &FlowInfo, let_of_local: &HashMap<LocalId, usize>) -> Vec<HashSet<LocalId>> {
     let (out, outer) = (info.lets.len(), info.outer());
@@ -407,7 +407,7 @@ impl Marker<'_> {
                         _ => onsa_diag::internal::bug(Some(expr.span), "a node the walk of the clocks did not reach"),
                     };
                     // A node is in no branch (K-08): its arguments are roots
-                    // of their own, under the body of a `par~` around it.
+                    // of their own, under the body of a `par` around it.
                     for r in args {
                         // The `init` of a delay in the first argument of another.
                         if r.at == Clock::Init && self.back(r.expr) {
@@ -433,7 +433,7 @@ impl Marker<'_> {
                     }
                 }
             }
-            // The body of a `par~`, whose fields are of each replica
+            // The body of a `par`, whose fields are of each replica
             // (S-1140). One a walk with a diagnostic did not reach has no
             // node, and a flow in error no table: its body is marked for
             // the reads and the diagnostics only.
@@ -444,7 +444,7 @@ impl Marker<'_> {
                     self.pars.pop();
                 }
                 None if self.missing.is_some() => self.mark(*body, at, g),
-                None => onsa_diag::internal::bug(Some(expr.span), "a `par~` the walk of the clocks did not reach"),
+                None => onsa_diag::internal::bug(Some(expr.span), "a `par` the walk of the clocks did not reach"),
             },
             // The bindings of the arms of a `match` / `match~`, then its positions.
             ExprKind::Match { scrutinee, arms, tilde } => {

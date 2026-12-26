@@ -8,7 +8,7 @@
 // so it is E0805 in a flow body, as the call of a function with effects is (§11.5), whatever the clock of the string is (the hole of a `sample` input, a
 // `param` or an `init` input, a constant), and wherever it stands: a `let`, the output, the receiver of a method, the guard of a `match`, the right
 // side of `&&`, the argument of an instance, the value and the `init` argument of a delay, an `init` computation (a call of a function that is not `rt`
-// at the clock `init`), the body of a `par~`, a branch and an arm of a `match`. The error is at the string (S-1043 C1), and it has no candidate
+// at the clock `init`), the body of a `par`, a branch and an arm of a `match`. The error is at the string (S-1043 C1), and it has no candidate
 // (`fixes = 0`). One error per flow (§18.1), so each form is a flow of its own. The names of the holes are read by the names stage first (§2.4), so
 // a hole that names an input, a `let`, a loop index, a constant or the built-in constant `F32.PI` is not E0302: the unit reaches the flow check
 // and the error is E0805. A string without a hole is a static value and is no error (the end of the file), as the hole written `{{x}}` is only text.

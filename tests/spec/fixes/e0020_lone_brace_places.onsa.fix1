@@ -8,7 +8,7 @@
 // reading of a literal does not depend on the place). The form and the one candidate, the doubled brace `}}`,
 // are those of e0020_lone_brace.onsa. The places: an argument, a return, an early return, a field, an element,
 // a tuple, a branch, a match arm, a closure body, a block in a block, a generic function, a loop body, a method,
-// a `const`, a `test`, a flow and the body of a `par~`. The functions that follow stand on their own: one error per function (P-01).
+// a `const`, a `test`, a flow and the body of a `par`. The functions that follow stand on their own: one error per function (P-01).
 
 pub struct Pair {
   a: Str,

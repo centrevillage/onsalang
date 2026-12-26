@@ -1,0 +1,97 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.5", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "75:6"
+// code = "E0020"
+// candidate = 1
+// leaves = ["76:17 E0020"]
+
+// M11-10 U0b/t, S-1551: a `~` written right after `par` (§2.6: "`if` / `match` / `par` / `ser` の後の `~`（…`par~ i`…）は E0020 で、修正候補は
+// `~` を除く形（前後の字がつながるときは空白に置き換える）である"). The candidate is one, `par i`: with the space kept (`par~ i`) and with the
+// `~` replaced by a space (`par~i`, or `pari` would be read). The E0020 is of the syntax stage, so what the body holds and the
+// errors of the later stages of the same unit are not judged (§18.1). It is the one error of a unit, at the first `par~` by position
+// (P-01). The forms with a space before the `~` are e0020_par_tilde_gap.onsa; a `par~` outside a flow is
+// e0020_par_tilde_outside_flow.onsa.
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
+  xs[0] + xs[1]
+}
+
+pub flow without_state(x: F32 at sample) -> [F32; 2] at sample {
+  let a = par i in 0 ..< 2 { x * F32.from(i) }  //~ E0020
+  a
+}
+
+pub flow with_state(x: F32 at sample) -> [F32; 2] at sample {
+  let a = par i in 0 ..< 2 { lp~(x * F32.from(i)) }  //~ E0020
+  a
+}
+
+pub flow glued_to_the_index(x: F32 at sample) -> [F32; 2] at sample {
+  let a = par i in 0 ..< 2 { x * F32.from(i) }   //~ E0020
+  a
+}
+
+pub flow glued_as_the_tail(x: F32 at sample) -> [F32; 2] at sample {
+  par i in 0 ..< 2 { lp~(x * F32.from(i)) }      //~ E0020
+}
+
+pub flow as_an_argument(x: F32 at sample) -> F32 at sample {
+  pair_sum(par i in 0 ..< 2 { lp~(x * F32.from(i)) })  //~ E0020
+}
+
+pub flow in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { pair_sum(par i in 0 ..< 2 { lp~(x * F32.from(i)) }) } else { 0.0 }  //~ E0020
+}
+
+pub flow in_an_arm(x: F32 at sample, k: U32 at sample) -> [F32; 2] at sample {
+  match k {
+    0 => par i in 0 ..< 2 { x * F32.from(i) },  //~ E0020
+    _ => [x, x],
+  }
+}
+
+pub flow in_a_guard(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match k {
+    _ if pair_sum(par i in 0 ..< 2 { x * F32.from(i) }) > 0.5 => x,  //~ E0020
+    _ => 0.0,
+  }
+}
+
+pub flow the_inner_of_a_nest(x: F32 at sample) -> [F32; 3] at sample {
+  par i in 0 ..< 3 {
+    pair_sum(par j in 0 ..< 2 { lp~(x * F32.from(i + j)) })  //~ E0020
+  }
+}
+
+pub flow both_of_a_nest(x: F32 at sample) -> [F32; 3] at sample {
+  par i in 0 ..< 3 {                                 //~ E0020
+    pair_sum(par~ j in 0 ..< 2 { x * F32.from(i + j) })
+  }
+}
+
+pub flow before_a_type_error(x: F32 at sample) -> F32 at sample {
+  let a = x + 1
+  let ys = par i in 0 ..< 2 { x * F32.from(i) }     //~ E0020
+  a + pair_sum(ys)
+}
+
+pub flow before_a_name_not_found(x: F32 at sample) -> F32 at sample {
+  let z = nope
+  let ys = par i in 0 ..< 2 { x * F32.from(i) }     //~ E0020
+  z + pair_sum(ys)
+}
+
+// ---- Not errors ----
+
+pub flow fine(x: F32 at sample) -> [F32; 2] at sample {
+  let a = par i in 0 ..< 2 { lp~(x * F32.from(i)) }
+  a
+}

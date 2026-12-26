@@ -40,7 +40,7 @@ const PLACES: [&str; 9] = [
     "let s = {E} at sample\n  s",
     "let a = {E}\n  let b = {E}\n  (a + b) at sample",
     "{E}.when~(c) at sample",
-    "par~ i in 0 ..< 2 { {E} } [0]",
+    "par i in 0 ..< 2 { {E} } [0]",
 ];
 
 fn program(place: &str, chain: &str) -> String {

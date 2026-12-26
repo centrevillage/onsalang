@@ -45,7 +45,7 @@ process 0 params c=false frames=3
 out=[0 0 0]
 process 0 params c=true frames=3
 out=[3 4 5]
-@ the replicas of a par~ read the same time, each with its own instance
+@ the replicas of a par read the same time, each with its own instance
 init 0 sample_tick_child_values.in_replicas sr=0x41000000
 process 0 frames=6
 out=[1 3 5 7 9 11]

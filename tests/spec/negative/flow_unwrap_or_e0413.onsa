@@ -5,9 +5,9 @@
 
 // E0413, R-96 and K-08 (W5-03 U2/t; spec §9.1: the methods of `Option` are `unwrap` only on it, "値の取り出しや有無の判定は `match`、`?`、`==` で書く"): `unwrap_or` is no
 // method of `Option`, so in a flow it is E0413 as in a function. This replaces negative/flow_map_unsupported_w5_03.onsa, in which the
-// argument of `unwrap_or` (evaluated only when the `Option` is `None`) held a flow instance, a delay or a `par~` and the version said
+// argument of `unwrap_or` (evaluated only when the `Option` is `None`) held a flow instance, a delay or a `par` and the version said
 // E0200 for it. The method is not there now, so the error is the one of the method, whatever the argument holds: an instance, a delay,
-// a `par~`, and a stateful node that is bound before (which the old file had as the right form). The right form is a `match` whose
+// a `par`, and a stateful node that is bound before (which the old file had as the right form). The right form is a `match` whose
 // arm holds no state (negative/flow_option_match_state_arm.onsa has the errors of a stateful arm, and
 // negative/flow_option_match_state_fine.onsa the right forms). One error per flow (P-01).
 

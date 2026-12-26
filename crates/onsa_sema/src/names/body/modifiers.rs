@@ -29,7 +29,7 @@ pub(crate) struct ModifierCall {
 
 /// What the receiver of `.name~(` is to the modifiers (§11.10): the call
 /// of a flow or of a modifier, of a built-in delay, or else a value (a name
-/// bound by `let`, `par~`, `if~` / `match~`).
+/// bound by `let`, `par`, `if~` / `match~`).
 #[derive(Clone, Copy)]
 enum Receiver {
     Instance,
@@ -134,7 +134,7 @@ fn listed_rule() -> String {
     let names: Vec<String> = Modifier::ALL.iter().map(|m| format!("`{}~`", m.name())).collect();
     format!(
         "the modifiers of an instance are {}, written after the call of a flow or of a built-in delay, or after \
-         another modifier (`lp~(x).when~(c)`); a name bound by `let`, a value, `par~`, `if~` and `match~` take none \
+         another modifier (`lp~(x).when~(c)`); a name bound by `let`, a value, `par`, `if~` and `match~` take none \
          (§11.10)",
         names.join(", ")
     )

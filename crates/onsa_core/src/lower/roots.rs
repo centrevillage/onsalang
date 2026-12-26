@@ -252,7 +252,7 @@ mod tests {
         for (body, extra) in [
             ("x", ""),
             ("delay~(x, 2)", ""),
-            ("let a = par~ i in 0 ..< 2 { prev~(x) }\n  a[0] + a[1]", ""),
+            ("let a = par i in 0 ..< 2 { prev~(x) }\n  a[0] + a[1]", ""),
             ("h~(x)", "flow h(x: F32 at sample) -> F32 at sample { prev~(x) }\n"),
             (bad, ""),
         ] {
@@ -303,7 +303,7 @@ mod tests {
                     let m = result.unwrap();
                     let name = if reader.contains("f~(x, true)") { "t.f.__at_xi" } else { "t.f" };
                     let f = m.flows.iter().find(|f| f.name == name).unwrap();
-                    let count = 1 + usize::from(body.contains("par~"));
+                    let count = 1 + usize::from(body.contains("par"));
                     assert_eq!(f.states.len(), count, "{src}");
                     for (id, known) in &f.states {
                         let state = m.ty(*id);
@@ -315,7 +315,7 @@ mod tests {
             }
         }
         // The flows a flow runs come first, as their calls are written.
-        let src = "flow f(x: F32 at sample) -> F32 at sample {\n  let a = par~ i in 0 ..< 2 { g~(x) }\n  \
+        let src = "flow f(x: F32 at sample) -> F32 at sample {\n  let a = par i in 0 ..< 2 { g~(x) }\n  \
                    a[0] + h~(x)\n}\nflow h(x: F32 at sample) -> F32 at sample { prev~(x) }\n\
                    flow g(x: F32 at sample) -> F32 at sample { prev~(x) }\n";
         let flows: Vec<_> = crate::tests::core(src).flows.into_iter().map(|f| f.name).collect();

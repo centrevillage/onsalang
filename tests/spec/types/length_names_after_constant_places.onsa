@@ -6,7 +6,7 @@
 // a value, outside the grammar of a constant expression, and is E0417, the same in every place where a constant expression is written
 // (§4.5: "値のフィールド（`K.x`、`P.N.x`、`(K).x`。値の後の `.` は型の段が読む、§15.1）… E0417"). A call whose argument or callee has such a name
 // (`g(U.x)`, `U.x.()`) is E0417 as the call is (§4.5: "関数の呼び出しは書けない"). The places are the heading of an item, the repeat and the
-// annotation of a body, and the places of a flow body (the length of `delay~` and `vdelay~`, the ends of a `par~`, the repeat, the input of a
+// annotation of a body, and the places of a flow body (the length of `delay~` and `vdelay~`, the ends of a `par`, the repeat, the input of a
 // flow). The constant of a struct type (`K.x` with `const K: S = S { x: 3 }`) is in const_after_value_names.onsa.
 // One error per unit (§18.1), so each form is in its own unit.
 

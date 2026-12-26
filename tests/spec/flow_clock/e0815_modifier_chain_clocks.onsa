@@ -61,7 +61,7 @@ pub flow head_in_an_arm_of_match_tilde(n: U32 at param, x: F32 at sample) -> F32
 }
 
 pub flow head_in_a_par_tilde(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { lp~(x).down~(4) at sample }    //~ E0815
+  let ys = par i in 0 ..< 2 { lp~(x).down~(4) at sample }    //~ E0815
   ys[0] + ys[1]
 }
 

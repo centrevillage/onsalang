@@ -521,7 +521,7 @@ impl<'a> Parser<'a> {
                     "a `{` at the start of an expression in a header starts the body",
                 )
                 .with_found("{")
-                .with_rule("in the header of `if`, `while`, `match`, `for`, `par` and `par~`, a `{` at the start of an expression outside parentheses starts the body: a block expression there is written in parentheses, `({ … })`, and a range has both ends, `0..<n` (§3.1, §4.4, §7)");
+                .with_rule("in the header of `if`, `while`, `match`, `for` and `par`, a `{` at the start of an expression outside parentheses starts the body: a block expression there is written in parentheses, `({ … })`, and a range has both ends, `0..<n` (§3.1, §4.4, §7)");
                 self.report(d);
                 return Err(ParseError);
             }
@@ -616,7 +616,13 @@ impl<'a> Parser<'a> {
             TokenKind::KwPar => {
                 let m = self.start(NodeKind::ParExpr)?;
                 self.bump();
-                self.branch_tilde("the replication index")?;
+                // `par~` (S-1551): the row's E0020, and `par` is read on.
+                if self.at(TokenKind::Tilde) {
+                    if !self.read_form(self.peek_index(), None, None) {
+                        onsa_diag::internal::bug(Some(self.peek().span), "a `~` after `par` that no row reads");
+                    }
+                    self.bump();
+                }
                 self.parse_name(Declared::Variable, "replication index")?;
                 self.parse_binding_clock()?;
                 self.expect(TokenKind::KwIn)?;
@@ -631,11 +637,7 @@ impl<'a> Parser<'a> {
                     return Err(self.unexpected("`{`"));
                 }
                 if range.kind != NodeKind::RangeExpr {
-                    return Err(self.error(
-                        Code::E0002,
-                        range.span,
-                        "`par` and `par~` need a range `a..<b` or `a..=b`",
-                    ));
+                    return Err(self.error(Code::E0002, range.span, "`par` needs a range `a..<b` or `a..=b`"));
                 }
                 self.parse_body()?;
                 return Ok(self.complete(m, NodeKind::ParExpr));
@@ -810,10 +812,10 @@ impl<'a> Parser<'a> {
         Ok(self.complete(m, NodeKind::IfExpr))
     }
 
-    /// The `~` of `if~`, `match~` and `par~` (§2.6), read when it touches
+    /// The `~` of `if~` and `match~` (§2.6), read when it touches
     /// the keyword, before `what`. With a blank between them the parser fails
     /// at it, and the table names the form (`space_after_branch_keyword`,
-    /// S-354, S-745).
+    /// S-354).
     fn branch_tilde(&mut self, what: &str) -> PResult<bool> {
         if !self.at(TokenKind::Tilde) {
             return Ok(false);

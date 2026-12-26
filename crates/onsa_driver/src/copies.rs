@@ -23,7 +23,7 @@ pub struct NotedCopy {
     /// The range of the copy of `bytes` (`audition`, S-1539).
     pub span: Span,
     /// The largest of the copies there (of instances of a generic, of the
-    /// replicas of a `par~`).
+    /// replicas of a `par`).
     pub bytes: u32,
     /// The stage its root runs at; none of a copy in `process` that no stage
     /// reaches (an event read there).

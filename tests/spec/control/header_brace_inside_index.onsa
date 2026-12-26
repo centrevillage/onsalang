@@ -8,7 +8,7 @@
 // one outside every bracket that is still open (depth 0); inside the `[` of an index (and inside
 // parentheses and the arms of a `match`) it is read as the block expression it is. The body's `{`
 // after the `]` closes the index is at depth 0 again and starts the body. The index with a block is
-// legal in a statement already; the cases here are the same indexes in the four headers. (The `par~`
+// legal in a statement already; the cases here are the same indexes in the four headers. (The `par`
 // header is in header_brace_inside_par.onsa, which reads the syntax only: its end must be a constant.)
 
 pub fn if_index(xs: [I32; 3], i: U32) -> I32 {

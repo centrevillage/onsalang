@@ -7,7 +7,7 @@
 // `init` 以下（`init` のクロックか定数）") is the value that the evaluator of the `const` initializers gives, whether it is a literal, the name of a `const`, a constant `let`, an operation, an aggregate (a tuple, a struct, an array,
 // the repetition `[e; N]`) or a negative number (§11.3: "定数のクロックの式…は、`const` の初期化式と同じ評価器でコンパイル時に評価する"; "値は状態に置かず、静的な領域に一つだけ置く"). The delay starts from it, and a `reset`
 // puts it back (§11.4: "定数でなければ状態に保存し、`reset` で使う"; §11.6: "`reset` は、`prev` / `delay` / `vdelay` の状態を `init` 値に戻し"), so the first output of each flow and the first output after a `reset` are the same
-// value, which the tests work out by hand. The delays are the three kinds, a replica of a `par~` (each replica has the initial value of its own state), a delay of a slower stage (the first values of a tick of
+// value, which the tests work out by hand. The delays are the three kinds, a replica of a `par` (each replica has the initial value of its own state), a delay of a slower stage (the first values of a tick of
 // `sample / 2`), a delay that reads its own name by `^`, and the value that a `let` of the delay feeds. A type with no number in it and a type that holds a repetition are here too. Every value is worked out by hand;
 // the input is [1, 2, 3] for the `sample` input `x` (the delay holds x[t - 1]; before the first frame it holds the initial value) and the output of the frame t is the initial value at t = 0, x[0] at t = 1, x[1] at t = 2.
 
@@ -98,7 +98,7 @@ pub flow feedback_name(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow in_a_par_tilde(x: F32 at sample) -> F32 at sample {
-  let ys = par~ j in 0 ..< 3 {
+  let ys = par j in 0 ..< 3 {
     prev~(x, GAIN + 1.0)
   }
   ys[0] + ys[1] + ys[2]
@@ -386,7 +386,7 @@ test "a delay of its own name: y = x + prev~(^y, 0.5): the first output is 1.5 b
   assert out[2] == 6.5
 }
 
-test "each replica of a par~ starts from GAIN + 1.0 = 1.25: the first output is 3.75 before and after a reset" {
+test "each replica of a par starts from GAIN + 1.0 = 1.25: the first output is 3.75 before and after a reset" {
   // Three replicas: 3.75; then 3 * x[0] = 3; then 3 * x[1] = 6.
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   var out: [F32; 3] = [0.0; 3]

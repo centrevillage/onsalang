@@ -5,7 +5,7 @@ use super::*;
 use crate::poly::Poly;
 use onsa_syntax::ast::RangeEnd;
 
-/// The number of the copies of a `par` or `par~` over `lo` and `hi` with
+/// The number of the copies of a `par` over `lo` and `hi` with
 /// `end` (§11.5), counted in a width with no overflow, or the message of its
 /// E0808: the range is empty, or the number does not fit in `U32` (S-1147).
 /// Of the `par` of a flow and of one outside (§7); each stage reports it.
@@ -22,10 +22,7 @@ pub(crate) fn par_count(end: RangeEnd, lo: u32, hi: u32) -> Result<u32, String> 
         // S-1147: a count past `U32` is E0808, as an N past its limit is.
         format!("{n}, more than the size `N` of `[T; N]`, a `U32`, holds")
     };
-    Err(format!(
-        "`par` / `par~` replicates {count} instances; the bounds `{lo}{}{hi}` give {gives} (§11.5)",
-        end.symbol()
-    ))
+    Err(format!("`par` replicates {count} instances; the bounds `{lo}{}{hi}` give {gives} (§11.5)", end.symbol()))
 }
 
 impl<'a> Checker<'a> {
@@ -63,7 +60,7 @@ impl<'a> Checker<'a> {
         Ok(self.a.types.intern(Ty::Array(t, n)))
     }
 
-    /// The index of the `par` or `par~` `e` (§7, §11.5), declared at `var`,
+    /// The index of the `par` `e` (§7, §11.5), declared at `var`,
     /// bound as a `U32`, and the element type `expected` gives its body.
     pub(crate) fn par_index(&mut self, e: ExprId, var: Span, expected: Option<TyId>) -> R<(LocalId, Option<TyId>)> {
         let elem = expected.and_then(|t| match self.ty(self.shallow(t)) {

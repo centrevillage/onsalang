@@ -1,5 +1,5 @@
 //! The state of a flow instance and the delays that use it (§11.4, §11.6): a tree of cells, one for each place a
-//! delay is called (the call, and the replica of each `par~` around it, U2), the three delays by their formulas, and the
+//! delay is called (the call, and the replica of each `par` around it, U2), the three delays by their formulas, and the
 //! two phases of a tick: the delays read their stored value first, and what they store is evaluated after the body and
 //! all of it stored at once (`^name` is read in the second phase, when the `let` it names has its value). The instances
 //! a flow calls are the `children` of the tree: each is a whole [`Inst`], run in a frame of its own (`in_child`) at the
@@ -42,7 +42,7 @@ pub enum Role {
     Deal(usize),
 }
 
-/// Where a node of the state is: the call that makes it (the head of a chain; a node of a gather or a deal is a node of that call, never of the argument it takes), the replica of each `par~` it is in (U2), and what
+/// Where a node of the state is: the call that makes it (the head of a chain; a node of a gather or a deal is a node of that call, never of the argument it takes), the replica of each `par` it is in (U2), and what
 /// it is for (`Role`), so that nodes of one call and of the nodes of an expression that is the argument of another never meet.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NodeKey {
@@ -111,7 +111,7 @@ impl InstState {
 }
 
 /// What a delay saves this tick: where, the expression whose value it is, and the bindings it is read under (the index
-/// of each `par~` it is in and the locals an arm of a `match~` binds: they are not what they were when it is stored).
+/// of each `par` it is in and the locals an arm of a `match~` binds: they are not what they were when it is stored).
 pub(super) struct Save {
     key: NodeKey,
     expr: ExprId,
@@ -151,10 +151,10 @@ pub struct Run {
     pub(super) plans: Plans,
     /// The stages its caller reads the inputs of this body in (S-1286): which plan of the flow is this body's.
     pub(super) stages: Stages,
-    /// The replica of each `par~` the evaluation is inside of, and the bindings of those (`i`, an arm of a `match~`).
+    /// The replica of each `par` the evaluation is inside of, and the bindings of those (`i`, an arm of a `match~`).
     pub(super) replicas: Vec<u32>,
     pub(super) scope: Vec<(LocalId, Value)>,
-    /// The event stage of a maker inside `par~`s, run in the middle of the stage of its replica: the call and the replica of each `par~` around it. A `par~` that holds the call is walked for that replica alone (§11.5, §11.11: the events of a
+    /// The event stage of a maker inside `par`s, run in the middle of the stage of its replica: the call and the replica of each `par` around it. A `par` that holds the call is walked for that replica alone (§11.5, §11.11: the events of a
     /// replica are its own), the others as always (`events::fire`, `Frame::replicate`).
     pub(super) pin: Option<(ExprId, Vec<u32>)>,
     /// The stage of this instance that the evaluation is in (`enter` sets it): a call reads in it (`Frame::call`).
@@ -229,7 +229,7 @@ enum Node {
     Mods(Vec<Bound>),
 }
 
-/// What an expression makes at `init`: the node of a call, or the nodes of the body of a `par~`, each made for every replica.
+/// What an expression makes at `init`: the node of a call, or the nodes of the body of a `par`, each made for every replica.
 enum Site<'a> {
     Node(ExprId, Node, &'a [Arg]),
     Par(ExprId, Vec<Site<'a>>),
@@ -288,13 +288,13 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// The node of the call `call` here: in the replica of each `par~` around it (U2).
+    /// The node of the call `call` here: in the replica of each `par` around it (U2).
     pub(super) fn key(&self, call: ExprId, role: Role) -> NodeKey {
         NodeKey { call, replicas: self.run.as_ref().map(|r| r.replicas.clone()).unwrap_or_default(), role }
     }
 
-    /// `go` inside the replicas `replicas` of the `par~`s (after the ones it is already in) with the bindings `binds` (the index
-    /// of a `par~`, the locals of an arm of a `match~`) made and kept in the run, so that a delay called in it saves them with
+    /// `go` inside the replicas `replicas` of the `par`s (after the ones it is already in) with the bindings `binds` (the index
+    /// of a `par`, the locals of an arm of a `match~`) made and kept in the run, so that a delay called in it saves them with
     /// what it stores and the second phase reads that under them (§11.4); they are taken off the run after, the one door of both.
     pub(super) fn with_bindings<R>(
         &mut self,
@@ -401,7 +401,7 @@ impl<'a> Frame<'a> {
 
     /// What of the first argument of a delay is done where the delay is written (S-1241, §11.3): the calls of instances in it, in the order written, and the conditions and the resets of the delays with modifiers in it, at any depth (the
     /// ones in the first argument of a delay in it too); the rest of it (the operators, the names, a delay with none) is evaluated where it is saved. In an `if~` or a `match~` the side that selects goes first and then each branch or arm (an
-    /// arm not taken with `T.default()` for its bindings), in a `par~` each replica, and a block holds one expression (E0806), which the rest of the walk goes into (S-1233).
+    /// arm not taken with `T.default()` for its bindings), in a `par` each replica, and a block holds one expression (E0806), which the rest of the walk goes into (S-1233).
     pub(super) fn early_calls(&mut self, e: ExprId) -> Result<(), Stop> {
         let mut chosen = Vec::new();
         if has_state(&self.body, e) {
@@ -614,7 +614,7 @@ impl<'a> Frame<'a> {
         Ok(())
     }
 
-    /// The delays and instances in `e`, the inside first, and the body of a `par~` as a site of its own. A form the
+    /// The delays and instances in `e`, the inside first, and the body of a `par` as a site of its own. A form the
     /// evaluator does not evaluate is `Unavailable` here, at `init`, not looked into.
     fn nodes(&self, e: ExprId, out: &mut Vec<Site<'a>>) -> Result<(), Stop> {
         let (ast, at) = (self.body.ast, self.body.ast.expr(e).span);
@@ -730,7 +730,7 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// The nodes of `sites`: those of a `par~` once for each replica, with its index bound.
+    /// The nodes of `sites`: those of a `par` once for each replica, with its index bound.
     fn build(&mut self, sites: &[Site<'a>]) -> Result<(), Stop> {
         for site in sites {
             match site {

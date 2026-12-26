@@ -6,7 +6,7 @@
 // (128 nested calls are accepted, 129 are E0419) and the limit of the steps (§12.5) are E0419 at the call (§6.6). Under a condition (a branch of an `if`, an arm and a guard of a `match`, the right of `&&` / `||`, a
 // later condition of an `if~`, a guard of a `match~`) it is so where the conditions on the way are all constants and hold; an arm of an `if~` / `match~` is no position of a condition, so a call in it is evaluated
 // taken or not. Under a condition of `param` or `sample` a panic and the depth are of the run (the last flows have no error; semantics/flow_const_calls_run.onsa runs them), the steps are E0419 all the same. Two flows
-// that read one table are two places (two errors), the body of a `par~` is one. The non-call expressions are in flow_const_expr_panics.onsa and flow_const_cond_panics.onsa. `x` is the `sample` input.
+// that read one table are two places (two errors), the body of a `par` is one. The non-call expressions are in flow_const_expr_panics.onsa and flow_const_cond_panics.onsa. `x` is the `sample` input.
 
 use std.array
 
@@ -50,7 +50,7 @@ pub flow destructured(x: F32 at sample) -> F32 at sample {
 pub flow rt_function(x: F32 at sample) -> F32 at sample { x * rt_boom(1.0) } //~ E0419
 pub flow delay_initial_value(x: F32 at sample) -> F32 at sample { prev~(x, boom()) } //~ E0419
 pub flow par_body(x: F32 at sample) -> F32 at sample { (par i in 0 ..< 2 { x * boom() })[0] } //~ E0419
-pub flow par_tilde_body_is_one_place(x: F32 at sample) -> F32 at sample { (par~ i in 0 ..< 2 { prev~(x) * boom() })[0] } //~ E0419
+pub flow par_tilde_body_is_one_place(x: F32 at sample) -> F32 at sample { (par i in 0 ..< 2 { prev~(x) * boom() })[0] } //~ E0419
 pub flow method_divides_by_zero(x: U32 at sample) -> U32 at sample { x + Cell.new(1, 0).per() } //~ E0419
 pub flow unwrap_of_none(x: U32 at sample) -> U32 at sample { x + first_of(None) } //~ E0419
 pub flow generic_overflows(x: U8 at sample) -> U8 at sample { x +| add2(200, 100) } //~ E0419

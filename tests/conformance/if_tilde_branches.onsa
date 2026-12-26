@@ -83,5 +83,5 @@ pub flow block_in_a_later_condition(x: F32 at sample, @param(min: 0, max: 1, def
 
 @export
 pub flow par_tilde_with_an_if_tilde(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { if~ x > F32.from(i) * 0.25 { acc~(1.0) } else { 0.0 } }
+  par i in 0 ..< 2 { if~ x > F32.from(i) * 0.25 { acc~(1.0) } else { 0.0 } }
 }

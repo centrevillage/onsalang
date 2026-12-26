@@ -7,7 +7,7 @@
 // before (a `-` joined to it) only when the scans of the chain so joined (§3.1) know every token they
 // stop at (§18.1): the `->` of a function type after `as` they do not, and a block-like operand after
 // a binary operator is read whole, so its operator meets the one moved or joined (E0010; in the head
-// of an `if`, an `else if` and a `match` too, and a `par~` with the `in` and the range of its head).
+// of an `if`, an `else if` and a `match` too, and a `par` with the `in` and the range of its head).
 // With no candidate the E0020 is E0002 (S-114).
 
 pub fn after_a_cast_to_a_function_type(a: I32, b: I32) -> I32 {
@@ -58,13 +58,13 @@ pub fn in_the_head_of_a_match(a: I32, b: I32) -> I32 {
 }
 
 pub fn after_a_remainder_by_a_par_to_an_exclusive_end(a: I32, b: I32) -> I32 {
-  let s = a % par~ i in 0 ..< 4 { i }
+  let s = a % par i in 0 ..< 4 { i }
     * b                                             //~ E0002
   s
 }
 
 pub fn after_a_remainder_by_a_par_to_an_inclusive_end(a: I32, b: I32) -> I32 {
-  let s = a % par~ i in 0 ..= 4 { i }
+  let s = a % par i in 0 ..= 4 { i }
     * b                                             //~ E0002
   s
 }

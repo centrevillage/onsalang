@@ -1,6 +1,6 @@
 //! The constants of the C header with a `@mem(bulk)` delay (W9-06 U1/t; spec §12.4, §14.2; S-1376). By hand, no golden (64-bit host: a pointer is 8 bytes, 32-bit: 4). A state is `_bulk` (the pointer, if the bulk
 //! area is not empty), the `let` fields, `_poisoned` and `_initialized` (a byte each), each at its alignment, rounded to the largest; `delay~(x, N)` is `buf: [T; N]` and `w: U32`, and only `buf` goes to bulk;
-//! a sub-instance is the state of its flow as it is alone, a `par~` replica has no pointer. tap (N 2, F32): off 8 + 4 + 2 = 14 -> 16 (align 4); on _bulk 8 + 4 + 2 -> 16 (align 8), bulk 8 (align 4). dry (unmarked): 16, 4, 0, 1. pair: on 8 + 2 * 16 + 2 = 42 -> 48, bulk 16; off 2 * 16 + 2 = 34 -> 36. quad: on 8 + 4 * 16 + 2 = 74 -> 80, bulk 32; off 66 -> 68. echo: (96000 + 1) * 4 = 384004. saws: a `par~` with no mark: 0, 1.
+//! a sub-instance is the state of its flow as it is alone, a `par` replica has no pointer. tap (N 2, F32): off 8 + 4 + 2 = 14 -> 16 (align 4); on _bulk 8 + 4 + 2 -> 16 (align 8), bulk 8 (align 4). dry (unmarked): 16, 4, 0, 1. pair: on 8 + 2 * 16 + 2 = 42 -> 48, bulk 16; off 2 * 16 + 2 = 34 -> 36. quad: on 8 + 4 * 16 + 2 = 74 -> 80, bulk 32; off 66 -> 68. echo: (96000 + 1) * 4 = 384004. saws: a `par` with no mark: 0, 1.
 //! wide (F64, N 3): on 8 + 4 + 2 -> 16, bulk 24 (align 8); off 24 + 4 + 2 = 30 -> 32; 32-bit on: 4 + 4 + 2 = 10 -> 12 (align 4), bulk 24 (align 8); tap 32-bit: 12, 4, 8, 4. A target with no `bulk` or `bulk = false`: 0 and 1.
 
 use std::process::Command;
@@ -35,7 +35,7 @@ pub flow pair(x: F32 at sample) -> F32 at sample {
 }
 @export
 pub flow quad(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 4 { tap~(x) }
+  let ys = par i in 0 ..< 4 { tap~(x) }
   ys[0] + ys[1] + ys[2] + ys[3]
 }
 @export
@@ -46,7 +46,7 @@ pub flow echo(x: F32 at sample, @param(min: 0.01, max: 1.0, default: 0.3) time: 
 }
 @export
 pub flow saws(@param(min: 20.0, max: 2000.0, default: 110.0) f0: F32 at param) -> F32 at sample {
-  let ys = par~ i in 0 ..< 4 { saw~(f0) }
+  let ys = par i in 0 ..< 4 { saw~(f0) }
   ys[0] + ys[1] + ys[2] + ys[3]
 }
 @export

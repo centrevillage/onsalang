@@ -7,7 +7,7 @@
 // `v.conv::[](1)`) is an E0002 whose one candidate takes the empty list out, from the `::` to the `]` (§2.5: "式の中の
 // 空の型引数 `f::[]`... も E0002 で、修正候補は同じく空の並びを除く形（`f::[](1)` は `::` ごと除いて `f(1)`）"; §4.5). The
 // places are a call, a type with an associated function, a method, an associated constant, a value that is not called, a
-// path of modules, a struct literal, a branch, a closure and a `par~`. A comment inside the list has no candidate
+// path of modules, a struct literal, a branch, a closure and a `par`. A comment inside the list has no candidate
 // (negative/type_args_empty_comment.onsa). The candidate leaves an error of a later stage when the function has type
 // parameters (E0406 or E0412), which is the error of the program without the list.
 

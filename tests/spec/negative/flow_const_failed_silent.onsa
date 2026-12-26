@@ -6,7 +6,7 @@
 // E0401 an initializer that is not a `U32`; E0312 two constants that read each other) has no value, and a size of a flow that reads it has no diagnostic of its own
 // (§18.1: "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"; §6.6: "循環の定数は評価せず、誤りの値として扱う（それを読む定数や型の中の長さには診断を出さない）"; §4.5).
 // The only diagnostics are the ones of the failed constants, each once at its own unit (a marker each), however many sizes read it: no E0200, no error of the flow stage (E0807, E0808 and the
-// errors of the clock of a modifier) and no internal error. The sizes are the places of §4.5: the length of a delay and the maximum of a `vdelay~`, the ends of a `par` and a `par~`, the N of a modifier,
+// errors of the clock of a modifier) and no internal error. The sizes are the places of §4.5: the length of a delay and the maximum of a `vdelay~`, the ends of a `par`, the N of a modifier,
 // and the N of a derived clock in an expression and in the declaration of a port. A constant that only reads a failed one (`READS_BAD`) is as failed as the one that it reads, and so is an expression of
 // it (`BAD + 1`). The associated constants of an `impl` are read the same way (`Tone.BAD`). A constant of another type that is fine (`WRONG_INT`) is the contrast: that size has its own error (E0401).
 // The failures of the evaluation (E0419 of an initializer, E0312 through a function) are a later stage and so another file: flow_const_eval_failed.onsa (§18.1).
@@ -113,7 +113,7 @@ pub flow vdelay_of_a_cycle(x: F32 at sample, d: F32 at sample) -> F32 at sample 
   vdelay~(x, d, CYC_B, 0.5)
 }
 
-// ---------------------------------------------------------------- the ends of a par and a par~
+// ---------------------------------------------------------------- the ends of a par and a par
 
 pub flow par_end_of_a_failed_type(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< BAD {
@@ -130,7 +130,7 @@ pub flow par_start_of_a_failed_associated_name(x: F32 at sample) -> F32 at sampl
 }
 
 pub flow par_tilde_end_of_a_cycle(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< CYC_A {
+  let ys = par i in 0 ..< CYC_A {
     prev~(x * F32.from(i))
   }
   ys[0]
@@ -144,7 +144,7 @@ pub flow par_closed_end_of_a_reader(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_tilde_end_of_a_failed_function(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< FROM_A_LOST_FUNCTION {
+  let ys = par i in 0 ..< FROM_A_LOST_FUNCTION {
     prev~(x)
   }
   ys[0]

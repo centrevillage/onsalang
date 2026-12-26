@@ -8,7 +8,7 @@ panic sample 0
 @ b3: the arm of the first of two frames is saved before the delay after them
 render late_part_saves_order_s1154.b3 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 panic sample 0
-@ b5: the arm of a replica of a par~ is saved before the delay after the par~
+@ b5: the arm of a replica of a par is saved before the delay after the par
 render late_part_saves_order_s1154.b5 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 panic sample 0
 @ b6: the frame inside two delays: its arm is saved before the delay after them

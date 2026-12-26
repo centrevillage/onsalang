@@ -1,4 +1,4 @@
-//! The tests of `par~`, `if~` and `match~` (W7-18 U2, §11.5): a `par~` makes a replica of its body for each value of its
+//! The tests of `par`, `if~` and `match~` (W7-18 U2, §11.5): a `par` makes a replica of its body for each value of its
 //! index, with a state for each; `if~` and `match~` evaluate every branch (so that what has state in each moves, and a
 //! panic in one is a panic) and take the value of one; the arm of a `match~` that is not taken has the locals of its
 //! pattern at `T.default()`. The values are worked out by hand from the spec, in the comment of each test.
@@ -52,7 +52,7 @@ const ACC: &str = "flow acc(x: F64 at sample) -> F64 at sample {
 
 #[test]
 fn a_par_makes_an_array_of_the_values_of_its_body_for_each_index() {
-    // §11.5: `par~ i in a ..< b { e }` is `e` for i = a, a + 1, .., b - 1, as an array of `b - a`. `i` is a `U32`.
+    // §11.5: `par i in a ..< b { e }` is `e` for i = a, a + 1, .., b - 1, as an array of `b - a`. `i` is a `U32`.
     // `x * ((i) as F64)` for x = 2.0 and 0.5 over i = 0 ..< 4 is [0, 2, 4, 6] and [0, 0.5, 1, 1.5]; the range
     // 3 ..< 6 is [3, 4, 5] (the index starts at `a`), and a range of one is an array of one.
     let src = "flow ramp(x: F64 at sample) -> [F64; 4] at sample { par i in 0 ..< 4 { x * ((i) as F64) } }
@@ -70,9 +70,9 @@ fn each_replica_of_a_par_has_a_state_of_its_own() {
     // The delays are the same: `prev~(x + i)` for x = 1, 10 is [0, 0, 0] (the default) and then [1, 2, 3] (the x + i of the
     // tick before: 1 + 0, 1 + 1, 1 + 2), and `delay~(x + i, 2)` for x = 1, 2, 3 is [0, 0, 0], [0, 0, 0], [1, 2, 3].
     let src = format!(
-        "{ACC}flow sums(x: F64 at sample) -> [F64; 3] at sample {{ par~ i in 0 ..< 3 {{ acc~(x * ((i + 1) as F64)) }} }}
-flow lag(x: F64 at sample) -> [F64; 3] at sample {{ par~ i in 0 ..< 3 {{ prev~(x + ((i) as F64)) }} }}
-flow two(x: F64 at sample) -> [F64; 3] at sample {{ par~ i in 0 ..< 3 {{ delay~(x + ((i) as F64), 2) }} }}"
+        "{ACC}flow sums(x: F64 at sample) -> [F64; 3] at sample {{ par i in 0 ..< 3 {{ acc~(x * ((i + 1) as F64)) }} }}
+flow lag(x: F64 at sample) -> [F64; 3] at sample {{ par i in 0 ..< 3 {{ prev~(x + ((i) as F64)) }} }}
+flow two(x: F64 at sample) -> [F64; 3] at sample {{ par i in 0 ..< 3 {{ delay~(x + ((i) as F64), 2) }} }}"
     );
     let ones = [1.0; 3];
     assert_eq!(rows(true, &src, "sums", &ones), [vec![1.0, 2.0, 3.0], vec![2.0, 4.0, 6.0], vec![3.0, 6.0, 9.0]]);
@@ -82,13 +82,13 @@ flow two(x: F64 at sample) -> [F64; 3] at sample {{ par~ i in 0 ..< 3 {{ delay~(
 
 #[test]
 fn what_a_delay_saves_in_a_replica_is_read_under_the_index_of_that_replica() {
-    // §11.4, §11.5: a delay stores what its argument is for the tick, in the second phase; in a `par~` that is the value
+    // §11.4, §11.5: a delay stores what its argument is for the tick, in the second phase; in a `par` that is the value
     // under the index of its own replica (here `i + 1`, which is 1, 2, 3), not the last replica's. `prev~(x * (i + 1))` for
     // x = 1, 10 is [0, 0, 0] then [1, 2, 3]; with an instance in the argument, `prev~(acc~(x * (i + 1)))` for x = 1, 1, 1 is
     // [0, 0, 0], [1, 2, 3], [2, 4, 6]: the replica of the instance in the second phase is the replica of the delay.
     let src = format!(
-        "{ACC}flow d(x: F64 at sample) -> [F64; 3] at sample {{ par~ i in 0 ..< 3 {{ prev~(x * ((i + 1) as F64)) }} }}
-flow e(x: F64 at sample) -> [F64; 3] at sample {{ par~ i in 0 ..< 3 {{ prev~(acc~(x * ((i + 1) as F64))) }} }}"
+        "{ACC}flow d(x: F64 at sample) -> [F64; 3] at sample {{ par i in 0 ..< 3 {{ prev~(x * ((i + 1) as F64)) }} }}
+flow e(x: F64 at sample) -> [F64; 3] at sample {{ par i in 0 ..< 3 {{ prev~(acc~(x * ((i + 1) as F64))) }} }}"
     );
     assert_eq!(rows(true, &src, "d", &[1.0, 10.0]), [vec![0.0; 3], vec![1.0, 2.0, 3.0]]);
     assert_eq!(rows(true, &src, "e", &[1.0; 3]), [vec![0.0; 3], vec![1.0, 2.0, 3.0], vec![2.0, 4.0, 6.0]]);
@@ -101,11 +101,11 @@ fn the_index_of_a_par_is_read_by_the_init_of_a_delay_and_by_the_inputs_of_an_ins
     // has p[0] = start (`init`) and p[n + 1] = x[n]: `st~(((i) as F64), x)` gives the same. `gain~(x, ((i) as F64))`
     // is x * g with g = i at `param` (read by the `param` stage of each instance, with the index of its replica): x = 2.0
     // and 3.0 over three replicas is [0, 2, 4], [0, 3, 6].
-    let src = "flow init_of(x: F64 at sample) -> [F64; 3] at sample { par~ i in 0 ..< 3 { prev~(x, ((i) as F64)) } }
+    let src = "flow init_of(x: F64 at sample) -> [F64; 3] at sample { par i in 0 ..< 3 { prev~(x, ((i) as F64)) } }
 flow st(start: F64 at init, x: F64 at sample) -> F64 at sample { prev~(x, start) }
-flow starts(x: F64 at sample) -> [F64; 3] at sample { par~ i in 0 ..< 3 { st~(((i) as F64), x) } }
+flow starts(x: F64 at sample) -> [F64; 3] at sample { par i in 0 ..< 3 { st~(((i) as F64), x) } }
 flow gain(x: F64 at sample, g: F64 at param) -> F64 at sample { x * g }
-flow gains(x: F64 at sample) -> [F64; 3] at sample { par~ i in 0 ..< 3 { gain~(x, ((i) as F64)) } }";
+flow gains(x: F64 at sample) -> [F64; 3] at sample { par i in 0 ..< 3 { gain~(x, ((i) as F64)) } }";
     assert_eq!(rows(true, src, "init_of", &[5.0, 6.0]), [vec![0.0, 1.0, 2.0], vec![5.0; 3]]);
     assert_eq!(rows(true, src, "starts", &[5.0, 6.0]), [vec![0.0, 1.0, 2.0], vec![5.0; 3]]);
     assert_eq!(rows(true, src, "gains", &[2.0, 3.0]), [vec![0.0, 2.0, 4.0], vec![0.0, 3.0, 6.0]]);
@@ -119,7 +119,7 @@ fn a_par_inside_a_par_has_the_state_of_each_pair_of_indexes() {
     // indexes, or a state shared by the replicas of an index, would read other numbers).
     let src = format!(
         "{ACC}flow nest(x: F64 at sample) -> F64 at sample {{
-  let g = par~ i in 0 ..< 2 {{ par~ j in 0 ..< 3 {{ acc~(x * ((i * 3 + j + 1) as F64)) }} }}
+  let g = par i in 0 ..< 2 {{ par j in 0 ..< 3 {{ acc~(x * ((i * 3 + j + 1) as F64)) }} }}
   g[0][1] + 10.0 * g[1][0] + 100.0 * g[1][2]
 }}"
     );
@@ -134,7 +134,7 @@ fn reset_puts_the_state_of_every_replica_back_and_the_calls_in_a_call_of_each_re
     // §11.6: `reset` sets every delay of every replica to its `init`. Over x = 1, 1 the replicas of `acc~` are [1, 2, 3] and
     // [2, 4, 6] as above; after `reset` the same two frames give them again, and a call split in two (1 frame and 1) does too.
     let src = format!(
-        "{ACC}flow sums(x: F64 at sample) -> [F64; 3] at sample {{ par~ i in 0 ..< 3 {{ acc~(x * ((i + 1) as F64)) }} }}"
+        "{ACC}flow sums(x: F64 at sample) -> [F64; 3] at sample {{ par i in 0 ..< 3 {{ acc~(x * ((i + 1) as F64)) }} }}"
     );
     let got = with_flow(&src, "sums", |view, def| {
         let mut me = Instance::init(view, def, 48000.0, &[], None).expect("init");
@@ -180,7 +180,7 @@ flow wide(x: F64 at sample) -> F64 at sample {
 
 #[test]
 fn a_closed_range_has_one_replica_more_and_ends_at_b() {
-    // §11.5: `par~ i in a ..= b { e }` is `b - a + 1` replicas, the last with i = b: `0 ..= 2` is [0, 1, 2] and `5 ..= 5` one.
+    // §11.5: `par i in a ..= b { e }` is `b - a + 1` replicas, the last with i = b: `0 ..= 2` is [0, 1, 2] and `5 ..= 5` one.
     let src = "flow closed(x: F64 at sample) -> [F64; 3] at sample { par i in 0 ..= 2 { ((i) as F64) + x } }
 flow single(x: F64 at sample) -> [F64; 1] at sample { par i in 5 ..= 5 { ((i) as F64) + x } }";
     assert_eq!(rows(false, src, "closed", &[0.0]), [vec![0.0, 1.0, 2.0]]);
@@ -302,15 +302,15 @@ fn a_panic_in_an_arm_not_taken_is_a_panic_of_match_tilde() {
 
 #[test]
 fn what_a_delay_saves_in_an_arm_of_a_par_is_read_under_the_binding_of_the_arm_and_the_index() {
-    // §11.4, §11.5: `match~ k + i { n => prev~(n) }` in a `par~`: the n of the arm is the k + i of the replica, and a delay
+    // §11.4, §11.5: `match~ k + i { n => prev~(n) }` in a `par`: the n of the arm is the k + i of the replica, and a delay
     // reads its argument in the second phase, under the n and the i of the replica it is in. For k = 3, 5 the first frame is
     // the `init` ([0, 0]) and the second the first frame's n: [3, 4] (the n of the last replica would give [4, 4]). With the i
     // in the stored value as well (`n + i`: [3, 5]) the index is read under its replica too.
     let src = "flow f(k: U32 at sample) -> [F64; 2] at sample {
-  par~ i in 0 ..< 2 { match~ k + i { n => prev~((n as F64)) } }
+  par i in 0 ..< 2 { match~ k + i { n => prev~((n as F64)) } }
 }
 flow g(k: U32 at sample) -> [F64; 2] at sample {
-  par~ i in 0 ..< 2 { match~ k + i { n => prev~((n as F64) + (i as F64)) } }
+  par i in 0 ..< 2 { match~ k + i { n => prev~((n as F64) + (i as F64)) } }
 }";
     let ks = || vec![("k", [3, 5].map(|k| Value::int(IntKind::U32, k)).to_vec())];
     let rows = |name: &'static str| {
@@ -340,9 +340,9 @@ fn open_run(
 #[test]
 fn the_results_of_nested_pars_are_held_to_the_limit_before_they_are_all_made() {
     // §11.5: the evaluator holds `Limits::most` (2^20 = 1 048 576) places in a value (the spec has no limit, so a value over
-    // it is `Unavailable` and not a wrong value), as `[e; N]` does for `N` times the places of `e`; a `par~` of n replicas that
+    // it is `Unavailable` and not a wrong value), as `[e; N]` does for `N` times the places of `e`; a `par` of n replicas that
     // have p places each is n p. `cube` is 128 * 128 * 128 = 2 097 152 values: over, and `Unavailable` once the first of its 128
-    // rows (16 384 values) shows it (a count of one `par~` at a time sees 128, 128 and 128 and builds 2 million values).
+    // rows (16 384 values) shows it (a count of one `par` at a time sees 128, 128 and 128 and builds 2 million values).
     // `wide` is 2000 rows of `[x; 1000]`, 2 000 000: over too. `small` is 32 * 32 * 32 = 32 768, under: its last value
     // is x + 31 = 36 for x = 5.
     let src = "flow cube(x: I64 at sample) -> I64 at sample {

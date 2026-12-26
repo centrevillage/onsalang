@@ -15,8 +15,8 @@ use super::twin_pan;
 /// what the program holds (a condition that a guard replaces gives none).
 const GATE: [u64; 8] = [327, 380, 409, 3621, 4009, 4975, 5372, 5904];
 /// The forms the seeds of the gate hold: chains of each length, a chain in a chain, a guarded division, a state in the first
-/// condition, every wrap, and the kinds of branch and condition (`par~`, a delay with a start, `param` and `init`, a `par~` index,
-/// a `match~`, also in a `par~`).
+/// condition, every wrap, and the kinds of branch and condition (`par`, a delay with a start, `param` and `init`, a `par` index,
+/// a `match~`, also in a `par`).
 const COVER: &str = "chain2 chain3 chain4 nested guard state_cond wrap_direct wrap_let wrap_twice wrap_half wrap_prev \
     wrap_delay wrap_par delay_init prev_init scale shift ifnest par inst guarded init_in block_div ki_gt n_gt or idx_div \
     shift_idx acc_idx idx_k match_in_if par_match_in_if";
@@ -91,8 +91,8 @@ fn heavy_if_twins() {
 
 const MATCH_GATE: [u64; 13] = [63, 101, 303, 426, 657, 1078, 1678, 1680, 2390, 2429, 2448, 2896, 2944];
 /// The forms of the `match~` the seeds hold: the kinds of scrutinee and their clocks, the patterns, the guards (what they read,
-/// and a clock for each arm), the kinds of body (an `if~`, a `match~` and a `par~` of them in an arm), and every wrap (also the
-/// `par~`, whose index the scrutinee, the guards and the bodies read).
+/// and a clock for each arm), the kinds of body (an `if~`, a `match~` and a `par` of them in an arm), and every wrap (also the
+/// `par`, whose index the scrutinee, the guards and the bodies read).
 const MATCH_COVER: &str = "int i32 arr gt bool wide opt mode tup pt state scr_init scr_block scr_sample or_pat bind_pat lit_pat \
     wild_pat g_init g_block g_sample g_bind g_mixed acc_b prev_b delay_b par_b mulx ifp ifk ifh prev_init delay_init gsum shift \
     wrap_direct wrap_let wrap_twice wrap_half wrap_prev wrap_delay hd bind_state struct_bind_state staged_guard_false late_clock \
@@ -100,8 +100,8 @@ const MATCH_COVER: &str = "int i32 arr gt bool wide opt mode tup pt state scr_in
 /// The forms that the mutants of the compiler need, which two seeds of the gate hold at least (so that choosing the seeds again
 /// for another form does not drop the only seed that catches one): a state that reads a binding of an arm that may not be
 /// taken (and one of a struct with a default, derived or written), a staged body after an arm whose guard may be false, a
-/// binding after a guard faster than the scrutinee, a binding read by a delay in a `par~` (the places of the bindings are of a
-/// copy each; also a `par~` in an arm, and one in a `par~`).
+/// binding after a guard faster than the scrutinee, a binding read by a delay in a `par` (the places of the bindings are of a
+/// copy each; also a `par` in an arm, and one in a `par`).
 const MATCH_TWICE: &str =
     "bind_state struct_bind_state staged_guard_false late_clock par_prev_b par_delay_b parm_state";
 

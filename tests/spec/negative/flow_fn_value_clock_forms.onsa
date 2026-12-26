@@ -106,7 +106,7 @@ pub flow delay_argument_that_is_a_tuple_with_a_function(x: F32 at sample, p: F32
 }
 
 pub flow delay_argument_in_a_par_body(x: F32 at sample, p: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { prev~(apply(F, p)) }          //~ E0813
+  par i in 0 ..< 2 { prev~(apply(F, p)) }          //~ E0813
 }
 
 pub flow delay_init_that_is_faster(x: F32 at sample) -> F32 at sample {

@@ -196,7 +196,7 @@ test "vdelay~ of an element of a par of an event is stored at the events, and it
   }
 }
 
-// ---- a par in a par, a par in a par~, the number of the outer and of the inner replica
+// ---- a par in a par, a par in a par, the number of the outer and of the inner replica
 
 pub flow nested_par(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
@@ -205,7 +205,7 @@ pub flow nested_par(x: U32 at sample) -> U32 at sample {
 
 pub flow par_in_a_par_tilde(x: U32 at sample) -> [U32; 2] at sample {
   let m = ev~(x)
-  par~ k in 0 ..< 2 { pair(prev~(par j in 0 ..< 2 { m * (k + 1) + j })) }
+  par k in 0 ..< 2 { pair(prev~(par j in 0 ..< 2 { m * (k + 1) + j })) }
 }
 
 test "a par in a par is the array of arrays [[m, m + 1], [m + 2, m + 3]]: the outer number i is the row, the inner j the column" {
@@ -217,7 +217,7 @@ test "a par in a par is the array of arrays [[m, m + 1], [m + 2, m + 3]]: the ou
   }
 }
 
-test "a par in a par~: each replica k has the part with its own number, and the delay of the replica gives the one before" {
+test "a par in a par: each replica k has the part with its own number, and the delay of the replica gives the one before" {
   // The array stored at the event is [m (k + 1), m (k + 1) + 1], weighed by 100 and 1: k = 0 gives 304 506 708 910 at the events 4 7 8 11 (0 at the first), k = 1 gives 607 1011 1415 1819.
   let o = par_in_a_par_tilde.render(XS, 8.0)
   let w0: [U32; 12] = [0, 0, 0, 0, 304, 304, 304, 506, 708, 708, 708, 910]
@@ -300,11 +300,11 @@ test "vdelay~ of a length 2.0 of x + 2 m + 1 (the replica 1) gives the value of 
   }
 }
 
-// ---- in a par~ (the number of the replica k and the inner i), a par in a par, a param value that changes between the events
+// ---- in a par (the number of the replica k and the inner i), a par in a par, a param value that changes between the events
 
 pub flow mixed_in_replicas(x: U32 at sample) -> [U32; 2] at sample {
   let m = ev~(x)
-  par~ k in 0 ..< 2 { prev~((par i in 0 ..< 2 { x + ((m * (k + 1) + i) at sample) })[1]) }
+  par k in 0 ..< 2 { prev~((par i in 0 ..< 2 { x + ((m * (k + 1) + i) at sample) })[1]) }
 }
 
 pub flow mixed_nested(x: U32 at sample) -> U32 at sample {
@@ -317,7 +317,7 @@ pub flow mixed_with_block(x: U32 at sample, r: U32 at param) -> U32 at sample {
   prev~((par i in 0 ..< 2 { x + ((m * r + i + 1) at sample) })[1])
 }
 
-test "a par~ of delays of a par of an event: the replica k has the part m (k + 1) + 1 of its own, and its own delay" {
+test "a par of delays of a par of an event: the replica k has the part m (k + 1) + 1 of its own, and its own delay" {
   // k = 0: x + m + 1 = 2 7 8 10 11 14 16 15 19 22 24 23; k = 1: x + 2 m + 1 = 2 10 11 13 16 19 21 22 28 31 33 34. Each is given a frame later.
   let o = mixed_in_replicas.render(XS, 8.0)
   let w0: [U32; 12] = [0, 2, 7, 8, 10, 11, 14, 16, 15, 19, 22, 24]
@@ -407,7 +407,7 @@ pub flow saved_via_a_let(x: U32 at sample) -> U32 at sample {
 
 pub flow saved_in_replicas(x: U32 at sample) -> [U32; 2] at sample {
   let e = prev~(^d)
-  let q = par~ k in 0 ..< 2 { prev~((par i in 0 ..< 2 { x + ((e + k + i + 1) at sample) })[1]) }
+  let q = par k in 0 ..< 2 { prev~((par i in 0 ..< 2 { x + ((e + k + i + 1) at sample) })[1]) }
   let d = ev~(x)
   q
 }
@@ -429,9 +429,9 @@ pub flow saved_in_arms(x: U32 at sample) -> U32 at sample {
   q
 }
 
-test "the part e + 2 of a name e saved where it is written is the same inside a par, in a let, in a par~, in a par in a par and in the arms of a match~ as it is outside a par" {
+test "the part e + 2 of a name e saved where it is written is the same inside a par, in a let, in a par, in a par in a par and in the arms of a match~ as it is outside a par" {
   // Where the delay is written the part is 0 0 2 2 2 5 5 5 7 9 9 9 (e + 2 at the events 2@1 5@4 7@7 9@8 11@11, the event of the frame is not given yet): the stored x + part is 2 3 6 8 7 13 15 12 16 21 23 20.
-  // The replica k = 1 of the par~ has the part e + 3 (0 0 3 3 3 6 6 6 8 10 10 10, stored 2 3 7 9 8 14 16 13 17 22 24 21). The nested par has 10 e + 2 (0 0 2 2 2 32 32 32 52 72 72 72, stored 2 3 6 8 7 40 42 39 61 84 86 83).
+  // The replica k = 1 of the par has the part e + 3 (0 0 3 3 3 6 6 6 8 10 10 10, stored 2 3 7 9 8 14 16 13 17 22 24 21). The nested par has 10 e + 2 (0 0 2 2 2 32 32 32 52 72 72 72, stored 2 3 6 8 7 40 42 39 61 84 86 83).
   // The arms: the arm 0 (even x) stores x + e + 1 (2 3 5 7 6 12 14 11 15 20 22 19), the arm _ (odd x) stores x + 2 e + 1 (2 3 5 7 6 15 17 14 20 27 29 26), and the value is the one of the arm chosen by x, a frame later.
   let a = saved_plain.render(XS, 8.0)
   let b = saved_via_a_let.render(XS, 8.0)

@@ -189,7 +189,7 @@ fn ownership(m: &Module, state: CTy, at: Span) -> Diagnostic {
         at,
         format!("`{name}` cannot be owned as a plain value on a target with `memory.bulk = true`"),
     )
-    .with_rule("use a sub-instance or `par~` inside a flow (§12.4, §17.5)")
+    .with_rule("use a sub-instance or `par` inside a flow (§12.4, §17.5)")
 }
 
 fn marked(states: &States) -> bool {
@@ -917,7 +917,7 @@ mod tests {
   d
 }
 pub flow pair(x: F64 at sample) -> F64 at sample {
-  let a = par~ i in 0 ..< 2 { tap~(x) }
+  let a = par i in 0 ..< 2 { tap~(x) }
   a[0] + a[1]
 }
 pub flow top(x: F64 at sample) -> F64 at sample {
@@ -1033,7 +1033,7 @@ struct Near {{ x: F64 }}"
                 assert_eq!(d.code, Code::E0819);
                 assert_eq!(d.span.text_in(&src), at, "{src}");
                 assert!(d.message.contains("tap.State") && d.message.contains("memory.bulk = true"));
-                assert!(d.notes[0].message.contains("par~") && d.fixes.is_empty());
+                assert!(d.notes[0].message.contains("par") && d.fixes.is_empty());
             }
         }
     }

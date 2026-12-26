@@ -1,5 +1,5 @@
 //! The inputs of a part read at the stage of the argument, and the twin that says what it comes to (W10-11 U3t/t; S-1286, §11.3): a seed makes one program with a part `w`, whose input `v` is declared at `sample`, `sample / 2`, `sample / 4` or `param`,
-//! called by `fa` with a constant, a value of `init` or one of `param` (a chain of `when~`, `reset_if~`, `.down~(2)`, and a `par~` or a part that calls it between), and `fb`, which calls `w2`, the same body with the input declared at the stage of the argument and `let v = q at <the clock of
+//! called by `fa` with a constant, a value of `init` or one of `param` (a chain of `when~`, `reset_if~`, `.down~(2)`, and a `par` or a part that calls it between), and `fb`, which calls `w2`, the same body with the input declared at the stage of the argument and `let v = q at <the clock of
 //! the declaration>` at its head (§11.3: the input is read so). Every flow that `fb` reaches is declared at the stage it is given (a part that `fb` calls with a value of `param` for an input declared at `param` is not read again), so a stage that the evaluator gives
 //! wrongly in `fa` and not in `fb` shows. The tests run `fa` and `fb` over the same calls (0 frames, a call cut in three with a `reset`, the values of `init` and `param` that make the poison `100 / (v - K)` panic): the outputs and where each panics have to be the same.
 //! No part with a chain `.up~(M).down~(N)` is made: it gathers the input of its head (§11.9) and a condition inside it by the declared clock (S-1421), so the twin does not have its values (`tests/spec/flow_part/` has them by hand).
@@ -81,7 +81,7 @@ fn body(p: &Plan, h: &str) -> String {
         .replace('H', call)
 }
 
-/// The call of the part: the flow `w` of `fa` or `w2` of `fb` (or the part `mid` that holds it), its chain and `par~`.
+/// The call of the part: the flow `w` of `fa` or `w2` of `fb` (or the part `mid` that holds it), its chain and `par`.
 fn call(p: &Plan, name: &str, rot: bool) -> String {
     let mut arg = ARGS[p.arg].0.to_string();
     arg = if p.par { format!("({arg} + j)") } else { arg };
@@ -92,7 +92,7 @@ fn call(p: &Plan, name: &str, rot: bool) -> String {
     let xa = if p.down { "F32.from(nb)" } else { "x" };
     let one = format!("{name}~({xa}, {arg}){chain}");
     let one = if p.down { format!("({one}.down~(2)) at sample") } else { one };
-    if p.par { format!("let rr = par~ j in 0 ..< 2 {{ {one} }}\n  rr[0] + rr[1] * 2.0") } else { one }
+    if p.par { format!("let rr = par j in 0 ..< 2 {{ {one} }}\n  rr[0] + rr[1] * 2.0") } else { one }
 }
 
 /// The program of a plan: the flows, `fa` and `fb`, and their tests. With `rot` the argument of `fb` is one more (a mutant that the asserts of the twins have to catch).

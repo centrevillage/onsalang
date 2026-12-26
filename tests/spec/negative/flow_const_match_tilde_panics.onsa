@@ -9,7 +9,7 @@
 // form of flow_semantics/match_tilde_default_bindings.onsa ("A body that divides by a binding panics for an arm that is not taken"). An arm of `match~` is not a position of a condition
 // (§11.3: "`if~` / `match~` の腕は含めない"), so the E0419 does not wait for a condition. (The guard of an arm is a position of a condition: a panic in a guard is not here.) A `match~` that holds no state is E0812, so
 // each arm holds a `prev~(x)`. The forms: an arm that is not taken (an `Option`, an enum with payloads, a guard that fails: the pattern `n` matches and the guard 3 > 5 does not hold, and the binding is 0, not 3), an arm that is
-// taken (an overflow, an index out of range, a subtraction of a struct pattern), an inner `match~` that reads the binding of the outer one, the body of a `par~`, a constant `let` that is read with a binding, a subject that is a
+// taken (an overflow, an index out of range, a subtraction of a struct pattern), an inner `match~` that reads the binding of the outer one, the body of a `par`, a constant `let` that is read with a binding, a subject that is a
 // constant `let`, and a flow that has two failures (two diagnostics, one at each). Each failing expression is on a line of its own and the marker is on the line. `x` is the `sample` input.
 
 pub struct Pair {
@@ -101,7 +101,7 @@ pub flow subject_index_out_of_range(x: F32 at sample) -> F32 at sample {
   }
 }
 
-// ---------------------------------------------------------------- inner match~, constant let, par~
+// ---------------------------------------------------------------- inner match~, constant let, par
 
 pub flow inner_arm_not_taken(x: I32 at sample) -> I32 at sample {
   match~ OPT_SOME {
@@ -121,7 +121,7 @@ pub flow binding_and_a_constant_let(x: I32 at sample) -> I32 at sample {
 }
 
 pub flow in_the_body_of_a_par_tilde(x: I32 at sample) -> I32 at sample {
-  let ys = par~ j in 0 ..< 2 {
+  let ys = par j in 0 ..< 2 {
     match~ IMODE {
       n => prev~(x) + 100 / (n - 3), //~ E0419
     }

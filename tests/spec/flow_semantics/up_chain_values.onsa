@@ -81,7 +81,7 @@ pub flow nodef_chain(p: F32 at param) -> F32 at sample {
 }
 pub flow acc_up(p: F32 at param) -> F32 at sample { g2~(acc~(p).up~(2)) }
 pub flow acc_par(p: F32 at param) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { g2~(acc~(p * F32.from(i + 1)).up~(2)) }
+  let ys = par i in 0 ..< 2 { g2~(acc~(p * F32.from(i + 1)).up~(2)) }
   ys[0] + ys[1] * 1000.0
 }
 pub flow acc_if(c: Bool at param, p: F32 at param) -> F32 at sample {
@@ -229,8 +229,8 @@ test "a value of an up read as a bundle: the runs are in order, and the paramete
   assert out == [21.0, 43.0, 65.0, 108.0, 152.0, 196.0]
 }
 
-test "an up in par~ and in if~: each copy has its own runs, the arm that is not taken runs too" {
-  // par~: the copy 0 adds p (runs 1 2, 3 4, 5 6: 21 43 65), the copy 1 adds 2 p (2 4, 6 8, 10 12: 42 86 130): copy 0 + 1000 copy 1. if~: both arms run in every frame, the arm gives 22 f + 21 (21 43 65 87 109 131) and
+test "an up in par and in if~: each copy has its own runs, the arm that is not taken runs too" {
+  // par: the copy 0 adds p (runs 1 2, 3 4, 5 6: 21 43 65), the copy 1 adds 2 p (2 4, 6 8, 10 12: 42 86 130): copy 0 + 1000 copy 1. if~: both arms run in every frame, the arm gives 22 f + 21 (21 43 65 87 109 131) and
   // c is true in the frames 0 1, false in 2 3 and true in 4 5.
   var a: [F32; 3] = [-1.0; 3]
   var sa = acc_par.init(8.0)

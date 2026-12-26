@@ -102,7 +102,7 @@ pub flow in_an_arm(c: Bool at sample) -> F32 at sample {
 
 pub flow in_a_par() -> F32 at sample {
   let k = acc~(1.0).down~(4)
-  let ys = par~ i in 0 ..< 2 { acc~(1.0).when~(k > F32.from(i + 1)) }
+  let ys = par i in 0 ..< 2 { acc~(1.0).when~(k > F32.from(i + 1)) }
   ys[0] * 10.0 + ys[1]
 }
 
@@ -217,7 +217,7 @@ test "a when~ with a slow condition inside an arm of if~ goes on whether the arm
   assert out == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 3.0, 0.0]
 }
 
-test "a when~ with a slow condition in the body of a par~: each replica holds the condition it reads and counts its own runs" {
+test "a when~ with a slow condition in the body of a par: each replica holds the condition it reads and counts its own runs" {
   // The replica 0 reads k > 1 (from the frame 4: n = 1 .. 8 at the frames 4 .. 11), the replica 1 reads k > 2 (from the frame 8: n = 1 .. 4): the output is 10 n0 + n1.
   var out: [F32; 12] = [9.0; 12]
   var st = in_a_par.init(8.0)

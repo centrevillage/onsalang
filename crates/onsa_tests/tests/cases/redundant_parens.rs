@@ -28,7 +28,7 @@ const PER_GROUP: usize = 2;
 /// edge of a form changes, in the text the case has with no pair): the case, the family of the site, the start of the
 /// text of the expression, the type or the pattern put in parentheses, and the root.
 const ROOTS: &[(&str, &str, &str, &str)] = &[
-    ("tests/spec/flow_semantics/delay_receiver_values.onsa", "let", "par~ i in 0 ..< 2 { prev~(x *", "B"),
+    ("tests/spec/flow_semantics/delay_receiver_values.onsa", "let", "par i in 0 ..< 2 { prev~(x *", "B"),
     ("tests/spec/values/view_tail_mixed_planar.onsa", "repeat", "8", "C"),
     ("tests/spec/values/wild_match_run.onsa", "armbody", "{\n      if n == 3 {", "D"),
     ("tests/spec/negative/binding_static_affine_type_plain.onsa", "let", "(None, 1)", "E"),
@@ -54,7 +54,7 @@ const ROOTS: &[(&str, &str, &str, &str)] = &[
     ("tests/spec/negative/paren_range_expressions.onsa", "let", "true", "an initializer of another type"),
     ("tests/spec/negative/paren_range_expressions.onsa", "arg", "true", "an argument of another type"),
     ("tests/spec/negative/types.onsa", "stmt", "_", "a typed hole"),
-    ("tests/spec/fixes/paren_range_par_head.onsa", "let", "par~ i in 0", "the head of a `par~` that holds no state"),
+    ("tests/spec/fixes/paren_range_par_head.onsa", "let", "par~ i in 0", "the head of a `par~` (E0020)"),
     (
         "tests/spec/fixes/paren_range_par_head.onsa",
         "let",

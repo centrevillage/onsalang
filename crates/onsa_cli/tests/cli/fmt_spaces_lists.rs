@@ -1086,7 +1086,7 @@ fn a_block_in_the_body_of_a_par() {
         "a block form call in a par over a range",
         &[
             "flow g(x: F32 at sample) -> Span[F32] at sample {",
-            "  par~ i in 0 ..< 2 {",
+            "  par i in 0 ..< 2 {",
             "    mix(",
             "      x,",
             "      F32.from(i)",
@@ -1096,7 +1096,7 @@ fn a_block_in_the_body_of_a_par() {
         ],
         &[
             "flow g(x: F32 at sample) -> Span[F32] at sample {",
-            "  par~ i in 0 ..< 2 {",
+            "  par i in 0 ..< 2 {",
             "    mix(",
             "      x,",
             "      F32.from(i),",

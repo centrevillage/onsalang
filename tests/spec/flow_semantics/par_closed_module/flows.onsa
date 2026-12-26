@@ -1,4 +1,4 @@
-// Flows whose `par~` takes its ends from another module, by `use` and by the module path (spec §15.1: `use`
+// Flows whose `par` takes its ends from another module, by `use` and by the module path (spec §15.1: `use`
 // paths from the package root, a module-qualified name `consts.FIRST`; §11.5: the closed range).
 
 use consts

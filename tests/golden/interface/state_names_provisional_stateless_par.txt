@@ -8,7 +8,7 @@ pub flow second_par_is_counted(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct second_par_is_counted.State  // Affine; size 12, bulk 0, align 4, bulk align 1
-    a.par_1: [par~; 2]  // offset 0, size 8
+    a.par_1: [par; 2]  // offset 0, size 8
       prev_0: prev[F32]
     _poisoned: Bool  // implicit; offset 8, size 1
     _initialized: Bool  // implicit; offset 9, size 1

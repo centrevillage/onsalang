@@ -1,5 +1,5 @@
 //! The record of the stateful nodes of a flow body (§11.4, §11.5, S-06):
-//! their names, their owners and the nesting of `par~`, apart from the
+//! their names, their owners and the nesting of `par`, apart from the
 //! clocks, and who reads what (the edges of the plan). The walk of the
 //! clocks records a node where it meets its call, before its arguments; the
 //! plan ([`super::plan::build`]) makes the table of the record.
@@ -38,7 +38,7 @@ pub(super) struct Recorded {
 /// - [`NodeBuilder::owner`] before each `let` and the output;
 /// - [`NodeBuilder::node`] at a delay or an instance call, before the walk
 ///   of its arguments, and [`NodeBuilder::leave_node`] after it;
-/// - at `par~`, [`NodeBuilder::enter_par`] before the body and
+/// - at `par`, [`NodeBuilder::enter_par`] before the body and
 ///   [`NodeBuilder::leave_par`] after it, even when the body stopped;
 /// - [`NodeBuilder::read`] at each read of a local, and
 ///   [`NodeBuilder::lookback`] around the first argument of a delay;
@@ -50,7 +50,7 @@ pub(super) struct Recorded {
 pub(super) struct NodeBuilder {
     nodes: Vec<Recorded>,
     /// The owner of the nodes recorded now: the `let` or the output walked,
-    /// then each `par~` entered.
+    /// then each `par` entered.
     owners: Vec<Owner>,
     namer: names::Namer,
     /// The vertices around the place walked now, the innermost last, each
@@ -92,7 +92,7 @@ impl NodeBuilder {
         let reader = match owner {
             Owner::Let(k) => Vertex::Let(k),
             Owner::Output => Vertex::Output,
-            Owner::Par(_) => onsa_diag::internal::bug(None, "a `par~` as the owner of a `let`"),
+            Owner::Par(_) => onsa_diag::internal::bug(None, "a `par` as the owner of a `let`"),
         };
         self.owners = vec![owner];
         self.readers = vec![(reader, false)];
@@ -205,7 +205,7 @@ impl NodeBuilder {
         Ok(())
     }
 
-    /// The `par~` of `count` replicas of `var` from `from`, of a range with
+    /// The `par` of `count` replicas of `var` from `from`, of a range with
     /// `end` (§11.5), at `e` and `span`, whose `body` holds state if `state`
     /// ([`holds_state`]): its node, and the nodes recorded next are of its
     /// body.
@@ -223,10 +223,10 @@ impl NodeBuilder {
         self.owners.push(Owner::Par(id));
     }
 
-    /// The end of the body of the `par~` `e` entered last.
+    /// The end of the body of the `par` `e` entered last.
     pub(super) fn leave_par(&mut self, e: ExprId, span: Span) {
         if !self.owners.pop().is_some_and(|o| matches!(o, Owner::Par(p) if self.nodes[p.0 as usize].expr == e)) {
-            onsa_diag::internal::bug(Some(span), "a `par~` left that was not entered")
+            onsa_diag::internal::bug(Some(span), "a `par` left that was not entered")
         }
         self.leave_node();
     }
@@ -235,7 +235,7 @@ impl NodeBuilder {
 /// Whether `e` holds state in its text (§11.5, S-1177): a call with `~`, an
 /// instance (a modifier too) or a built-in delay, in a replication in it
 /// too, whatever the `~` written on it. The one predicate of whether a
-/// replication is a `par~` or a `par`, and of its name ([`names::Namer`]).
+/// replication holds state, and of its name ([`names::Namer`]).
 /// Linear in `e`.
 pub(in crate::flow) fn holds_state(ast: &Ast, e: ExprId) -> bool {
     holds_state_but(ast, e, None)

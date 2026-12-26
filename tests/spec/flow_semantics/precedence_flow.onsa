@@ -54,7 +54,7 @@ pub flow layers(x: F32 at sample) -> F32 at sample {
 // A delay inside each replica, with the index in a sum of a product: the multiplier of the replica
 // i is 2 * i + 1, so the replicas multiply by 1 and 3: y[n] = 4 * x[n-1].
 pub flow delayed_layers(x: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { prev~(x * F32.from(2 * i + 1)) }
+  let a = par i in 0 ..< 2 { prev~(x * F32.from(2 * i + 1)) }
   a[0] + a[1]
 }
 

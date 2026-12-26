@@ -19,7 +19,7 @@
 // spec = ["§12.4", "§11.5"]
 // conformance = true
 
-// W9-06 U1/t (§12.4, §11.5): each replica of `par~` holds a child with a `@mem(bulk)` delay (a range from 1, nested, `F64`); the input is a counter times the weight of the replica, so a mixed delay shows.
+// W9-06 U1/t (§12.4, §11.5): each replica of `par` holds a child with a `@mem(bulk)` delay (a range from 1, nested, `F64`); the input is a counter times the weight of the replica, so a mixed delay shows.
 
 flow counter() -> F32 at sample {
   let n = prev~(^n) + 1.0
@@ -39,13 +39,13 @@ flow tap64(x: F64 at sample) -> F64 at sample {
 @export
 pub flow grid() -> F32 at sample {
   let n = counter~()
-  let g = par~ i in 1 ..< 3 { par~ j in 2 ..= 3 { tap~(n * F32.from(i * 10 + j)) } }
+  let g = par i in 1 ..< 3 { par j in 2 ..= 3 { tap~(n * F32.from(i * 10 + j)) } }
   g[0][0] + g[0][1] * 2.0 + g[1][0] * 3.0 + g[1][1] * 4.0
 }
 
 @export
 pub flow wide() -> F64 at sample {
   let n = counter~()
-  let ys = par~ i in 5 ..< 8 { tap64~((n as F64) * (i as F64)) }
+  let ys = par i in 5 ..< 8 { tap64~((n as F64) * (i as F64)) }
   ys[0] + ys[1] * 2.0 + ys[2] * 4.0
 }

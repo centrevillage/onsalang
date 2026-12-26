@@ -30,7 +30,7 @@ process 0 params d=0 frames=0 in x=[]
 out=[]
 init 1 hoist_par_panic_stage.init_in_block_part sr=0x41000000 cfg k=1
 panic init
-@ a par~ in a par~: the part is made for each pair, and the pair (1, 1) divides by zero for d = 2
+@ a par in a par: the part is made for each pair, and the pair (1, 1) divides by zero for d = 2
 render hoist_par_panic_stage.nested sr=0x41000000 params d=3 in x=[0x3f800000]
 out=[0x43690000]
 init 0 hoist_par_panic_stage.nested sr=0x41000000

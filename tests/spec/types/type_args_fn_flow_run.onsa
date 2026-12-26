@@ -6,7 +6,7 @@
 // S-239 (W5-10 U2a): the type arguments written after the name of a function in the body of a flow (§4.5: "式の中では、型引数を総称の項目の名前の
 // 後に `::[…]` で書く"). A function whose effect row is empty is called pointwise when it is `rt fn` (§11.5: "効果行が空の `rt fn` … 点ごとに適用する") and
 // at compile time when it is not `rt` and the arguments are constants; the list does not change that. The list decides the type of the literal
-// that the argument is (`0.5` is an `F32` because the list says `F32`). The call is inside each replica of a `par~`. Every value is worked
+// that the argument is (`0.5` is an `F32` because the list says `F32`). The call is inside each replica of a `par`. Every value is worked
 // out by hand.
 
 rt fn second[T: Copy](a: T, b: T) -> T {

@@ -4,7 +4,7 @@
 // spec = ["§11.6", "§5.3", "§11.5", "§6.2"]
 
 // W7-12 U3a, S-30, §11.6: the shapes of the arguments of the generated functions (`In`, `Out`, an array of `Span`s) with the other parts of the language that they meet: a flow that calls
-// instances of other flows and branches (`if`) on a parameter of `param`, a flow that replicates a part of its body (`par~`), the inputs built by `array.from_fn` with a closure (the one place of this version where a closure is lowered), a generic function that reads the output of a call, and the
+// instances of other flows and branches (`if`) on a parameter of `param`, a flow that replicates a part of its body (`par`), the inputs built by `array.from_fn` with a closure (the one place of this version where a closure is lowered), a generic function that reads the output of a call, and the
 // flows of two modules (`packages/generated_api_args_modules`). Each is called with `process`, and with `render` where there is a result to read.
 
 use std.array
@@ -29,7 +29,7 @@ pub flow wide(l: F32 at sample, r: F32 at sample, k: F32 at param) -> Stereo at 
 
 // Three replicas, each with its own delay, of two inputs.
 pub flow fan(l: F32 at sample, r: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 3 { prev~((l + r) * F32.from(i + 1)) }
+  let a = par i in 0 ..< 3 { prev~((l + r) * F32.from(i + 1)) }
   sum(a)
 }
 

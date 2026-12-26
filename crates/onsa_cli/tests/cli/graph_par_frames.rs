@@ -1,17 +1,17 @@
-//! `onsa graph` of a `par~` and a `par`: the frame, the vertex of the index, the edges, and no cycle of the solid edges (spec
+//! `onsa graph` of a `par`: the frame, the vertex of the index, the edges, and no cycle of the solid edges (spec
 //! `spec/tools.md` §1.1, §1.2, §1.3; §11.5, §11.6; R-76; W7-15 U3/t).
 //!
 //! What the spec fixes, and so what is checked (the text of the DOT is read by a small reader of this file, `Dot`, that
 //! knows the clusters, the vertices with their attributes and the edges; no whole text of an output is compared):
-//! - §1.3: every `par~` is a Graphviz cluster (`subgraph cluster_…`) whose heading is `par~ <index> in <a>..<<b>（×<N>）`
+//! - §1.3: every `par` is a Graphviz cluster (`subgraph cluster_…`) whose heading is `par <index> in <a>..<<b>（×<N>）`
 //!   (a `par` is a cluster too, headed `par <index> in …`: the spelling as it is written, S-1177)
-//!   (`N` is the number of replicas, §11.5) and a `par~` inside a `par~` is a cluster inside the cluster; the cluster of
-//!   `let saws = par~ …` is `cluster_saws` (the text of the example of the spec); a flow with no `par~` has no cluster;
-//! - §1.3: the index is a vertex inside the frame, named by the name of the `par~` and the index (`saws.i`, for the inner `par~` of
-//!   `m` the name of the `par~` is `m.par_0`, so `m.par_0.j`; §11.6), an ellipse of the colour of `init` (gray) with the label
+//!   (`N` is the number of replicas, §11.5) and a `par` inside a `par` is a cluster inside the cluster; the cluster of
+//!   `let saws = par …` is `cluster_saws` (the text of the example of the spec); a flow with no `par` has no cluster;
+//! - §1.3: the index is a vertex inside the frame, named by the name of the `par` and the index (`saws.i`, for the inner `par` of
+//!   `m` the name of the `par` is `m.par_0`, so `m.par_0.j`; §11.6), an ellipse of the colour of `init` (gray) with the label
 //!   `i: U32 at init`, and the vertices of the body that read the index have an edge from it; the vertices do not collide when
-//!   two `par~` have an index of one name;
-//! - §1.3: an edge from the result of the body to the vertex of the `par~`; the body does not read the result (no edge back);
+//!   two `par` have an index of one name;
+//! - §1.3: an edge from the result of the body to the vertex of the `par`; the body does not read the result (no edge back);
 //! - §1.2: no cycle of the solid edges (the edges that are not `style=dashed`), for every flow; the look-back of a delay and the
 //!   feedback `^y` are dashed edges and the edge to the reader of a delay is the one that is dashed;
 //! - §1.1: the labels and the shapes of an input (an ellipse, `x: F32 at sample`), a `let` (a box), a node without a name (rounded,
@@ -22,7 +22,7 @@
 //! gap (the form of `tools/gap_marks.py`) at the assertion (S-397, S-1084, S-1168, S-1169, S-1170, S-1171).
 //!
 //! Not asked: the order of the statements, the attributes other than `label`, `shape`, `style` and `color` (the font, the rank
-//! direction), which vertices of the frame the vertex of the result is in, the name of the cluster of an inner `par~`, the exact
+//! direction), which vertices of the frame the vertex of the result is in, the name of the cluster of an inner `par`, the exact
 //! name of a colour, and the label of a `let` whose value is not a call (`scaled: F32 at sample`).
 
 use crate::test_support;
@@ -428,7 +428,7 @@ fn assert_cycle_free(dot: &Dot, what: &str) {
 /// The DOT of the example of `spec/tools.md` §1.3, in a graph.
 const SPEC_EXAMPLE: &str = r#"digraph "unison" {
 subgraph cluster_saws {
-  label="par~ i in 0..<4（×4）"
+  label="par i in 0..<4（×4）"
   "saws.i" [label="i: U32 at init" shape=ellipse color="gray40"]
   "saws.saw_0" [label="saw_0 = saw~: F32 at sample" style=rounded]
 }
@@ -441,7 +441,7 @@ fn the_reader_reads_the_example_of_the_spec() {
     let dot = Dot::parse(SPEC_EXAMPLE);
     assert_eq!(dot.frames.len(), 1);
     assert_eq!(dot.frames[0].id, "cluster_saws");
-    assert_eq!(dot.frames[0].label.as_deref(), Some("par~ i in 0..<4（×4）"));
+    assert_eq!(dot.frames[0].label.as_deref(), Some("par i in 0..<4（×4）"));
     assert_eq!(dot.label("saws.i"), "i: U32 at init");
     assert_eq!(dot.frame_of("saws.i").id, "cluster_saws");
     assert_eq!(dot.frame_of("saws.saw_0").id, "cluster_saws");
@@ -480,9 +480,9 @@ fn the_cycle_check_finds_a_cycle_and_leaves_the_dashed_edges_out() {
 #[test]
 fn a_par_is_a_frame_with_the_heading_of_the_range_and_the_number_of_replicas() {
     let dot = graph_of(FRAMES, "unison");
-    assert_eq!(dot.frames.len(), 1, "one `par~`, one frame: {:?}", dot.frames);
-    assert_eq!(dot.frames[0].id, "cluster_saws", "the frame of `let saws = par~ …`");
-    assert_eq!(dot.frames[0].label.as_deref(), Some("par~ i in 0..<4（×4）"));
+    assert_eq!(dot.frames.len(), 1, "one `par`, one frame: {:?}", dot.frames);
+    assert_eq!(dot.frames[0].id, "cluster_saws", "the frame of `let saws = par …`");
+    assert_eq!(dot.frames[0].label.as_deref(), Some("par i in 0..<4（×4）"));
     assert_eq!(dot.frames[0].parent, None);
 }
 
@@ -519,7 +519,7 @@ fn the_result_of_the_body_goes_to_the_vertex_of_the_par_and_the_body_does_not_re
     dot.solid("saws", "_out");
     assert!(
         !dot.has_edge("saws", "saws.saw_0") && !dot.has_edge("saws", "saws.i"),
-        "the body does not read the result of the `par~`: {:?}",
+        "the body does not read the result of the `par`: {:?}",
         dot.edge_list()
     );
 }
@@ -536,20 +536,20 @@ fn the_vertex_of_a_par_that_is_a_let_is_a_box_with_the_range_in_its_label() {
     let saws = dot.node("saws");
     assert!(attr(saws, "shape").is_none_or(|s| s == "box"), "a `let` is a box: {saws:?}");
     assert_eq!(clock_of_color(saws), "sample");
-    // S-1170: the label of the vertex of a `par~` has its range, as the heading of the frame has.
-    assert_eq!(dot.label("saws"), "saws = par~ 0..<4: [F32; 4] at sample");
+    // S-1170: the label of the vertex of a `par` has its range, as the heading of the frame has.
+    assert_eq!(dot.label("saws"), "saws = par 0..<4: [F32; 4] at sample");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// §1.3: `nest` (a `par~` in a `par~`, R-76).
+// §1.3: `nest` (a `par` in a `par`, R-76).
 
 #[test]
 fn a_par_in_a_par_is_a_frame_in_the_frame() {
     let dot = graph_of(FRAMES, "nest");
-    assert_eq!(dot.frames.len(), 2, "two `par~`, two frames: {:?}", dot.frames);
-    let outer = dot.frame_with_label("par~ i in 1..<3（×2）");
-    let inner = dot.frame_with_label("par~ j in 0..<2（×2）");
-    assert_eq!(dot.frames[outer].id, "cluster_m", "the frame of `let m = par~ …`");
+    assert_eq!(dot.frames.len(), 2, "two `par`, two frames: {:?}", dot.frames);
+    let outer = dot.frame_with_label("par i in 1..<3（×2）");
+    let inner = dot.frame_with_label("par j in 0..<2（×2）");
+    assert_eq!(dot.frames[outer].id, "cluster_m", "the frame of `let m = par …`");
     assert_eq!(dot.frames[outer].parent, None);
     assert_eq!(dot.frames[inner].parent, Some(outer), "the inner frame is inside the outer");
     assert_ne!(dot.frames[inner].id, dot.frames[outer].id, "two frames of one name are one frame for Graphviz");
@@ -558,9 +558,9 @@ fn a_par_in_a_par_is_a_frame_in_the_frame() {
 #[test]
 fn the_indices_of_nested_pars_are_qualified_by_the_name_of_their_par() {
     let dot = graph_of(FRAMES, "nest");
-    let outer = dot.frame_with_label("par~ i in 1..<3（×2）");
-    let inner = dot.frame_with_label("par~ j in 0..<2（×2）");
-    // The inner `par~` is the node `m.par_0` (§11.6), so its index is `m.par_0.j`.
+    let outer = dot.frame_with_label("par i in 1..<3（×2）");
+    let inner = dot.frame_with_label("par j in 0..<2（×2）");
+    // The inner `par` is the node `m.par_0` (§11.6), so its index is `m.par_0.j`.
     for (id, label, frame) in [("m.i", "i: U32 at init", outer), ("m.par_0.j", "j: U32 at init", inner)] {
         let n = dot.node(id);
         assert_eq!(dot.label(id), label);
@@ -580,7 +580,7 @@ fn the_edges_of_nested_pars_go_from_the_indices_and_the_body_to_the_results() {
     for from in ["x", "m.i", "m.par_0.j"] {
         dot.solid(from, "m.par_0.acc_0");
     }
-    // The result of the body of the inner `par~` goes to the vertex of the inner `par~`, whose value is the body of the outer.
+    // The result of the body of the inner `par` goes to the vertex of the inner `par`, whose value is the body of the outer.
     dot.solid("m.par_0.acc_0", "m.par_0");
     dot.solid("m.par_0", "m");
     dot.solid("m", "_out");
@@ -618,8 +618,8 @@ fn the_solid_edges_of_a_delay_in_a_nested_par_have_no_cycle() {
     let dot = graph_of(LABELS, "nested_delay");
     assert_cycle_free(&dot, "nested_delay");
     assert_eq!(dot.frames.len(), 2);
-    let inner = dot.frame_with_label("par~ j in 0..<2（×2）");
-    assert_eq!(dot.frames[inner].parent, Some(dot.frame_with_label("par~ i in 0..<2（×2）")));
+    let inner = dot.frame_with_label("par j in 0..<2（×2）");
+    assert_eq!(dot.frames[inner].parent, Some(dot.frame_with_label("par i in 0..<2（×2）")));
     assert_eq!(dot.frame_index_of("m.par_0.delay_0"), inner);
     assert_eq!(dot.frame_index_of("m.par_0.j"), inner);
     // The read of the value to delay is the look-back: dashed; the delayed value goes on to the result with a solid edge.
@@ -753,11 +753,11 @@ fn the_indices_of_two_pars_with_one_index_name_are_two_vertices_in_two_frames() 
     let dot = graph_of(LABELS, "two_frames");
     assert_eq!(dot.frames.len(), 3, "{:?}", dot.frames);
     let (fa, fb, fk) = (
-        dot.frame_with_label("par~ i in 0..<2（×2）"),
-        dot.frame_with_label("par~ i in 0..<3（×3）"),
-        dot.frame_with_label("par~ k in 0..<2（×2）"),
+        dot.frame_with_label("par i in 0..<2（×2）"),
+        dot.frame_with_label("par i in 0..<3（×3）"),
+        dot.frame_with_label("par k in 0..<2（×2）"),
     );
-    // `a` and `b` are the names of their `par~`; the `par~` inside the output expression is `_out.par_0` (§11.6).
+    // `a` and `b` are the names of their `par`; the `par` inside the output expression is `_out.par_0` (§11.6).
     for (idx, label, frame, body) in [
         ("a.i", "i: U32 at init", fa, "a.lp_0"),
         ("b.i", "i: U32 at init", fb, "b.lp_0"),
@@ -799,7 +799,7 @@ fn an_index_named_like_a_node_of_its_body_is_not_that_node() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The forms the work ticket gives provisionally (S-1171, S-1169), the `par` of S-1175 and S-1177, and a `par~` of a package module.
+// The forms the work ticket gives provisionally (S-1171, S-1169), the `par` of S-1175 and S-1177, and a `par` of a package module.
 
 #[test]
 fn the_heading_of_an_inclusive_range_is_the_written_form_with_the_number_of_replicas() {
@@ -807,8 +807,8 @@ fn the_heading_of_an_inclusive_range_is_the_written_form_with_the_number_of_repl
     assert_eq!(dot.frames.len(), 2, "{:?}", dot.frames);
     // §11.5: `a ..= b` has `b - a + 1` replicas; `1 ..= 3` has 3 and the two ends of the `U32` range have 2, with no overflow of `b + 1`.
     // S-1171: the heading of `..=` keeps the written operator, as that of `..<` (§1.3).
-    dot.frame_with_label("par~ i in 1..=3（×3）");
-    dot.frame_with_label("par~ k in 4294967294..=4294967295（×2）");
+    dot.frame_with_label("par i in 1..=3（×3）");
+    dot.frame_with_label("par k in 4294967294..=4294967295（×2）");
 }
 
 #[test]
@@ -873,7 +873,7 @@ fn a_par_calling_a_flow_of_another_module_has_the_node_with_the_name_of_the_flow
     );
     d.write(
         "voices.onsa",
-        "use filters.lp\n\npub flow voices(x: F32 at sample) -> F32 at sample {\n  let ps = par~ i in 0 ..< 2 { lp~(x * F32.from(i)) }\n  ps[0] + ps[1]\n}\n",
+        "use filters.lp\n\npub flow voices(x: F32 at sample) -> F32 at sample {\n  let ps = par i in 0 ..< 2 { lp~(x * F32.from(i)) }\n  ps[0] + ps[1]\n}\n",
     );
     let out = run(d.root(), &["graph", "voices", &d.arg()]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
@@ -881,7 +881,7 @@ fn a_par_calling_a_flow_of_another_module_has_the_node_with_the_name_of_the_flow
     // The label of a node has the name of the flow without the module (§1.1: `修飾を除いた`).
     assert_eq!(dot.label("ps.lp_0"), "lp_0 = lp~: F32 at sample");
     assert_eq!(dot.frames.len(), 1);
-    assert_eq!(dot.frames[0].label.as_deref(), Some("par~ i in 0..<2（×2）"));
+    assert_eq!(dot.frames[0].label.as_deref(), Some("par i in 0..<2（×2）"));
     assert_eq!(dot.frame_of("ps.i").id, "cluster_ps");
     assert_eq!(dot.frame_of("ps.lp_0").id, "cluster_ps");
     dot.solid("ps.i", "ps.lp_0");

@@ -10,7 +10,7 @@
 //   qb: the arm that `v > 2` takes has an `if~ v > 3` of `ga~` and `gb~`, then the last arm `gc~`.
 //   qc: the same with an inner `match~ v`: `ga~`, `gb~` in the arm of the inner, `gc~` after it.
 //   qd: the inner `match~ ^hs` is chosen by a `^name` of its own.
-//   qe: a `par~` of two replicas of `ga~` in the arm, then `gc~`: the replicas in order, the first panics at the replica 0.
+//   qe: a `par` of two replicas of `ga~` in the arm, then `gc~`: the replicas in order, the first panics at the replica 0.
 
 const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
 
@@ -44,7 +44,7 @@ pub flow qd(x: U32 at sample, bl: U32 at param) -> U32 at sample {
 }
 
 pub flow qe(x: U32 at sample, bl: U32 at param) -> U32 at sample {
-  let q = prev~((match~ ^hb { v if v > 2 => (par~ i in 0 ..< 2 { ga~(x) })[1], _ => gc~(x) }) + x)
+  let q = prev~((match~ ^hb { v if v > 2 => (par i in 0 ..< 2 { ga~(x) })[1], _ => gc~(x) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
 }
@@ -65,6 +65,6 @@ test "qd: the inner match~ chosen by a ^name of its own" {
   let _ = qd.render(qd.Params { bl: 12 }, GS, 8.0) //~ PANIC "qd: the inner match~ chosen by a ^name of its own"
 }
 
-test "qe: the replicas of a par~ in an arm, then the next arm" {
-  let _ = qe.render(qe.Params { bl: 12 }, GS, 8.0) //~ PANIC "qe: the replicas of a par~ in an arm, then the next arm"
+test "qe: the replicas of a par in an arm, then the next arm" {
+  let _ = qe.render(qe.Params { bl: 12 }, GS, 8.0) //~ PANIC "qe: the replicas of a par in an arm, then the next arm"
 }

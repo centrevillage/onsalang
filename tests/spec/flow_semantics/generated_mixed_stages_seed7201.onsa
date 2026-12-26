@@ -879,11 +879,11 @@ test "pm7201_0039 z1" {
   let _ = pm7201_0039.render(pm7201_0039.Config { j: 7 }, pm7201_0039.Params { bl: 3 }, NONE, 8.0)
 }
 
-// The two flows of R-583 that were left to check (seed 14 of the same kind of generator for a `par~` of three replicas whose delays have the conditional forms of `^hi`, `^hb`, `^hs` and the index; `pp14_0172` at the configuration `c1` and `pp14_0253`
+// The two flows of R-583 that were left to check (seed 14 of the same kind of generator for a `par` of three replicas whose delays have the conditional forms of `^hi`, `^hb`, `^hs` and the index; `pp14_0172` at the configuration `c1` and `pp14_0253`
 // at `c0` were where the break side found the evaluator and the interpreter to give other values): the same harness holds the evaluator to the interpreter here.
 
 pub flow pp14_0172(x: U32 at sample, j: U32 at init, bl: U32 at param) -> U32 at sample {
-  let q = par~ i in 0 ..< 3 { prev~(((if ^hi == 5 { (if (j > 0) || (^hb > 2) { (match i + j { _ if j < 10 => i + 1, _ => i + j + 3 }) } else { 100 / (8 - i + j) }) } else { (match i { v3 if ^hb > 10 => (match ^hb { _ if (i + j < 0) && (v3 == 0) => bl + 3, _ => v3 + 0 }), _ => (match ^hs { v7 if v7 == 2 => j + 3, _ => x + 1 }) }) })) + x) }
+  let q = par i in 0 ..< 3 { prev~(((if ^hi == 5 { (if (j > 0) || (^hb > 2) { (match i + j { _ if j < 10 => i + 1, _ => i + j + 3 }) } else { 100 / (8 - i + j) }) } else { (match i { v3 if ^hb > 10 => (match ^hb { _ if (i + j < 0) && (v3 == 0) => bl + 3, _ => v3 + 0 }), _ => (match ^hs { v7 if v7 == 2 => j + 3, _ => x + 1 }) }) })) + x) }
   let hi: U32 = j
   let hb: U32 = bl
   let hs: U32 = x + j - x
@@ -915,7 +915,7 @@ test "pp14_0172 z1" {
 }
 
 pub flow pp14_0253(x: U32 at sample, j: U32 at init, bl: U32 at param) -> U32 at sample {
-  let q = par~ i in 0 ..< 3 { prev~(((match~ ^hi { _ if x < 10 => prev~(((match i + j { v2 => (match ^hb { _ if i < 2 => 100 / (5 - v2), _ => ^hs + 0 }) })) + x), v5 => prev~(((if i + j > 8 { (match v5 { _ if ^hb > 10 => ^hs + 0, _ if (v5 < 5) || (j == 2) => bl + 1, _ => ^hs + 1 }) } else { i + 3 })) + x) })) + x) }
+  let q = par i in 0 ..< 3 { prev~(((match~ ^hi { _ if x < 10 => prev~(((match i + j { v2 => (match ^hb { _ if i < 2 => 100 / (5 - v2), _ => ^hs + 0 }) })) + x), v5 => prev~(((if i + j > 8 { (match v5 { _ if ^hb > 10 => ^hs + 0, _ if (v5 < 5) || (j == 2) => bl + 1, _ => ^hs + 1 }) } else { i + 3 })) + x) })) + x) }
   let hi: U32 = j
   let hb: U32 = bl
   let hs: U32 = x + j - x

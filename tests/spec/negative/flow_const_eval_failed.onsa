@@ -67,7 +67,7 @@ pub flow par_end_of_a_reader_through_a_function(x: F32 at sample) -> F32 at samp
 }
 
 pub flow par_tilde_end_of_an_overflow(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< UNDER {
+  let ys = par i in 0 ..< UNDER {
     prev~(x * F32.from(i))
   }
   ys[0]
@@ -103,7 +103,7 @@ pub flow echo(x: F32 at sample) -> F32 at sample {
   delay~(x, N)
 }
 
-// The function runs the flow `comb` by `render`, and `comb` has a `par~` that reads `M`.
+// The function runs the flow `comb` by `render`, and `comb` has a `par` that reads `M`.
 const M: U32 = m_of() //~ E0312
 
 fn m_of() -> U32 uses {Alloc} {
@@ -113,7 +113,7 @@ fn m_of() -> U32 uses {Alloc} {
 }
 
 pub flow comb(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< M {
+  let ys = par i in 0 ..< M {
     prev~(x * F32.from(i))
   }
   ys[0]

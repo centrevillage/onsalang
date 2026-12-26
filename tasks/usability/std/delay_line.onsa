@@ -24,7 +24,7 @@ use std.math.min
 /// Write every reading of `old` above the line that pushes. A reading below
 /// it, or a push in one branch of an `if`, gives the same sound but copies
 /// the whole array in every sample. To freeze an echo, push what was read.
-/// For several channels, give each a flow with a line of its own (`par~`): an
+/// For several channels, give each a flow with a line of its own (`par`): an
 /// array of lines pushed at once may be copied too.
 ///
 /// Before the first push, and after `reset` and `reset_if~`, every value is

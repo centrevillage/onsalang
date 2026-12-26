@@ -97,9 +97,9 @@ fn the_arguments_of_a_stopped_delay_are_the_callers_and_go_on() {
 
 #[test]
 fn each_replica_of_a_par_has_its_delay_and_two_whens_are_both_conditions() {
-    // par~: the copy i stores (i + 1) x at the runs of c = 1 1 0 1 0 1 (frames 0 1 3 5): copy 0 gives 0 1 1 2 2 4, copy 1 0 2 2 4 4 8; the output is copy 0 + 10 copy 1.
+    // par: the copy i stores (i + 1) x at the runs of c = 1 1 0 1 0 1 (frames 0 1 3 5): copy 0 gives 0 1 1 2 2 4, copy 1 0 2 2 4 4 8; the output is copy 0 + 10 copy 1.
     let src = "flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { prev~(x * (if i == 0 { 1.0 } else { 2.0 })).when~(c) }
+  let ys = par i in 0 ..< 2 { prev~(x * (if i == 0 { 1.0 } else { 2.0 })).when~(c) }
   ys[0] + ys[1] * 10.0
 }";
     same(&both(src, "f", 6, &[("c", &[1, 1, 0, 1, 0, 1])]), &[0.0, 21.0, 21.0, 42.0, 42.0, 84.0]);
@@ -140,7 +140,7 @@ fn a_feedback_an_array_and_a_condition_by_the_replica_on_a_delay() {
     same(&both(src, "f", 4, &[("c", &[0, 1, 0, 1])]), &[0.0, 0.0, 0.0, 32.0]);
     // The copy 0 always runs (5 1 2 3), the copy 1 at c = 0 1 0 1: 0 (never ran), 5 (the init, storing 2), 5, 2. The output is copy 0 + 10 copy 1: 5 51 52 23.
     let src = "flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { prev~(x, 5.0).when~(c || i == 0) }
+  let ys = par i in 0 ..< 2 { prev~(x, 5.0).when~(c || i == 0) }
   ys[0] + ys[1] * 10.0
 }";
     same(&both(src, "f", 4, &[("c", &[0, 1, 0, 1])]), &[5.0, 51.0, 52.0, 23.0]);

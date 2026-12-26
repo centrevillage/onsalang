@@ -1,4 +1,4 @@
-// M6-04 U3a/t: flows in modules, `par~`, a generic function, a closure, and a context of 44100 Hz (spec 14.3, 11.6, 14.2;
+// M6-04 U3a/t: flows in modules, `par`, a generic function, a closure, and a context of 44100 Hz (spec 14.3, 11.6, 14.2;
 // S-1488 (1)). The fade is 2 ms: 88 samples at this rate.
 "use strict";
 const f = Math.fround;

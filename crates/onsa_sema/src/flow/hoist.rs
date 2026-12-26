@@ -26,7 +26,7 @@ mod tests;
 /// `Tick`: an event is the one tick that decides them. `Late`: one decided
 /// per sample, by a value that is not Copy at a sample, or two by stages with
 /// none in common (two events, an event and `param`): what is under it is
-/// evaluated where it is reached. The body of a `par~` is no conditional
+/// evaluated where it is reached. The body of a `par` is no conditional
 /// position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Cond {
@@ -113,8 +113,8 @@ pub struct Hoist {
     /// starts of the subexpressions (§11.6).
     pub name: String,
     /// The name after the scope of its owner (`a._hoist_0`,
-    /// `_out._hoist_0`, `saws._hoist_0` of the body of the `par~` `saws`):
-    /// its field in the `State`; in the replica of a `par~`, its `name`.
+    /// `_out._hoist_0`, `saws._hoist_0` of the body of the `par` `saws`):
+    /// its field in the `State`; in the replica of a `par`, its `name`.
     pub path: String,
     pub span: Span,
     /// Of a part of a tick of [`FlowInfo::late`], what it reads of events
@@ -289,7 +289,7 @@ impl Choose<'_> {
     }
 
     /// Whether `e` is a computed part: none of a name (an input, a `let`,
-    /// the index of a `par~`, a binding of an arm, `^y`), `sample_rate()`,
+    /// the index of a `par`, a binding of an arm, `^y`), `sample_rate()`,
     /// `sample_tick()` (of a slower tick, [`Choose::tick_field`]) and a
     /// node (§11.3), nor parentheses or `at`, whose operand is the
     /// same value (§11.3: `at` changes no value), nor a
@@ -349,12 +349,12 @@ pub(super) type Marked = (ExprId, ClockStage, Owner, bool, Vec<(ExprId, u32)>);
 /// numbered per owner from 0 in the order of the starts of the
 /// subexpressions, named `_hoist_<n>` after the scope of the owner (§11.6),
 /// in the order of their fields (§12.4: the `let`s in their order, then the
-/// output, then the body of each `par~`, whose replica holds them).
+/// output, then the body of each `par`, whose replica holds them).
 // S-1164: two hoisted subexpressions of one owner that start at one
 // place (`make(a) * level`, `level` at `param`, and its `make(a)` at
 // `init`) are numbered the outer first, in the order of the walk.
-// S-1140: those of the body of a `par~` are of each replica, numbered in
-// that body by themselves, after the scope of the `par~` (`saws._hoist_0`).
+// S-1140: those of the body of a `par` are of each replica, numbered in
+// that body by themselves, after the scope of the `par` (`saws._hoist_0`).
 pub(super) fn table(info: &mut FlowInfo, ast: &Ast, marked: Vec<Marked>) {
     let scopes = info.let_scopes();
     let rank = |o: Owner| match o {

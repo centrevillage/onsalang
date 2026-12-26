@@ -20,7 +20,7 @@
 // Conformance (W7-16 U7b/t; §11.9, §11.10, §11.4, §13.4; S-1204, S-1207, S-1214, S-1217): a chain with an `.up~(N)` (the part runs N times
 // in a frame of its caller, its output at `sample * N` is a bundle of the caller), a bundle of the caller passed from a call to a port at
 // `sample * N` of another, a down and an up that meet (the delay of N frames, the time and `sample_rate()` that cancel), a state of the
-// part under an up, and a chain in the branch of an `if~` and in a `par~`. The interpreter and the C must give the same values.
+// part under an up, and a chain in the branch of an `if~` and in a `par`. The interpreter and the C must give the same values.
 
 flow thru(x: F32 at sample) -> F32 at sample { x }
 flow g2(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] * 10.0 }
@@ -81,6 +81,6 @@ pub flow in_if(@param(min: 0, max: 1, default: 1) k: U32 at param, @param(min: 0
 
 @export
 pub flow in_par(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { g2~(acc~(p * F32.from(i + 1)).up~(2)) }
+  let ys = par i in 0 ..< 2 { g2~(acc~(p * F32.from(i + 1)).up~(2)) }
   ys[0] + ys[1] * 1000.0
 }

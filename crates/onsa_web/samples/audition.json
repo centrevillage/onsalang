@@ -601,7 +601,7 @@
     "request": {
       "cmd": "audition",
       "files": {
-        "main.onsa": "\nstruct S { ok: Bool, x: F32 }\nflow unpack(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] }\nflow gen() -> F32 at sample { 1.0 }\nflow f(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0) g: F32 at param) -> F32 at sample {\n  let o: Option[F32] = if x > 1.0 { Some(x) } else { None }\n  let c: Char = if x > 0.0 { 'a' } else { 'b' }\n  let s = S { ok: x > 0.0, x: x }\n  let z = ()\n  let t = ([s, s], c, o, z, 1)\n  let d = unpack~(gen~().up~(2))\n  let a = par~ i in 0 ..< 2 { gen~() }\n  d + a[0] + t.0[0].x * g\n}\n",
+        "main.onsa": "\nstruct S { ok: Bool, x: F32 }\nflow unpack(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] }\nflow gen() -> F32 at sample { 1.0 }\nflow f(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0) g: F32 at param) -> F32 at sample {\n  let o: Option[F32] = if x > 1.0 { Some(x) } else { None }\n  let c: Char = if x > 0.0 { 'a' } else { 'b' }\n  let s = S { ok: x > 0.0, x: x }\n  let z = ()\n  let t = ([s, s], c, o, z, 1)\n  let d = unpack~(gen~().up~(2))\n  let a = par i in 0 ..< 2 { gen~() }\n  d + a[0] + t.0[0].x * g\n}\n",
         "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
       },
       "flow": "f",

@@ -9,7 +9,7 @@
 // This file: the binding is read in the argument of a flow of the user (`g~(b)`, in an expression of the argument too, in the `param` and the `init` input of a flow) and in the condition of a `when~` or a `reset_if~` (the receiver a flow of the
 // user, or a built-in delay, and a chain of two modifiers). The primary position is the line of the arm that reads the name of the binding; no candidate is offered (the form that is written instead, `let t = match~ v { … }` and `prev~(^t)`,
 // is in the note, not a candidate). One error per flow (P-01): each flow holds one read. `v` is the value of `x` (sample), of `n` (`param`) or of `n` (`init`), as the input of the flow the binding is given to needs.
-// The forms that stay valid are in e0801_match_binding_of_a_caret_forms_accepted.onsa; the guard, the nested `match~`, `par~`, `.down~` are in e0801_match_binding_of_a_caret_positions.onsa.
+// The forms that stay valid are in e0801_match_binding_of_a_caret_forms_accepted.onsa; the guard, the nested `match~`, `par`, `.down~` are in e0801_match_binding_of_a_caret_positions.onsa.
 
 pub enum V {
   A(F32),

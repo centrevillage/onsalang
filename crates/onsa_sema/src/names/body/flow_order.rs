@@ -312,7 +312,7 @@ impl Walker<'_> {
     }
 
     /// `^name` of the later `let` `b` at `e`: the value of the step before in
-    /// the first argument of a delay, in a `par~` too, else E0801 (§11.2):
+    /// the first argument of a delay, in a `par` too, else E0801 (§11.2):
     /// out of a delay with the candidate `prev~(^name)`
     /// ([`Self::candidate_reach`]), in an argument of a flow with a note.
     fn past(&mut self, e: ExprId, name: &Ident, b: BindingId) -> W {

@@ -34,7 +34,7 @@ out=[0 0 0 0 2 2 2 2 4 4 4 4]
 init 0 down_chain_time_values.via_so sr=0x41000000
 process 0 frames=20
 out=[0 0 0 0 0 0 0 0 4 4 4 4 4 4 4 4 8 8 8 8]
-@ the replicas of a par~ under down 2 each read quot(T, 2), and the index is added
+@ the replicas of a par under down 2 each read quot(T, 2), and the index is added
 init 0 down_chain_time_values.in_par sr=0x41000000
 process 0 frames=6
 out=[100 100 201 201 302 302]

@@ -52,7 +52,7 @@
 //
 // # §11.5: the field k + i of each replica is made in the param stage. By hand: replica i gives prev~(x * (k + i)): k = 2, x = 1, 2, 3: 0, 2, 4 and 0, 3, 6; k = 4, x = 1, 2: 6, 4 and 9, 5 (the last of the call before); NULL x = 1, 1: 8, 4 and 10, 5; after _reset: 0, 4 and 0, 5.
 // [[test.host]]
-// name = "par~ replicas"
+// name = "par replicas"
 // target = "host"
 // flow = "null_params_stages_c.bank"
 // steps = [
@@ -87,7 +87,7 @@ pub flow vd(x: F32 at sample, @param(min: 0.0, max: 3.0, default: 1.0) d: F32 at
 
 @export
 pub flow bank(x: F32 at sample, @param(min: 0.0, max: 8.0, default: 2.0) k: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { prev~(x * (k + F32.from(i))) }
+  par i in 0 ..< 2 { prev~(x * (k + F32.from(i))) }
 }
 
 @export

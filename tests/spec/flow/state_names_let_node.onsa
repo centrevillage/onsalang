@@ -4,7 +4,7 @@
 // golden = ["interface"]
 
 // W7-03 U1c/t, S-148, S-86, R-98 (§11.6): the name of a node of a state. When the pattern of a `let` is one name and the value is the call of an
-// instance, of a built-in delay or of a `par~` itself, the node is called by the name of the `let` (`let c = prev~(b)` is the node `c`).
+// instance, of a built-in delay or of a `par` itself, the node is called by the name of the `let` (`let c = prev~(b)` is the node `c`).
 // A node that has no name of its own (a call inside a larger value) is called by the name of the `let` that holds it, then `.`, then its kind and number
 // (`d.prev_0`). The state of each flow, in the order of §12.4 (for each `let` its own node, then the nodes inside its value in the order of the text;
 // the fixed fields `_poisoned` and `_initialized` last), is:

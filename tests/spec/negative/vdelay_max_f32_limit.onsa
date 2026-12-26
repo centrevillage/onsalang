@@ -54,11 +54,11 @@ pub flow in_an_operand(x: F32 at sample, d: F32 at sample) -> F32 at sample {
 }
 
 pub flow in_a_par_body(x: F32 at sample, d: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { vdelay~(x, d, 16777217) }                     //~ E0808
+  par i in 0 ..< 2 { vdelay~(x, d, 16777217) }                     //~ E0808
 }
 
 pub flow in_a_nested_par_body(x: F32 at sample, d: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { par~ j in 0 ..< 2 { vdelay~(x, d, 16777217) } }   //~ E0808
+  let a = par i in 0 ..< 2 { par j in 0 ..< 2 { vdelay~(x, d, 16777217) } }   //~ E0808
   x
 }
 

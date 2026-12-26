@@ -3,7 +3,7 @@
 // spec = ["§11.2", "§11.5", "§18.1"]
 
 // W7-14 U3/t, S-151: a `let` in a nested block of a flow body is E0806 (§11.2: a `let` is written at the top
-// level of a flow body; a nested block holds one expression), for the body of a closed `par~` as for the
+// level of a flow body; a nested block holds one expression), for the body of a closed `par` as for the
 // half-open one (negative/flow_e0806_names_*.onsa and flow_semantics/rules_negative.onsa have the `..<`
 // forms). The error is of the names stage (§18.1), so it is reported whatever the range is. One error per
 // flow, each form a flow of its own. A `par` whose body has no stateful part is accepted (S-1177), with `..=` as

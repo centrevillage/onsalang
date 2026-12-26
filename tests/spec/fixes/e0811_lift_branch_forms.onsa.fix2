@@ -5,7 +5,7 @@
 
 // W7-06 U1/t, S-1172, S-110 (§11.5: "枝と … には、状態を持つもの … を書けない（E0811。修正候補は `if~` / `match~` にすることと、
 // 状態を持つものを前の `let` に出すこと …）。前の `let` に出す修正候補は、条件の位置（枝、ガード、右辺）の中で最も外の状態を持つものの
-// 式（修飾子の連鎖を含む呼び出しか `par~` の全体）を、それを含む本体の直下の `let`（か出力の式）の直前の新しい `let` に移し、元の位置を
+// 式（修飾子の連鎖を含む呼び出しか `par` の全体）を、それを含む本体の直下の `let`（か出力の式）の直前の新しい `let` に移し、元の位置を
 // その名前に置き換える"): the E0811 of a thing with state in a branch of a plain `if` or `match` has two candidates, the
 // `~` after the `if` / `match` (the first) and the lift into a `let` (the second; `fixes = 2` is the most candidates
 // that any error of this file has). Each flow has one error and no other error that the candidate leaves behind, so the
@@ -14,7 +14,7 @@
 // reads the new name, and the name collides with no name of the body. The text after the candidate is not in this file
 // (the name of the `let` is not in the spec; the shape is read by hand and by the test `the_lift_into_a_let_...` of
 // crates/onsa_cli/tests/cli/lift_candidates.rs). The outermost thing with state is lifted: `wrap(prev~(x))` lifts the
-// `prev~(x)`, a `par~` is lifted as a whole. The `if~` and `match~` that the first candidate makes are read after W7-06 U2
+// `prev~(x)`, a `par` is lifted as a whole. The `if~` and `match~` that the first candidate makes are read after W7-06 U2
 // and U3a. One error per flow (P-01); the marker is on the line of the offending construct.
 
 pub flow acc(x: F32 at sample) -> F32 at sample {
@@ -82,6 +82,6 @@ pub flow a_variable_delay(x: F32 at sample, c: Bool at sample) -> F32 at sample 
 }
 
 pub flow a_par_tilde_is_lifted_as_a_whole(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let par_0 = par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }
+  let par_0 = par i in 0 ..< 2 { prev~(x * F32.from(i)) }
   if c { pair_sum(par_0) } else { 0.0 } //~ E0811
 }

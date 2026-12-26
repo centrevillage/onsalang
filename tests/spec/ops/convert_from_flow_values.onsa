@@ -93,7 +93,7 @@ test "narrow in a flow body gives an Option that a match reads at every sample" 
   assert o.out[3] == 255
 }
 
-test "a par~ copies a body that converts its index" {
+test "a par copies a body that converts its index" {
   let xs: [F32; 2] = [1.0, 2.0]
   let o = fan.render(xs, 48000.0)
   assert o.out[0] == 6.0

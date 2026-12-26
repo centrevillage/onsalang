@@ -7,7 +7,7 @@
 // weaker than `as`, so an `as` expression at an end is parenthesized, and a chain of them is parenthesized twice: the
 // one candidate is `0 ..< ((x as U16) as U32)`, with the ends of the head all in parentheses and one error for the
 // head (the two ends of one head are one error, §18.1). The runner applies the candidate and checks that no E0011 is
-// left. The heads are those of `for` in a `fn` and of `par` and `par~` in a flow (an `as` is no constant expression,
+// left. The heads are those of `for` in a `fn` and of a `par` in a flow (an `as` is no constant expression,
 // §4.5, so an E0417 of a later stage follows the candidate in those two); the forms with one `as` at an end and the
 // end `..=` are in negative/cast_operands.onsa, and the chains parenthesized in e0011_chain_parenthesized.onsa.
 
@@ -61,7 +61,7 @@ pub flow chain_in_a_par(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow chain_in_a_par_tilde(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< ((K as U16) as U32) {   //~ E0011
+  let ys = par i in 0 ..< ((K as U16) as U32) {   //~ E0011
     prev~(x * F32.from(i))
   }
   ys[0]

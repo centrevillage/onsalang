@@ -54,7 +54,7 @@ pub flow outer(x: F32 at sample, g: F32 at init) -> F32 at sample {
   a
 }
 
-// The instance is made inside a `par~`: every copy reaches the body of `leaf`, whose use is one position, one report.
+// The instance is made inside a `par`: every copy reaches the body of `leaf`, whose use is one position, one report.
 fn leaf_scale(g: F32) -> F32 {
   assert_near(3.0, 3.0, 0.1)   //~ E0200 [host]
   g
@@ -67,6 +67,6 @@ pub flow leaf(x: F32 at sample, g: F32 at init) -> F32 at sample {
 
 @export
 pub flow replicated(x: F32 at sample, g: F32 at init) -> F32 at sample {
-  let xs = par~ i in 0..<2 { leaf~(x, g) * F32.from(i) }
+  let xs = par i in 0..<2 { leaf~(x, g) * F32.from(i) }
   xs[0] + xs[1]
 }

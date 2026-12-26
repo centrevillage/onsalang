@@ -816,14 +816,14 @@ fn the_statement_of_an_iterable_proved_in_range_is_dropped() {
     assert!(!d.contains("gs[known") && d.contains(named) && d.contains(kept), "{d}");
 }
 
-/// The index of a replica of a `par~` from 2 is `i -% 2` in a loop of `i`
+/// The index of a replica of a `par` from 2 is `i -% 2` in a loop of `i`
 /// over 2..<5 (§11.5), proved below 3; and an index by `i` itself in its
 /// body has the interval of the variable of the `for`: `T[i + (x % 3)]` is
 /// at most 4 + 2, below 8.
 #[test]
 fn the_variable_of_the_replicas_of_a_par_is_that_of_a_for() {
     let src = "const T: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]\n\
-               pub flow f(x: U32 at sample) -> [U32; 3] at sample {\n  par~ i in 2 ..< 5 { delay~(T[i + (x % 3)], 3) }\n}\n";
+               pub flow f(x: U32 at sample) -> [U32; 3] at sample {\n  par i in 2 ..< 5 { delay~(T[i + (x % 3)], 3) }\n}\n";
     let m = crate::tests::core(src);
     let d = crate::dump::dump_item(&m, "t.f.__tick");
     assert!(d.contains("for i in 2:U32..5:U32 {") && !d.contains("let i"), "{d}");
@@ -1124,7 +1124,7 @@ fn known_of(m: &Module, name: &str) -> (usize, usize) {
     (known, all)
 }
 
-/// V-37: the parameter of the variable of a `par~` of the stage of an event
+/// V-37: the parameter of the variable of a `par` of the stage of an event
 /// has the values its callers give it, of the record of the lowering: from
 /// a first not 0 (`i -% 2`), in a stage another calls (`ev_0` → `ev_1`), to
 /// the last of `U32`. Every index of the replica there is proved.
@@ -1141,7 +1141,7 @@ fn the_parameter_of_a_replica_has_the_values_of_its_par() {
 flow fwd(m: U32 at event) -> U32 at event { Some(m) }
 pub flow f(x: U32 at sample) -> U32 at sample {
   let d = gen~(x)
-  let r = par~ i in 4294967294..=4294967295 { (match~ fwd~(d + i) { 0 => 9, n => prev~(n) }) at sample }
+  let r = par i in 4294967294..=4294967295 { (match~ fwd~(d + i) { 0 => 9, n => prev~(n) }) at sample }
   r[0] + r[1]
 }
 ";

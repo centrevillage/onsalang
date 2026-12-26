@@ -20,7 +20,7 @@
 
 // `reset` puts a delay back to its `init` value (§11.6), and for an omitted `init` that value is the
 // default of the type (§11.4: "省略すると値型の既定値 `T.default()` で始まる"), also in the replicas of
-// a `par~` (§11.5: a delay in the body is a separate instance in each replica) and across the calls
+// a `par` (§11.5: a delay in the body is a separate instance in each replica) and across the calls
 // of `process` (the state is kept between the calls, §11.6). Each flow has a default that differs
 // from the value of the first sample and from a zero (a declared default, a true flag), so a
 // `reset` that restores the first value or a zero shows.
@@ -55,7 +55,7 @@ pub struct Lvl: Default {
 // Replica 0 holds x, replica 1 holds 2 x, each from its own default level 0.5.
 @export
 pub flow par_default(x: F32 at sample) -> F32 at sample {
-  let q = par~ i in 0 ..< 2 { prev~(Lvl { level: x * F32.from(i + 1), other: x }) }
+  let q = par i in 0 ..< 2 { prev~(Lvl { level: x * F32.from(i + 1), other: x }) }
   q[0].level + q[1].level * 10.0
 }
 

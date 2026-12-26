@@ -131,7 +131,7 @@ const ROWS: &[Row] = &[
     // §3.2, §2.5: the mark `!` of a function type touches its `fn` (`fn!(`).
     row(ANY, k_in(&[T::Bang], &[N::FnType]), NO),
     // §3.2, §2.5, §2.6: none before the marks of a name (`f~(x)`, `f!(x)`) and the `~` of `if~`,
-    // `match~` and `par~` (after a mark of a name, the `(` of the arguments has none before it, below).
+    // `match~` and `par` (after a mark of a name, the `(` of the arguments has none before it, below).
     row(ANY, k_in(&[T::Tilde, T::Bang], &[N::CallExpr]), NO),
     row(ANY, Side { tok: Tok::Kinds(&[T::Tilde]), within: Within::Branch }, NO),
     // §3.2, §2.5: none round a member `.` (`a.b`, `v.(x)`, `use a.{x}`) and `::` (`f::[T](x)`), before `?`.

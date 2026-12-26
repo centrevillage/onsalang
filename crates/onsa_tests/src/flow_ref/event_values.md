@@ -1047,13 +1047,13 @@ flow i5b(m: U32 at event) -> U32 at sample {
 - 注: at を書いた形は経過
 
 
-## (j) `par~`・`if~`
+## (j) `par`・`if~`
 
 ### j1
 
 ```onsa
 flow j1(x: [U32; 2] at sample) -> [U32; 2] at sample {
-  par~ i in 0 ..< 2 { a1~(x[i]) }
+  par i in 0 ..< 2 { a1~(x[i]) }
 }
 ```
 

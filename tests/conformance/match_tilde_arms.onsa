@@ -21,7 +21,7 @@
 // every sample, and takes the first arm that the pattern and the guard choose. The interpreter and C give the same values for a counter in each arm, for the
 // binding of an arm that is not taken (the default of a number, of an `Option` payload, of a struct whose field has a declared value, of a struct with a
 // `Default` written by hand, and of the payloads of an enum), for an arm whose guard fails, for a binding that a `param` and an `init` input read (evaluated at
-// its stage whatever the arm is), for a `match~` in an arm of another and in a `par~` (a delay saves the binding of its own replica).
+// its stage whatever the arm is), for a `match~` in an arm of another and in a `par` (a delay saves the binding of its own replica).
 
 pub rt fn make_w(n: U32) -> F32 {
   F32.from(n) * 0.5
@@ -170,7 +170,7 @@ pub flow a_match_tilde_in_an_arm(x: F32 at sample) -> F32 at sample {
 @export
 pub flow binding_saved_in_each_replica(x: F32 at sample) -> [F32; 3] at sample {
   let k: U32 = if x > 0.0 { 3 } else { 5 }
-  par~ i in 0 ..< 3 {
+  par i in 0 ..< 3 {
     match~ k + i {
       0 => 0.0,
       n => prev~(F32.from(n)),

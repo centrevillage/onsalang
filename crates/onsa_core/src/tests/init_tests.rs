@@ -13,7 +13,7 @@ const SRC: &str = "pub flow f(x: F32 at sample, c: Bool at sample, o: Option[I32
     Some(v) => x * F32.from(100 / (v - 1)),
     None => x,
   }
-  let r = par~ i in 1 ..< 3 { prev~(x + F32.from(i)).when~(c) }
+  let r = par i in 1 ..< 3 { prev~(x + F32.from(i)).when~(c) }
   let q = delay~(x, 2)
   p + m + r[0] + q
 }

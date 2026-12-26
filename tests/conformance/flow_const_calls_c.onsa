@@ -19,7 +19,7 @@
 // conformance = true
 
 // Conformance (W9-12 B7/t, S-146, S-888 (c'); §11.3, §11.5, §13.4): the interpreter and C give the same values where a call whose arguments are all constants (`rt` or not) is evaluated at compile time and read as a constant:
-// in an expression (a generic among them), in a table that a `par~` reads, in the initial values of the three delays, under a condition of `param` where the value is usable, and under conditions of constants where a call that
+// in an expression (a generic among them), in a table that a `par` reads, in the initial values of the three delays, under a condition of `param` where the value is usable, and under conditions of constants where a call that
 // panics is in the branch not taken (C has nothing of it to run). A transcendental function is the baked value of the same `const` expression (§6.6). Every value is worked out by hand, with the input XS = [1, 2, 3].
 
 use std.array
@@ -46,7 +46,7 @@ pub flow calls(x: F32 at sample) -> F32 at sample { x * twice(1.5) + thrice(2.0)
 pub flow std_calls(x: F32 at sample) -> F32 at sample { x * exp(1.0) + sin(0.5) }
 @export
 pub flow table_in_a_par(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { prev~(x) * table()[i] }
+  let ys = par i in 0 ..< 3 { prev~(x) * table()[i] }
   ys[0] + ys[1] + ys[2]
 }
 @export

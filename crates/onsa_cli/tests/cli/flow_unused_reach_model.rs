@@ -10,7 +10,7 @@
 //! none is added), where the work list of the `reached` of the implementation is not.
 //!
 //! The flows are drawn with a fixed seed: lets of one name, of a tuple (all of its names, the first, the second, or none), of a `Pair` pattern, of a
-//! `par~` (an array), of a constant, and `let _`; expressions of the inputs and of the names above, sums, `at`, `prev~`, `delay~`, `vdelay~` (with a
+//! `par` (an array), of a constant, and `let _`; expressions of the inputs and of the names above, sums, `at`, `prev~`, `delay~`, `vdelay~` (with a
 //! `^` of the same or a later name), `tap~` (an instance), `if`, `match` (an arm that binds a name and is read), `clip` and `pr`; half of the flows
 //! are dense (the lets read the names just above). A flow that is no E0309 and gets another diagnostic is a fault of the generator. The bodies are
 //! kept in memory (`check_input`, no file written: `rules/common.md` 3.7).
@@ -200,13 +200,12 @@ impl Gen<'_> {
                 let reads = e1.1.union(&e2.1).cloned().collect();
                 Let { line: format!("  let (_, _): (F32, F32) = ({}, {})", e1.0, e2.0), names: vec![], reads }
             }
-            // a `par~` (an array of three), written `par` when the body holds nothing with state (§11.5, S-1177)
+            // a `par` (an array of three, §11.5)
             11 | 12 => {
                 let e = self.expr(1, true, &[]);
                 let text = if self.rng.chance(50) { format!("({} + F32.from(i))", e.0) } else { e.0 };
-                let tilde = if text.contains("~(") { "~" } else { "" };
                 Let {
-                    line: format!("  let {nm}: [F32; 3] = par{tilde} i in 0 ..< 3 {{ {text} }}"),
+                    line: format!("  let {nm}: [F32; 3] = par i in 0 ..< 3 {{ {text} }}"),
                     names: vec![nm],
                     reads: e.1,
                 }

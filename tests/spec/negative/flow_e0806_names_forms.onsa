@@ -3,7 +3,7 @@
 // spec = ["§11.2", "§18.1"]
 
 // W7-04 U1a/t, S-125, S-267: the forms a flow body cannot contain (E0806, §11.2) when two are in a unit, when one is inside another and when
-// one is in a nested position (the arm of an `if` and a `match`, a `par~` body, a tuple, an array, an index, the argument of a call, a condition).
+// one is in a nested position (the arm of an `if` and a `match`, a `par` body, a tuple, an array, an index, the argument of a call, a condition).
 // The first by position is reported, and a form inside another form is reported at the outer one: the position of E0806 is the start of the
 // form. One error per unit (§18.1). The function values (`x + g`, `lp~(id::[F32])`, one before `?`) are at the end of the file.
 

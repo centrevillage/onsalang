@@ -1,0 +1,16 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§7", "§11.1", "§18.1"]
+//
+// [[test.fix]]
+// at = "14:15"
+// code = "E0020"
+// candidate = 1
+// clean = true
+
+// M11-10 U0b/t, S-1551: a `par~` without state in an `fn`; the one candidate takes the `~` off and the file with it checks clean.
+
+pub fn in_a_fn(x: F32) -> F32 {
+  let ys = par~ i in 0 ..< 4 { x * F32.from(i) }  //~ E0020
+  ys[0]
+}

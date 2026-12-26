@@ -15,7 +15,7 @@
 // leaves = ["53:11 E0808"]
 //
 // [[test.fix]]
-// at = "70:37"
+// at = "70:36"
 // code = "E0813"
 // candidate = 1
 // leaves = ["71:11 E0808"]
@@ -26,7 +26,7 @@
 // candidate = 1
 // leaves = ["76:28 E0808"]
 
-// W7-14 U3/t, S-257, R-329, R-495: the empty closed range of `par~` (`par~ i in 2 ..= 1`, E0808, §11.5) is an
+// W7-14 U3/t, S-257, R-329, R-495: the empty closed range of `par` (`par i in 2 ..= 1`, E0808, §11.5) is an
 // error of the flow stage, like the bounds `a ..< b` and the length of a delay (§18.1, the order of the
 // stages). So the error that is reported is, in one flow: the clock error (E0813, E0815) that is written
 // before it (the first by position, one stage), and not the clock error that is written after it; and a type
@@ -67,7 +67,7 @@ pub flow at_then_closed_empty(x: F32 at sample, p: F32 at param) -> F32 at sampl
 }
 
 pub flow block_in_a_par_body_then_closed_empty(x: F32 at sample, p: F32 at param) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { prev~(p) }                    //~ E0813
+  let a = par i in 0 ..< 2 { prev~(p) }                    //~ E0813
   let b = par j in 2 ..= 1 { x }
   x
 }

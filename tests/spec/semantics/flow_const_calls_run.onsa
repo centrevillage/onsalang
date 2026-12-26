@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.5", "§6.6", "§12.5", "§15.2"]
 
 // W9-12 B7/t, S-146, S-888 (c'), S-237 (spec §11.3, §11.5): a call whose arguments are all constants (`rt` or not) is evaluated at compile time once and read as a constant, wherever it is (an expression, a `let`, a
-// destructuring, an argument of another such call, a delay's initial value, a table read by several flows and by a `par~`). Under a condition (§11.3) it is evaluated only where the conditions on the way are all constants and
+// destructuring, an argument of another such call, a delay's initial value, a table read by several flows and by a `par`). Under a condition (§11.3) it is evaluated only where the conditions on the way are all constants and
 // hold: a branch not taken is not evaluated (its panic, depth and steps are no error), and under a condition of `param` or `sample` the value is usable and a panic or the limit of the call depth is a panic of the run when the
 // branch is chosen (the steps of 2^20 are E0419 whatever the condition: negative/flow_const_calls_panics.onsa). Every value is worked out by hand, with the input XS = [1, 2, 3].
 
@@ -59,7 +59,7 @@ pub flow methods_generic_from_fn(x: F32 at sample) -> F32 at sample {
 pub flow std_calls(x: F32 at sample) -> F32 at sample { x * exp(1.0) + sin(0.5) }
 pub flow table_read_by_a_flow(x: F32 at sample) -> F32 at sample { x * table()[2] }
 pub flow table_read_by_a_par(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { prev~(x) * table()[i] }
+  let ys = par i in 0 ..< 3 { prev~(x) * table()[i] }
   ys[0] + ys[1] + ys[2]
 }
 pub flow delay_initial_values(x: F32 at sample) -> F32 at sample {
@@ -76,7 +76,7 @@ test "where a call of constants is: 3x + 13, 6x + 7, 4x + 15 (2 + 3 + 7 + 3), th
   assert same(methods_generic_from_fn.render(XS, 8.0).out, [19.0, 23.0, 27.0])
   assert same(std_calls.render(XS, 8.0).out, [1.0 * E1 + S5, 2.0 * E1 + S5, 3.0 * E1 + S5])
 }
-test "a table read by two flows and a par~: 4x, 7 * the delay of x; the delay of 6x; the initial values of the three delays" {
+test "a table read by two flows and a par: 4x, 7 * the delay of x; the delay of 6x; the initial values of the three delays" {
   assert same(table_read_by_a_flow.render(XS, 8.0).out, [4.0, 8.0, 12.0])
   assert same(table_read_by_a_par.render(XS, 8.0).out, [0.0, 7.0, 14.0])
   assert same(forward_reference.render(XS, 8.0).out, [0.0, 6.0, 12.0])

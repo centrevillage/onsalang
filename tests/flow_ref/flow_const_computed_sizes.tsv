@@ -29,7 +29,7 @@ out[2]=[0x40400000 0x40c00000]
 @ a par inside a par over computed ranges
 render flow_const_computed_sizes.replicated_in_both_levels sr=0x41000000 in x=[0x3f800000 0x40000000]
 out=[0x427c0000 0x42fc0000]
-@ each replica of a par~ over a computed range has its own instance
+@ each replica of a par over a computed range has its own instance
 render flow_const_computed_sizes.accumulators sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000]
 out[0]=[0x3f800000 0x40000000 0x40400000]
 out[1]=[0x40000000 0x40800000 0x40c00000]

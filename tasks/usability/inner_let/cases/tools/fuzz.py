@@ -1,4 +1,4 @@
-# 同じ本文を par~ の中と、切り出した flow の本体に置き、出力をビットで比べる
+# 同じ本文を par の中と、切り出した flow の本体に置き、出力をビットで比べる
 import random,subprocess,sys
 import os
 O=os.environ['ONSA']  # 試作を当ててビルドした onsa
@@ -33,7 +33,7 @@ def block(r,ind,vis,depth,uid):
         elif depth>0 and o<.3:
             i=f'i{uid[0]}'; uid[0]+=1
             a,ra=block(r,ind+2,here,depth-1,uid)
-            out.append(f'{p}let {nm}s = par~ {i} in 0 ..< 2 {{\n{a}{p}  {ra} * F32.from({i}) + 0.1 * prev~(({ra}) at sample)\n{p}}}\n{p}let {nm}: F32 = {nm}s[0] - {nm}s[1]')
+            out.append(f'{p}let {nm}s = par {i} in 0 ..< 2 {{\n{a}{p}  {ra} * F32.from({i}) + 0.1 * prev~(({ra}) at sample)\n{p}}}\n{p}let {nm}: F32 = {nm}s[0] - {nm}s[1]')
         elif o<.38:
             q=f'q{uid[0]}'; uid[0]+=1
             out.append(f'{p}let {nm}: F32 = if {atom(k)} > 0.0 {{\n{p}  let {q} = {atom(k)} * {atom(k)}\n{p}  {q} + {q} * 0.5\n{p}}} else {{ {atom(k)} }}')
@@ -53,7 +53,7 @@ flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {{
 }}
 
 pub flow nest(x: F32 at sample, c: F32 at param) -> F32 at sample {{
-  let ys = par~ i in 0 ..< 3 {{
+  let ys = par i in 0 ..< 3 {{
     let fi = 0.3 * F32.from(i)
 {b}    {res}
   }}
@@ -66,7 +66,7 @@ flow cell(x: F32 at sample, c: F32 at param, i: U32 at init) -> F32 at sample {{
 }}
 
 pub flow split(x: F32 at sample, c: F32 at param) -> F32 at sample {{
-  let ys = par~ i in 0 ..< 3 {{ cell~(x, c, i) }}
+  let ys = par i in 0 ..< 3 {{ cell~(x, c, i) }}
   ys[0] + ys[1] * ys[2]
 }}
 

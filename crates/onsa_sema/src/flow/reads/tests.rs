@@ -77,7 +77,7 @@ fn a_read_in_the_body_of_a_par_is_a_read_of_its_let() {
 /// after `init` is E0815 when a value is not a constant and a condition
 /// decided after `init` selects its place (one at `init` hoists it there);
 /// constants alone are allowed. Of a result that is not Copy, the E0805
-/// of its type (R-552, S-1043). The body of a `par~` is as the rest (S-1140): one at `init`
+/// of its type (R-552, S-1043). The body of a `par` is as the rest (S-1140): one at `init`
 /// hoists it there in each replica, one in a late branch is E0815.
 #[test]
 fn a_non_rt_call_in_a_late_branch_requires_constant_arguments() {

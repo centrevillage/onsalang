@@ -20,6 +20,6 @@ out=[0 2 4 4 8 5 5 14]
 @ f4: two delays read the fields of the bindings of the same kind of match
 render late_part_values_s1244.f4 sr=0x41000000 in x=[1 2 3 4 5 6 7 8]
 out=[0 3 6 6 12 18 18 24]
-@ f5: in a par~, each replica reads the field of its binding
+@ f5: in a par, each replica reads the field of its binding
 render late_part_values_s1244.f5 sr=0x41000000 in x=[1 2 3 4 5 6 7 8]
 out=[0 4 8 8 16 11 11 15]

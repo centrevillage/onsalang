@@ -1,5 +1,5 @@
 // `if~` / `match~` で書いた物（*_t）と、前の `let` に出して `if` / `match` で選ぶ物（*_l）が同じ値になる。
-// 機械で直せなかった形（腕の束縛、`par~` の本体、`^`、イベント、遅いレート）を、手で書いて比べる。
+// 機械で直せなかった形（腕の束縛、`par` の本体、`^`、イベント、遅いレート）を、手で書いて比べる。
 
 pub enum V { A(F32), B }
 
@@ -66,30 +66,30 @@ pub flow guard_l(k: U32 at sample, x: F32 at sample) -> F32 at sample {
   if high { a } else { b }
 }
 
-// 3. par~ の本体の中の分岐
+// 3. par の本体の中の分岐
 pub flow par_t(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..< 3 { if~ x > F32.from(i) { acc~(x) } else { prev~(x) } }
+  par i in 0 ..< 3 { if~ x > F32.from(i) { acc~(x) } else { prev~(x) } }
 }
 pub flow par_l(x: F32 at sample) -> [F32; 3] at sample {
-  let a = par~ i in 0 ..< 3 { acc~(x) }
-  let b = par~ i in 0 ..< 3 { prev~(x) }
+  let a = par i in 0 ..< 3 { acc~(x) }
+  let b = par i in 0 ..< 3 { prev~(x) }
   par i in 0 ..< 3 { if x > F32.from(i) { a[i] } else { b[i] } }
 }
 
-// 4. par~ の本体を一つの flow にする
+// 4. par の本体を一つの flow にする
 flow one(x: F32 at sample, i: U32 at init) -> F32 at sample {
   let a = acc~(x)
   let b = prev~(x)
   if x > F32.from(i) { a } else { b }
 }
 pub flow par_f(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..< 3 { one~(x, i) }
+  par i in 0 ..< 3 { one~(x, i) }
 }
 
-// 5. 入れ子の par~ と、添字で変わる腕
+// 5. 入れ子の par と、添字で変わる腕
 pub flow nested_t(k: U32 at sample) -> [F32; 4] at sample {
-  let r = par~ i in 0 ..< 2 {
-    par~ j in 0 ..< 2 {
+  let r = par i in 0 ..< 2 {
+    par j in 0 ..< 2 {
       match~ k + i * 2 + j {
         0 => 0.0,
         n => acc~(F32.from(n)),
@@ -99,7 +99,7 @@ pub flow nested_t(k: U32 at sample) -> [F32; 4] at sample {
   [r[0][0], r[0][1], r[1][0], r[1][1]]
 }
 pub flow nested_l(k: U32 at sample) -> [F32; 4] at sample {
-  let a = par~ i in 0 ..< 2 { par~ j in 0 ..< 2 { acc~(F32.from(k + i * 2 + j)) } }
+  let a = par i in 0 ..< 2 { par j in 0 ..< 2 { acc~(F32.from(k + i * 2 + j)) } }
   let r = par i in 0 ..< 2 { par j in 0 ..< 2 { if k + i * 2 + j == 0 { 0.0 } else { a[i][j] } } }
   [r[0][0], r[0][1], r[1][0], r[1][1]]
 }

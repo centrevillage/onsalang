@@ -223,7 +223,7 @@ pub flow synth(
   let g = tan(F32.PI * cutoff / sr)
   let e = Env { attack: rate(attack, sr), decay: rate(decay, sr), sustain: sustain, release: rate(release, sr) }
   let det = exp2(detune / 1200.0)
-  let vs = par~ i in 0 ..< V { voice~(s.key[i], s.vel[i], s.on[i], det, g, damp, e) }
+  let vs = par i in 0 ..< V { voice~(s.key[i], s.vel[i], s.on[i], det, g, damp, e) }
   total(vs) * db_to_amp(level)
 }
 

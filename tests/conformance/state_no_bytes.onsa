@@ -19,7 +19,7 @@
 
 // Conformance (W7-07 U2b, R-504): a flow state that holds a value of no elements or no fields (an array of
 // length 0, `()`, a struct of no fields, inside a delay, a struct, a tuple, an `Option`, an instance and the
-// replicas of a `par~`) is laid out as C holds it, so its C compiles under the static checks of `SIZE`, `ALIGN`
+// replicas of a `par`) is laid out as C holds it, so its C compiles under the static checks of `SIZE`, `ALIGN`
 // and the offsets of the marks (§12.4, §14.2) and gives the same values as the interpreter (§13.4).
 use std.math.sum
 
@@ -84,6 +84,6 @@ pub flow option_none(x: F32 at sample) -> F32 at sample {
 
 @export
 pub flow nested(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { inner~(x * F32.from(i + 1)) }
+  let ys = par i in 0 ..< 3 { inner~(x * F32.from(i + 1)) }
   inner~(x) + sum(ys)
 }

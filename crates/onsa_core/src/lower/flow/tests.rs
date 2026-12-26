@@ -49,13 +49,13 @@ fn a_delay_inside_a_delay_is_read_in_the_outer_store_before_its_own_store() {
     assert!(out < inner_read && inner_read < outer && outer < inner, "{t}");
 }
 
-/// R-03: a replica of a `par~` stores in a loop of its own after the output,
+/// R-03: a replica of a `par` stores in a loop of its own after the output,
 /// so the `^y` its stored value reads is the `y` of this tick; the `Build`
 /// that computes the replicas stores nothing.
 #[test]
 fn the_replicas_of_a_par_store_in_a_loop_after_the_output() {
     let src = "pub flow f(x: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { prev~(x * F32.from(i) + ^y) }
+  let a = par i in 0 ..< 2 { prev~(x * F32.from(i) + ^y) }
   let y = a[0] + x
   y
 }";
@@ -79,7 +79,7 @@ fn the_value_of_a_par_is_built_in_its_place() {
 pub flow f(x: F32 at sample) -> [F32; 4] at sample { par i in 0 ..< 4 { x * F32.from(i) } }
 pub flow g(x: F32 at sample) -> [F32; 4] at sample { par i in 2 ..< 6 { x + F32.from(i) } }
 pub flow h() -> [F32; 2] at sample {
-  let vs = par~ i in 0 ..< 3 { ramp~(F32.from(i + 1)) }
+  let vs = par i in 0 ..< 3 { ramp~(F32.from(i + 1)) }
   [vs[0] + vs[2], vs[1]]
 }";
     let first = "  let _out.par_0 at __out: [F32; 4] = build __i < 4 {\n    (x * s.0[known __i].0)\n  }\n";
@@ -91,13 +91,13 @@ pub flow h() -> [F32; 2] at sample {
     assert!(t.contains(made) && t.matches(": [F32; 3] = ").count() == 1, "{t}");
 }
 
-/// A `par~` whose replicas are instances alone stores nothing in `tick` (an
+/// A `par` whose replicas are instances alone stores nothing in `tick` (an
 /// instance stores in its own), so no loop is made for it: its value is a `Build`.
 #[test]
 fn a_par_of_instances_alone_has_no_loop_of_stores() {
     let src = "pub flow lp(x: F32 at sample) -> F32 at sample { x + prev~(x) }
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { lp~(x) }
+  let a = par i in 0 ..< 2 { lp~(x) }
   a[0] + a[1]
 }";
     let t = tick(src, "f");
@@ -238,12 +238,12 @@ pub flow f(x: F32 at sample, o: Option[F32] at param) -> F32 at sample {
 }
 
 /// §11.4, S-1131: a binding read in the first argument of a delay in a
-/// `par~` has a place of each replica, which the stores at the end of
+/// `par` has a place of each replica, which the stores at the end of
 /// `tick` read.
 #[test]
 fn a_binding_a_delay_stores_in_a_par_has_a_place_of_each_replica() {
     let src = "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
-  (par~ i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.from(n)) } })[0]
+  (par i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.from(n)) } })[0]
 }";
     let t = tick(src, "f");
     let (place, write, store) = (
@@ -499,8 +499,8 @@ pub flow f(x: U32 at sample, c: Bool at sample) -> U32 at sample { inner~(x).res
     assert!(kept.contains(nine) && !kept.contains("s.3") && !kept.contains("s.4"), "{kept}");
 }
 
-/// §11.11: the stage of a call in a `par~` is of the replica that gave the
-/// event. It takes the variables of the `par~`s around the call alone, the
+/// §11.11: the stage of a call in a `par` is of the replica that gave the
+/// event. It takes the variables of the `par`s around the call alone, the
 /// outermost first, after the time, and makes no loop of them; of those inside
 /// it, in its work and in its stores, one (in `tick`, the `Build` of their
 /// values, of a variable of its own); a replica past `U32` is at the
@@ -508,7 +508,7 @@ pub flow f(x: U32 at sample, c: Bool at sample) -> U32 at sample { inner~(x).res
 #[test]
 fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
     let f = "pub flow f(x: U32 at sample) -> U32 at sample {
-  let r = par~ i in 0..<2 { par~ j in 1..<4 { cnt~(stamp~(gen~(x * i + j))) } }
+  let r = par i in 0..<2 { par j in 1..<4 { cnt~(stamp~(gen~(x * i + j))) } }
   r[0][1] + r[1][2]
 }";
     let t = event_fn(f, "f.__tick");
@@ -528,8 +528,8 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
     assert!(!e.contains("for ") && !e1.contains("for "), "{e}{e1}");
     let f = "pub flow f(x: U32 at sample) -> U32 at sample {
   let d = gen~(x)
-  let r = par~ i in 4294967294..=4294967295 {
-    (match~ fwd~(d + i) { 0 => 9, n => (par~ j in 0..<3 { match~ n + j { 0 => 1, v => prev~(v) } })[2] }) at sample
+  let r = par i in 4294967294..=4294967295 {
+    (match~ fwd~(d + i) { 0 => 9, n => (par j in 0..<3 { match~ n + j { 0 => 1, v => prev~(v) } })[2] }) at sample
   }
   r[0] + r[1]
 }";
@@ -563,7 +563,7 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
 fn what_a_delay_stores_of_events_in_a_par_is_read_of_each_replica() {
     let f = "pub flow f(x: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let o = par~ i in 0..<2 {
+  let o = par i in 0..<2 {
     prev~((par j in 0..<3 { par l in 1..<5 { x + ((p * (i + j + l)) at sample) } })[1][2])
   }
   let d: U32 = gen~(x)
@@ -750,7 +750,7 @@ fn a_delay_a_guard_stops_with_no_field_of_its_run_is_an_internal_error() {
     }
 }
 
-/// The one way the body of a `par~` is lowered of each replica
+/// The one way the body of a `par` is lowered of each replica
 /// (`Replicas::scoped`, 5a of W8-17): the body runs in the scope of the
 /// element, which is popped after it, whether it fails or not; a body
 /// that makes no statement makes no loop, one that makes some a loop.
@@ -758,14 +758,14 @@ fn a_delay_a_guard_stops_with_no_field_of_its_run_is_an_internal_error() {
 fn the_scope_of_a_replica_is_popped_after_its_body_and_an_empty_body_makes_no_loop() {
     use super::*;
     let src = "pub flow f(x: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { prev~(x) }
+  let a = par i in 0 ..< 2 { prev~(x) }
   a[0] + a[1]
 }";
     let (_, pkg) = crate::tests::package(src);
     let a = onsa_sema::analyze(&pkg);
     let (flow, info) = plan_of(&pkg, &a, "f");
     let par = (0..info.nodes.len() as u32).map(NodeId).find(|&p| matches!(info.node(p).kind, PlanKind::Par { .. }));
-    let (par, span) = (par.expect("the `par~`"), a.def(flow).span);
+    let (par, span) = (par.expect("the `par`"), a.def(flow).span);
     let mut lw = Lowerer::new(&pkg, &a, &crate::lower::LowerOptions::default(), 1);
     let Ok(fns) = lw.ensure_flow(FlowId::decl(flow)) else { panic!("the flow lowered") };
     let Ok(mut g) = Gen::of(&mut lw, (flow, span), info, ClockStage::SAMPLE, Types::UNIT) else { panic!("a function") };
@@ -790,7 +790,7 @@ fn the_scope_of_a_replica_is_popped_after_its_body_and_an_empty_body_makes_no_lo
     assert!(matches!(&out[..], [Stmt { kind: StmtKind::ForRange { .. }, .. }]) && depth(&mut g) == 1, "{out:?}");
 }
 
-/// `init` writes `T.default()` in a loop of the replicas of a `par~` whose
+/// `init` writes `T.default()` in a loop of the replicas of a `par` whose
 /// replica has such a field (`FlowInfo::starts_default_in`) and of no other:
 /// one loop of it, before the loop of the other's `init`: of its variable,
 /// over a range to the last of `U32` closed (S-257), and of no local of its own.
@@ -798,10 +798,10 @@ fn the_scope_of_a_replica_is_popped_after_its_body_and_an_empty_body_makes_no_lo
 fn the_defaults_of_init_loop_over_the_replicas_that_have_one() {
     let src = "flow g4(x: F32 at (sample * 4)) -> F32 at sample { x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0 }
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 4294967294 ..= 4294967295 {
+  let ys = par i in 4294967294 ..= 4294967295 {
     prev~(x + F32.from(i))
   }
-  let zs = par~ i in 0 ..< 2 {
+  let zs = par i in 0 ..< 2 {
     (g4~(x + F32.from(i)).down~(4) at sample)
   }
   ys[0] + zs[1]
@@ -815,7 +815,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
     // The defaults are of the replicas of `zs` alone, in the first loop.
     let (first, second) = (at(&init, "[0.0:F32; 4]"), at(&init, "4294967294:U32..="));
     assert!(loops[0].contains("for i@") && first < second, "{init}");
-    // A loop over them makes no local of its own (its variable is of the `par~`).
+    // A loop over them makes no local of its own (its variable is of the `par`).
     let f = m.fns.iter().find(|f| f.name == "t.f.init").expect("`init`");
     assert!(f.locals.iter().all(|l| l.name != "k"), "{init}");
     assert!(loops[1].contains("in 4294967294:U32..=4294967295:U32"), "{init}");

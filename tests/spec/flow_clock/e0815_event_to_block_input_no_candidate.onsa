@@ -75,7 +75,7 @@ pub flow in_a_condition(p: U32 at param, x: U32 at sample) -> U32 at sample {
 }
 
 pub flow in_a_replication(p: U32 at param, x: U32 at sample) -> U32 at sample {
-  (par~ i in 0 ..< 2 { smooth~(x) + p })[1]
+  (par i in 0 ..< 2 { smooth~(x) + p })[1]
 }
 
 pub flow struct_input(p: Point at param) -> U32 at sample {

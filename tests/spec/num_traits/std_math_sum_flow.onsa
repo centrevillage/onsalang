@@ -3,10 +3,10 @@
 // mode = "test"
 // spec = ["§11.5", "§13.4", "§10", "§3.4"]
 
-// W5-07 U1/t (§11.5: `par~` gives a value of type `[T; N]`, and `sum(saws)` of it is in the example of the unison; §13.4: `sum` folds from
-// `xs[0]`; §11.5: an `rt fn` with an empty effect row is applied point by point): `sum` in a flow, with the array of a `par~`
-// (also of integers), with a `par~` inside a `par~`, with an array literal of the values of the flow, and
-// through an `rt fn`. The sum of a one-element `par~` keeps a negative zero (R-23), which a fold that starts at `0.0` would turn
+// W5-07 U1/t (§11.5: `par` gives a value of type `[T; N]`, and `sum(saws)` of it is in the example of the unison; §13.4: `sum` folds from
+// `xs[0]`; §11.5: an `rt fn` with an empty effect row is applied point by point): `sum` in a flow, with the array of a `par`
+// (also of integers), with a `par` inside a `par`, with an array literal of the values of the flow, and
+// through an `rt fn`. The sum of a one-element `par` keeps a negative zero (R-23), which a fold that starts at `0.0` would turn
 // into `+0.0`. The sums of the delayed values are worked out by hand from the input `[1.0, 2.0, 3.0, 4.0]` (`prev~(x)` is
 // 0.0 at the first sample, then the input one sample back).
 
@@ -31,8 +31,8 @@ pub flow nested_stateless(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow nested_delays(x: F32 at sample) -> F32 at sample {
-  sum(par~ i in 0 ..< 2 {
-    sum(par~ j in 0 ..< 2 { prev~(x) * F32.from(i + j + 1) })
+  sum(par i in 0 ..< 2 {
+    sum(par j in 0 ..< 2 { prev~(x) * F32.from(i + j + 1) })
   })
 }
 

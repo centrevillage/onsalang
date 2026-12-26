@@ -67,7 +67,7 @@ pub flow slower_before_an_up(l: Bool at (sample / 4)) -> F32 at sample {
 }
 
 pub flow slower_in_a_par_body(x: F32 at sample, l: Bool at (sample / 4)) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { lp~(x * F32.from(i + 1)).when~(l) }
+  let ys = par i in 0 ..< 2 { lp~(x * F32.from(i + 1)).when~(l) }
   ys[0] + ys[1]
 }
 

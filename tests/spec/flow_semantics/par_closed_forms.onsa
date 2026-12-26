@@ -3,8 +3,8 @@
 // mode = "test"
 // spec = ["§11.4", "§11.5"]
 
-// W7-14 U3/t, S-257, S-151; W7-06 U0/t, S-1177: the closed range of `par~` and `par` in the places a body and a call are written (§11.5:
-// `par~ i in a ..= b { e }` is `N = b - a + 1` replicas, the index goes from `a` to `b`, and a body that
+// W7-14 U3/t, S-257, S-151; W7-06 U0/t, S-1177: the closed range of a `par` (with and without state) in the places a body and a call are written (§11.5:
+// `par i in a ..= b { e }` is `N = b - a + 1` replicas, the index goes from `a` to `b`, and a body that
 // has no stateful part is written `par` and makes no state field, §11.5). The index picks a branch of a plain
 // `if` in the body (a branch without a stateful part), goes through a generic `rt fn`, gives a delay
 // length to a `vdelay~` of each replica (the index is a value of the `init` clock, so it is the delay
@@ -29,7 +29,7 @@ pub flow doubled(x: F32 at sample) -> [F32; 2] at sample {
 
 // Two replicas, each with its own delay line of the length i (the maximum is 4).
 pub flow own_delays(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 1 ..= 2 { vdelay~(x, F32.from(i), 4) }
+  par i in 1 ..= 2 { vdelay~(x, F32.from(i), 4) }
 }
 
 // Four replicas, the index 1, 2, 3, 4, summed: x * 10.

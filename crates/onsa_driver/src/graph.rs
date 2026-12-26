@@ -1,12 +1,12 @@
 //! `onsa graph` (T3-12; spec §18.2, `spec/tools.md` §1): the signal graph of
 //! a flow as DOT, in two steps: the drawing ([`Drawing`]: the vertices, the
-//! frames of the `par~`s and the edges), made of the plan of the flow, then
+//! frames of the `par`s and the edges), made of the plan of the flow, then
 //! its text ([`Drawing::dot`]).
 //! - Vertices: the inputs, the top-level `let`s (by their scopes, §11.6),
 //!   the output, the stateful nodes that are not the whole value of a `let`
-//!   (by their §11.6 paths), and the index of each `par~` (§1.3).
-//! - Frames: one of each `par~`, holding its index and the nodes of its body
-//!   (with the frames of the `par~`s in it).
+//!   (by their §11.6 paths), and the index of each `par` (§1.3).
+//! - Frames: one of each `par`, holding its index and the nodes of its body
+//!   (with the frames of the `par`s in it).
 //! - Edges: the edges of the plan ([`FlowInfo::edges`]), the look-back ones
 //!   (`prev~` / `delay~` / `vdelay~`, `^y`) dashed.
 //!
@@ -41,7 +41,7 @@ struct Graph<'a> {
     a: &'a Analysis,
     ast: &'a Ast,
     info: &'a FlowInfo,
-    /// Local → vertex (an input, a local of a `let`, the index of a `par~`);
+    /// Local → vertex (an input, a local of a `let`, the index of a `par`);
     /// a binding of an arm has none.
     local_node: HashMap<LocalId, String>,
     /// The vertex of each `let`.
@@ -158,7 +158,7 @@ impl Graph<'_> {
     }
 
     /// The vertex of the node `id`, but of the whole value of a `let` (it
-    /// is the `let`'s), and the frame of a `par~`.
+    /// is the `let`'s), and the frame of a `par`.
     fn node(&mut self, id: NodeId) -> Vec<Item> {
         let node = self.info.node(id);
         let mut items = Vec::new();
@@ -172,22 +172,22 @@ impl Graph<'_> {
         items
     }
 
-    /// The frame of the `par~` `id` (§1.3): the heading of its range, its
+    /// The frame of the `par` `id` (§1.3): the heading of its range, its
     /// index as an input of its clock (`init`), and the nodes of its body.
-    // S-1176: the vertex of a `par~` in the body is in the frame, beside
-    // its own frame; that of a `par~` in no body is in none.
+    // S-1176: the vertex of a `par` in the body is in the frame, beside
+    // its own frame; that of a `par` in no body is in none.
     fn frame(&mut self, id: NodeId) -> Item {
         let info = self.info;
         let node = info.node(id);
         let PlanKind::Par { var, count, children, .. } = &node.kind else {
-            bug(Some(node.span), "a frame of no `par~`")
+            bug(Some(node.span), "a frame of no `par`")
         };
         let local = &info.body.locals[var.0 as usize];
         let name = index_name(info, id, &local.name);
         self.local_node.insert(*var, name.clone());
         let clock = self.clock_of(*var, local.span);
         let label = format!("{}: {}", local.name, typed(&self.a.display_type(local.ty), clock, local.span));
-        let heading = format!("{} {} in {}（×{count}）", spelling(self.ast, node.expr), local.name, range(node));
+        let heading = format!("par {} in {}（×{count}）", local.name, range(node));
         let mut items = vec![self.push(name, label, "shape=ellipse ", (clock, local.span))];
         for &child in children {
             items.extend(self.node(child));
@@ -211,7 +211,7 @@ impl Graph<'_> {
             (_, Some(d)) => format!("{}~{chain}", d.name()),
             (PlanKind::Instance { callee, .. }, None) => format!("{}~{chain}", self.a.def(callee.flow).name),
             // S-1170: as written and with its range, as the heading of its frame.
-            (PlanKind::Par { .. }, None) => format!("{} {}", spelling(self.ast, node.expr), range(node)),
+            (PlanKind::Par { .. }, None) => format!("par {}", range(node)),
             // `PlanKind::delay` names every delay.
             (PlanKind::Prev { .. } | PlanKind::Delay { .. } | PlanKind::Vdelay { .. }, None) => {
                 onsa_diag::internal::bug(None, "a delay node without its delay")
@@ -221,7 +221,7 @@ impl Graph<'_> {
     }
 }
 
-/// The vertex of the index `var` of the `par~` `id` (§1.3): `<path>.<var>`
+/// The vertex of the index `var` of the `par` `id` (§1.3): `<path>.<var>`
 /// (`saws.i`), unless a node of its body has that name.
 // S-1168: then `<path>._<var>`, of the form no user writes (`_` first,
 // §2.3, §11.6), which no node of the body has (`<kind>_<n>`).
@@ -235,25 +235,17 @@ fn index_name(info: &FlowInfo, id: NodeId, var: &str) -> String {
     }
 }
 
-/// The replication `e` as written (spec/tools.md §1.3): `par` or `par~`.
-fn spelling(ast: &Ast, e: ExprId) -> &'static str {
-    match ast.expr(e).kind {
-        onsa_syntax::ast::ExprKind::Par { tilde: Some(_), .. } => "par~",
-        _ => "par",
-    }
-}
-
-/// The range of the `par~` `node` as written (§11.5): `0..<4`, `1..=3`.
+/// The range of the `par` `node` as written (§11.5): `0..<4`, `1..=3`.
 // S-1171: `a..=b` as written, not as `a..<b + 1` (no `U32` holds the
 // end past `U32`'s maximum).
 fn range(node: &PlanNode) -> String {
-    let PlanKind::Par { from, count, end, .. } = node.kind else { bug(Some(node.span), "a range of no `par~`") };
+    let PlanKind::Par { from, count, end, .. } = node.kind else { bug(Some(node.span), "a range of no `par`") };
     // One replica or more (§11.5), and the end written is a `U32`.
     let to = match end {
         RangeEnd::Excluded => from.checked_add(count),
         RangeEnd::Included => count.checked_sub(1).and_then(|n| from.checked_add(n)),
     };
-    let Some(to) = to else { bug(Some(node.span), "a `par~` whose end is out of `U32`") };
+    let Some(to) = to else { bug(Some(node.span), "a `par` whose end is out of `U32`") };
     format!("{from}{}{to}", end.symbol())
 }
 
@@ -363,7 +355,7 @@ fn draw(analyzed: &Analyzed, id: DefId) -> Result<Drawing, String> {
     let mut top = g.inputs(flow);
     top.extend(g.lets());
     top.extend(g.output(flow));
-    // The nodes in no `par~`, in the order of the table, with their frames.
+    // The nodes in no `par`, in the order of the table, with their frames.
     for (i, node) in info.nodes.iter().enumerate() {
         if !matches!(node.owner, Owner::Par(_)) {
             top.extend(g.node(NodeId(i as u32)));
@@ -390,9 +382,9 @@ enum Item {
     Frame(usize),
 }
 
-/// The frame of a `par~` (a Graphviz cluster, §1.3).
+/// The frame of a `par` (a Graphviz cluster, §1.3).
 struct Frame {
-    /// The path of the `par~` (`saws`, `m.par_0`).
+    /// The path of the `par` (`saws`, `m.par_0`).
     path: String,
     heading: String,
     items: Vec<Item>,

@@ -8,7 +8,7 @@
 // outside the grammar, §4.5, §15.1: "定数式の位置では §4.5 の規則が先" and S-989 (3)), and a constant of a module is fine: the same code in every
 // place where a constant expression is written. packages/kind_signature_places_modules has the heading of an item; this package
 // has the repeat and the annotation of a body, the places of a flow body (the length of `delay~` and `vdelay~`, the ends of a
-// `par~`, the repeat) and the input of a flow, and the qualified constants (`util.K`, `util.Cfg.SIZE`) that are fine in all of them.
+// `par`, the repeat) and the input of a flow, and the qualified constants (`util.K`, `util.Cfg.SIZE`) that are fine in all of them.
 // One error per unit (§18.1), so each form is in its own unit.
 use util
 

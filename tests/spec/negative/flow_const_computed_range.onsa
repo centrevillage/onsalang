@@ -5,7 +5,7 @@
 // The value of a size that a function computes is checked as the value of a literal is (W9-12, R-195; §4.5: a constant expression in the places that hold a size is
 // computed at compile time, and an expression of the constants that a function computes is one: `const K: U32 = f()` and `K - 2`, a call is not written in the place
 // itself, E0417). The length of a delay line is 2 or more (1 is E0807, 0 is E0808, §11.4), the maximum of a `vdelay~` is 1 or more and at most 2^24 for an `F32`
-// (E0808), a range of a `par` and a `par~` is not empty (E0808, §11.5), the N of a modifier and of a derived clock is a power of two that is 2 or more (E0808, §11.9, §11.3).
+// (E0808), a range of a `par` is not empty (E0808, §11.5), the N of a modifier and of a derived clock is a power of two that is 2 or more (E0808, §11.9, §11.3).
 // One error per flow (§18.1), so each place is a flow of its own, and a unit that is fine reads the computed values with no diagnostic of its own. The errors of the flow
 // stage are with the errors of the flow stage: the overflow and the division by zero of an expression (E0419) are flow_const_overflow.onsa, which is another
 // stage. The last flows are an error of the clock inside a feedback loop (E0815) in a flow that has a length that a function computes, and the flow that calls it:
@@ -74,7 +74,7 @@ pub flow vdelay_past_the_limit_of_f32(x: F32 at sample, d: F32 at sample) -> F32
   vdelay~(x, d, PAST) //~ E0808
 }
 
-// ---------------------------------------------------------------- E0808: the ends of a par and a par~
+// ---------------------------------------------------------------- E0808: the ends of a par and a par
 
 pub flow par_empty_by_a_function(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< ZERO_C { //~ E0808
@@ -84,7 +84,7 @@ pub flow par_empty_by_a_function(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_tilde_reversed_by_functions(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in THREE_C ..< ONE_C { //~ E0808
+  let ys = par i in THREE_C ..< ONE_C { //~ E0808
     prev~(x * F32.from(i))
   }
   ys[0]

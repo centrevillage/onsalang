@@ -4,7 +4,7 @@ flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
 }
 
 pub flow f(x: F32 at sample, c: F32 at param, b: Bool at param) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 {
+  let ys = par i in 0 ..< 2 {
     let Some(q) = if b { Some(lp~(x, 0.3)) } else { None }
     q
   }

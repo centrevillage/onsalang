@@ -169,7 +169,7 @@ pub flow in_par_diff(x: F32 at sample, p: I32 at param) -> F32 at sample {
 flow in_par_state(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
-  let z = par~ j in 0 ..< 2 { lp~(if h { (s.vel at sample) + F32.from(j) } else { x }) }
+  let z = par j in 0 ..< 2 { lp~(if h { (s.vel at sample) + F32.from(j) } else { x }) }
   z[0] + z[1] * 100.0
 }
 
@@ -177,7 +177,7 @@ flow in_par_state_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p:
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let l0 = s.vel
-  let z = par~ j in 0 ..< 2 { lp~(if h { (l0 at sample) + F32.from(j) } else { x }) }
+  let z = par j in 0 ..< 2 { lp~(if h { (l0 at sample) + F32.from(j) } else { x }) }
   z[0] + z[1] * 100.0
 }
 

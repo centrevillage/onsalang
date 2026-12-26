@@ -33,7 +33,7 @@ pub flow table_osc(
   read2(ph * F32.from(N - 1), v)
 }
 
-// --- (c) par~ の出力を重みをかけて足す ------------------------------------
+// --- (c) par の出力を重みをかけて足す ------------------------------------
 
 pub const M: U32 = 6
 
@@ -80,7 +80,7 @@ pub flow res_bank(
 ) -> F32 at sample {
   let cs = bank_coeffs(sample_rate())
   let gains = [g, 1.0, 1.0, 1.0, 1.0, 1.0]
-  let ys = par~ i in 0 ..< M { section~(x, cs[i]) }
+  let ys = par i in 0 ..< M { section~(x, cs[i]) }
   weighted_sum(ys, gains)
 }
 

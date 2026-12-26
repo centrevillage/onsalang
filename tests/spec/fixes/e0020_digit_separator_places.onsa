@@ -7,7 +7,7 @@
 // S-965 R4: the reading of a number token does not depend on the place). The token, the code and the one
 // candidate (every `'` of the token replaced with `_`) are those of e0020_digit_separator.onsa. The places: an
 // argument, a return, an early return, a field, an element, a tuple, an operand, a comparison, a pattern, an
-// arm, a branch, a closure body, a block in a block, a generic function, the header of `for` and of `par~`, a
+// arm, a branch, a closure body, a block in a block, a generic function, the header of `for` and of `par`, a
 // flow, a `const`, the count of a repeated element, the length of an array type and an argument of `@param`.
 // The position of a constant type argument (`S[1'000]`) is in e0020_digit_separator_const_arg.onsa. One error
 // per declaration (P-01).

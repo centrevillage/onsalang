@@ -32,10 +32,10 @@ pub flow top(x: F32 at sample) -> F32 at sample {
   let c = (prev~(b, 0.0))
   let (p, q) = (prev~(x), lp~(x) + prev~(x))
   let _ = lp~(x)
-  let vs = par~ i in 0 ..< 2 { lp~(prev~(x, 0.0)) + lp~(x) }
-  let m = par~ i in 0 ..< 2 { pick(par~ j in 0 ..< 2 { prev~(x) }) }
+  let vs = par i in 0 ..< 2 { lp~(prev~(x, 0.0)) + lp~(x) }
+  let m = par i in 0 ..< 2 { pick(par j in 0 ..< 2 { prev~(x) }) }
   let d = prev~(x) at sample
-  lp~(lp~(x)) * c + vs[0] + pick(par~ k in 0 ..< 2 { delay~(x, 4) }) + p + q + m[0] + d
+  lp~(lp~(x)) * c + vs[0] + pick(par k in 0 ..< 2 { delay~(x, 4) }) + p + q + m[0] + d
 }
 ";
 
@@ -44,7 +44,7 @@ fn flow<'a>(a: &'a Analysis, name: &str) -> &'a FlowInfo {
     a.plan(crate::FlowId::decl(id)).unwrap()
 }
 
-/// The paths of the nodes of `owner` and, after each `par~`, of its body
+/// The paths of the nodes of `owner` and, after each `par`, of its body
 /// in brackets.
 fn paths(f: &FlowInfo, owner: Owner) -> Vec<String> {
     let mut out = Vec::new();
@@ -61,7 +61,7 @@ fn paths(f: &FlowInfo, owner: Owner) -> Vec<String> {
 /// Each `let` qualifies its nodes and numbers each kind from 0 in the order
 /// of the text, the outer call first; a node that is the whole value of a
 /// `let` of one name (through parentheses, not `at`) takes that name; the
-/// output is `_out`; a `par~` qualifies its body and numbers it from 0.
+/// output is `_out`; a `par` qualifies its body and numbers it from 0.
 #[test]
 fn the_paths_of_the_nodes() {
     let a = check(SRC);
@@ -82,7 +82,7 @@ fn the_paths_of_the_nodes() {
     let out = paths(f, Owner::Output);
     assert_eq!(out, ["_out.lp_0", "_out.lp_1", "_out.par_0", "[_out.par_0.delay_0]"]);
     // The name is the path without the scope; the field of a node in the
-    // replica of a `par~` is its name.
+    // replica of a `par` is its name.
     let names: Vec<(&str, &str)> = f.nodes.iter().map(|n| (n.name.as_str(), n.path.as_str())).collect();
     assert!(names.contains(&("delay_0", "_out.par_0.delay_0")), "{names:?}");
     assert!(names.contains(&("c", "c")), "{names:?}");

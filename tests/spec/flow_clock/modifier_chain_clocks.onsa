@@ -7,7 +7,7 @@
 // so `.down~(2).down~(2)` is `sample / 4` and `.down~(2).up~(2)` is `sample`. The arguments of the first call are read at the chain rate (§11.3: a tickless value anywhere, a tick of
 // the same ratio, a slower tick that `at` promotes), and the value of the chain is the value of the output at the chain rate: `lp~(p).down~(4)` is a value of `sample / 4` of the caller, read at
 // `sample` or at a ratio between by `at`, and meets the values of its own ratio (§11.9: "`.down~(N)` の出力は呼び出し側の `sample / N` の値"). A call written in the argument of another chain
-// runs at the call position again (it is not inside the chain), a delay of a chain value counts in its ticks (§11.4), and the chain stands in a branch of `if~` and `match~`, a `par~`, a loop
+// runs at the call position again (it is not inside the chain), a delay of a chain value counts in its ticks (§11.4), and the chain stands in a branch of `if~` and `match~`, a `par`, a loop
 // through the head, and a flow that has chains in its own body. The values are read at a faster stage by their names or by the node itself (S-1185). No diagnostic. `x` is the `sample` input,
 // `p` is a `param` input, `q` is an `init` input. The conversion flows (`at (sample * N)` in a declaration) are modifier_up_forms.onsa (U4a).
 
@@ -124,7 +124,7 @@ pub flow a_flow_with_a_chain_inside_run_by_a_chain(p: F32 at param, x: F32 at sa
   x * (y at sample) + smooth_slow~(p).down~(2).up~(2)
 }
 
-// ---------------------------------------------------------------- branches, a `par~`, a loop
+// ---------------------------------------------------------------- branches, a `par`, a loop
 
 pub flow chains_in_if_tilde_and_match_tilde(c: Bool at sample, n: U32 at param, p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = if~ c { x * (lp~(p).down~(4) at sample) } else { x }
@@ -135,7 +135,7 @@ pub flow chains_in_if_tilde_and_match_tilde(c: Bool at sample, n: U32 at param, 
 }
 
 pub flow chain_in_a_par_tilde(p: F32 at param, x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { x * (lp~(p * F32.from(i)).down~(4) at sample) }
+  let ys = par i in 0 ..< 2 { x * (lp~(p * F32.from(i)).down~(4) at sample) }
   ys[0] + ys[1]
 }
 

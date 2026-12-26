@@ -78,7 +78,7 @@ pub flow in_a_let(x: F32 at sample, p: F32 at param) -> F32 at sample {
 }
 
 pub flow in_a_par_body(x: F32 at sample, p: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { prev~(p) + x }                            //~ E0813
+  par i in 0 ..< 2 { prev~(p) + x }                            //~ E0813
 }
 
 pub flow in_an_if_condition(x: F32 at sample, p: F32 at param) -> F32 at sample {

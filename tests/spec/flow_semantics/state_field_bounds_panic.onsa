@@ -156,7 +156,7 @@ test "lanes: sel = 57: the instance with no bound reads 64 at the frame 1" {
   let _ = lanes.render(lanes.Params { sel: 57 }, XS, 8.0) //~ PANIC "lanes: sel = 57: the instance with no bound reads 64 at the frame 1"
 }
 
-// ---- the delay of `sel at sample` (0 at the first frame, then sel) in the replicas of par~, with reset_if~, with when~, in a part of `sample / 4`
+// ---- the delay of `sel at sample` (0 at the first frame, then sel) in the replicas of par, with reset_if~, with when~, in a part of `sample / 4`
 
 pub flow dly_u(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let d = prev~(sel at sample)
@@ -164,7 +164,7 @@ pub flow dly_u(i: U32 at sample, sel: U32 at param) -> U32 at sample {
 }
 
 pub flow par_u(i: U32 at sample, sel: U32 at param) -> U32 at sample {
-  let ys = par~ k in 0 ..< 3 { TAB[prev~(sel at sample) + k + (i & 7)] }
+  let ys = par k in 0 ..< 3 { TAB[prev~(sel at sample) + k + (i & 7)] }
   ys[0] + ys[1] + ys[2]
 }
 

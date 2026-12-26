@@ -68,7 +68,7 @@ pub flow nested(f: F32 at param) -> F32 at sample {
   mid~(h).down~(2) at sample
 }
 pub flow in_par(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { g4~(x * F32.from(i + 1)).down~(2).down~(2) at sample }
+  let ys = par i in 0 ..< 2 { g4~(x * F32.from(i + 1)).down~(2).down~(2) at sample }
   ys[0] + ys[1] * 100.0
 }
 pub flow in_if(c: Bool at param, x: F32 at sample) -> F32 at sample {
@@ -218,7 +218,7 @@ test "a chain of two boundaries inside a part that runs under down 2: the part's
   assert out == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2100.0, 2100.0, 2100.0, 2100.0, 2100.0, 2100.0, 2100.0, 2100.0, 6543.0, 6543.0, 6543.0, 6543.0, 6543.0, 6543.0, 6543.0, 6543.0]
 }
 
-test "the replicas of a par~ have their own rings, and the arm of an if~ that is not taken goes on gathering" {
+test "the replicas of a par have their own rings, and the arm of an if~ that is not taken goes on gathering" {
   // par: the replica i has the input (i + 1) x, so the values are (1 + 100 * 2) = 201 times 0, 2100, 6543: 422100, 1315143 (c = 4, 8).
   var p: [F32; 12] = [-1.0; 12]
   var sp = in_par.init(8.0)

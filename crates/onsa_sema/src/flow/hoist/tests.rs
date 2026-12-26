@@ -1,7 +1,7 @@
 //! The choice of the hoisted subexpressions (§11.3, W7-05 U1, U2): the
 //! largest slow Copy one, no name, `sample_rate()` or constant, the Copy
 //! parts of one that is not Copy, guarded under conditions decided at `init`
-//! or `param` (S-1157), of each replica in the body of a `par~` (S-1140),
+//! or `param` (S-1157), of each replica in the body of a `par` (S-1140),
 //! the stages its parts are read at, the checked constants (S-888 (c′)),
 //! and the numbers and the order of the fields (§11.6, §12.4).
 
@@ -112,7 +112,7 @@ fn g(path: &str, stage: ClockStage, guarded: bool, text: &str) -> (String, Clock
 /// S-1157 (D′): under conditions decided at `init` or `param` (an `if`, the
 /// left of `&&`, the scrutinee of a `match`), a slow part has a guarded
 /// field at the later of its stage and theirs; the conditions are hoisted
-/// unguarded. The body of a `par~` is no conditional position (S-1140).
+/// unguarded. The body of a `par` is no conditional position (S-1140).
 #[test]
 fn conditions_decided_at_init_or_param_guard_the_fields_under_them() {
     let src = "pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at param) -> F32 at sample {
@@ -245,21 +245,21 @@ fn the_fields_are_numbered_per_let_and_follow_the_nodes() {
     assert_eq!(f.hoist(f.hoist_of(f.hoists[3].expr).expect("its field")).owner, Owner::Output);
 }
 
-/// S-1140 (its provisional form): a field of the body of a `par~` is of
+/// S-1140 (its provisional form): a field of the body of a `par` is of
 /// each replica: numbered in that body by itself in the order of the
-/// starts, after the scope of the `par~` (of a nested one too, and of one
+/// starts, after the scope of the `par` (of a nested one too, and of one
 /// in the output), in an argument of a node of the body (read at `param`
 /// by `lp~`, its part at `init`), guarded under the conditions in that
 /// body; the replica
 /// holds it after its nodes, also a replica with no node, and the `State`
-/// does not. A `par~` whose body holds no node is named as one with no name,
+/// does not. A `par` whose body holds no node is named as one with no name,
 /// the whole value of its `let` too (S-1175): `w.par_0`, `c.par_0`.
 #[test]
 fn the_fields_of_the_body_of_a_par_are_of_each_replica() {
     let src = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
 pub rt fn pair(xs: [F32; 2]) -> F32 { xs[0] + xs[1] }
 pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at param) -> F32 at sample {
-  let saws = par~ i in 0 ..< 2 { lp~(x, level * make(F32.from(i))) + x * (a * 2.0) }
+  let saws = par i in 0 ..< 2 { lp~(x, level * make(F32.from(i))) + x * (a * 2.0) }
   let m = x * (level + 1.0)
   let w = par i in 0 ..< 2 { pair(par j in 0 ..< 2 { x * make(F32.from(i + j)) }) }
   let c = par i in 0 ..< 2 { if n != 0 { x * F32.from(100 / n) } else { x } }
@@ -282,7 +282,7 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at para
     let names: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
     assert_eq!(names, ["saws", "w.par_0", "c.par_0", "_out.par_0", "m._hoist_0", "_poisoned", "_initialized"]);
     let replica = |path: &str| {
-        let p = f.nodes.iter().find(|n| n.path == path).expect("the `par~`");
+        let p = f.nodes.iter().find(|n| n.path == path).expect("the `par`");
         let owner = Owner::Par(f.node_of[&p.expr]);
         let fields = f.fields_of(owner).iter().map(|x| x.name.as_str()).collect::<Vec<_>>();
         let owned = f.hoists.iter().filter(|h| h.owner == owner).count();

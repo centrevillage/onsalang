@@ -3,7 +3,7 @@
 //!
 //! The pairs come from the plan of the review (`diffgen`: contexts the slow expression is written in, times forms of the expression), 23 of them: the expression is written straight in the argument of a
 //! chain that gathers (`g2~(X).down~(2) at sample`, `g4~(X).down~(4)`), in a `let` of the chain, in the argument of a chain that is itself in an argument, in two chains of one expression, in a plain
-//! call, in a `par~`, and the form is a value of the clock `sample / 2` lifted with `at` (the slow part of U6a2: "an expression lifted with `at` in an argument that is gathered"), a delay of a slow `let`, a value
+//! call, in a `par`, and the form is a value of the clock `sample / 2` lifted with `at` (the slow part of U6a2: "an expression lifted with `at` in an argument that is gathered"), a delay of a slow `let`, a value
 //! of `param` or `init`, the time at a slower tick (`sample_tick() at (sample / 2)`), the output of another chain lifted with `at` (a deal), a name lifted. Each pair is two flows, `fa` with the expression in place and `fb` with
 //! `let a = <expression>` and `a` in its place; a test runs both for two calls of `process` (5 and 11 frames, so that a cut of the frames shows) with the same parameters and asserts the outputs are equal. The
 //! values are not written by hand (the form that binds is the reference: §11.3 says a `let` is the value of its expression at its clock); the by-hand values of the same forms are in
@@ -78,7 +78,7 @@ const CONTEXTS: &[(&str, &str)] = &[
     ("gather_half", "  g2~({X}).down~(4) at sample\n"),
     ("gather_slowlet", "  let r = g2~({X}).down~(2)\n  (r + 1) at sample\n"),
     ("plain", "  idn~({X})\n"),
-    ("par", "  let v = par~ k in 0..<2 {{ (g2~(({X}) + k).down~(2) at sample) }}\n  v[0] + v[1]\n"),
+    ("par", "  let v = par k in 0..<2 {{ (g2~(({X}) + k).down~(2) at sample) }}\n  v[0] + v[1]\n"),
     ("nested", "  g2~(g2~({X}).down~(2) at sample).down~(2) at sample\n"),
     ("nested_inner_let", "  let m = g2~({X}).down~(2)\n  g2~(m at sample).down~(2) at sample\n"),
     ("in_expr", "  1 + (g2~({X}).down~(2) at sample) * 2\n"),
@@ -211,7 +211,7 @@ fn an_expression_written_in_a_gathered_argument_gives_the_values_of_its_let() {
     assert_pairs_equal(GATHER_PAIRS);
 }
 
-/// The other places an expression is written in: the argument of a plain call, in a `par~`, of a chain that is an argument of a chain, of a chain bound to a `let` and lifted, in a larger expression, and of two chains
+/// The other places an expression is written in: the argument of a plain call, in a `par`, of a chain that is an argument of a chain, of a chain bound to a `let` and lifted, in a larger expression, and of two chains
 /// of one expression, with a delay of a slow `let`, the time at a slower tick, a call of a flow and the rate.
 #[test]
 fn an_expression_written_in_a_plain_nested_or_par_place_gives_the_values_of_its_let() {

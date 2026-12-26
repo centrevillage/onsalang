@@ -45,7 +45,7 @@ flow tap(x: F32 at sample) -> F32 at sample {
 }
 @export
 pub flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { tap~(x) }
+  let ys = par i in 0 ..< 2 { tap~(x) }
   let z = tap~(x)
   ys[0] + ys[1] + z
 }
@@ -218,7 +218,7 @@ fn branches_and_replicas() {
     let p = plan(
         r#"
 flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { prev~(prev~(x)) }
+  let a = par i in 0 ..< 2 { prev~(prev~(x)) }
   let b = par i in 0 ..< 2 { x * (p * F32.from(i)) }
   let c = if~ x > 0.0 { prev~(x) } else { prev~(-x) }
   let d = match~ x > 0.0 { true => prev~(x + x), false => prev~(x * x) }
@@ -230,7 +230,7 @@ flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
     sites(
         &p.bodies[0],
         &[
-            (binding("a"), vec![], "par~iin0..<2{prev~(prev~(x))}"),
+            (binding("a"), vec![], "pariin0..<2{prev~(prev~(x))}"),
             (binding("b"), vec![], "pariin0..<2{x*(p*F32.from(i))}"),
             (binding("c"), vec![], "prev~(x)"),
             (binding("c"), vec![], "prev~(-x)"),
@@ -328,7 +328,7 @@ fn replica_position_is_local() {
         r#"
 flow sum(x: [F32; 2] at sample) -> F32 at sample { x[0] + x[1] }
 flow f(x: F32 at sample) -> F32 at sample {
-  sum~(par~ i in 0 ..< 2 { prev~(x) })
+  sum~(par i in 0 ..< 2 { prev~(x) })
 }
 "#,
         false,
@@ -336,8 +336,8 @@ flow f(x: F32 at sample) -> F32 at sample {
     sites(
         &p.bodies[0],
         &[
-            (Key::Output, vec![], "sum~(par~iin0..<2{prev~(x)})"),
-            (Key::Output, vec![Step::Arg(Callee::Flow("m.sum".into()), 0)], "par~iin0..<2{prev~(x)}"),
+            (Key::Output, vec![], "sum~(pariin0..<2{prev~(x)})"),
+            (Key::Output, vec![Step::Arg(Callee::Flow("m.sum".into()), 0)], "pariin0..<2{prev~(x)}"),
         ],
     );
     sites(p.bodies.iter().find(|b| b.flow.is_none()).unwrap(), &[(Key::Output, vec![Step::Par], "prev~(x)")]);

@@ -4,9 +4,9 @@
 // spec = ["§11.3", "§11.5", "§9.2"]
 
 // W7-05 U3/t, R-17, S-1157, S-1140 (spec §11.5, §11.3): a call of a function that is not `rt` takes arguments of the clock `init` (or constants) and is computed at `init`, "引数が全て定数ならコンパイル時、そうでなければ `init` の段で
-// 評価される" (the argument is not a constant here: it reads the index `i`, a value of `init`, §11.5, or an input of `init`). In the body of a `par~` it is an `init` part of each replica, written outside a condition, or inside
-// one that `init` decides ("その位置を選ぶ条件のどれかが `init` より速い段で決まる条件の位置には書けない", E0815: flow_clock/hoist_par_e0815_non_rt_call.onsa). The body of a `par~` was the place that stayed E0200 (a gate of
-// the check, "in the body of a `par~`") when the other places were hoisted; the call is accepted now, and its panic is a panic of `init`. Every number is worked out by hand. `design(f)` is f / 2, `inv(a)` is 100 / a (`U32`),
+// 評価される" (the argument is not a constant here: it reads the index `i`, a value of `init`, §11.5, or an input of `init`). In the body of a `par` it is an `init` part of each replica, written outside a condition, or inside
+// one that `init` decides ("その位置を選ぶ条件のどれかが `init` より速い段で決まる条件の位置には書けない", E0815: flow_clock/hoist_par_e0815_non_rt_call.onsa). The body of a `par` was the place that stayed E0200 (a gate of
+// the check, "in the body of a `par`") when the other places were hoisted; the call is accepted now, and its panic is a panic of `init`. Every number is worked out by hand. `design(f)` is f / 2, `inv(a)` is 100 / a (`U32`),
 // both not `rt`. `x` is the `sample` input, `g` of `param`, `f`, `a` and `k` of `init`.
 
 pub fn design(f: F32) -> F32 {
@@ -49,7 +49,7 @@ pub flow init_condition(x: F32 at sample, a: F32 at init) -> F32 at sample {
   ys[0] + ys[1]
 }
 
-// A `par~` in a `par~`: design(i + j) for the pairs.
+// A `par` in a `par`: design(i + j) for the pairs.
 pub flow nested(x: F32 at sample) -> F32 at sample {
   let m = par i in 0 ..< 2 {
     pair_sum(par j in 0 ..< 2 { x * design(F32.from(i + j)) })
@@ -59,7 +59,7 @@ pub flow nested(x: F32 at sample) -> F32 at sample {
 
 // The call is the argument of an instance (an input of `param` of the child, the argument is of `init`).
 pub flow instance_argument(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { gain~(x, design(F32.from(i) + 2.0)) }
+  let ys = par i in 0 ..< 2 { gain~(x, design(F32.from(i) + 2.0)) }
   ys[0] + ys[1]
 }
 
@@ -117,7 +117,7 @@ test "the call under a condition of init that does not hold is not made: x in ea
   assert o.out[1] == 4.0
 }
 
-test "a par~ in a par~: design(0), design(1), design(1), design(2) is 0, 0.5, 0.5, 1.0: 2 * x" {
+test "a par in a par: design(0), design(1), design(1), design(2) is 0, 0.5, 0.5, 1.0: 2 * x" {
   let xs: [F32; 2] = [1.0, 2.0]
   let o = nested.render(xs, 8.0)
   assert o.out[0] == 2.0

@@ -17,7 +17,7 @@ process 0 params k=false frames=8 in y=[0 5 0 0 0 0 3 0]
 out=[0 0 0 0 0 0 0 0]
 process 0 params k=true frames=8 in y=[0 4 0 0 0 2 0 0]
 out=[402 402 402 402 603 603 603 603]
-@ a maker under .up~(2) in a par~ gives two events a frame to the receiver of its own replica, the same as the maker wrapped in a flow
+@ a maker under .up~(2) in a par gives two events a frame to the receiver of its own replica, the same as the maker wrapped in a flow
 render event_chain_more_values.p_direct sr=0x41000000 frames=3
 out[0]=[1 123 12345]
 out[1]=[45 4567 456789]

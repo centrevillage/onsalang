@@ -2,9 +2,9 @@
 // [test]
 // spec = ["§5.1", "§11.5", "§18.1"]
 
-// The index of a `par~` is no binding of E0309 (spec 5.1; S-393 (a)): a `par~` that does not read its
+// The index of a `par` is no binding of E0309 (spec 5.1; S-393 (a)): a `par` that does not read its
 // index puts the same replica side by side on purpose (spec/flow/flow_unused_reached has them, no
-// diagnostic). The index is not left out with `_` either: `par~ _ in 0 ..< 4` stays the E0002 of the
+// diagnostic). The index is not left out with `_` either: `par _ in 0 ..< 4` stays the E0002 of the
 // syntax stage (a replication index is a name), whatever the range is, also in a replica that sits in
 // another one.
 

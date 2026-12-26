@@ -53,10 +53,10 @@ pub flow half_plain(p: F32 at param) -> F32 at sample {
   g2~(prev~(y)).down~(4) at sample
 }
 
-// The chain is in a `par~`: each replica has its own ring and its own delay.
+// The chain is in a `par`: each replica has its own ring and its own delay.
 pub flow in_par(p: F32 at param) -> [F32; 2] at sample {
   let h = cnt~(p).down~(2)
-  par~ i in 0 ..< 2 { g2~((prev~(h) at sample) + [0.0, 1.0][i]).down~(2) at sample }
+  par i in 0 ..< 2 { g2~((prev~(h) at sample) + [0.0, 1.0][i]).down~(2) at sample }
 }
 
 // The delay is in a branch of an `if~` (a delay is not in an `if`, E0811) that the `param` input decides.

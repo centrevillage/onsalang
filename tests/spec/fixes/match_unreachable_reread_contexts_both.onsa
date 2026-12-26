@@ -5,7 +5,7 @@
 
 // S-876, S-187 (U4a of W5-09): the E0503 of an arm in the places where a body stands has both candidates, the deletion of the unreachable arms and the move of the covering `_` or binding to the end (§7), when reading
 // the body again with each of them applied has no error of the stage of the types (§18.1): a closure, a `match` in the arm of another, the body of a loop, the initializer of a `const`, a `test`, a method, a generic
-// function, and the bodies of a flow (`match~` and `par~`, §11.5). The text after the candidates is not written here. One error per function (P-01).
+// function, and the bodies of a flow (`match~` and `par`, §11.5). The text after the candidates is not written here. One error per function (P-01).
 
 const BASE: I32 = 2
 

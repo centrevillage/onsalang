@@ -1,7 +1,7 @@
 //! `onsa interface`: a field of a state is `name: type  // place` (the type first, place and size in the note, a part two spaces deeper) (§11.6, §12.4, §18.2; S-1381, S-65; W9-15
 //! U1/t, U2/t). The forms the example does not show are the provisional reading of S-1382. By hand from §12.4 (natural alignment, declaration order, a flag 1 byte, the size of a state is rounded to its alignment,
 //! which a field line does not show; a pointer 4 bytes at `daisy`, 8 at `big8`); `delay~(x, N)` is `buf: [T; N]` and `w: U32`, `vdelay~(x, d, MAX)` is `buf: [T; MAX + 1]` (§11.4). Every block ends with the two
-//! flags (`Bool`, `implicit`), the first at the offset given. Not asked: the header of a state, the order of the parts that the spec does not give, `_tick` when no `_tick_hi` follows, a `par~` in a `par~`.
+//! flags (`Bool`, `implicit`), the first at the offset given. Not asked: the header of a state, the order of the parts that the spec does not give, `_tick` when no `_tick_hi` follows, a `par` in a `par`.
 
 use crate::test_support;
 
@@ -58,11 +58,11 @@ pub flow parts(x: F32 at sample, start: F32 at init, c: Bool at param) -> F32 at
 }
 pub flow both(x: F32 at sample) -> F32 at sample { gd~(x).down~(4) at sample }
 pub flow lines(x: F32 at sample) -> F32 at sample {
-  let bank = par~ i in 0 ..< 2 { line~(x) + prev~(x) }
+  let bank = par i in 0 ..< 2 { line~(x) + prev~(x) }
   bank[0] + bank[1]
 }
 pub flow multi(x: F32 at sample, f0: F32 at param) -> F32 at sample {
-  let m = par~ i in 0 ..< 3 { delay~(x * (f0 * 0.5), 4) + line~(x) }
+  let m = par i in 0 ..< 3 { delay~(x * (f0 * 0.5), 4) + line~(x) }
   m[0] + m[1] + m[2]
 }
 ";
@@ -273,18 +273,18 @@ _out._hoist_0: F32  // implicit; offset 32, size 4";
     want_block(text(0), "both", both, 36);
 }
 
-/// §11.6, §12.4, S-1381, S-1382 (c) (h): a `par~` is `[par~; N]` with the place and the size of all the copies; the parts show one copy by its types (no place, it is from the head of the copy). The names are
+/// §11.6, §12.4, S-1381, S-1382 (c) (h): a `par` is `[par; N]` with the place and the size of all the copies; the parts show one copy by its types (no place, it is from the head of the copy). The names are
 /// those in the copy, as in the example (`line_0`, not `bank.line_0`). `lines`: a copy is line.State 408 + prev 4, two are 824, flags 824. `multi` (a copy: delay 4 * 4 + 4, line
 /// 408, the hidden `f0 * 0.5` 4 = 432; three are 1296, flags 1296) has a delay with its parts and the hidden value in the copy.
 #[test]
 fn u2_a_par_tilde_is_an_array_of_copies_with_one_copy_as_the_parts() {
     let lines0 = "\
-bank: [par~; 2]  // offset 0, size 824
+bank: [par; 2]  // offset 0, size 824
   line_0: line.State
   prev_0: prev[F32]";
     want_block(text(0), "lines", lines0, 824);
     let multi0 = "\
-m: [par~; 3]  // offset 0, size 1296
+m: [par; 3]  // offset 0, size 1296
   delay_0: delay[F32, 4]
     delay_0.buf: [F32; 4]
     delay_0.w: U32

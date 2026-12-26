@@ -328,7 +328,7 @@ impl<'a> Frame<'a> {
         Ok(made)
     }
 
-    /// The items in order. Each is under its steps (`under`; `base` is the one that all of them are under already: the `par~` they are the body of), and the operands that `Keep` kept are taken away at `Forget` or at the end.
+    /// The items in order. Each is under its steps (`under`; `base` is the one that all of them are under already: the `par` they are the body of), and the operands that `Keep` kept are taken away at `Forget` or at the end.
     fn items(&mut self, plan: &Rc<StagePlan>, at: (ExprId, Clock), base: Path, items: &[Item]) -> Result<(), Stop> {
         let mut kept = Vec::new();
         let done = self.run_items(plan, at, base, items, &mut kept);

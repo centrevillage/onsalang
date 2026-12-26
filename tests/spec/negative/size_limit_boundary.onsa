@@ -29,8 +29,8 @@ pub flow flags_over(x: U8 at sample) -> U8 at sample { prev~(value_over(x))[0] }
 
 // `unit` is 1 + 2 = 3 bytes of alignment 1: 715827881 copies and the 2 flags are 2147483645, one more copy is 2147483648.
 flow unit(x: U8 at sample) -> U8 at sample { prev~(x) }
-pub flow copies_fit(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 715827881 { unit~(x) })[0] }
-pub flow copies_over(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 715827882 { unit~(x) })[0] } //~ E0409
+pub flow copies_fit(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 715827881 { unit~(x) })[0] }
+pub flow copies_over(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 715827882 { unit~(x) })[0] } //~ E0409
 
 // A flow that holds a state that fits: its flags make it exactly L (2147483645 + 2); one more byte (a `prev~` of the output, 1) is L + 1 and is the one that is reported.
 pub flow holds_exact(x: U8 at sample) -> U8 at sample { copies_fit~(x) }

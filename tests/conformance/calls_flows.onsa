@@ -41,7 +41,7 @@
 // ]
 //
 // [[test.host]]
-// name = "c: child flows in par~"
+// name = "c: child flows in par"
 // target = "host"
 // flow = "calls_flows.in_replicas"
 // steps = [
@@ -74,7 +74,7 @@
 // ]
 //
 // [[test.host]]
-// name = "c: when~ on the replicas of par~"
+// name = "c: when~ on the replicas of par"
 // target = "host"
 // flow = "calls_flows.stopped_replicas"
 // steps = [
@@ -84,7 +84,7 @@
 //   { call = "process", params = {}, frames = 12, input = [1, 2, 3, 4, 6, 8, 9, 10, 12, 15, 18, 19], status = 0, output = [54334, 12543, 49025, 19844, 30384, 90185, 53149, 7109, 7109, 5350, 67036, 61319] },
 // ]
 
-// M6-05 U4/t (spec §11.5, §11.10, §12.7, §13.4): calls of functions with large work arrays, and child flows several levels deep, inside `par~` and stopped by `when~`. A state or a work
+// M6-05 U4/t (spec §11.5, §11.10, §12.7, §13.4): calls of functions with large work arrays, and child flows several levels deep, inside `par` and stopped by `when~`. A state or a work
 // array shared by mistake, or an argument or result left in a register of another call, gives another value. The expected values follow from the spec and are computed by a model of the
 // source (every instance has its own state; a stopped instance keeps its last output, `T.default()` before the first step). Forms 16 and 17 of the work order.
 
@@ -241,13 +241,13 @@ pub flow stacked(x: U32 at sample) -> U32 at sample {
   h2(ac(a), ac(b))
 }
 
-// The same child flows inside `par~`.
+// The same child flows inside `par`.
 @export
 pub flow in_replicas(x: U32 at sample) -> U32 at sample {
-  let ys = par~ i in 0 ..< 3 {
+  let ys = par i in 0 ..< 3 {
     lv2~((x + i * 37) % 1009)
   }
-  let zs = par~ i in 0 ..< 4 {
+  let zs = par i in 0 ..< 4 {
     leaf~((x + i) % 1009)
   }
   h4(ac(ys[0]), ac(ys[1]), ac(ys[2]), h2(ac(zs[x % 4]), ac(zs[(x + 1) % 4])))
@@ -261,7 +261,7 @@ flow gated_pair(x: U32 at sample) -> Acc at sample {
 }
 
 flow replica_pair(x: U32 at sample) -> Acc at sample {
-  let ys = par~ i in 0 ..< 2 {
+  let ys = par i in 0 ..< 2 {
     leaf~((x + i * 3) % 1009)
   }
   join(ys[0], ys[1])
@@ -284,7 +284,7 @@ pub flow stopped_inside(x: U32 at sample) -> U32 at sample {
 
 @export
 pub flow stopped_replicas(x: U32 at sample) -> U32 at sample {
-  let ys = par~ i in 0 ..< 3 {
+  let ys = par i in 0 ..< 3 {
     lv1~((x + i) % 1009).when~(x % (i + 2) != 0)
   }
   h4(ac(ys[0]), ac(ys[1]), ac(ys[2]), 2)
@@ -308,7 +308,7 @@ test "child flows five levels deep" {
   }
 }
 
-test "child flows in par~" {
+test "child flows in par" {
   let x: [U32; 10] = [2, 7, 9, 16, 28, 33, 47, 60, 75, 91]
   let want: [U32; 10] = [44765, 56706, 16844, 74741, 8077, 11003, 17801, 48091, 15229, 81446]
   let o = in_replicas.render(x, 48000.0)
@@ -335,7 +335,7 @@ test "when~ inside a child flow and on it" {
   }
 }
 
-test "when~ on the replicas of par~" {
+test "when~ on the replicas of par" {
   let x: [U32; 12] = [1, 2, 3, 4, 6, 8, 9, 10, 12, 15, 18, 19]
   let want: [U32; 12] = [54334, 12543, 49025, 19844, 30384, 90185, 53149, 7109, 7109, 5350, 67036, 61319]
   let o = stopped_replicas.render(x, 48000.0)

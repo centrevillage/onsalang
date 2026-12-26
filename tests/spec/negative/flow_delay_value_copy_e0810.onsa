@@ -4,11 +4,11 @@
 // unlowered = ["SharedTypes"]
 
 // E0810: the value type of a delay is a signal value type and must be Copy, also where the delay is
-// not bound to a name (R-458, S-1047 (d); §11.3: "状態を持つもの（インスタンス、組込みの遅延、`par~`）が
-// 作る値（インスタンスの出力、遅延の値、`par~` の結果の要素）の型も信号の値型で、名前を付けない位置でも
+// not bound to a name (R-458, S-1047 (d); §11.3: "状態を持つもの（インスタンス、組込みの遅延、`par`）が
+// 作る値（インスタンスの出力、遅延の値、`par` の結果の要素）の型も信号の値型で、名前を付けない位置でも
 // Copy でなければならない（E0810。位置はその式で、入れ子なら外の式）"; §12.4: "値型は Copy、ヒープを
 // 使わない"). The delays below are in the output, in the argument of a call, in a condition and in a
-// `par~` body; the value types are `Str` (Shared), `Option[Str]` and a tuple with a `Str`, made of
+// `par` body; the value types are `Str` (Shared), `Option[Str]` and a tuple with a `Str`, made of
 // static literals only (§5.4) so that no other rule of a flow body (E0805 for an owned value made by a
 // call, §11.5) is at the same place; the forms with a call are in flow_delay_value_copy_order_e0810.onsa.
 // The omitted `init` of a `Str` is E0810 too (`Str` has a `Default`, so there is no E0816).
@@ -46,7 +46,7 @@ pub flow prev_str_in_a_condition(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow delay_str_in_a_par_body(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { str_len(delay~(if x > 0.0 { "a" } else { "bb" }, 2, "z")) * F32.from(i) }   //~ E0810
+  par i in 0 ..< 2 { str_len(delay~(if x > 0.0 { "a" } else { "bb" }, 2, "z")) * F32.from(i) }   //~ E0810
 }
 
 // ---- the omitted `init` of a Str (it has a Default, so the Copy is what fails)

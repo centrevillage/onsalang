@@ -50,21 +50,21 @@ pub struct Limits {
 
 /// 4 MiB of the stack of a command thread (`onsa_diag::stack::STACK_SIZE`) stay: the frames between two `eval`s (a
 /// pattern 256 levels deep) are well within it. 2^20 places are 40 MB in a value. In a tree they are a value, a cell of a delay line, a value a `let` keeps,
-/// and in an instance 8 and one for each step of its body, and they cost (2026-11-18, `guard.py` on `par~ i in 0 ..< 1000000 {
+/// and in an instance 8 and one for each step of its body, and they cost (2026-11-18, `guard.py` on `par i in 0 ..< 1000000 {
 /// prev~(x) }` and on 60 000 instances of a flow, less the 70 MB of the test binary): some 700 B for the node of a delay in
-/// a `par~` (its key, its two stores, its entry in a map), some 3.7 KB for an instance, so that a tree at the limit is some
+/// a `par` (its key, its two stores, its entry in a map), some 3.7 KB for an instance, so that a tree at the limit is some
 /// 700 MB of nodes, or 130 000 instances (some 500 MB), and not the 150 MB a place of a value would make it.
 pub const LIMITS: Limits = Limits { reserve: 4 << 20, most: 1 << 20 };
 
 impl Limits {
     /// Does the evaluator hold this many places? The one judgment of the limit (`[e; N]`, an array of the default, the replicas of a
-    /// `par~` and their values, the places of a tree).
+    /// `par` and their values, the places of a tree).
     pub fn holds(self, places: usize) -> bool {
         places <= self.most
     }
 }
 
-/// The parts a stage made: by expression, the stage (`reset_if~` puts back those of a tick, `Frame::restart`), then by the replicas it is in (empty outside a `par~`).
+/// The parts a stage made: by expression, the stage (`reset_if~` puts back those of a tick, `Frame::restart`), then by the replicas it is in (empty outside a `par`).
 pub(super) type Hoisted = HashMap<ExprId, (Clock, HashMap<Vec<u32>, Value>)>;
 
 pub(super) const LOW_STACK: Fault = Fault::Unavailable("the stack is nearly used up");
@@ -79,7 +79,7 @@ pub struct Frame<'a> {
     /// The state of the flow instance this evaluation is a tick of, and what its delays save (none for a function).
     pub run: Option<Run>,
     /// The values of the parts of the body that a stage before the one of their `let` has made (`flow::pre`, §11.3), by
-    /// expression and by the replica of each `par~` around it (a part of the body of a `par~` has a value for each replica, as
+    /// expression and by the replica of each `par` around it (a part of the body of a `par` has a value for each replica, as
     /// its field does, S-1140): `eval` of such a part gives the value that was kept, and does not make it again (the panic of it
     /// was the one of the stage that made it). Empty for a function.
     pub(super) hoisted: Hoisted,

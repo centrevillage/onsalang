@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.5", "§2.6"]
 
-// W4-20 U1/t, S-745: the closed range of the replication, `par~ i in a ..= b { e }` (§11.5: "`par~ i in
+// W4-20 U1/t, S-745: the closed range of the replication, `par i in a ..= b { e }` (§11.5: "`par i in
 // a ..= b { e }` は `N = b - a + 1` 個並べる"). The index goes from `a` to `b` itself, `a ..= a` is one
 // replica (the range is empty only when `a > b`, E0808), `0 ..= N - 1` and `0 ..< N` give the same
 // replication, every replica has its own instance, and the `~` is written as for the half-open range.
@@ -44,7 +44,7 @@ pub flow one_replica(x: F32 at sample) -> [F32; 1] at sample {
 
 // Three replicas, each with its own accumulator of x + i.
 pub flow own_instances(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..= 2 { acc~(x + F32.from(i)) }
+  par i in 0 ..= 2 { acc~(x + F32.from(i)) }
 }
 
 // Nested: the outer index is 0, 1 and the inner 1, 2; the multipliers 1, 2 and 2, 4.

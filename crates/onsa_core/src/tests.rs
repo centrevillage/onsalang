@@ -998,7 +998,7 @@ fn sub_instances_are_wired_per_phase() {
 
 #[test]
 fn par_replicates_state_and_loops() {
-    let src = "use std.math.{sum}\n\nconst N: U32 = 4\n\npub flow saw(f0: F32 at param) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow uni(f0: F32 at param) -> F32 at sample {\n  let saws = par~ i in 0..<N {\n    saw~(f0 * (1.0 + (F32.from(i) * 0.01)))\n  }\n  sum(saws)\n}\n";
+    let src = "use std.math.{sum}\n\nconst N: U32 = 4\n\npub flow saw(f0: F32 at param) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow uni(f0: F32 at param) -> F32 at sample {\n  let saws = par i in 0..<N {\n    saw~(f0 * (1.0 + (F32.from(i) * 0.01)))\n  }\n  sum(saws)\n}\n";
     let d = text(src);
     assert!(
         d.contains("type t.uni.State = struct { saws: [t.uni.saws.__State; 4], _poisoned: Bool, _initialized: Bool }"),

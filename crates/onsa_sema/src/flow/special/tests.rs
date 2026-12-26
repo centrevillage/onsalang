@@ -165,7 +165,7 @@ fn names_and_one_group_for_all_replicas() {
     let a = good(
         "flow resonator(x: F32 at sample, f: F32 at sample, bw: F32 at param) -> F32 at sample { x * f * bw }
 pub flow top(x: F32 at sample, p: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0..<2 { resonator~(x, p, F32.from(i)) }
+  par i in 0..<2 { resonator~(x, p, F32.from(i)) }
 }",
     );
     let id = calls(a.plan(decl(&a, "top")).unwrap())[0];

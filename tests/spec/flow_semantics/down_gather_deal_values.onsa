@@ -81,7 +81,7 @@ pub flow chain_8(f: F32 at param) -> F32 at sample {
   g4~(h).down~(8) at sample
 }
 pub flow par_gather(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { g4~(x * F32.from(i + 1)).down~(4) at sample }
+  let ys = par i in 0 ..< 3 { g4~(x * F32.from(i + 1)).down~(4) at sample }
   ys[0] + ys[1] * 10.0 + ys[2] * 100.0
 }
 pub flow match_gather(k: U32 at param, x: F32 at sample) -> F32 at sample {
@@ -237,7 +237,7 @@ test "down 4 down 2 gathers at one boundary: the same values as down 8" {
   assert b == a
 }
 
-test "the replicas of a par~ have a ring each, and an argument reads the index of the replica" {
+test "the replicas of a par have a ring each, and an argument reads the index of the replica" {
   // The replica i gathers (i + 1) x, so the output is T (1 + 20 + 300) = 321 T, with T the 4321 and 8765 of the first test.
   var out: [F32; 12] = [-1.0; 12]
   var st = par_gather.init(8.0)

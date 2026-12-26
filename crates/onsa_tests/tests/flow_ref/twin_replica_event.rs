@@ -1,5 +1,5 @@
-//! The twins of the events in a `par~`, a `par` and the arms of an `if~` (W7-17 U6a/e; §11.5, §11.11, §11.3, S-1096, S-1239). A seed makes one program of two flows `fa` and `fb` of `sample` ports that the text says give the same outputs, and the
-//! evaluator asserts it on the grid and the `process` cut of `twin.rs`. The forms: the body of a `par~` that makes and receives its events in a flow of its own (`lane~(x, i)` with `i` at `init`), the replicas written out in `let`s, the
+//! The twins of the events in a `par` and the arms of an `if~` (W7-17 U6a/e; §11.5, §11.11, §11.3, S-1096, S-1239). A seed makes one program of two flows `fa` and `fb` of `sample` ports that the text says give the same outputs, and the
+//! evaluator asserts it on the grid and the `process` cut of `twin.rs`. The forms: the body of a `par` that makes and receives its events in a flow of its own (`lane~(x, i)` with `i` at `init`), the replicas written out in `let`s, the
 //! receiver of an arm in a `let` that a plain `if` chooses from (both arms run, so the twin is the same), the condition of an `if~` in a `let`, the event of a replica read with `at sample`, and the part of an event in a `par` moved to
 //! `let`s, and the part of a delayed event that a delay saves where it is written, in a `par` and in a `let`. (A body that reads a `^name` of the flow around it, and one that gives the same source to two inputs, are not twins of a flow of their own, and are not here.)
 
@@ -32,13 +32,13 @@ const A: &[&str] = &["let a = g~(x)"];
 
 #[rustfmt::skip]
 const FORMS: &[Form] = &[
-    Form { tag: "wrap_the_body", fa: (&[], "sum2(par~ i in 0 ..< 2 { cn~(g~(x * F32.from(i + 1))) })"), fb: (&[], "sum2(par~ i in 0 ..< 2 { lane~(x, i) })") },
-    Form { tag: "write_out_the_replicas", fa: (&[], "sum2(par~ i in 0 ..< 2 { cn~(g~(x * F32.from(i + 1))) })"),
+    Form { tag: "wrap_the_body", fa: (&[], "sum2(par i in 0 ..< 2 { cn~(g~(x * F32.from(i + 1))) })"), fb: (&[], "sum2(par i in 0 ..< 2 { lane~(x, i) })") },
+    Form { tag: "write_out_the_replicas", fa: (&[], "sum2(par i in 0 ..< 2 { cn~(g~(x * F32.from(i + 1))) })"),
         fb: (&["let a = cn~(g~(x))", "let b = cn~(g~(x * 2.0))"], "a + b") },
     Form { tag: "the_arm_in_a_let", fa: (&[], "if~ x > {T} { cn~(g~(x)) } else { cn~(g~(x * 2.0)) }"),
         fb: (&["let a = cn~(g~(x))", "let b = cn~(g~(x * 2.0))"], "if x > {T} { a } else { b }") },
     Form { tag: "the_condition_in_a_let", fa: (&[], "if~ x > {T} { cn~(g~(x)) } else { x }"), fb: (&["let c = x > {T}"], "if~ c { cn~(g~(x)) } else { x }") },
-    Form { tag: "the_event_of_a_replica_at_sample", fa: (&[], "sum2(par~ i in 0 ..< 2 { g~(x * F32.from(i + 1)) at sample })"),
+    Form { tag: "the_event_of_a_replica_at_sample", fa: (&[], "sum2(par i in 0 ..< 2 { g~(x * F32.from(i + 1)) at sample })"),
         fb: (&["let a = g~(x) at sample", "let b = g~(x * 2.0) at sample"], "a + b") },
     Form { tag: "the_part_of_a_par_in_lets", fa: (A, "let s = par i in 0 ..< 2 { x + ((a * F32.from(i + 1)) at sample) }\n  s[0] + s[1]"),
         fb: (&["let a = g~(x)", "let p = a * 1.0", "let q = a * 2.0"], "(x + (p at sample)) + (x + (q at sample))") },

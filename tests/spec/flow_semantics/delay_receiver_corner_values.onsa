@@ -4,7 +4,7 @@
 // spec = ["§11.10", "§11.9", "§11.4", "§11.2", "§11.3", "§13.4"]
 
 // The corners of `.when~(c)` and `.reset_if~(r)` on a built-in delay (`prev~`, `delay~`) as the receiver, worked out by hand from the text (W7-10 U3be/t; S-1209, S-1217, S-1220, S-1228). The values of the plain forms are in delay_receiver_values.onsa and the twins
-// in delay_receiver_twins.onsa. The forms here: a feedback reference `^y` in the first argument (a name of a flow cannot hold them, `^y` is E0801 in an argument of a flow, so no twin), an array as the value of the delay, copies of a `par~` whose
+// in delay_receiver_twins.onsa. The forms here: a feedback reference `^y` in the first argument (a name of a flow cannot hold them, `^y` is E0801 in an argument of a flow, so no twin), an array as the value of the delay, copies of a `par` whose
 // conditions differ, the time `sample_tick()` as the condition and as the first argument, and the forms in a part that `.down~(2)` runs. The text that the values come from:
 // - §11.2 `^y` is "下で定義される `let`（定義中のものも含む）" read at the same frame: `let y = x + prev~(^y)` is a delay that stores `y` of the frame and gives it one frame later (lookback_feedback.onsa), so in `let y = prev~(^y + 1.0).when~(c)` the delay gives `y`
 //   (its stored value) and stores `y + 1` at the frames it runs.
@@ -47,12 +47,12 @@ pub flow arr_delay_reset(x: F32 at sample, r: Bool at sample) -> F32 at sample {
 }
 
 pub flow par_when(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { prev~(x, 5.0).when~(c || i == 0) }
+  let ys = par i in 0 ..< 2 { prev~(x, 5.0).when~(c || i == 0) }
   ys[0] + ys[1] * 10.0
 }
 
 pub flow par_reset(x: F32 at sample, r: Bool at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { delay~(x, 2).reset_if~(r && i == 1) }
+  let ys = par i in 0 ..< 2 { delay~(x, 2).reset_if~(r && i == 1) }
   ys[0] + ys[1] * 10.0
 }
 
@@ -155,7 +155,7 @@ test "an array as the value of a delay is stored and held as a whole: T.default(
   assert c == [87.0, 87.0, 21.0, 87.0, 87.0, 54.0]
 }
 
-test "the copies of a par~ have a state of their own (the flag of a delay that has run too): the condition differs by the copy" {
+test "the copies of a par have a state of their own (the flag of a delay that has run too): the condition differs by the copy" {
   // par_when: x = 1 .. 6, c = 0 1 0 1 1 0, init 5.0. Copy 0 (i == 0) runs at every frame and gives 5 1 2 3 4 5 (the init at the first run). Copy 1 runs where c holds (the frames 1 3 4): the frame 0 has never run (0, not the init 5), the frame 1 is its first run and reads the init 5 (stores 2),
   // the frame 2 holds 5, the frame 3 gives 2 (stores 4), the frame 4 gives 4 (stores 5), the frame 5 holds 4: 0 5 5 2 4 4. The sum copy 0 + 10 copy 1: 5, 1 + 50, 2 + 50, 3 + 20, 4 + 40, 5 + 40.
   // par_reset: x = 1 .. 6, r at the frame 3: only the copy 1 is put back. Copy 0 is x[n - 2] = 0 0 1 2 3 4; copy 1 is 0 0 1 and at the frame 3 the ring is 0 0 again (position 0): 0, stores 4 at the position 0, the frame 4 gives the position 1 (0), the frame 5 the position 0 (4): 0 0 1 0 0 4.

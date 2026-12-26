@@ -170,13 +170,13 @@ fn the_types_of_a_guess() {
     }
 }
 
-/// The counter of the replicas of a `par~` and of a flow called, whose
+/// The counter of the replicas of a `par` and of a flow called, whose
 /// states are types of their own, and a `reset_if~` of it.
 #[test]
 fn the_counters_of_the_parts_of_a_flow() {
     let counter = "flow c(len: U32 at param) -> U32 at sample {\n  let n: U32 = prev~(^next)\n  \
                    let next = if n + 1 >= len { 0 } else { n + 1 }\n  n\n}\n";
-    for call in ["c~(len)", "sum(par~ i in 0 ..< 3 { c~(len) })", "c~(len).reset_if~(g)", "c~(len).when~(g)"] {
+    for call in ["c~(len)", "sum(par i in 0 ..< 3 { c~(len) })", "c~(len).reset_if~(g)", "c~(len).when~(g)"] {
         let src = format!(
             "use std.math.sum\n{counter}pub flow f(g: Bool at sample, len: U32 at param) -> U32 at sample {{\n  {call}\n}}\n"
         );

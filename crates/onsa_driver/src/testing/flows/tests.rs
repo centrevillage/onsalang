@@ -29,7 +29,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
 }
 @export pub flow bus(x: [F32; 2] at sample, y: F64 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0) gain: F32 at param) -> Stereo at sample {
-  let z = par~ i in 0 ..< 2 { acc~(x[i] * gain).when~(x[i] > 0.0) }
+  let z = par i in 0 ..< 2 { acc~(x[i] * gain).when~(x[i] > 0.0) }
   Stereo { pair: z, extra: y }
 }
 @export pub flow echo(e: U32 at event) -> U32 at event { Some(e) }

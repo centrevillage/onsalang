@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§11.6"]
 
-// R-507 (W7-15 U2/b found it, the parent wrote it): a `let` whose value is a `par` with no state (written `par~` before S-1177), whose body has a slower
+// R-507 (W7-15 U2/b found it, the parent wrote it): a `let` whose value is a `par` with no state whose body has a slower
 // part made of the index (a field of each replica, W7-05 U3, S-1140 provisional), read in a branch whose condition is
 // decided per sample, is the same value as anywhere else ("値は `let` に分けても分けなくても同じである", §11.3). After
 // W7-05 U3 these forms fell with the internal error "two fields `v0` in a struct of the state of a flow" (the value of
@@ -30,7 +30,7 @@ pub flow in_a_delay(x: F32 at sample, p: F32 at param) -> F32 at sample {
   x + y[2]
 }
 
-test "a par~ of param read in a branch decided per sample: v0[1] when x <= 0.5" {
+test "a par of param read in a branch decided per sample: v0[1] when x <= 0.5" {
   let xs: [F32; 2] = [1.0, 0.25]
   let one = in_a_branch.render(in_a_branch.Params { p: 3.0 }, xs, 8.0)
   assert one.out[0] == 2.0

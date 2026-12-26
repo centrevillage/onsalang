@@ -271,7 +271,7 @@ flow bs(x: F32 at sample, p: F32 at param) -> F32 at sample { cs~(x, p).down~(4)
 
 #[test]
 fn a_conversion_flow_in_a_par_a_branch_and_another_conversion_flow_keeps_a_state_for_each() {
-    // §11.5, §11.9: `par~` makes the instance (and the ring of its gather) for each replica, and the argument of the gather is read with the index of the replica: r[0] sums x (0, 10, 26), r[1] sums
+    // §11.5, §11.9: `par` makes the instance (and the ring of its gather) for each replica, and the argument of the gather is read with the index of the replica: r[0] sums x (0, 10, 26), r[1] sums
     // x + 1 (0, 14, 30): 0, 24, 56 for the four frames each. `if~ g { acc4~(x).down~(4) at sample } else { 0.0 }` runs the branch that is not taken as well (§11.5): `acc4` is the running sum of its
     // `x[3]`, 0, 4, 12 at c = 0, 4, 8, and g is false for the first 8 frames and true for the last 4, so the output is 0 for 8 frames and then 12 (a branch run from c = 8 only gives 8).
     // A conversion flow in the body of another: `pair~(x[3]).down~(2)` in `outer` (run each 4 frames: its body frame b has the counter b) gathers the `x[3]` of its two frames before the tick b (even):
@@ -279,7 +279,7 @@ fn a_conversion_flow_in_a_par_a_branch_and_another_conversion_flow_keeps_a_state
     let src = "flow sum4(x: F32 at (sample * 4)) -> F32 at sample { x[0] + x[1] + x[2] + x[3] }
 flow pg(x: F32 at sample) -> F32 at sample {
   let ks = [0.0, 1.0]
-  let r = par~ i in 0 ..< 2 { sum4~(x + ks[i]).down~(4) at sample }
+  let r = par i in 0 ..< 2 { sum4~(x + ks[i]).down~(4) at sample }
   r[0] + r[1]
 }
 flow acc4(x: F32 at (sample * 4)) -> F32 at sample {
@@ -303,7 +303,7 @@ flow nest(x: F32 at sample) -> F32 at sample { outer~(x).down~(4) at sample }";
 fn a_gather_of_a_delay_call_keeps_the_ring_and_the_delay_apart() {
     // §11.9, §11.4: the argument that a gather takes may be a call of a delay itself. `prev~(x)` of x = c + 1 is c at the frame c (0 at the first), so the tick c = 4 gathers the frames 0 .. 3: 0 1 2 3 and
     // `x[3]` is 3; the tick c = 8 gathers 4 .. 7: 7 (a ring that took the place of the delay would give 4 and 8). `sum4` gives 0, 6, 22. `delay~(x, 2)` is 0 0 1 2 | 3 4 5 6: `x[3]` is 2, 6; `delay~(x, 3)` is
-    // 0 0 0 1 | 2 3 4 5: 1, 5 (the delay of a ring and the one of one place are different cells). In a `par~` each replica has the ring and the delay: `prev~(x + ks[i])` is 0, 2, 3, 4 (c + 1 from the second
+    // 0 0 0 1 | 2 3 4 5: 1, 5 (the delay of a ring and the one of one place are different cells). In a `par` each replica has the ring and the delay: `prev~(x + ks[i])` is 0, 2, 3, 4 (c + 1 from the second
     // frame) for i = 1: `x[3]` 3 and 4, then 7 and 8: the sums 7, 15.
     let src = format!(
         "{CONV}flow t1(x: F32 at sample) -> F32 at sample {{ newest4~(prev~(x)).down~(4) at sample }}
@@ -312,7 +312,7 @@ flow t3(x: F32 at sample) -> F32 at sample {{ newest4~(delay~(x, 3)).down~(4) at
 flow ts(x: F32 at sample) -> F32 at sample {{ sum4~(prev~(x)).down~(4) at sample }}
 flow tpar(x: F32 at sample) -> F32 at sample {{
   let ks = [0.0, 1.0]
-  let r = par~ i in 0 ..< 2 {{ newest4~(prev~(x + ks[i])).down~(4) at sample }}
+  let r = par i in 0 ..< 2 {{ newest4~(prev~(x + ks[i])).down~(4) at sample }}
   r[0] + r[1]
 }}"
     );
@@ -685,24 +685,24 @@ fn pairs(vs: &[Value]) -> Vec<f32> {
 
 #[test]
 fn a_gather_whose_argument_reads_an_arm_binding_keeps_the_ring_of_each_replica_with_the_binding_it_has_there() {
-    // §11.9: the instance `sum2~(n).down~(2)` at the tick c gathers the values the argument had at c - 2 and c - 1 (`x[0] + 10 x[1]`), and §11.5: the replica `i` of a `par~` binds `n` of the arm of its `match~` to
+    // §11.9: the instance `sum2~(n).down~(2)` at the tick c gathers the values the argument had at c - 2 and c - 1 (`x[0] + 10 x[1]`), and §11.5: the replica `i` of a `par` binds `n` of the arm of its `match~` to
     // `x + ks[i]` (`ks = [0, 1]`), so its ring is the stream `x + i`, not that of the replica that was run last. x[c] = c + 1: the tick c = 2 has frames 0, 1 (1 + k, 2 + k): 21 + 11 k = 21, 32; c = 4 frames 2, 3
     // (3 + k, 4 + k): 43 + 11 k = 43, 54; c = 6: 65 + 11 k = 65, 76; the tick c = 0 has no frame before: 0. Each is held for the 2 frames of a tick. The delay of the same form (`prev~(n)` is the `n` of the frame before:
     // x[c - 1] + k, 0 at the first frame) is 0 0 | 1 2 | 2 3 | 3 4 .. The part that is stateful in the object of the `match~` (`delay~(x, 2)` is `x[c - 2]`, 0 for the first two frames: with the arm bound to it the tick c = 4 has
-    // the frames 2, 3 of it, 1 and 2: 1 + 20 = 21, and c = 6: 3 + 40 = 43) is saved once for each frame, or its ring would take two values for each: in a `par~` (+ k: 21, 32 and 43, 54) and alone. An arm with a guard
+    // the frames 2, 3 of it, 1 and 2: 1 + 20 = 21, and c = 6: 3 + 40 = 43) is saved once for each frame, or its ring would take two values for each: in a `par` (+ k: 21, 32 and 43, 54) and alone. An arm with a guard
     // (`m` of the second, taken, arm is x: 0 0 21 21 43 43 65 65) and two arms inside one another (`m + n` = 2 x + 1: 3, 5 | 7, 9 | 11, 13: 3 + 50 = 53, 7 + 90 = 97, 141) are read with the arms around the call.
     let src = "flow sum2(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] * 10.0 }
 flow plain(x: F32 at sample) -> [F32; 2] at sample {
   let ks = [0.0, 1.0]
-  par~ i in 0 ..< 2 { match~ x + ks[i] { n => sum2~(n).down~(2) at sample } }
+  par i in 0 ..< 2 { match~ x + ks[i] { n => sum2~(n).down~(2) at sample } }
 }
 flow last(x: F32 at sample) -> [F32; 2] at sample {
   let ks = [0.0, 1.0]
-  par~ i in 0 ..< 2 { match~ x + ks[i] { n => prev~(n) } }
+  par i in 0 ..< 2 { match~ x + ks[i] { n => prev~(n) } }
 }
 flow staged(x: F32 at sample) -> [F32; 2] at sample {
   let ks = [0.0, 1.0]
-  par~ i in 0 ..< 2 { match~ delay~(x + ks[i], 2) { n => sum2~(n).down~(2) at sample } }
+  par i in 0 ..< 2 { match~ delay~(x + ks[i], 2) { n => sum2~(n).down~(2) at sample } }
 }
 flow single(x: F32 at sample) -> F32 at sample { match~ delay~(x, 2) { n => sum2~(n).down~(2) at sample } }
 flow guarded(x: F32 at sample) -> F32 at sample { match~ x { n if n > 100.0 => 0.0, m => sum2~(m).down~(2) at sample } }
@@ -748,14 +748,14 @@ flow g31(p: F32 at param) -> F32 at sample { at_31~(p).down~(2) at sample }";
 #[test]
 fn a_chain_that_deals_in_a_par_deals_the_array_of_each_replica_to_the_frames_after_its_tick() {
     // §11.9, §11.5: the output at `sample * 2` of `dl~(ks[i]).down~(2)` is the array `[2 n + 1 + w, 2 n + 2 + w]` of the run n (the counter `cnt` of the instance is n + 1 at its n-th run), the frames 2 n and 2 n + 1 read its
-    // elements 0 and 1, and each replica of the `par~` has the array it dealt, with `w = ks[i]` (0, 100) its own: the frame e reads `e + 1 + w`: [1, 101], [2, 102], .. [8, 108].
+    // elements 0 and 1, and each replica of the `par` has the array it dealt, with `w = ks[i]` (0, 100) its own: the frame e reads `e + 1 + w`: [1, 101], [2, 102], .. [8, 108].
     let src = "flow dl(w: F32 at param) -> F32 at (sample * 2) {
   let cnt = prev~(^cnt) + 1.0
   [cnt * 2.0 - 1.0 + w, cnt * 2.0 + w]
 }
 flow t(x: F32 at sample) -> [F32; 2] at sample {
   let ks = [0.0, 100.0]
-  par~ i in 0 ..< 2 { dl~(ks[i]).down~(2) }
+  par i in 0 ..< 2 { dl~(ks[i]).down~(2) }
 }";
     let want: Vec<f32> = (1..=8).flat_map(|e| [e as f32, e as f32 + 100.0]).collect();
     for sizes in [&[8][..], &[3, 5], &[1; 8], &[2, 0, 6]] {
@@ -813,14 +813,14 @@ flow less(p: F32 at param) -> F32 at sample {
 #[test]
 fn the_index_of_a_par_is_the_index_of_the_replica_in_the_param_input_and_in_the_ring_of_a_gather_that_read_it_by_name()
 {
-    // §11.5: in the replica `i` of a `par~` the name `i` is its index (0, 1), for the call that reads it at `param` (`g~(i)` is `i + 5`: 5, 6 in every frame) and for the ring a `.down~(2)` call keeps of the stream `i`, a
+    // §11.5: in the replica `i` of a `par` the name `i` is its index (0, 1), for the call that reads it at `param` (`g~(i)` is `i + 5`: 5, 6 in every frame) and for the ring a `.down~(2)` call keeps of the stream `i`, a
     // tickless value that the call gathers as it is (`s~(i).down~(2)` sums `x[0] + 10 x[1]` of the 2 elements before the tick: 0 for the first tick c = 0, then 11 i, and the next ticks are the same
     // 11 i): [0, 0] for the frames 0 and 1, [0, 11] for the others. `match~ i { j => .. }` gives the arm the index too: the same.
     let src = "flow g(w: U32 at param) -> U32 at sample { w + 5 }
 flow s(x: U32 at (sample * 2)) -> U32 at sample { x[0] + x[1] * 10 }
-flow block_index(x: F32 at sample) -> [U32; 2] at sample { par~ i in 0 ..< 2 { g~(i) } }
-flow ring_index(x: F32 at sample) -> [U32; 2] at sample { par~ i in 0 ..< 2 { s~(i).down~(2) at sample } }
-flow arm_index(x: F32 at sample) -> [U32; 2] at sample { par~ i in 0 ..< 2 { match~ i { j => s~(j).down~(2) at sample } } }";
+flow block_index(x: F32 at sample) -> [U32; 2] at sample { par i in 0 ..< 2 { g~(i) } }
+flow ring_index(x: F32 at sample) -> [U32; 2] at sample { par i in 0 ..< 2 { s~(i).down~(2) at sample } }
+flow arm_index(x: F32 at sample) -> [U32; 2] at sample { par i in 0 ..< 2 { match~ i { j => s~(j).down~(2) at sample } } }";
     let ints = |name: &'static str| -> Vec<i128> {
         let calls = vec![(vec![], 3), (vec![], 5)];
         let out = run(src, name, calls, &[("x", ramp(8))], &[]);

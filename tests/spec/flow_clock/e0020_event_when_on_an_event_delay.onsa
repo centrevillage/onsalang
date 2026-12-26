@@ -37,7 +37,7 @@ pub flow with_an_init_in_a_let(m: U32 at event, c: Bool at sample) -> U32 at sam
 }
 
 pub flow in_a_par(m: U32 at event, c: Bool at sample) -> [U32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     prev~(m).when~(c)                                         //~ E0020
   }
 }

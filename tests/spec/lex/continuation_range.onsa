@@ -11,7 +11,7 @@
 // head of a `par` are the only places where a range can stand; a range symbol is never at the start
 // of a line (that is E0020, tests/spec/fixes/e0020_leading_range.onsa). The closed range `..=` goes on
 // in the same way; its `for` heads are in tests/spec/control/range_closed_continuation.onsa and its
-// `par~` heads in tests/spec/flow_semantics/par_closed_continuation.onsa.
+// `par` heads in tests/spec/flow_semantics/par_closed_continuation.onsa.
 
 pub fn sum_to(n: U32) -> U32 {
   var t: U32 = 0
@@ -70,7 +70,7 @@ pub fn in_a_branch(n: U32, c: Bool) -> U32 {
 }
 
 pub flow copies(x: F32 at sample) -> [F32; 4] at sample {
-  par~ i in 0..<
+  par i in 0..<
     4 {
     prev~(x * F32.from(i))
   }

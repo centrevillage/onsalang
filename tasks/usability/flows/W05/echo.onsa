@@ -317,7 +317,7 @@ pub flow tape_echo(
   let held = prev~(^goal)
   let first = prev~(false at sample, true)
   let goal = if freeze && !first { held } else { goals }
-  let heads = par~ c in 0 ..< 2 { head~(goal[c], tape) }
+  let heads = par c in 0 ..< 2 { head~(goal[c], tape) }
 
   // 揺れ。フリーズでは止める
   let start = trig~(transport.is_start(play) || transport.is_continue(play))
@@ -325,7 +325,7 @@ pub flow tape_echo(
   let slow_now = take16~(now).down~(16)
 
   // 読み出し
-  let sway = par~ c in 0 ..< 2 {
+  let sway = par c in 0 ..< 2 {
     lin_up16~(wobble~(slow_now, 0.13 * (c as F64), wow * 0.01, flutter * 0.01, freeze).down~(16))
   }
   let room = 2.0 * (WOW_SEC + FLUTTER_SEC) * sr
@@ -341,7 +341,7 @@ pub flow tape_echo(
   let g_low = glide~(warp(low_cut, sample_rate()), 0.02)
   let g_high = glide~(warp(high_cut, sample_rate()), 0.02)
   let push = glide~(db_to_amp(drive - 6.0), 0.02)
-  let rec = par~ c in 0 ..< 2 {
+  let rec = par c in 0 ..< 2 {
     lerp(tone~(feed[c] + fb * back[c], g_low, g_high, push), back[c], hold)
   }
   let reel = record(old, rec)

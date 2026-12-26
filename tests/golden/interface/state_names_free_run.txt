@@ -55,10 +55,10 @@ pub flow par_named(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct par_named.State  // Affine; size 28, bulk 0, align 4, bulk align 1
-    par_0: [par~; 2]  // offset 0, size 16
+    par_0: [par; 2]  // offset 0, size 16
       prev_0: prev[F32]
       _hoist_0: F32  // implicit
-    _out.par_0: [par~; 2]  // offset 16, size 8
+    _out.par_0: [par; 2]  // offset 16, size 8
       prev_0: prev[F32]
     _poisoned: Bool  // implicit; offset 24, size 1
     _initialized: Bool  // implicit; offset 25, size 1

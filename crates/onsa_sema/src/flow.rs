@@ -26,16 +26,16 @@
 //!   `let`s of `Clock::Const` are never state (they can be inlined).
 //! - `nodes: Vec<PlanNode>` — the plan of the stateful nodes (R-91 (1),
 //!   [`plan`]), flat and indexed by [`NodeId`]: the delays, the instance
-//!   calls and the `par~`s, each with its [`Owner`] (a `let`, the output or
-//!   a `par~`, by the tree of the body), its clock, the clocks its arguments
+//!   calls and the `par`s, each with its [`Owner`] (a `let`, the output or
+//!   a `par`, by the tree of the body), its clock, the clocks its arguments
 //!   are read at ([`ArgRead`]), the place of its fields, and its §11.6 names ([`plan`]'s `names`): the
 //!   `let` name when the node is the whole initializer of a `let` of one
 //!   name (`let y1 = prev~(^y)`, `let src = saw~(f0)`), otherwise
 //!   `prev_0`, `delay_0`, `vdelay_0`, `<callee>_0`, `par_0`, numbered per
-//!   kind in the `let`, the output or the `par~` that holds it in the order
+//!   kind in the `let`, the output or the `par` that holds it in the order
 //!   of the text (the outer call first), and its path after the scope of
 //!   that part (`a.prev_0`, `_out.lp_0`, `m.par_0.lp_0`). [`FlowInfo::roots`] gives the nodes
-//!   of an owner (of a `par~`, its `children`), [`FlowInfo::top`] those of
+//!   of an owner (of a `par`, its `children`), [`FlowInfo::top`] those of
 //!   the `let`s and the output. Empty when the flow is not `complete`.
 //!   The walk of the table of the entries of the stages ([`plan`]'s
 //!   `entries`, after every body) gives each instance its `entries` and
@@ -45,7 +45,7 @@
 //!   S-1088, S-1207), each flow its `stages` (its slow ticks and those of
 //!   its callees) and `time` (the words of the time each stage takes);
 //!   `out_stage` is the stage that makes the output.
-//! - `node_of` — a call or `par~` expression → its node; `modifiers` — a
+//! - `node_of` — a call or `par` expression → its node; `modifiers` — a
 //!   modifier of a chain of a node (`.down~(4)` of `lp~(x).down~(4)`) → its receiver.
 //! - `edges: Vec<Edge>` — who reads what, recorded with the nodes: a local
 //!   or a node ([`Vertex`]) read by the innermost node, `let` or output
@@ -66,7 +66,7 @@
 //!   keeps, the fields of the nodes of each `let` and of the output (of an
 //!   instance, its rings and arrays after its own, S-1208), the hoisted
 //!   fields, `_poisoned`, `_initialized`; a
-//!   `par~` with state has the fields of its replica. The lowering reads their places by what they
+//!   `par` with state has the fields of its replica. The lowering reads their places by what they
 //!   hold ([`FlowInfo::field_at`]) and gives them their Core types.
 //! - `sample_rate_at: Option<ClockStage>` — the latest stage at which
 //!   `sample_rate()` is read (`None`: never; `Init`: no state field needed;
@@ -402,7 +402,7 @@ pub struct FlowInfo {
     /// The place of each field in the struct that holds it, made once with
     /// the fields ([`FlowInfo::field_at`]).
     pub(crate) places: HashMap<FieldOf, u32>,
-    /// The `par~`s whose replica holds a field that starts at `T.default()`,
+    /// The `par`s whose replica holds a field that starts at `T.default()`,
     /// in a replica inside it too, made once with the fields
     /// ([`FlowInfo::starts_default_in`]).
     pub(crate) default_pars: HashSet<NodeId>,
@@ -461,7 +461,7 @@ pub struct FlowInfo {
     /// chooses at each stage their bindings are read at (`bound_at`).
     pub tilde_matches: BTreeMap<ExprId, TildeMatch>,
     /// The bindings of a `match~` read in the first argument of a delay,
-    /// which the end of `tick` reads (§11.4): of each replica of the `par~`s
+    /// which the end of `tick` reads (§11.4): of each replica of the `par`s
     /// around it.
     pub store_bindings: HashSet<LocalId>,
     pub output: Option<ExprId>,
@@ -486,7 +486,7 @@ pub struct FlowInfo {
 }
 
 /// A `match~` of a flow body (§11.5): the bindings of each arm in the order
-/// of the text, and the part of the body it is in, of the `par~`s around it
+/// of the text, and the part of the body it is in, of the `par`s around it
 /// ([`FlowInfo::around`]).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TildeMatch {

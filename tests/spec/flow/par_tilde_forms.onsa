@@ -2,14 +2,14 @@
 // [test]
 // spec = ["§2.6", "§11.5"]
 
-// W4-20 U1/t, S-745: the replication of a flow is written `par~ i in a ..< b { e }` (§11.5: "複製
-// `par~ i in a ..< b { e }`"), with the `~` right after `par` as `if~` and `match~` have it (§2.6). It is
+// W4-20 U1/t, S-745: the replication of a flow is written `par i in a ..< b { e }` (§11.5: "複製
+// `par i in a ..< b { e }`"), the same `par` whether it holds state or not (§2.6, S-1551). It is
 // written in the body of a flow in the places a value can be: as the tail (the output), as the right side
 // of a `let`, as an argument and as an operand. The bounds are constant expressions (a literal, a `const`),
 // the lower bound need not be 0, and the index `i` is read in the body or not read at all (an index that
 // is not read is no error). Every replica has its own instance of `saw~`. The closed range `a ..= b` is
 // in par_tilde_closed_range.onsa, the nesting in par_tilde_nested.onsa and the body without state in
-// par_stateless.onsa. A `par` without the `~` that holds state is E0811 (negative/e0811_par_*).
+// par_stateless.onsa. A `~` after `par` is the E0020 of fixes/e0020_par_tilde_*.
 
 use std.math.floor
 
@@ -29,48 +29,48 @@ pub rt fn total(xs: [F32; 4]) -> F32 {
 }
 
 pub flow as_the_tail(f0: F32 at param) -> [F32; 4] at sample {
-  par~ i in 0 ..< 4 { saw~(f0) }
+  par i in 0 ..< 4 { saw~(f0) }
 }
 
 pub flow as_a_let(f0: F32 at param) -> [F32; 4] at sample {
-  let saws = par~ i in 0 ..< 4 { saw~(f0) }
+  let saws = par i in 0 ..< 4 { saw~(f0) }
   saws
 }
 
 pub flow as_an_argument(f0: F32 at param) -> F32 at sample {
-  total(par~ i in 0 ..< 4 { saw~(f0) })
+  total(par i in 0 ..< 4 { saw~(f0) })
 }
 
 pub flow as_an_operand(f0: F32 at param) -> F32 at sample {
-  let saws = par~ i in 0 ..< 4 { saw~(f0) }
+  let saws = par i in 0 ..< 4 { saw~(f0) }
   0.25 * saws[0] + 0.75 * saws[3]
 }
 
 pub flow with_a_block_body(f0: F32 at param, detune: F32 at param) -> [F32; 4] at sample {
-  let saws = par~ i in 0 ..< 4 {
+  let saws = par i in 0 ..< 4 {
     saw~(f0 * (1.0 + detune * F32.from(i)))
   }
   saws
 }
 
 pub flow with_a_constant_count(f0: F32 at param) -> [F32; N] at sample {
-  par~ i in 0 ..< N { saw~(f0 * (1.0 + F32.from(i))) }
+  par i in 0 ..< N { saw~(f0 * (1.0 + F32.from(i))) }
 }
 
 pub flow with_a_lower_bound(f0: F32 at param) -> [F32; 3] at sample {
-  par~ i in 2 ..< 5 { saw~(f0 * F32.from(i)) }
+  par i in 2 ..< 5 { saw~(f0 * F32.from(i)) }
 }
 
 pub flow with_one_replica(f0: F32 at param) -> [F32; 1] at sample {
-  par~ i in 5 ..< 6 { saw~(f0 * F32.from(i)) }
+  par i in 5 ..< 6 { saw~(f0 * F32.from(i)) }
 }
 
 pub flow with_two_in_one_flow(f0: F32 at param) -> F32 at sample {
-  let lows = par~ i in 0 ..< 4 { saw~(f0 * (1.0 + F32.from(i))) }
-  let highs = par~ i in 0 ..< 4 { saw~(f0 * (5.0 + F32.from(i))) }
+  let lows = par i in 0 ..< 4 { saw~(f0 * (1.0 + F32.from(i))) }
+  let highs = par i in 0 ..< 4 { saw~(f0 * (5.0 + F32.from(i))) }
   total(lows) + total(highs)
 }
 
 pub flow with_a_delay_in_the_body(x: F32 at sample) -> [F32; 4] at sample {
-  par~ i in 0 ..< 4 { prev~(x * F32.from(i)) }
+  par i in 0 ..< 4 { prev~(x * F32.from(i)) }
 }

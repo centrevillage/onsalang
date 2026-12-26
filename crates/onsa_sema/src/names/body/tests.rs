@@ -775,29 +775,26 @@ fn a_held_name_before_a_mark_stops_both_stages_at_it() {
     }
 }
 
-/// Outside a flow body `par~` is the E0821 up to the `~`, with no candidate
-/// and the note of `par` (§11.1), and `par` is a value with no error (§7,
-/// S-1177); in a flow body their `~` is the flow stage's (§18.1), so the
-/// names stage reports nothing of it.
+/// `par` (§7, §11.1, S-1551): in a flow body the names stage reports
+/// nothing of it, and outside one it is a value with no error of its own;
+/// a call of a flow in its body is the E0821 of the call there.
 #[test]
-fn a_par_tilde_outside_a_flow_is_e0821_and_a_par_no_error() {
+fn a_par_is_no_error_of_the_names_stage_in_or_outside_a_flow() {
     use onsa_diag::Code::E0821;
-    for body in ["par i in 0 ..< 2 { lp~(x) }", "par~ i in 0 ..< 2 { x }"] {
-        let pre = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  x\n}\n";
+    let pre = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  x\n}\n";
+    for body in ["par i in 0 ..< 2 { lp~(x) }", "par i in 0 ..< 2 { x }"] {
         let src = format!("{pre}pub flow u(x: F32 at sample) -> [F32; 2] at sample {{\n  {body}\n}}\n");
         let (a, _) = analysis(&src);
         assert!(a.diagnostics.iter().all(|d| d.stage != onsa_diag::Stage::Names), "{body}: {:?}", a.diagnostics);
     }
-    let fun = |par: &str| format!("pub fn u(x: F32) -> [F32; 2] {{\n  {par} i in 0 ..< 2 {{ x }}\n}}\n");
-    let (a, _) = analysis(&fun("par"));
+    let fun = |e: &str| format!("{pre}pub fn u(x: F32) -> [F32; 2] {{\n  par i in 0 ..< 2 {{ {e} }}\n}}\n");
+    let (a, _) = analysis(&fun("x"));
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
-    let src = fun("par~");
+    let src = fun("lp~(x)");
     let (a, _) = analysis(&src);
     assert_eq!(stages(&a), [(E0821, onsa_diag::Stage::Names)]);
     let d = &a.diagnostics[0];
-    assert_eq!((&src[d.span.start as usize..d.span.end as usize], d.fixes.len()), ("par~", 0));
-    let notes: Vec<&str> = d.notes.iter().map(|n| n.message.as_str()).collect();
-    assert_eq!(notes, ["outside a flow body, `N` values are made with `par` without the `~` (§7) or `[e; N]`"]);
+    assert!(src[d.span.start as usize..d.span.end as usize].starts_with("lp~"), "{d:?}");
 }
 
 /// The assignment of a flow body (E0806, §18.1, R-59, S-1105): the
@@ -875,7 +872,7 @@ fn a_binding_that_a_past_value_chooses_is_not_read_in_an_argument_of_a_flow_or_a
         "match~ ^v { b => prev~(lp~(b)) }",
         "match~ ^v { b => lp~(x).when~(b > 0.0) }",
         "match~ ^v { b => prev~(x).reset_if~(b > 0.0) }",
-        "(par~ i in 0 ..< 2 { match~ ^v { b => lp~(b) } })[0]",
+        "(par i in 0 ..< 2 { match~ ^v { b => lp~(b) } })[0]",
     ];
     for value in bad {
         let a = of(value);

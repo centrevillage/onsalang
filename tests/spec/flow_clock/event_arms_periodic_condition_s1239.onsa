@@ -64,7 +64,7 @@ pub flow scrutinee_with_an_at(x: F32 at sample, a: F32 at param, b: F32 at param
 // ---------------------------------------------------------------- with a copy and an instance
 
 pub flow in_a_par(x: F32 at sample, a: F32 at param, b: F32 at param, c: Bool at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { if~ c { det~(x, a) } else { det~(x, b) } }
+  par i in 0 ..< 2 { if~ c { det~(x, a) } else { det~(x, b) } }
 }
 
 pub flow in_an_instance(x: F32 at sample, a: F32 at param, b: F32 at param, c: Bool at sample) -> F32 at sample {

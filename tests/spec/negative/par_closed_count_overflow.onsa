@@ -9,11 +9,11 @@
 // leaves = ["45:11 E0808"]
 
 // W7-14 U3/t, S-1147 (PROVISIONAL, the code is not decided): the count of a closed range that does not fit
-// in `U32`. `par~ i in 0 ..= 4294967295` is `N = b - a + 1 = 2^32` replicas (§11.5), and the size of the
+// in `U32`. `par i in 0 ..= 4294967295` is `N = b - a + 1 = 2^32` replicas (§11.5), and the size of the
 // result `[T; N]` is a `U32` (§4.2), so the form is an error. The spec does not say which code: E0808 (the
 // value of an end that is out of range) or E0409 (the size of a type that does not fit in `U32`, W9-04 and
 // E0200 until then). The expectations of this file are the provisional treatment of S-1147, E0808 at the
-// `par~`, and are changed with that decision (this file is the only one that has them). The forms
+// `par`, and are changed with that decision (this file is the only one that has them). The forms
 // that are accepted, `4294967294 ..= 4294967295` (N = 2) and `4294967295 ..= 4294967295` (N = 1), are in
 // flow_semantics/par_closed_edges.onsa. The bounds are literals, so the count is the only thing that is wrong.
 

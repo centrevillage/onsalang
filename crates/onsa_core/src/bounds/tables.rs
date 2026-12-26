@@ -23,7 +23,7 @@ pub struct Tables {
     pub(super) below: Below,
     /// By (function, parameter): the values its callers give it, of the
     /// record of the lowering (`FlowFns::ranges`: of the variable of a
-    /// `par~`, from its first value to its last), proved of each call (V-37).
+    /// `par`, from its first value to its last), proved of each call (V-37).
     pub(super) params: HashMap<(FnId, LocalId), Iv>,
     /// Whether an [`Env`] knows the facts of the conditions a node is under:
     /// of a module in the normal form only (the stage's second pass and

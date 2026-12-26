@@ -1,4 +1,4 @@
-# W7-17 の par~・par・if~・match~ の中のイベントの値の表（P1・P2・A1 の抜き出し）
+# W7-17 の par・if~・match~ の中のイベントの値の表（P1・P2・A1 の抜き出し）
 
 別の助言が実装を読まずに仕様の字と決定だけから書いた表の P1・P2・A1 の節を、そのまま写した。
 各事例は共通の部品の次に `flow top(x: U32 at sample, y: U32 at sample, c: U32 at sample) -> U32 at sample { … }` の中身として置かれ、入力の列は位置 0 からの値で、書いていない入力は全て 0。
@@ -69,19 +69,19 @@ flow both2(x: U32 at (sample * 2)) -> U32 at sample { x[0] * 1000 + x[1] }
 ### P1-1（P1）
 
 ```onsa
-let s = par~ i in 0 ..< 2 { cnt~(gen~(x * (i + 1))) }
+let s = par i in 0 ..< 2 { cnt~(gen~(x * (i + 1))) }
 s[0] * 100 + s[1]
 ```
 
 - 入力: x = 0 3 0 1
 - 手で出した期待: `0 306 306 408`
-- 根拠: §11.5「複製ごとに別のインスタンス」、§11.11「par~ の中では、その複製の本体」。
+- 根拠: §11.5「複製ごとに別のインスタンス」、§11.11「par の中では、その複製の本体」。
 
 ### P1-2（P1）
 
 ```onsa
 let d = gen~(x)
-let s = par~ i in 0 ..< 2 { prev~(d) + i + 1 }
+let s = par i in 0 ..< 2 { prev~(d) + i + 1 }
 let t = s at sample
 t[0] * 100 + t[1]
 ```
@@ -94,7 +94,7 @@ t[0] * 100 + t[1]
 
 ```onsa
 let d = gen~(x)
-let s = par~ i in 0 ..< 2 { (prev~(d) at sample) + i + 1 }
+let s = par i in 0 ..< 2 { (prev~(d) at sample) + i + 1 }
 s[0] * 100 + s[1]
 ```
 
@@ -106,7 +106,7 @@ s[0] * 100 + s[1]
 
 ```onsa
 let d = gen~(x)
-let s = par~ i in 0 ..< 2 { acc~(d).when~(c != i) }
+let s = par i in 0 ..< 2 { acc~(d).when~(c != i) }
 s[0] * 1000 + s[1]
 ```
 
@@ -119,7 +119,7 @@ s[0] * 1000 + s[1]
 ```onsa
 let d = gen~(x)
 let r = gen~(y)
-let s = par~ i in 0 ..< 2 { acc~(d).reset_if~(r > i) }
+let s = par i in 0 ..< 2 { acc~(d).reset_if~(r > i) }
 s[0] * 1000 + s[1]
 ```
 
@@ -130,7 +130,7 @@ s[0] * 1000 + s[1]
 ### P1-5（P1）
 
 ```onsa
-let s = par~ i in 0 ..< 2 { gen~(x * (i + 1)) at sample }
+let s = par i in 0 ..< 2 { gen~(x * (i + 1)) at sample }
 s[0] * 100 + s[1]
 ```
 
@@ -141,7 +141,7 @@ s[0] * 100 + s[1]
 ### P1-6（P1）
 
 ```onsa
-let s = par~ i in 0 ..< 2 { runs~().reset_if~(gen~(x) > i) }
+let s = par i in 0 ..< 2 { runs~().reset_if~(gen~(x) > i) }
 s[0] * 100 + s[1]
 ```
 

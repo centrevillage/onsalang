@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§4.5", "§15.1", "§18.1", "§11.4", "§11.5", "§6.1"]
 
-// W5-16 U1a/t, W5-13 U2b: a call in the length of `delay~` and `vdelay~`, in the ends of a `par~`, in the repeat of a flow and in the input
+// W5-16 U1a/t, W5-13 U2b: a call in the length of `delay~` and `vdelay~`, in the ends of a `par`, in the repeat of a flow and in the input
 // of a flow is a form outside the grammar of a constant expression, E0417 (§4.5: "関数の呼び出しは書けない"; §15.1: "定数式の位置では §4.5 の規則が先で、
 // 文法の外の形は中を読まずに E0417"), and the names stage does not read its callee and its arguments (S-989 (3)): a callee or an argument that is
 // not found (`zz()`, `g(zz)`) or that is no value (`g(P)`), and a constant called as `K()` (the E0020 of a value called with `(` in a body, §15.1), are

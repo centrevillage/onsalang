@@ -279,7 +279,7 @@ flow voice(
   let pan = rand(id, 3) * cloud.pan
   let to_l = cloud.norm * sqrt(1.0 - pan)
   let to_r = cloud.norm * sqrt(1.0 + pan)
-  let grains = par~ g in 0 ..< GRAINS {
+  let grains = par g in 0 ..< GRAINS {
     grain~(
       c.fire && c.slot == g, start, step, cloud.size, to_l, to_r, cloud.shape,
     ).reset_if~(p.born).when~(p.live && p.granular)
@@ -394,7 +394,7 @@ pub flow engine(
     norm: 1.0 / sqrt(max(grain_rate * grain_size, 1.0)),
   }
   let volume = line~(gain, 0.01)
-  let v = par~ i in 0 ..< VOICES {
+  let v = par i in 0 ..< VOICES {
     voice~(notes.trig[i], notes.key[i], notes.vel[i], notes.gate[i], notes.kill[i], notes.bend, seed, knobs, cloud)
   }
   Heads {

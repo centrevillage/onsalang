@@ -28,7 +28,7 @@
 //! initializer in source order,
 //! then the nodes of the output expression, then the hoisted fields
 //! (`a._hoist_0: T`, §11.3, §12.4; of the `let`s in order, then of the
-//! output; those of the body of a `par~` are in its replica), then
+//! output; those of the body of a `par` are in its replica), then
 //! `_poisoned: Bool` and `_initialized: Bool` (both export-boundary marks,
 //! spec §14.2 / S-27). A
 //! node of the path `p` (§11.6: `a.prev_0`, `_out.lp_0`, or the name of the
@@ -53,7 +53,7 @@
 //! that holds it, S-1159; one with a `^name` at the end, S-1244), and read from the field by the
 //! later phases ([`lower_flow_expr`]); one under a condition decided at
 //! `init` or `param` is written under it (S-1157); one in the body of a
-//! `par~` in each replica (S-1140). A stateful node is lowered on demand
+//! `par` in each replica (S-1140). A stateful node is lowered on demand
 //! when the expression containing it is lowered ([`lower_flow_expr`]), into a
 //! temporary that is memoised in `expr_override` so the end-of-tick stores
 //! see the same value. `prev` reads its stored value where it appears and
@@ -128,7 +128,7 @@ fn array_len(node: &PlanNode, part: Part, span: Span) -> R<u32> {
 }
 
 /// A record of [`FlowFns::ranges`]: the parameter `param` of `fn_` is
-/// given from `from`, `count` values (not 0), those of the replicas of a `par~`.
+/// given from `from`, `count` values (not 0), those of the replicas of a `par`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Given {
     pub fn_: FnId,
@@ -155,8 +155,8 @@ pub struct FlowFns {
     /// The function of the stage of each source of an event clock of the
     /// body (§11.11, `FlowInfo::events`), in their order.
     pub events: Vec<(ClockStage, FnId)>,
-    /// Of the function of each stage of an event of a call in a `par~`:
-    /// the parameter of the variable of each `par~` around the call
+    /// Of the function of each stage of an event of a call in a `par`:
+    /// the parameter of the variable of each `par` around the call
     /// (`generated::around`), the values its callers give it (V-37).
     pub ranges: Vec<Given>,
     /// One Event constructor per event input, in declaration order (§11.6).
@@ -301,7 +301,7 @@ pub struct FlowMeta {
     pub outputs: Vec<(String, CTy, Option<u32>)>,
     /// The flow's name in its heading: where a diagnostic of its API goes.
     pub name_span: Span,
-    /// Of each type of its state (`State`, the replica of a `par~`), what
+    /// Of each type of its state (`State`, the replica of a `par`), what
     /// is known of each of its fields, in their order.
     pub states: States,
     /// Signals with (value field, computed field, burst), or the reason for omission.
@@ -436,7 +436,7 @@ pub(crate) struct StageCx {
     /// The event of the function of the stage of a call, its parameter: the
     /// value of that call there ([`nodes::instance`]).
     source: Option<Expr>,
-    /// Of that function, the `par~`s around the call (§11.11): it is of the
+    /// Of that function, the `par`s around the call (§11.11): it is of the
     /// replica that gave the event, takes their variables and makes no loop of them.
     pinned: Vec<NodeId>,
     /// Of a function that gives the event of the output of the flow or none
@@ -962,7 +962,7 @@ fn event_option(a: &onsa_sema::Analysis, span: Span) -> R<onsa_sema::lang::LangE
 
 /// The name of an item the lowering of the flow `base` makes that is no
 /// name of §11.6 (`ctl`, `tick`, `tick_<n>`, `ev_<k>`, `params_default`,
-/// `reset_kept`, the `State` of the replicas of a `par~`): `<base>.__<part>`,
+/// `reset_kept`, the `State` of the replicas of a `par`): `<base>.__<part>`,
 /// of a part no name written has (§2.3: no `_` first, no `__`).
 pub(crate) fn generated_name(base: &str, part: &str) -> String {
     format!("{base}.{}{part}", crate::names::GEN)

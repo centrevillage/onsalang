@@ -6,7 +6,7 @@
 //! else is the E0812 of §2.6, whose candidate
 //! takes the `~` off only when the callee is called so (S-590, S-817). An
 //! instance of a flow is recorded here, the one place that decides it
-//! ([`super::BodyNames::instances`], D-15). The `~` of `par` / `par~`, of
+//! ([`super::BodyNames::instances`], D-15). The `~` of `par`, of
 //! the branches and of `if~` / `match~`, which their bodies decide, is the
 //! flow stage's (§18.1, S-1177).
 //!
@@ -52,7 +52,6 @@ pub(crate) enum Outside {
     Flow,
     /// A builtin delay `prev~(…)` and `^name`: a past value.
     Past,
-    Par,
     /// `if~`, `match~`.
     Branches,
     /// A clock written after what ends at the offset (a type, an expression).
@@ -68,9 +67,6 @@ pub(crate) fn outside_flow(form: Outside, span: Span, text: &str) -> Diagnostic 
     let (what, note) = match form {
         Outside::Flow => ("a call of a flow", flow),
         Outside::Past => ("a past value", "outside a flow body, a past value is state kept in an `inout` argument"),
-        Outside::Par => {
-            ("`par~`", "outside a flow body, `N` values are made with `par` without the `~` (§7) or `[e; N]`")
-        }
         Outside::Branches => ("`if~` / `match~`", "outside a flow body, a branch is written with `if` / `match`"),
         Outside::Clock(_) => ("a clock", "a function, a test and a constant have no clocks (§11.3)"),
     };
@@ -91,11 +87,10 @@ pub(crate) fn outside_flow(form: Outside, span: Span, text: &str) -> Diagnostic 
     }
 }
 
-/// The `par` of the `par` expression `e`, with its `~` if any (S-745): the
-/// main place of its E0821 and of its E0811 or E0812 (S-392).
-pub(crate) fn par_head(ast: &Ast, e: ExprId, tilde: Option<Span>) -> Span {
-    let word = ast.token(e);
-    Span { end: tilde.map_or(word.end, |t| t.end), ..word }
+/// The `par` of the `par` expression `e`: the main place of its
+/// diagnostics (S-392).
+pub(crate) fn par_head(ast: &Ast, e: ExprId) -> Span {
+    ast.token(e)
 }
 
 /// The form of the call of `f~(…)` whose callee is `callee`, by its text

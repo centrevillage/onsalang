@@ -1,4 +1,4 @@
-// A bench of `compare.py run-c`: eight voices of a `par~` (a naive saw through a one-pole low-pass, panned), each
+// A bench of `compare.py run-c`: eight voices of a `par` (a naive saw through a one-pole low-pass, panned), each
 // voice a struct literal, mixed in a `for` that assigns the fields of a struct. No panic.
 use std.math.floor
 
@@ -35,7 +35,7 @@ pub flow voices(
   @param(min: 0.0, max: 1.0, default: 0.3)
   cut: F32 at param,
 ) -> Stereo at sample {
-  let vs = par~ i in 0 ..< V {
+  let vs = par i in 0 ..< V {
     voice~(f0 * (1.0 + (detune * F32.from(i))), F32.from(i) / 7.0, cut)
   }
   let m = mix(vs)

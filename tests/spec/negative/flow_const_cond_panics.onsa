@@ -132,7 +132,7 @@ pub flow tilde_binding_read_by_an_inner_condition(x: U32 at sample) -> U32 at sa
 
 // One error, though the body is of two replicas.
 pub flow par_tilde_body(x: U32 at sample) -> U32 at sample {
-  let ys = par~ j in 0 ..< 2 {
+  let ys = par j in 0 ..< 2 {
     prev~(x) + (if ON != 0 { x + (BIG + 1) } else { x }) //~ E0419
   }
   ys[0] + ys[1]

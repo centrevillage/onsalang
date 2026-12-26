@@ -177,8 +177,8 @@ pub flow voice(
   let vgain: [F32; 4] = par i in 0 ..< 4 {
     if ctl.start { 1.0 - ops[i].vel_sens * (1.0 - ctl.vel) } else { old_gain[i] }
   }
-  let env = par~ i in 0 ..< 4 { adsr~(gate, ctl.start, ops[i]) }
-  let ph = par~ i in 0 ..< 4 { phasor~(ctl.hz * bend * ops[i].freq, ctl.start) }
+  let env = par i in 0 ..< 4 { adsr~(gate, ctl.start, ops[i]) }
+  let ph = par i in 0 ..< 4 { phasor~(ctl.hz * bend * ops[i].freq, ctl.start) }
   let amp = par i in 0 ..< 4 { env[i] * vgain[i] * levels[i] }
   let silent = inaudible(amp, outs)
   // 過去の二点の平均（一点だけだと高い所で発振しやすい）

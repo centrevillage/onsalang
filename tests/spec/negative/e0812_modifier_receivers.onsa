@@ -7,7 +7,7 @@
 // instance (a user flow, a built-in delay, a modifier chain, §11.10: "`.名前~(` の頭がインスタンスの式のときだけ引く"). The E0812
 // of the names stage is reported, with no candidate (`fixes = 0`), when
 //   - the receiver is a value: an input, a name bound by `let` (also of an instance or of a chain: "インスタンスを指す名前は持たな
-//     い"), the result of a function, a `par~`, an `if~` or a `match~` (§11.10: "`let` で受けた名前…、値、`par`・`par~`、`if~` /
+//     い"), the result of a function, a `par`, an `if~` or a `match~` (§11.10: "`let` で受けた名前…、値、`par`、`if~` /
 //     `match~` は E0812"). A head in parentheses is read through them (S-1181): its forms are in
 //     modifier_head_in_parentheses_errors.onsa;
 //   - the receiver is a built-in delay and the modifier is `down` or `up`: the delay takes the clock of its first argument, so the
@@ -36,7 +36,7 @@ pub flow reset_if_on_the_result_of_a_function(x: F32 at sample, c: Bool at sampl
 }
 
 pub flow when_on_a_par_tilde(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let ys = (par~ i in 0 ..< 2 { lp~(x) * F32.from(i) }).when~(c)   //~ E0812
+  let ys = (par i in 0 ..< 2 { lp~(x) * F32.from(i) }).when~(c)   //~ E0812
   ys[0] + ys[1]
 }
 

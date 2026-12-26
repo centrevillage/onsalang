@@ -8,7 +8,7 @@
 // `xs::[i, j]` と `xs[i][j]` の二つ"; §18.1: the candidates of each reading). The file has the lists whose elements all read as a
 // type or as a constant expression (a name, a number, an operator of §4.5, a qualified name, a type with arguments): two
 // candidates for each, whatever stands before the name (a path of modules, a call, an element of an array, a method). The
-// place is a value in a branch, a closure and a `par~`. The lists that cannot be type arguments (one candidate) are in
+// place is a value in a branch, a closure and a `par`. The lists that cannot be type arguments (one candidate) are in
 // type_args_square_candidates_one_unreadable.onsa; the lengths and the const arguments in
 // type_args_square_candidates_two_lengths.onsa. The candidates are applied by the runner and leave only errors of later stages.
 

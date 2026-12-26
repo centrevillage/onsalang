@@ -6,7 +6,7 @@
 // W7-16 U5b2/t, S-1129 (1), S-1127, S-565, S-1088 (spec §11.4: "`sample_tick()` … `reset` からの時間を、書いた場所の `sample_rate()` の刻みの数で表した `U32`。`init` と生成する `reset` で 0 になり
 // （その後の最初の刻みで読む値は 0 で、`sample_rate()` の刻みごとに 1 上がる。`sample / N` の段で読んでも同じ数）"; S-1129 (1): the number of the outer ticks, not a count of the child): the value of
 // `sample_tick()` read inside a child instance with no modifier (§11.9: its `sample` is the one of the parent, so its time is the time of the parent) in the output, in a stage of `sample / 4`, in the
-// argument of a delay, in a grandchild, in the arms of an `if~` and the replicas of a `par~`. It is the same number as the parent's own `sample_tick()` at every frame, 0 at the first frame after `init`
+// argument of a delay, in a grandchild, in the arms of an `if~` and the replicas of a `par`. It is the same number as the parent's own `sample_tick()` at every frame, 0 at the first frame after `init`
 // and after `reset` and 1 more at each frame (a call of 0 frames does not count); a child in an arm that is not chosen has the same time when it is chosen. Worked out by hand.
 
 flow tk() -> U32 at sample {
@@ -69,7 +69,7 @@ pub flow in_arms(c: Bool at param) -> U32 at sample {
 }
 
 pub flow in_replicas() -> U32 at sample {
-  let zs = par~ i in 0 ..< 2 { tk~() + i }
+  let zs = par i in 0 ..< 2 { tk~() + i }
   zs[0] + zs[1]
 }
 
@@ -143,7 +143,7 @@ test "a child in an arm that is not chosen is run: when the arm is chosen the ti
   assert out == [0, 0, 0, 3, 4, 5]
 }
 
-test "the replicas of a par~ read the same time, each with its own instance" {
+test "the replicas of a par read the same time, each with its own instance" {
   // t + (t + 1) = 2 t + 1.
   var out: [U32; 6] = [9; 6]
   var st = in_replicas.init(8.0)

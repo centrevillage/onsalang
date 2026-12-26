@@ -527,7 +527,7 @@ pub flow through_fn(x: U32 at sample) -> U32 at sample {
 
 @export
 pub flow replicas(x: U32 at sample) -> U32 at sample {
-  let ys: [U32; 2] = par~ r in 0 ..< 2 {
+  let ys: [U32; 2] = par r in 0 ..< 2 {
     by_int~(x + r)
   }
   ys[x % 2]

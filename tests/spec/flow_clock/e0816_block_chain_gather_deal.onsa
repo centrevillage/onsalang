@@ -108,7 +108,7 @@ pub flow gather_in_an_arm_of_if_tilde(c: Char at param, b: Bool at sample, x: F3
 }
 
 pub flow gather_in_a_par(c: Char at param, x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { take_char~(c).up~(2).down~(2) } //~ E0816
+  let ys = par i in 0 ..< 2 { take_char~(c).up~(2).down~(2) } //~ E0816
   x + ys[0] + ys[1]
 }
 

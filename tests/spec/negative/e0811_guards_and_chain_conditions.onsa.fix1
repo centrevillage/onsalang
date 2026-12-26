@@ -7,7 +7,7 @@
 // 真になる条件までしか評価しない）には、状態を持つものを書けない（E0811 … ガードと `if` / `if~` の連鎖の二つ目からの条件の中の状態を持つ
 // ものには、当てても誤りが残る `~` の候補を出さない）。`if` の条件と `if~` の連鎖の最初の条件、`match` の対象は常に評価されるので書ける"):
 // the guard of a plain `match` and the second and later conditions of a plain `if` chain hold something with state
-// (an instance, a built-in delay, a `par~`). Those are E0811 although they are not a branch: a guard is evaluated only
+// (an instance, a built-in delay, a `par`). Those are E0811 although they are not a branch: a guard is evaluated only
 // until an arm is taken, and a condition of the chain only until one holds, so the thing would advance on some samples
 // only. The one candidate is the lift into a `let` before the expression (S-1172, §11.5); the candidate that makes the
 // `match` a `match~` (or the `if` an `if~`) is not offered, as the guard (the condition) stays a place that is not
@@ -59,7 +59,7 @@ pub flow guard_with_state_inside_a_call(k: U32 at sample, x: F32 at sample) -> F
 }
 
 pub flow guard_with_a_par_tilde(k: U32 at sample, x: F32 at sample) -> F32 at sample {
-  let par_0 = par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }
+  let par_0 = par i in 0 ..< 2 { prev~(x * F32.from(i)) }
   match k {
     0 if pair_sum(par_0) > 0.5 => 1.0, //~ E0811
     _ => 0.0,

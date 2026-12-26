@@ -96,7 +96,7 @@ expect = "same"
 
 [[case]]
 name = "same_par_nested_replicas"
-from = "tools §2 複製: 番号ごと。par~ の中の delay~、遅い部品、入れ子の par~"
+from = "tools §2 複製: 番号ごと。par の中の delay~、遅い部品、入れ子の par"
 old = '''
 flow voice(x: F32 at sample, k: F32 at sample) -> F32 at sample {
   let d = delay~(x, 3)
@@ -105,11 +105,11 @@ flow voice(x: F32 at sample, k: F32 at sample) -> F32 at sample {
   d * k + s + a
 }
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 {
+  let ys = par i in 0 ..< 3 {
     voice~(x, F32.from(i + 1))
   }
-  let zs = par~ i in 0 ..< 2 {
-    par~ j in 0 ..< 2 {
+  let zs = par i in 0 ..< 2 {
+    par j in 0 ..< 2 {
       acc~(x * F32.from(i * 2 + j + 1))
     }
   }
@@ -317,7 +317,7 @@ name = "move_part_added_first_inside_replicas"
 from = "tools §2 複製: 番号ごとに本体を辿る。普通の関数の第 1 引数に足した部品は出力に届かない"
 old = '''
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 {
+  let ys = par i in 0 ..< 3 {
     acc~(x * F32.from(i + 1))
   }
   ys[0] + 10.0 * ys[1] + 100.0 * ys[2]
@@ -325,7 +325,7 @@ flow f(x: F32 at sample) -> F32 at sample {
 '''
 new = '''
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 {
+  let ys = par i in 0 ..< 3 {
     keep(slow~(), acc~(x * F32.from(i + 1)))
   }
   ys[0] + 10.0 * ys[1] + 100.0 * ys[2]
@@ -363,7 +363,7 @@ name = "move_par_count_grows_unread_replicas"
 from = "tools §2 複製: 数が違えば両方にある番号だけ。読むのは前からの番号だけ"
 old = '''
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 {
+  let ys = par i in 0 ..< 2 {
     acc~(x * F32.from(i + 1))
   }
   ys[0] + 10.0 * ys[1]
@@ -371,7 +371,7 @@ flow f(x: F32 at sample) -> F32 at sample {
 '''
 new = '''
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 4 {
+  let ys = par i in 0 ..< 4 {
     acc~(x * F32.from(i + 1))
   }
   ys[0] + 10.0 * ys[1]
@@ -384,7 +384,7 @@ name = "move_par_count_shrinks_unread_replicas"
 from = "tools §2 複製: 共通の番号は続く（中の遅い刻みの数えも写る）"
 old = '''
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 4 {
+  let ys = par i in 0 ..< 4 {
     slow~() * F32.from(i + 1)
   }
   ys[0] + 10.0 * ys[1]
@@ -392,7 +392,7 @@ flow f(x: F32 at sample) -> F32 at sample {
 '''
 new = '''
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 {
+  let ys = par i in 0 ..< 2 {
     slow~() * F32.from(i + 1)
   }
   ys[0] + 10.0 * ys[1]
@@ -580,7 +580,7 @@ name = "counts_par_count_grows_with_slow_stages"
 from = "tools §2 複製と S-1522 の 1: 足した複製の数えは動かす側から"
 old = '''
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 {
+  let ys = par i in 0 ..< 2 {
     slow~() * F32.from(i + 1)
   }
   ys[0] + 10.0 * ys[1]
@@ -588,7 +588,7 @@ flow f(x: F32 at sample) -> F32 at sample {
 '''
 new = '''
 flow f(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 {
+  let ys = par i in 0 ..< 3 {
     slow~() * F32.from(i + 1)
   }
   ys[0] + 10.0 * ys[1] + 100.0 * ys[2]

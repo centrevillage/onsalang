@@ -358,10 +358,10 @@ impl<'a> Body<'a> {
         need(locals.peek().is_none().then_some(out), "a local of a parameter that the signature has not")
     }
 
-    /// The local of the variable of a `par~`, by where it is written: the `i` of `par~ i in 0 ..< 4`.
+    /// The local of the variable of a `par`, by where it is written: the `i` of `par i in 0 ..< 4`.
     pub fn par_var(&self, at: Span) -> Result<LocalId, Fault> {
         let found = self.info.locals.iter().position(|l| l.span == at && matches!(l.kind, LocalKind::Let));
-        need(found.map(|n| LocalId(n as u32)), "a `par~` variable with no local")
+        need(found.map(|n| LocalId(n as u32)), "a `par` variable with no local")
     }
 
     /// The local of the `var` written at `at` (the span of its name).

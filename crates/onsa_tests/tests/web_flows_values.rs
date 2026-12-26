@@ -500,14 +500,14 @@ fn the_reads_of_indices() {
     });
 }
 
-/// `par~`, `par`, `if~` and `match~` are `expr`; the calls inside are boxes; the index of `par~` and the
+/// `par`, `if~` and `match~` are `expr`; the calls inside are boxes; the index of `par` and the
 /// binding of an arm are no inputs and no `let`s.
 #[test]
 fn replication_and_choice_are_expressions() {
     onsa_diag::stack::run(|| {
         let (f, _) = clean(
             "flow f(x: F32 at sample, c: Bool at sample, g: F32 at param) -> F32 at sample {
-  let p = par~ i in 0 ..< 4 { inner~(x * F32.from(i), g) }
+  let p = par i in 0 ..< 4 { inner~(x * F32.from(i), g) }
   let q = par i in 0 ..< 4 { x * F32.from(i) }
   let r = if~ c { thru~(x) } else { x }
   let m = if c { Some(x) } else { None }
@@ -833,7 +833,7 @@ fn a_saved_replication_keeps_the_delay_except_in_inner_calls() {
         assert_eq!(arg_reads(&value(&f, "a")[0]), strs(&[&["y back", "x back"]]));
         let (f, _) = clean(
             "flow f(x: F32 at sample) -> F32 at sample {
-  let a = prev~(par~ i in 0 ..< 2 { thru~(x) + ^y })
+  let a = prev~(par i in 0 ..< 2 { thru~(x) + ^y })
   let y = a[0]
   y
 }

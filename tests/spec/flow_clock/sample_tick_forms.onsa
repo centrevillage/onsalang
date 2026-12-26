@@ -7,7 +7,7 @@
 // that are no error. Its value is a `U32` and it is read where it is written: with a `sample` value (the clock `sample`), with the value of a slow tick in the same expression (that tick), and
 // as an argument that is passed straight to an input of `sample / N` (the tick of that input); a `let` of it alone is the `sample` of the body (S-1180 (1), so `let t = sample_tick()` passed
 // to an input of `sample / N` is in e0815_sample_tick_clocks.onsa). It stands in the places a value of `sample` stands: the output, a `let`, an operation of `U32` and its conversions
-// (§3.3), the condition of an `if` and the target of a `match`, `if~` and `match~`, a `par` and a `par~`, the first argument of a delay, a loop through `^`, the head of a chain, and the
+// (§3.3), the condition of an `if` and the target of a `match`, `if~` and `match~`, a `par` without and with state, the first argument of a delay, a loop through `^`, the head of a chain, and the
 // body of a conversion flow (§11.9: the `sample` of the body). The value of the counter is not asked here (it is of the evaluator and of the Core, S-1127, W7-16). No diagnostic. `x` is
 // the `sample` input. The errors are in e0412_sample_tick_arguments.onsa and e0815_sample_tick_clocks.onsa.
 
@@ -83,7 +83,7 @@ pub flow in_the_arm_of_an_if_tilde(c: Bool at sample, x: F32 at sample) -> F32 a
 
 pub flow in_a_par_and_a_par_tilde(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< 2 { x * F32.from(sample_tick() + i) }
-  let zs = par~ j in 0 ..< 2 { lp~(x * F32.from(sample_tick() + j)) }
+  let zs = par j in 0 ..< 2 { lp~(x * F32.from(sample_tick() + j)) }
   ys[0] + ys[1] + zs[0] + zs[1]
 }
 

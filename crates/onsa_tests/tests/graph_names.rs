@@ -1,4 +1,4 @@
-//! The graph of a flow of nested `par~`s whose indices are named as the nodes
+//! The graph of a flow of nested `par`s whose indices are named as the nodes
 //! of their bodies are (W7-17 L1/t, from W7-15 U3 (4); S-1168): the names of
 //! the vertices are one each, the edges end at vertices, and a frame has its
 //! index and its node (spec/tools.md §1.1, §1.3). A fixed table: each name of
@@ -8,14 +8,14 @@
 use onsa_tests::run::graph_props;
 
 /// The names a body's nodes get, and the call of the node that gets each
-/// (`par_0` is the nested `par~` itself).
+/// (`par_0` is the nested `par` itself).
 const NAMES: [&str; 6] = ["lp_0", "par_0", "prev_0", "delay_0", "vdelay_0", "acc_0"];
 
 const PRELUDE: &str = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  let y = (0.5 * x) + (0.5 * prev~(^y))\n  y\n}\n\n\
 pub flow acc(x: F32 at sample, k: F32 at init) -> F32 at sample {\n  let y = prev~(^y) + (x * k)\n  y\n}\n";
 
 /// A node of the kind `name` is the first of its kind in a body, so is named
-/// `name`; one that makes the name of `par_0` is a nested `par~` the body has
+/// `name`; one that makes the name of `par_0` is a nested `par` the body has
 /// (a `prev~` stands for it at the innermost level).
 fn node(name: &str, arg: &str) -> String {
     match name {
@@ -27,8 +27,8 @@ fn node(name: &str, arg: &str) -> String {
     }
 }
 
-/// The flow whose `par~`s, outermost first, have the indices `names`: each
-/// body holds the node its index is named after and the next `par~`.
+/// The flow whose `par`s, outermost first, have the indices `names`: each
+/// body holds the node its index is named after and the next `par`.
 fn flow(names: &[&str]) -> (String, String) {
     let title = format!("f_{}", names.join("_"));
     let mut body = String::new();
@@ -37,11 +37,11 @@ fn flow(names: &[&str]) -> (String, String) {
         let here = node(name, &arg);
         body = match body.as_str() {
             "" => here,
-            inner => format!("{here} + (par~ {} in 0 ..< 2 {{ {inner} }})[0]", names[depth + 1]),
+            inner => format!("{here} + (par {} in 0 ..< 2 {{ {inner} }})[0]", names[depth + 1]),
         };
     }
     let src = format!(
-        "pub flow {title}(x: F32 at sample, k: F32 at init) -> F32 at sample {{\n  let m = par~ {} in 1 ..< 3 {{ {body} }}\n  m[0]\n}}\n",
+        "pub flow {title}(x: F32 at sample, k: F32 at init) -> F32 at sample {{\n  let m = par {} in 1 ..< 3 {{ {body} }}\n  m[0]\n}}\n",
         names[0]
     );
     (title, src)
@@ -78,12 +78,12 @@ fn the_names_of_the_vertices_stay_one_each_where_an_index_is_named_as_a_node() {
     assert_eq!(drawn.flows, table.len() + 2);
     let found = graph_props::check(&analyzed, drawn.flows);
     assert!(found.problems.is_empty(), "{:#?}", found.problems);
-    // One frame of each `par~`: `m` and the nested ones.
+    // One frame of each `par`: `m` and the nested ones.
     assert_eq!(found.frames, table.iter().map(Vec::len).sum::<usize>());
 }
 
 /// The table has the cases where an index is named as a node of its own body
-/// (`par~ lp_0 in … { lp~(…) }`), which the vertices of the frame are drawn
+/// (`par lp_0 in … { lp~(…) }`), which the vertices of the frame are drawn
 /// with two names for (S-1168 leaves the text of the second name open).
 #[test]
 fn a_node_of_the_name_of_its_frames_index_is_drawn_beside_it() {

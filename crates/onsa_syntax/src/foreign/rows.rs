@@ -631,7 +631,7 @@ pub static ROWS: &[Row] = &[
         phase: Phase::Syntax,
         code: Code::E0020,
         message: "ranges cannot be patterns; compare in a guard",
-        rule: "a range is written only in the header of a `for`, a `par` or a `par~`; in a pattern it is compared in a guard, `1..<3` is `k if 1 <= k && k < 3` (§7)",
+        rule: "a range is written only in the header of a `for` or a `par`; in a pattern it is compared in a guard, `1..<3` is `k if 1 <= k && k < 3` (§7)",
         detect: Detect::Syntax,
     },
     Row {
@@ -1089,7 +1089,7 @@ pub static ROWS: &[Row] = &[
         name: "range_header_one_sided",
         phase: Phase::Syntax,
         code: Code::E0002,
-        message: "a range in the head of a `for`, a `par` or a `par~` has both ends",
+        message: "a range in the head of a `for` or a `par` has both ends",
         rule: "a loop over a range writes both of its ends, `0..<n` or `0..=n`; a range with one end is no head (§7)",
         detect: Detect::Syntax,
     },
@@ -1098,8 +1098,8 @@ pub static ROWS: &[Row] = &[
         name: "range_outside_header",
         phase: Phase::Syntax,
         code: Code::E0002,
-        message: "ranges are only written in `for`, `par` and `par~` heads",
-        rule: "a range is the whole head of a `for`, a `par` or a `par~` and is not a value (§7); a part of a sequence is `xs.slice(from, to)` (§5.3)",
+        message: "ranges are only written in `for` and `par` heads",
+        rule: "a range is the whole head of a `for` or a `par` and is not a value (§7); a part of a sequence is `xs.slice(from, to)` (§5.3)",
         detect: Detect::Syntax,
     },
     Row {
@@ -1179,8 +1179,8 @@ pub static ROWS: &[Row] = &[
         name: "space_after_branch_keyword",
         phase: Phase::Syntax,
         code: Code::E0020,
-        message: "`if~`, `match~` and `par~` are written with no blank between the keyword and `~`",
-        rule: "`if~` / `match~` evaluate every branch and `par~` replicates the structure of a flow; the `~` touches the `if`, `match` or `par` (§2.6). A prefix `~` is no operator: the bitwise negation is `!`",
+        message: "`if~` and `match~` are written with no blank between the keyword and `~`",
+        rule: "`if~` / `match~` evaluate every branch; the `~` touches the `if` or `match` (§2.6). A prefix `~` is no operator: the bitwise negation is `!`",
         detect: Detect::Syntax,
     },
     Row {
@@ -1193,12 +1193,21 @@ pub static ROWS: &[Row] = &[
         detect: Detect::Syntax,
     },
     Row {
+        id: RowId::TildeAfterKeyword,
+        name: "tilde_after_keyword",
+        phase: Phase::Syntax,
+        code: Code::E0020,
+        message: "`par` is written without `~`",
+        rule: "the `~` marks a call of a flow and a modifier only (§2.6); a `par` holds state when its body does (§11.5)",
+        detect: Detect::Read,
+    },
+    Row {
         id: RowId::ClockOnBinding,
         name: "clock_on_binding",
         phase: Phase::Syntax,
         code: Code::E0020,
         message: "a clock is written on the value, not on the binding",
-        rule: "a clock is written on an expression (`let y = x at sample`) or after the type of an input or output of a flow, never on the binding side: after the name or the pattern of a `let` or `var`, after its type annotation, or after the index of `for`, `par` and `par~` (§11.3)",
+        rule: "a clock is written on an expression (`let y = x at sample`) or after the type of an input or output of a flow, never on the binding side: after the name or the pattern of a `let` or `var`, after its type annotation, or after the index of `for` and `par` (§11.3)",
         detect: Detect::Tree,
     },
     Row {
@@ -1382,4 +1391,5 @@ pub static READS: &[Matcher] = &[
     Matcher::one(&[RowId::FieldPub], field_pub),
     Matcher::one(&[RowId::PrivUse], priv_use),
     Matcher::many(decls::UNPLACED_WORD_ROWS, decls::unplaced_word),
+    Matcher::one(&[RowId::TildeAfterKeyword], flow::tilde_after_keyword),
 ];

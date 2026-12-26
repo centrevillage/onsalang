@@ -46,11 +46,11 @@ flow control(
   let fs = sample_rate() * F32.from(CTL)
   let span = min(fs, RATE_MAX) // above RATE_MAX the hall gets smaller, not wrong
   let held = fade~(if hold { 1.0 } else { 0.0 }, 0.02)
-  let time = par~ i in 0 ..< LINES {
+  let time = par i in 0 ..< LINES {
     slew~(round(LINE_TIMES[i] * size * span) - F32.from(WOBBLE_MID + 1),
           0.25 * F32.from(CTL) * LINE_TIMES[i] / LINE_LONG)
   }
-  let phase = par~ i in 0 ..< LINES { phasor~(rate * (1.0 + 0.5 * stray(i))) }
+  let phase = par i in 0 ..< LINES { phasor~(rate * (1.0 + 0.5 * stray(i))) }
   let amount = fade~(depth, 0.05) * (1.0 - held) * F32.from(WOBBLE)
   Control {
     time: time,
@@ -83,7 +83,7 @@ flow network(
   let c = control~(size, rt_lo, rt_hi, depth, rate, hold).down~(CTL)
   let k = one_pole_k(split, sample_rate())
   let back = prev~(^turned)
-  let outs = par~ i in 0 ..< LINES {
+  let outs = par i in 0 ..< LINES {
     // 線
     @mem(bulk) let buf = vdelay~(back[i] + gate * feed(i, x), lin_up16~(c.time[i]), LINE_MAX)
     let y = wobble~(buf, lin_up16~(c.sway[i]))
@@ -97,7 +97,7 @@ flow network(
     hi * y + (lo - hi) * lp
   }
   let mixed = hadamard(outs)
-  let octave = par~ i in 0 ..< SHIMMER_LINES { octave_up~(mixed[i], GRAIN_TIME * (1.0 - 0.2 * stray(i))) }
+  let octave = par i in 0 ..< SHIMMER_LINES { octave_up~(mixed[i], GRAIN_TIME * (1.0 - 0.2 * stray(i))) }
   let shim = fade~(shimmer, 0.05) * gate
   let turned: [F32; LINES] = par i in 0 ..< LINES {
     if i < SHIMMER_LINES { (1.0 - shim) * mixed[i] + shim * octave[i] } else { mixed[i] }
@@ -134,7 +134,7 @@ const EARLY_GAIN: [[F32; EARLY]; 2] = [
 const EARLY_MAX: U32 = room(0.0612 * SIZE_MAX)
 
 flow early(x: F32 at sample, side: U32 at init, size: F32 at param) -> F32 at sample {
-  let taps = par~ i in 0 ..< EARLY {
+  let taps = par i in 0 ..< EARLY {
     let d = slew~(round(EARLY_TIME[side][i] * size * min(sample_rate(), RATE_MAX)) at sample, 0.25)
     @mem(bulk) let buf = vdelay~(x, d, EARLY_MAX)
     EARLY_GAIN[side][i] * buf
@@ -195,9 +195,9 @@ pub flow hall(
 ) -> [F32; 2] at sample {
   let safe = par c in 0 ..< 2 { if is_finite(x[c]) { x[c] } else { 0.0 } } // a NaN would never leave
   let gate = fade~(if hold { 0.0 } else { 1.0 }, 0.02)
-  let input = par~ c in 0 ..< 2 { predelay~(safe[c] * gate, predelay_ms * 0.001) }
-  let near = par~ c in 0 ..< 2 { early~(input[c], c, size) }
-  let smeared = par~ c in 0 ..< 2 { diffuse~(input[c], c, diffusion) }
+  let input = par c in 0 ..< 2 { predelay~(safe[c] * gate, predelay_ms * 0.001) }
+  let near = par c in 0 ..< 2 { early~(input[c], c, size) }
+  let smeared = par c in 0 ..< 2 { diffuse~(input[c], c, diffusion) }
   let late = network~(smeared, gate, size, rt_low, rt_high, split, mod_depth, mod_rate, shimmer, hold)
   let e = fade~(early_level, 0.02)
   let wet = fade~(mix, 0.02)

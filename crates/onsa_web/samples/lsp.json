@@ -638,7 +638,7 @@
                     "offset": "<number>",
                     "path": [],
                     "size": "<number>",
-                    "ty": "[par~; 2]"
+                    "ty": "[par; 2]"
                   },
                   {
                     "bulk": false,
@@ -810,7 +810,7 @@
     "request": {
       "cmd": "lsp",
       "files": {
-        "main.onsa": "flow g(x: F32 at sample) -> F32 at sample { prev~(x) }\nflow f(x: F32 at sample, k: F32 at param) -> F32 at sample {\n  let w = k * 2.0\n  let v = vdelay~(x, k, 4)\n  let a = g~(x).when~(prev~(x) > 0.0).reset_if~(x > 0.5)\n  let p = par~ i in 0 ..< 2 { g~(x) }\n  let c = if~ x > 0.0 { prev~(x) } else { prev~(-x) }\n  let b = delay~(prev~(x), 3)\n  v + a + p[0] + p[1] + c + k + b + w\n}\n",
+        "main.onsa": "flow g(x: F32 at sample) -> F32 at sample { prev~(x) }\nflow f(x: F32 at sample, k: F32 at param) -> F32 at sample {\n  let w = k * 2.0\n  let v = vdelay~(x, k, 4)\n  let a = g~(x).when~(prev~(x) > 0.0).reset_if~(x > 0.5)\n  let p = par i in 0 ..< 2 { g~(x) }\n  let c = if~ x > 0.0 { prev~(x) } else { prev~(-x) }\n  let b = delay~(prev~(x), 3)\n  v + a + p[0] + p[1] + c + k + b + w\n}\n",
         "onsa.toml": "[package]\nname = \"kit\"\nedition = \"2026\"\n\n[export]\nprefix = \"vc_\"\n\n[targets.web]\nkind = \"wasm-worklet\"\n\n[targets.c]\nkind = \"source\"\nlang = \"c\"\nplatform = \"x86_64-unknown-linux-gnu\"\n\n"
       },
       "message": {

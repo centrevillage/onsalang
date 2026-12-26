@@ -147,16 +147,16 @@ test "down, when, down: the event has the time of the caller cut by 4 also while
   }
 }
 
-// ---- a maker that gives two events a frame in a replica of a par~, directly and wrapped, and a block in the arm of an if~
+// ---- a maker that gives two events a frame in a replica of a par, directly and wrapped, and a block in the arm of an if~
 
 pub flow p_direct() -> [U32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     ord~(jk~(i * 4).up~(2))
   }
 }
 
 pub flow p_wrapped() -> [U32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     ord~(wk~(i * 4))
   }
 }
@@ -169,7 +169,7 @@ pub flow a_block(c: Bool at sample) -> U32 at sample {
   }
 }
 
-test "a maker under .up~(2) in a par~ gives two events a frame to the receiver of its own replica, the same as the maker wrapped in a flow" {
+test "a maker under .up~(2) in a par gives two events a frame to the receiver of its own replica, the same as the maker wrapped in a flow" {
   // The replica i gives `4 i + sample_tick()`, the runs have the time 2 f + j: the events 0 1 | 2 3 | 4 5 in the replica 0 and 4 5 | 6 7 | 8 9 in the replica 1, appended as digits: 1 123 12345 and 45 4567 456789.
   let a = p_direct.render(3, 8.0)
   let b = p_wrapped.render(3, 8.0)

@@ -25,7 +25,7 @@ pub flow tap(x: F32 at sample) -> F32 at sample { delay~(x, 4) }
 @export
 pub flow nest(x: F32 at sample) -> F32 at sample { echo~(x, 0.25, 0.5) }
 @export
-pub flow twin(x: F32 at sample) -> F32 at sample { (par~ i in 0 ..< 2 { echo~(x, 0.25, 0.5) })[0] }
+pub flow twin(x: F32 at sample) -> F32 at sample { (par i in 0 ..< 2 { echo~(x, 0.25, 0.5) })[0] }
 @export
 pub flow wide(x: F64 at sample) -> F64 at sample {
   @mem(bulk) let line = delay~(x, 1000)
@@ -390,7 +390,7 @@ fn w9_16_every_command_gives_the_same_e0409_at_both_widths_with_and_without_bulk
 #[test]
 fn w9_16_a_bulk_build_counts_the_fast_region_at_its_width_from_the_exports() {
     let flow = |n: &str, c: u32| {
-        format!("pub flow {n}(x: U8 at sample) -> U8 at sample {{ (par~ i in 0 ..< {c} {{ cell~(x) }})[0] }}\n")
+        format!("pub flow {n}(x: U8 at sample) -> U8 at sample {{ (par i in 0 ..< {c} {{ cell~(x) }})[0] }}\n")
     };
     let src = format!(
         "flow tick(x: U8 at sample) -> U8 at sample {{\n  @mem(bulk) let d = delay~(x, 2)\n  d\n}}\nflow cell(x: U8 at sample) -> U8 at sample {{ tick~(x) }}\n@export\n{}@export\n{}{}",
@@ -434,7 +434,7 @@ fn w9_16_a_bulk_build_counts_the_fast_region_at_its_width_from_the_exports() {
 fn w9_16_the_first_e0409_hides_the_e0819_of_a_bulk_build() {
     let tap = "flow tap(x: F32 at sample) -> F32 at sample {\n  @mem(bulk) let d = delay~(x, 3)\n  d\n}\n@export\npub fn in_local() { var s = tap.init(1.0)\n  tap.reset(inout s) }\n";
     let over = "pub fn over(a: [U8; 2147483648]) -> U8 { a[0] }\n";
-    let cells = "flow cell(x: U8 at sample) -> U8 at sample {\n  @mem(bulk) let d = delay~(x, 2)\n  d\n}\n@export\npub flow reached(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }\n";
+    let cells = "flow cell(x: U8 at sample) -> U8 at sample {\n  @mem(bulk) let d = delay~(x, 2)\n  d\n}\n@export\npub flow reached(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 107374182 { cell~(x) })[0] }\n";
     for (extra, first) in [("", "E0819"), (over, "E0409"), (cells, "E0819")] {
         let src = format!("{tap}{extra}");
         let d = dir("rs", &[("m.onsa", src.as_str())]);

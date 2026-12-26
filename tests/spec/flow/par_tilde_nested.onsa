@@ -2,12 +2,10 @@
 // [test]
 // spec = ["§2.6", "§11.5"]
 
-// W4-20 U1/t, S-745: a `par~` in the body of a `par~` (§11.5). Each `par~` has its own `~` (both are
-// written `par~`; the nesting is no reason to write one of them without). The inner one is the tail of the
-// outer body or an argument in it (a `let` in a body is E0806, §11.2). The
-// result of the outer one has the type `[T; N]` of the elements, and the inner replicas are separate
-// instances in each outer replica. The index of the outer `par~` is readable in the inner body. The
-// forms with a `~` missing on one of the two are E0811 (negative/e0811_par_nested.onsa).
+// W4-20 U1/t, S-745; S-1551: a `par` with state in the body of a `par` with state (§11.5). Both are written `par`; whether
+// each holds state is decided by its content. The inner one is the tail of the outer body or an argument in it (a `let` in a
+// body is E0806, §11.2). The result of the outer one has the type `[T; N]` of the elements, and the inner replicas are
+// separate instances in each outer replica. The index of the outer `par` is readable in the inner body.
 
 pub flow lp(x: F32 at sample) -> F32 at sample {
   x * 0.5 + prev~(x) * 0.5
@@ -26,54 +24,54 @@ pub rt fn grand_total(rows: [[F32; 2]; 3]) -> F32 {
 }
 
 pub flow inner_as_the_tail_of_the_body(x: F32 at sample) -> F32 at sample {
-  let rows = par~ i in 0 ..< 3 {
-    par~ j in 0 ..< 2 { lp~(x * F32.from(i + j)) }
+  let rows = par i in 0 ..< 3 {
+    par j in 0 ..< 2 { lp~(x * F32.from(i + j)) }
   }
   grand_total(rows)
 }
 
 pub flow outer_as_an_argument(x: F32 at sample) -> F32 at sample {
-  grand_total(par~ i in 0 ..< 3 {
-    par~ j in 0 ..< 2 { lp~(x * F32.from(i + j)) }
+  grand_total(par i in 0 ..< 3 {
+    par j in 0 ..< 2 { lp~(x * F32.from(i + j)) }
   })
 }
 
 pub flow inner_as_an_argument_in_the_tail(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..< 3 {
-    pair_sum(par~ j in 0 ..< 2 { lp~(x * F32.from(i + j)) })
+  par i in 0 ..< 3 {
+    pair_sum(par j in 0 ..< 2 { lp~(x * F32.from(i + j)) })
   }
 }
 
 pub flow inner_as_an_argument_in_a_let(x: F32 at sample) -> F32 at sample {
-  let rows = par~ i in 0 ..< 3 {
-    pair_sum(par~ j in 0 ..< 2 { lp~(x * F32.from(i + j)) })
+  let rows = par i in 0 ..< 3 {
+    pair_sum(par j in 0 ..< 2 { lp~(x * F32.from(i + j)) })
   }
   total(rows)
 }
 
 pub flow three_deep(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
-    pair_sum(par~ j in 0 ..< 2 {
-      pair_sum(par~ k in 0 ..< 2 { lp~(x * F32.from(i + j + k)) })
+  par i in 0 ..< 2 {
+    pair_sum(par j in 0 ..< 2 {
+      pair_sum(par k in 0 ..< 2 { lp~(x * F32.from(i + j + k)) })
     })
   }
 }
 
 pub flow stateless_inside_stateful(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..< 3 {
+  par i in 0 ..< 3 {
     lp~(pair_sum(par j in 0 ..< 2 { x * F32.from(i + j) }))
   }
 }
 
 pub flow stateful_inside_stateless(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..< 3 {
-    pair_sum(par~ j in 0 ..< 2 { lp~(x) * F32.from(j) }) * F32.from(i)
+  par i in 0 ..< 3 {
+    pair_sum(par j in 0 ..< 2 { lp~(x) * F32.from(j) }) * F32.from(i)
   }
 }
 
 pub flow two_inner_in_one_body(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..< 3 {
-    pair_sum(par~ j in 0 ..< 2 { lp~(x * F32.from(i + j)) }) +
-      pair_sum(par~ j in 0 ..< 2 { lp~(x * F32.from(i * j)) })
+  par i in 0 ..< 3 {
+    pair_sum(par j in 0 ..< 2 { lp~(x * F32.from(i + j)) }) +
+      pair_sum(par j in 0 ..< 2 { lp~(x * F32.from(i * j)) })
   }
 }

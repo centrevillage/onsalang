@@ -501,7 +501,7 @@ pub flow closure(x: F32 at sample) -> F32 at sample {
 
 @export
 pub flow replicas(x: F32 at sample) -> F32 at sample {
-  let ys: [F32; 2] = par~ r in 0 ..< 2 {
+  let ys: [F32; 2] = par r in 0 ..< 2 {
     tup_read~(x + F32.from(r))
   }
   ys[1] - ys[0]
@@ -659,7 +659,7 @@ test "closure: a closure reads the copy after the write" {
   }
 }
 
-test "replicas: each replica of a par~ has its own state" {
+test "replicas: each replica of a par has its own state" {
   let o = replicas.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
   let want: [F32; 8] = [1.0, 11.0, 111.0, 1111.0, 101111.0, 101111.0, 101111.0, 101111.0]
   for n in 0 ..< 8 {

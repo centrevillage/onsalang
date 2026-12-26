@@ -42,9 +42,9 @@ flow tick(x: U8 at sample) -> U8 at sample {
 flow cell(x: U8 at sample) -> U8 at sample { tick~(x) }
 
 @export
-pub flow reached(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] } //~ E0409 [narrow]
+pub flow reached(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 107374182 { cell~(x) })[0] } //~ E0409 [narrow]
 
-pub flow hidden(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }
+pub flow hidden(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 107374182 { cell~(x) })[0] }
 
 // A flow that holds a reported one is not reported again (S-1370).
 @export
@@ -52,10 +52,10 @@ pub flow outer(x: U8 at sample) -> U8 at sample { reached~(x) }
 
 // A state that the type of a reached function names is in the C too, so it counts as reached though no function of its flow is (S-1371): in a field, an array, an `Option` and a tuple
 // that a function borrows.
-flow in_field(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
-flow in_array(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
-flow in_option(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] } //~ E0409 [narrow]
-flow in_tuple(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
+flow in_field(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
+flow in_array(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
+flow in_option(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 107374182 { cell~(x) })[0] } //~ E0409 [narrow]
+flow in_tuple(x: U8 at sample) -> U8 at sample { (par i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
 struct Held { s: in_field.State }
 fn reads_field(h: Held) -> U32 { 1 }
 fn reads_array(a: [in_array.State; 1]) -> U32 { 2 }

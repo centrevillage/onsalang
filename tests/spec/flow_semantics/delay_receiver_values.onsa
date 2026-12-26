@@ -64,7 +64,7 @@ pub flow when_vdelay(x: F32 at sample, c: Bool at sample) -> F32 at sample {
 }
 
 pub flow when_in_par(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { prev~(x * F32.from(i + 1)).when~(c) }
+  let ys = par i in 0 ..< 2 { prev~(x * F32.from(i + 1)).when~(c) }
   ys[0] + ys[1] * 10.0
 }
 
@@ -220,7 +220,7 @@ test "vdelay~: the argument d is the caller's and is evaluated at the stopped fr
   assert out == [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.5, 2.0]
 }
 
-test "in a par~: each copy has its own delay, stopped by the same condition" {
+test "in a par: each copy has its own delay, stopped by the same condition" {
   // x = 1 .. 6, c = 1 1 0 1 0 1: copy 0 stores x at the runs (frames 0 1 3 5): 0 1 (1) 2 (2) 4; copy 1 stores 2 x: 0 2 (2) 4 (4) 8. The output is copy 0 + 10 copy 1.
   var out: [F32; 6] = [9.0; 6]
   var st = when_in_par.init(8.0)

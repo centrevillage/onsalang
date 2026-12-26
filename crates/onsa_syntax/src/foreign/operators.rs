@@ -50,7 +50,7 @@ fn compares(c: &Cursor, first: usize) -> bool {
 }
 
 /// Whether a `{` after the operand after the failure opens the body of the
-/// head the failure is in (`if`, `while`, `for`, `match`, `par~`, where no
+/// head the failure is in (`if`, `while`, `for`, `match`, `par`, where no
 /// struct literal is read, S-08).
 pub(super) fn in_head(c: &Cursor) -> bool {
     use NodeKind::*;

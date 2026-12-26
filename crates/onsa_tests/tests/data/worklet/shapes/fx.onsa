@@ -10,7 +10,7 @@ rt fn pick[T: Copy](first: Bool, a: T, b: T) -> T {
 // Two copies of a one-pole sum of the input, the second one with twice the input: [s, 2 s] with s[n] = x[n] + 0.5 s[n-1].
 @export
 pub flow voices(x: F32 at sample) -> [F32; 2] at sample {
-  let ys = par~ i in 0 ..< 2 { one_pole~(x * pick(i == 0, 1.0, 2.0)) }
+  let ys = par i in 0 ..< 2 { one_pole~(x * pick(i == 0, 1.0, 2.0)) }
   ys
 }
 

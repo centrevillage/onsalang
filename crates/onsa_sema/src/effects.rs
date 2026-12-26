@@ -173,7 +173,7 @@ fn notes(
         };
         notes.push((fn_at, why));
     } else if let Some(p) = scope.par {
-        let head = crate::names::body::par_head(ast, p, None);
+        let head = crate::names::body::par_head(ast, p);
         notes.push((head, "the body of `par` is checked with an empty effect row (§7)".into()));
     }
     if scope.rt && alloc {

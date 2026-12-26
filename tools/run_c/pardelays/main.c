@@ -1,4 +1,4 @@
-/* The bench `pardelays` of `compare.py run-c` (bench.h): noise through eight combs of a `par~`. */
+/* The bench `pardelays` of `compare.py run-c` (bench.h): noise through eight combs of a `par`. */
 #define PASSES 256u
 #include "../bench.h"
 #include "pardelays_pardelays.h"

@@ -240,7 +240,7 @@ fn clock_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
                 },
             })
         }
-        // The index of a `par~` is a value of `init` (§11.5), not a constant: the body is clocked with it.
+        // The index of a `par` is a value of `init` (§11.5), not a constant: the body is clocked with it.
         ExprKind::Par { var, body: inner, .. } => {
             let mut inside = known.clone();
             inside.insert(body.par_var(var.span)?, Seen::both(Clock::Init));
@@ -336,7 +336,7 @@ pub struct Inst {
     /// The event an entry of this instance gave (§11.11), taken by whoever ran the entry (`Frame::fire_emitted`).
     pub(super) emitted: Vec<Value>,
     pub(super) state: InstState,
-    /// The index of each `par~` around the call that made it, which the arguments of its `param` stage and what a ring gathers of them may read (the bindings of an arm they read are made by `Frame::eval_in_arms`).
+    /// The index of each `par` around the call that made it, which the arguments of its `param` stage and what a ring gathers of them may read (the bindings of an arm they read are made by `Frame::eval_in_arms`).
     pub(super) scope: Vec<(LocalId, Value)>,
 }
 

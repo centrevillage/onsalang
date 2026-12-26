@@ -1,5 +1,5 @@
 //! The plan of a stage (W8-06 Uc1a, §11.3): what a stage `here` does where it reaches a `let` or the output, as a list of items made once for a flow, with no values. A part that the stage makes (`Part`), the work a call has (`Work`,
-//! S-1233), the operands kept before a call (`Keep`, `Forget`), the bodies of a `par~` (`Par`), and the places that a condition or an object decides (`Decide`, `Arms`), in the order the stage meets them. Each item has its *path*: the steps of the
+//! S-1233), the operands kept before a call (`Keep`, `Forget`), the bodies of a `par` (`Par`), and the places that a condition or an object decides (`Decide`, `Arms`), in the order the stage meets them. Each item has its *path*: the steps of the
 //! conditions and the bindings on the way to it from the top (`Way`, as a chain of [`Node`]s that shares what is common), and a step is *late* when the condition that chooses it reads a `^name` or a binding that a `^name` chooses, so what is under it is
 //! made at the end of its stage (§11.3: "その位置を選ぶ条件に `^名前` を書いたもの"); the name's own stage is not looked at (R-586). Two invariants (`plan_tests`):
 //! (I1) no `Work` is under a step of a condition (E0811, E0806 keep a call out of a branch, an arm, a right side or a guard), so a call does its work where it is written whatever the conditions say;
@@ -84,7 +84,7 @@ pub(super) enum Item {
     Forget {
         call: ExprId,
     },
-    /// The items of the body of the `par~` `par`, once for each replica.
+    /// The items of the body of the `par` `par`, once for each replica.
     Par {
         par: ExprId,
         path: Path,
@@ -510,7 +510,7 @@ impl Reg<'_> {
     }
 }
 
-/// Is there a part in `items`, in a `par~` body too?
+/// Is there a part in `items`, in a `par` body too?
 fn has_part(items: &[Item]) -> bool {
     items.iter().any(|i| match i {
         Item::Part { .. } => true,

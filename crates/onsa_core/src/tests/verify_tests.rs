@@ -1108,7 +1108,7 @@ fn lowering_gives_back_a_verified_core_or_the_failure() {
     assert!(item_core.starts_with("fn t.f(") && !item_core.contains("const t.K"), "{item_core}");
 }
 
-/// The flow `t.f` of a `par~` of 3 replicas from 2, of 2 from 0 inside it,
+/// The flow `t.f` of a `par` of 3 replicas from 2, of 2 from 0 inside it,
 /// around a call that gives events, lowered: its `ev_0(inout s, t, i, j,
 /// ev)` calls `ev_1(inout s, i, j, ev)`, both of the records of `i` (2 to 4)
 /// and `j` (0 to 1) (V-37), and `tick` calls `ev_0` in the `Build`s of them.
@@ -1118,7 +1118,7 @@ pub(super) fn replicas() -> Module {
 flow cnt(m: U32 at event) -> U32 at sample { let n = prev~(^n) + m\n  n }
 flow stamp(m: U32 at event) -> U32 at event { Some(m + sample_tick()) }
 pub flow f(x: U32 at sample) -> U32 at sample {
-  let r = par~ i in 2..<5 { par~ j in 0..<2 { cnt~(stamp~(gen~(x * i + j))) } }
+  let r = par i in 2..<5 { par j in 0..<2 { cnt~(stamp~(gen~(x * i + j))) } }
   r[0][1] + r[1][1]
 }
 ",
@@ -1148,7 +1148,7 @@ fn calls_ev_1(mut m: Module, args: impl FnOnce(&[Param]) -> (Expr, Expr)) -> Res
 }
 
 /// V-37: the lowering records the values of the parameters of the variables
-/// of the `par~`s, and every argument of one is proved of its record.
+/// of the `par`s, and every argument of one is proved of its record.
 #[test]
 fn an_argument_of_a_parameter_of_a_record_is_proved_of_it() {
     let m = replicas();

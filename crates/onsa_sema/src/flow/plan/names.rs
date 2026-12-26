@@ -57,7 +57,7 @@ pub(in crate::flow) fn part(field: &str, p: Part, outermost: Option<u32>) -> Str
 
 impl PlanNode {
     /// The name of the node in the struct that holds it: its name in
-    /// the replica of a `par~` (the replica is the scope), else its path.
+    /// the replica of a `par` (the replica is the scope), else its path.
     pub fn field_name(&self) -> &str {
         match self.owner {
             Owner::Par(_) => &self.name,
@@ -94,10 +94,10 @@ pub(in crate::flow) fn scopes<'a>(locals: impl Iterator<Item = &'a [LocalId]>, b
 /// The names of the nodes of a flow body while the walk records them, in
 /// the order the names of their calls come in the text (the outer call
 /// first): numbered by part of the body and kind (§11.6).
-// S-1141: the body of each `par~` counts by itself from 0, apart from
-// the `let` or the output that holds the `par~`.
+// S-1141: the body of each `par` counts by itself from 0, apart from
+// the `let` or the output that holds the `par`.
 // S-1142: a `par`, which has no field, takes a number of the kind `par`
-// too, in one series with the `par~`s.
+// too, in one series with the `par`s.
 pub(in crate::flow) struct Namer {
     numbers: HashMap<(Owner, String), u32>,
     /// The scope of the nodes of each `let`.
@@ -135,7 +135,7 @@ impl Namer {
     }
 
     /// The name and the path of the node `e` of `kind` in `owner`; `par`
-    /// is the path of the `par~` that owns it. `None` of a part the body
+    /// is the path of the `par` that owns it. `None` of a part the body
     /// has not.
     pub(in crate::flow) fn name(
         &mut self,

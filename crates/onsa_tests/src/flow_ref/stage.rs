@@ -275,7 +275,7 @@ pub(super) fn kept(body: &Body, known: &Known, e: ExprId) -> Result<bool, Fault>
     Ok(copy && (!atom(body, e) || slow_event) && !read_in_place && !reads_unknown(body, known, e, e))
 }
 
-/// The clocks of the names in scope in the body of a `par~` whose variable is written at `at`: the index is of `init` (§11.5).
+/// The clocks of the names in scope in the body of a `par` whose variable is written at `at`: the index is of `init` (§11.5).
 pub(super) fn with_index(body: &Body, known: &Known, at: Span) -> Result<Known, Fault> {
     let mut inside = known.clone();
     inside.insert(body.par_var(at)?, Seen::both(Clock::Init));

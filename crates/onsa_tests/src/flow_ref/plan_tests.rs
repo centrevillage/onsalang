@@ -329,7 +329,7 @@ fn the_conditions_of_an_if_tilde_are_decided_one_by_one_and_every_branch_is_unde
 #[test]
 fn the_body_of_a_par_tilde_is_the_items_for_each_replica() {
     let src = "flow f(x: U32 at sample, k: U32 at param) -> U32 at sample {
-  let q = par~ i in 0 ..< 2 { prev~((k * 2) + x) }
+  let q = par i in 0 ..< 2 { prev~((k * 2) + x) }
   q[0] + q[1]
 }";
     assert_eq!(plan_of(src, 0, param), ["par { part (k * 2); work prev~((k * 2) + x) }"]);
@@ -392,11 +392,11 @@ fn the_audit_sees_a_late_part_that_holds_an_instance_and_a_work_under_a_conditio
 
 #[test]
 fn a_gathered_argument_in_a_par_tilde_is_walked_from_where_it_is_with_the_index_bound() {
-    // `g2~(..).down~(2)` gathers its argument at the ticks of the chain; the argument reads the index `i` of the `par~` it is in (a value of `init`, §11.5). The plan of the argument starts on the clocks of `i` (`enter`), so `prev~(y) + F32.from(i)`
+    // `g2~(..).down~(2)` gathers its argument at the ticks of the chain; the argument reads the index `i` of the `par` it is in (a value of `init`, §11.5). The plan of the argument starts on the clocks of `i` (`enter`), so `prev~(y) + F32.from(i)`
     // is one part of `sample`. (The walk of the base starts from the clocks of the `let`, which have no `i`: in the arm twins of seeds 1241 and 2088 it does not keep the sum and makes the delay chain in it the part; the value is the same.)
     let src = "flow g2(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] * 10.0 }
 flow f(y: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { g2~(prev~(y) + F32.from(i)).down~(2) at sample }
+  let ys = par i in 0 ..< 2 { g2~(prev~(y) + F32.from(i)).down~(2) at sample }
   ys[0] + ys[1]
 }";
     with_flow(src, "f", |view, def| {

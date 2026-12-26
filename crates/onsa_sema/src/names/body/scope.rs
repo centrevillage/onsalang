@@ -179,7 +179,7 @@ impl Walker<'_> {
 
 /// How E0309 counts a binding of a kind (§5.1): by its reads, by whether
 /// it is reached (a `let` of a flow body, also read where nothing reached
-/// reads it), or not at all (a parameter, an input, the index of a `par~`).
+/// reads it), or not at all (a parameter, an input, the index of a `par`).
 enum Counted {
     Reads,
     Reached,

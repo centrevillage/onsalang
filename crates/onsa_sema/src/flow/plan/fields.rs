@@ -1,5 +1,5 @@
 //! The fields of the state of a flow (S-05, S-06, §12.4): of its `State`
-//! ([`FlowInfo::fields`]) and of the replica of each `par~` with state
+//! ([`FlowInfo::fields`]) and of the replica of each `par` with state
 //! ([`PlanKind::Par`]), in their order and with their names. The lowering
 //! gives them their Core types and reads their places by what they hold
 //! ([`FlowInfo::field_at`]); it does not name, order or choose them.
@@ -11,7 +11,7 @@ use crate::flow_names::FixedField;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Part {
     /// The node's own: the value of `prev~`, the state of an instance, the
-    /// replicas of a `par~`.
+    /// replicas of a `par`.
     Own,
     /// The `init` of a delay whose `init` is an `Init`-rate expression
     /// ([`InitArg::Init`]): `reset` reads it.
@@ -147,7 +147,7 @@ impl FlowInfo {
     }
 
     /// The fields of the struct that holds the nodes of `owner`: the
-    /// `State` of the flow, or the replica of a `par~`.
+    /// `State` of the flow, or the replica of a `par`.
     pub fn fields_of(&self, owner: Owner) -> &[Field] {
         match owner {
             Owner::Let(_) | Owner::Output => &self.fields,
@@ -183,7 +183,7 @@ impl FlowInfo {
 /// order its kept locals and the fields of its nodes, the fields of the
 /// nodes of the output, the hoisted fields of the `let`s and the output in
 /// their order, the declared latency if any, `_poisoned` and `_initialized`; and the fields of the
-/// replica of each `par~`: of its `children`, then those hoisted in its
+/// replica of each `par`: of its `children`, then those hoisted in its
 /// body (S-1140). The names are of [`names`] and [`FixedField`].
 pub(super) fn build(info: &mut FlowInfo, latency: bool) {
     let n = info.nodes.len();
@@ -245,8 +245,8 @@ pub(super) fn build(info: &mut FlowInfo, latency: bool) {
 }
 
 /// Whether one of `fields` starts at `T.default()` ([`FlowInfo::starts_default`]),
-/// in a replica too, with the `par~`s among them whose replica has one put
-/// in `pars` ([`FlowInfo::starts_default_in`]). The field of a `par~` is in
+/// in a replica too, with the `par`s among them whose replica has one put
+/// in `pars` ([`FlowInfo::starts_default_in`]). The field of a `par` is in
 /// one struct, so the walk from the `State` is linear in the fields.
 fn defaulting(info: &FlowInfo, fields: &[Field], pars: &mut HashSet<NodeId>) -> bool {
     let mut any = false;
@@ -289,7 +289,7 @@ fn unique(info: &FlowInfo, fields: &[Field]) {
 }
 
 /// The structs of the state while they are made: the place of the first
-/// field of each node, and the fields of each `par~`.
+/// field of each node, and the fields of each `par`.
 struct Structs<'a> {
     info: &'a FlowInfo,
     at: Vec<Option<u32>>,
@@ -302,7 +302,7 @@ impl Structs<'_> {
     /// `delay~` / `vdelay~` (plus `n.k` and `n.f` if kept), then `n.init` of a delay whose `init` is an
     /// `Init`-rate expression; after `n` of an instance the rings and the
     /// array of each boundary of its chain; of either, those its guards
-    /// read, of a delay with a guard `n._ran`, its flags (S-1250); `n` of a `par~` whose replicas have fields
+    /// read, of a delay with a guard `n._ran`, its flags (S-1250); `n` of a `par` whose replicas have fields
     /// (of its nodes, then its hoisted ones by their names), and none of
     /// one with no state.
     fn node(&mut self, id: NodeId, out: &mut Vec<Field>) {

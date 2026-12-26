@@ -1,7 +1,7 @@
 //! The fields of the state the plan makes (S-05, S-06, §12.4): what the
 //! state keeps ([`FlowInfo::stored`]), the order of the fields of the
-//! `State` and of the replica of a `par~`, the `init` of a delay stored only
-//! when it is an `Init`-rate expression, no field of a `par~` with no state,
+//! `State` and of the replica of a `par`, the `init` of a delay stored only
+//! when it is an `Init`-rate expression, no field of a `par` with no state,
 //! and the names the lowering reads ([`FlowInfo::field`]).
 
 use super::{FieldOf, Part};
@@ -156,14 +156,14 @@ pub flow f(x: F32 at sample, t: F32 at init) -> F32 at sample {
     assert_eq!((0..6).map(init).collect::<Vec<_>>(), vec![false, false, true, false, false, true]);
 }
 
-/// A `par~` with no node with state has no field (of its own or of a
+/// A `par` with no node with state has no field (of its own or of a
 /// replica); one with state has the fields of its body in its replica, an
-/// inner `par~` its own.
+/// inner `par` its own.
 #[test]
 fn a_par_has_the_fields_of_its_body_and_none_with_no_state() {
     let src = "pub flow f(x: F32 at sample) -> F32 at sample {
   let v = (par i in 0..<2 { x * 2.0 })[0]
-  let s = (par~ i in 0..<2 { prev~(x) + (par~ j in 0..<2 { delay~(x, 2) })[0] })[1]
+  let s = (par i in 0..<2 { prev~(x) + (par j in 0..<2 { delay~(x, 2) })[0] })[1]
   v + s
 }
 ";
@@ -171,14 +171,14 @@ fn a_par_has_the_fields_of_its_body_and_none_with_no_state() {
     let f = flow(&a, "f");
     let par = |k: u32| f.roots(Owner::Let(k))[0];
     let (empty, outer) = (par(0), par(1));
-    let PlanKind::Par { fields, .. } = &f.node(empty).kind else { panic!("not a par~") };
+    let PlanKind::Par { fields, .. } = &f.node(empty).kind else { panic!("not a par") };
     assert!(fields.is_empty() && f.node(empty).field.is_none());
     assert_eq!(f.field(FieldOf::Node(empty, Part::Own)), None);
     assert_eq!(whats(f, Owner::Output), ["par", "poisoned", "initialized"]);
     assert_eq!(whats(f, Owner::Par(outer)), ["prev", "par"]);
     let inner = f.roots(Owner::Par(outer))[1];
     assert_eq!(whats(f, Owner::Par(inner)), ["delay.Buf", "delay.W"]);
-    // A node in a `par~` is named in the replica that holds it.
+    // A node in a `par` is named in the replica that holds it.
     let delay = f.roots(Owner::Par(inner))[0];
     assert_eq!(f.field(FieldOf::Node(delay, Part::W)), Some("delay_0.w"));
     assert_eq!(f.node(delay).field, Some(0));
@@ -188,12 +188,12 @@ fn a_par_has_the_fields_of_its_body_and_none_with_no_state() {
 }
 
 /// The place of a field (`FlowInfo::field_at`, R-498) is its index in the
-/// struct that holds it, the `State` or a replica of a `par~`; none of what
+/// struct that holds it, the `State` or a replica of a `par`; none of what
 /// the state does not keep.
 #[test]
 fn the_place_of_a_field_is_its_index_in_its_struct() {
     let src = "pub flow f(x: F32 at sample, k: F32 at param) -> F32 at sample {
-  let s = (par~ i in 0..<2 { prev~(x) + (par~ j in 0..<2 { delay~(x, 2) })[0] })[1]
+  let s = (par i in 0..<2 { prev~(x) + (par j in 0..<2 { delay~(x, 2) })[0] })[1]
   s + k + prev~(x)
 }
 ";
@@ -229,16 +229,16 @@ fn two_fields_of_one_name_are_an_internal_error() {
     assert_eq!(bug.span, Some(f.node(id).span), "{bug:?}");
 }
 
-/// R-507, S-1175: the `let` of a `par~` whose body holds no node, kept for a
+/// R-507, S-1175: the `let` of a `par` whose body holds no node, kept for a
 /// faster stage, has the field of its value beside the replicas, which are
-/// named as a `par~` with no name; one whose body holds a node in a nested
-/// `par~` keeps the name of the `let`.
+/// named as a `par` with no name; one whose body holds a node in a nested
+/// `par` keeps the name of the `let`.
 #[test]
 fn the_value_of_a_let_of_a_par_with_no_node_is_apart_from_its_replicas() {
     let src = "pub rt fn pick(xs: [F32; 2]) -> F32 { xs[0] }
 pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let v0: [F32; 3] = par i in 0 ..< 3 { p * F32.from(i) }
-  let m = par~ i in 0 ..< 2 { pick(par~ j in 0 ..< 2 { prev~(x) }) }
+  let m = par i in 0 ..< 2 { pick(par j in 0 ..< 2 { prev~(x) }) }
   let a = if x > 0.5 { x } else { v0[1] }
   a + m[0]
 }
@@ -262,7 +262,7 @@ fn defaults_walked(f: &FlowInfo, fields: &[super::Field]) -> bool {
 }
 
 /// `FlowInfo::starts_default_in` answers as [`defaults_walked`] of the
-/// replica of every `par~` of every planned flow of the flow cases (3b of
+/// replica of every `par` of every planned flow of the flow cases (3b of
 /// W8-17): the set made once with the fields is the same judgment.
 #[test]
 fn the_replicas_that_start_at_default_are_those_the_walk_of_their_fields_finds() {
@@ -285,5 +285,5 @@ fn the_replicas_that_start_at_default_are_those_the_walk_of_their_fields_finds()
             }
         }
     }
-    assert!(cases >= 100 && pars >= 20 && yes > 0, "{cases} cases, {pars} `par~`s, {yes} that start at default");
+    assert!(cases >= 100 && pars >= 20 && yes > 0, "{cases} cases, {pars} `par`s, {yes} that start at default");
 }

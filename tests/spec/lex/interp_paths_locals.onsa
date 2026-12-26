@@ -103,7 +103,7 @@ pub fn len_of(s: Str) -> F32 {
 }
 
 // The holes of a flow body are E0805 (§11.5, S-1043): a string with an interpolation makes a `Str`, which a flow body does not, so the three flows
-// that were here (the hole of an input, of a `let` of the flow, of the index of a `par~`) are functions, and the holes of a flow body, with the names
+// that were here (the hole of an input, of a `let` of the flow, of the index of a `par`) are functions, and the holes of a flow body, with the names
 // of their place, are in negative/flow_alloc_interpolation.onsa.
 
 pub fn the_hole_of_a_parameter_in_an_argument(x: F32) -> F32 uses {Alloc} {

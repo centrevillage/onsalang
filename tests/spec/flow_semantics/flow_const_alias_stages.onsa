@@ -8,7 +8,7 @@
 // R-488). The alias is of the constant clock, which "どのクロックにも昇格する" (spec §11.3), so it can be read
 // by a `let` of the `init` clock, of `param`, of `sample`, and by the output expression; it can be
 // the condition of an `if`, an argument of an `rt fn`, the initial value of a delay, the body of a
-// delay, an argument of an instance of a flow, a promoted value (`at`), the body of `par~`, an
+// delay, an argument of an instance of a flow, a promoted value (`at`), the body of `par`, an
 // argument of a generic function, and it is read the same inside a flow that is itself an instance of
 // another flow. `let` does not change "評価の段と結果" (§11.3). The expected values are worked out by
 // hand. `if~` (not supported yet) is in flow_const_alias_if_tilde.onsa.
@@ -122,7 +122,7 @@ pub flow at_promote(x: I32 at sample) -> I32 at sample {
 
 pub flow par_body(x: F32 at sample) -> F32 at sample {
   let l0 = K
-  let a = par~ i in 0 ..< 3 { prev~(x * F32.from(l0) * F32.from(i + 1)) }
+  let a = par i in 0 ..< 3 { prev~(x * F32.from(l0) * F32.from(i + 1)) }
   sum(a)
 }
 

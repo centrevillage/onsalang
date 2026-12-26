@@ -296,7 +296,7 @@ fn the_zeros_of_a_panic_are_the_zero_of_every_leaf_of_the_type_of_the_output() {
 #[test]
 fn a_panic_in_a_flow_it_calls_or_in_a_replica_is_the_panic_of_the_call() {
     // §9.2: "a panic in a function called from Onsa goes to the nearest boundary (an exported flow)": a flow the exported one
-    // calls (`top` calls `child` and adds 1) and one replica of a `par~` are the same. `top` for x = 5, 0: frame 0 is
+    // calls (`top` calls `child` and adds 1) and one replica of a `par` are the same. `top` for x = 5, 0: frame 0 is
     // 100 / 5 + 1 = 21, frame 1 is the panic of the `100 / x` in `child`: the outputs are [0, 0]. `fan` is `100 / (x - i)` for
     // i = 0, 1, 2 (`U32`): x = 5 gives [20, 25, 33] (100 / 3 = 33), x = 2 gives 50, 100 and the replica 2 divides by
     // 2 - 2 = 0: the outputs are two arrays [0, 0, 0]. The status is 1 for both and the next `process` is zeros.

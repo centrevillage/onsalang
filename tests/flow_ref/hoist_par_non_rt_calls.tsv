@@ -17,7 +17,7 @@ out=[0x40200000 0x40a00000]
 @ the call under a condition of init that does not hold is not made: x in each replica
 render hoist_par_non_rt_calls.init_condition sr=0x41000000 cfg a=0x00000000 in x=[0x3f800000 0x40000000]
 out=[0x40000000 0x40800000]
-@ a par~ in a par~: design(0), design(1), design(1), design(2) is 0, 0.5, 0.5, 1.0: 2 * x
+@ a par in a par: design(0), design(1), design(1), design(2) is 0, 0.5, 0.5, 1.0: 2 * x
 render hoist_par_non_rt_calls.nested sr=0x41000000 in x=[0x3f800000 0x40000000]
 out=[0x40000000 0x40800000]
 @ the call as the argument of an instance: 2.5 * x

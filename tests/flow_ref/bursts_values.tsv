@@ -55,7 +55,7 @@ out=[0x41b00000 0x41b00000 0x41b00000]
 init 2 bursts_values.stereo sr=0x41000000
 process 2 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]
 out=[0x45870800 0x45a9c000 0x45cc7800 0x45ef3000 0x4608f400 0x461a5000]
-@ a call that takes a bundle in an if~ arm, in a par~ body and in a part of a .down~ is read as everywhere else, and the arm that is not taken goes on
+@ a call that takes a bundle in an if~ arm, in a par body and in a part of a .down~ is read as everywhere else, and the arm that is not taken goes on
 init 0 bursts_values.in_if sr=0x41000000
 process 0 frames=8 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000]
 out=[0x40e00000 0x40e00000 0x40e00000 0x42440000 0x42700000 0x428e0000 0x42a40000 0x42ba0000]

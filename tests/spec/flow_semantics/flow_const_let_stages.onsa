@@ -5,7 +5,7 @@
 
 // W9-12 B5'/t, S-146 (spec §11.3): a constant `let` is one value that every stage reads where it is written, and it does not change with the stage, the clock or the number of times that it is read (§11.3: "値は状態に置かず、静的な領域に
 // 一つだけ置く"; a constant has no clock and "どのクロックにも昇格する"). The one `let` `k` is read by the `init` stage, the `param` stage, the `sample` stage and a slow stage (the `sample / 2` that `prev~(k at (sample / 2))`
-// ticks at), and another flow reads one in the stage of an event (§11.11); a `par` and a `par~` read it in each replica (§11.5); the same expression is written twice and as a `let`; a flow that runs at the rate of its caller and
+// ticks at), and another flow reads one in the stage of an event (§11.11); a `par` (with and without state) reads it in each replica (§11.5); the same expression is written twice and as a `let`; a flow that runs at the rate of its caller and
 // at another rate (`.down~(2)`, §11.9) reads its own; and a `reset` and a second call of `process` do not change it (§11.6). The values of the stages and of the delays are the ones that a constant gives where it is read, as
 // r242_const_let_three_stages.onsa has them for a chain; here the readers are the other stages and the other forms. Every value is worked out by hand.
 
@@ -44,7 +44,7 @@ pub flow event_stage(x: U32 at sample) -> U32 at sample {
 
 pub flow in_par_tilde(x: U32 at sample) -> U32 at sample {
   let k = 3
-  let ys = par~ j in 0 ..< 3 {
+  let ys = par j in 0 ..< 3 {
     prev~(x * k)
   }
   ys[0] + ys[1] + ys[2]
@@ -93,7 +93,7 @@ test "a constant let read in the stage of an event" {
   assert o.out[2] == 27
 }
 
-test "a constant let read by each replica of a par~, each with a delay of its own" {
+test "a constant let read by each replica of a par, each with a delay of its own" {
   // Each replica delays x * 3: 0, then 3, then 6; three replicas: 0, 9, 18.
   let xs: [U32; 3] = [1, 2, 3]
   let o = in_par_tilde.render(xs, 8.0)

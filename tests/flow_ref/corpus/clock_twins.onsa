@@ -36,11 +36,11 @@ pub flow kc(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample 
 pub flow f0(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
   let c0 = 3
   let c1 = 3
-  let v3 = par~ i in 0 ..< 2 { kid~(c0, c1, x % 9) }
+  let v3 = par i in 0 ..< 2 { kid~(c0, c1, x % 9) }
   ((((p * c0)) + ((prev~(((x % 9) + c0), c0) + delay~((x % 7), 2, c1))) + (v3[0] + v3[1]) + ((n + c1)) + (prev~((x % 100), c0))) % 100000)
 }
 pub flow g0(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v3 = par~ i in 0 ..< 2 { kid~((3), (3), x % 9) }
+  let v3 = par i in 0 ..< 2 { kid~((3), (3), x % 9) }
   ((((p * (3))) + ((prev~(((x % 9) + (3)), (3)) + delay~((x % 7), 2, (3)))) + (v3[0] + v3[1]) + ((n + (3))) + (prev~((x % 100), (3)))) % 100000)
 }
 pub flow f1(p: I32 at param, x: I32 at sample) -> I32 at sample {
@@ -60,14 +60,14 @@ pub flow f2(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample 
   let c2 = c0 - c0
   let (_, c3b) = (c2, c0 + 1)
   let (c4, c4b) = PAIR
-  let v3 = par~ i in 0 ..< 2 { prev~(((x % 9) * (p + c1)), c0) }
-  let v4 = par~ i in 0 ..< 2 { prev~(((x % 9) * (p + c4)), c4b) }
+  let v3 = par i in 0 ..< 2 { prev~(((x % 9) * (p + c1)), c0) }
+  let v4 = par i in 0 ..< 2 { prev~(((x % 9) * (p + c4)), c4b) }
   let v5 = [c3b, c2, 1]
   (((kc~(c4b, c2, x)) + ((if c0 > c2 { c0 } else { c2 + 1 })) + (v3[0] + v3[1]) + (v4[0] + v4[1]) + (v5[1])) % 100000)
 }
 pub flow g2(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v3 = par~ i in 0 ..< 2 { prev~(((x % 9) * (p + ((PAIR.1)))), (PAIR.1)) }
-  let v4 = par~ i in 0 ..< 2 { prev~(((x % 9) * (p + (PAIR.0))), (PAIR.1)) }
+  let v3 = par i in 0 ..< 2 { prev~(((x % 9) * (p + ((PAIR.1)))), (PAIR.1)) }
+  let v4 = par i in 0 ..< 2 { prev~(((x % 9) * (p + (PAIR.0))), (PAIR.1)) }
   let v5 = [((PAIR.1) + 1), ((PAIR.1) - (PAIR.1)), 1]
   (((kc~((PAIR.1), ((PAIR.1) - (PAIR.1)), x)) + ((if (PAIR.1) > ((PAIR.1) - (PAIR.1)) { (PAIR.1) } else { ((PAIR.1) - (PAIR.1)) + 1 })) + (v3[0] + v3[1]) + (v4[0] + v4[1]) + (v5[1])) % 100000)
 }
@@ -97,11 +97,11 @@ pub flow f5(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample 
   let c2 = c1
   let c3 = 3
   let c4 = c0 - c0
-  let v1 = par~ i in 0 ..< 3 { prev~((x % 50), c4) + delay~((x % 9), 2, c2) }
+  let v1 = par i in 0 ..< 3 { prev~((x % 50), c4) + delay~((x % 9), 2, c2) }
   (((v1[0] + v1[1] + v1[2]) + (scale(x, c4)) + (c2 + c3) + (prev~((x % 100) + c4)) + (((x % 7) + (n * c3)))) % 100000)
 }
 pub flow g5(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v1 = par~ i in 0 ..< 3 { prev~((x % 50), ((scale(K, 2)) - (scale(K, 2)))) + delay~((x % 9), 2, ((scale(K, 2)))) }
+  let v1 = par i in 0 ..< 3 { prev~((x % 50), ((scale(K, 2)) - (scale(K, 2)))) + delay~((x % 9), 2, ((scale(K, 2)))) }
   (((v1[0] + v1[1] + v1[2]) + (scale(x, ((scale(K, 2)) - (scale(K, 2))))) + (((scale(K, 2))) + (3)) + (prev~((x % 100) + ((scale(K, 2)) - (scale(K, 2))))) + (((x % 7) + (n * (3))))) % 100000)
 }
 pub flow f6(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
@@ -112,13 +112,13 @@ pub flow f6(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample 
   let c4 = c3
   let v1 = p + c4
   let v2 = (v1 * c1) % 1000
-  let v3 = par~ i in 0 ..< 2 { kid~(c3, c0, x % 9) }
+  let v3 = par i in 0 ..< 2 { kid~(c3, c0, x % 9) }
   (((v2) + (v3[0] + v3[1])) % 100000)
 }
 pub flow g6(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
   let v1 = p + (([((PAIR.1) - (PAIR.1)), 1, 2][1]))
   let v2 = (v1 * (twice(K))) % 1000
-  let v3 = par~ i in 0 ..< 2 { kid~(([((PAIR.1) - (PAIR.1)), 1, 2][1]), (PAIR.1), x % 9) }
+  let v3 = par i in 0 ..< 2 { kid~(([((PAIR.1) - (PAIR.1)), 1, 2][1]), (PAIR.1), x % 9) }
   (((v2) + (v3[0] + v3[1])) % 100000)
 }
 pub flow f7(p: I32 at param, x: I32 at sample) -> I32 at sample {
@@ -150,12 +150,12 @@ pub flow f9(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let c4 = 3
   let c5 = c2 + c1
   let v2 = [c5, c3, 1]
-  let v4 = par~ i in 0 ..< 2 { kid2~(c4, c1) }
+  let v4 = par i in 0 ..< 2 { kid2~(c4, c1) }
   (((delay~(((x % 100) + c2), 3, c0)) + (v2[1]) + (c1 + c3) + (v4[0] + v4[1])) % 100000)
 }
 pub flow g9(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let v2 = [((((1))) + ((1))), (TBL[2]), 1]
-  let v4 = par~ i in 0 ..< 2 { kid2~((3), ((1))) }
+  let v4 = par i in 0 ..< 2 { kid2~((3), ((1))) }
   (((delay~(((x % 100) + (((1)))), 3, (1))) + (v2[1]) + (((1)) + (TBL[2])) + (v4[0] + v4[1])) % 100000)
 }
 pub flow f10(p: I32 at param, x: I32 at sample) -> I32 at sample {
@@ -189,17 +189,17 @@ pub flow f12(x: I32 at sample) -> I32 at sample {
   let c3 = c1 + c0
   let c4 = c2
   let c5 = c0 + c4
-  let v1 = par~ i in 0 ..< 2 { kid2~(c3, c5) }
+  let v1 = par i in 0 ..< 2 { kid2~(c3, c5) }
   let v2 = (x % 10) + c1
   let v3 = (v2 * c3) % 100
-  let v6 = par~ i in 0 ..< 2 { kid2~(c3, c5) }
+  let v6 = par i in 0 ..< 2 { kid2~(c3, c5) }
   (((v1[0] + v1[1]) + (v3) + (c4) + (c1) + (v6[0] + v6[1])) % 100000)
 }
 pub flow g12(x: I32 at sample) -> I32 at sample {
-  let v1 = par~ i in 0 ..< 2 { kid2~(((TBL[2]) + (K)), ((K) + (((TBL[2]))))) }
+  let v1 = par i in 0 ..< 2 { kid2~(((TBL[2]) + (K)), ((K) + (((TBL[2]))))) }
   let v2 = (x % 10) + (TBL[2])
   let v3 = (v2 * ((TBL[2]) + (K))) % 100
-  let v6 = par~ i in 0 ..< 2 { kid2~(((TBL[2]) + (K)), ((K) + (((TBL[2]))))) }
+  let v6 = par i in 0 ..< 2 { kid2~(((TBL[2]) + (K)), ((K) + (((TBL[2]))))) }
   (((v1[0] + v1[1]) + (v3) + ((((TBL[2])))) + ((TBL[2])) + (v6[0] + v6[1])) % 100000)
 }
 pub flow f13(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
@@ -220,14 +220,14 @@ pub flow f14(n: I32 at init, x: I32 at sample) -> I32 at sample {
   let c3 = c0
   let v1 = (x % 10) + c3
   let v2 = (v1 * c1) % 100
-  let v4 = par~ i in 0 ..< 2 { kid2~(c1, c0) }
+  let v4 = par i in 0 ..< 2 { kid2~(c1, c0) }
   let v6 = n + c0
   (((v2) + (c3) + (v4[0] + v4[1]) + (kid~(c1, c2, x)) + (v6)) % 100000)
 }
 pub flow g14(n: I32 at init, x: I32 at sample) -> I32 at sample {
   let v1 = (x % 10) + ((PAIR.1))
   let v2 = (v1 * (3)) % 100
-  let v4 = par~ i in 0 ..< 2 { kid2~((3), (PAIR.1)) }
+  let v4 = par i in 0 ..< 2 { kid2~((3), (PAIR.1)) }
   let v6 = n + (PAIR.1)
   (((v2) + (((PAIR.1))) + (v4[0] + v4[1]) + (kid~((3), ((3)), x)) + (v6)) % 100000)
 }
@@ -238,11 +238,11 @@ pub flow f15(n: I32 at init, x: I32 at sample) -> I32 at sample {
   let c3 = K
   let _ = c3 * c0
   let _ = TBL[1]
-  let v2 = par~ i in 0 ..< 3 { prev~((x % 50), c2) + delay~((x % 9), 2, c1) }
+  let v2 = par i in 0 ..< 3 { prev~((x % 50), c2) + delay~((x % 9), 2, c1) }
   (((kid3~(c1)) + (v2[0] + v2[1] + v2[2])) % 100000)
 }
 pub flow g15(n: I32 at init, x: I32 at sample) -> I32 at sample {
-  let v2 = par~ i in 0 ..< 3 { prev~((x % 50), (K)) + delay~((x % 9), 2, ((1) - (1))) }
+  let v2 = par i in 0 ..< 3 { prev~((x % 50), (K)) + delay~((x % 9), 2, ((1) - (1))) }
   (((kid3~(((1) - (1)))) + (v2[0] + v2[1] + v2[2])) % 100000)
 }
 pub flow f16(n: I32 at init, p: I32 at param) -> I32 at sample {
@@ -264,11 +264,11 @@ pub flow f17(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let c1 = c0 * c0
   let (c2, c2b) = PAIR
   let c3 = c2 + c1
-  let v4 = par~ i in 0 ..< 2 { prev~(((x % 9) * (p + c3)), c3) }
+  let v4 = par i in 0 ..< 2 { prev~(((x % 9) * (p + c3)), c3) }
   (((c2b) + (delay~((x % 100), 2, c2b)) + (c2b) + (v4[0] + v4[1]) + (prev~((x % 100), c2))) % 100000)
 }
 pub flow g17(p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v4 = par~ i in 0 ..< 2 { prev~(((x % 9) * (p + ((PAIR.0) + ((K2) * (K2))))), ((PAIR.0) + ((K2) * (K2)))) }
+  let v4 = par i in 0 ..< 2 { prev~(((x % 9) * (p + ((PAIR.0) + ((K2) * (K2))))), ((PAIR.0) + ((K2) * (K2)))) }
   ((((PAIR.1)) + (delay~((x % 100), 2, (PAIR.1))) + ((PAIR.1)) + (v4[0] + v4[1]) + (prev~((x % 100), (PAIR.0)))) % 100000)
 }
 pub flow f18(p: I32 at param) -> I32 at sample {
@@ -351,13 +351,13 @@ pub flow f25(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample
   let _ = c0 * c1
   let _ = c2
   let c5 = PAIR.1
-  let v3 = par~ i in 0 ..< 3 { prev~(((x % 50) * c1) + 1) }
+  let v3 = par i in 0 ..< 3 { prev~(((x % 50) * c1) + 1) }
   let v4 = (x % 10) + c0
   let v5 = (v4 * c1) % 100
   ((((match (if x > c2 { Mode.A } else { Mode.B }) { Mode.A => c0, Mode.B => (x % 20) + c2 })) + (scale(x, c5)) + (v3[0] + v3[2]) + (v5)) % 100000)
 }
 pub flow g25(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v3 = par~ i in 0 ..< 3 { prev~(((x % 50) * ((1) + (1))) + 1) }
+  let v3 = par i in 0 ..< 3 { prev~(((x % 50) * ((1) + (1))) + 1) }
   let v4 = (x % 10) + (1)
   let v5 = (v4 * ((1) + (1))) % 100
   ((((match (if x > ((1)) { Mode.A } else { Mode.B }) { Mode.A => (1), Mode.B => (x % 20) + ((1)) })) + (scale(x, (PAIR.1))) + (v3[0] + v3[2]) + (v5)) % 100000)
@@ -368,13 +368,13 @@ pub flow f26(x: I32 at sample) -> I32 at sample {
   let (c2, c2b) = PAIR
   let c3 = scale(K, 2)
   let c4 = twice(K)
-  let v2 = par~ i in 0 ..< 2 { kid2~(c3, c4) }
-  let v5 = par~ i in 0 ..< 2 { kid2~(c2b, c2) }
+  let v2 = par i in 0 ..< 2 { kid2~(c3, c4) }
+  let v5 = par i in 0 ..< 2 { kid2~(c2b, c2) }
   (((kid~(c0, c3, x)) + (v2[0] + v2[1]) + (prev~((x % 100), c1)) + (c3) + (v5[0] + v5[1])) % 100000)
 }
 pub flow g26(x: I32 at sample) -> I32 at sample {
-  let v2 = par~ i in 0 ..< 2 { kid2~((scale(K, 2)), (twice(K))) }
-  let v5 = par~ i in 0 ..< 2 { kid2~((PAIR.1), (PAIR.0)) }
+  let v2 = par i in 0 ..< 2 { kid2~((scale(K, 2)), (twice(K))) }
+  let v5 = par i in 0 ..< 2 { kid2~((PAIR.1), (PAIR.0)) }
   (((kid~((scale(K, 2)), (scale(K, 2)), x)) + (v2[0] + v2[1]) + (prev~((x % 100), ((scale(K, 2))))) + ((scale(K, 2))) + (v5[0] + v5[1])) % 100000)
 }
 pub flow f27(x: I32 at sample) -> I32 at sample {
@@ -389,11 +389,11 @@ pub flow f28(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let c0 = PAIR.1
   let c1 = c0 - c0
   let c2 = TBL[1]
-  let v4 = par~ i in 0 ..< 3 { prev~(((x % 50) * c2) + 1) }
+  let v4 = par i in 0 ..< 3 { prev~(((x % 50) * c2) + 1) }
   ((((if p > c2 { c0 } else { x % 9 })) + (delay~(((x % 100) + c1), 3, c1)) + (c2) + (v4[0] + v4[2])) % 100000)
 }
 pub flow g28(p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v4 = par~ i in 0 ..< 3 { prev~(((x % 50) * (TBL[1])) + 1) }
+  let v4 = par i in 0 ..< 3 { prev~(((x % 50) * (TBL[1])) + 1) }
   ((((if p > (TBL[1]) { (PAIR.1) } else { x % 9 })) + (delay~(((x % 100) + ((PAIR.1) - (PAIR.1))), 3, ((PAIR.1) - (PAIR.1)))) + ((TBL[1])) + (v4[0] + v4[2])) % 100000)
 }
 pub flow f29(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
@@ -401,13 +401,13 @@ pub flow f29(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample
   let c1 = c0 + c0
   let c2 = c0 + c0
   let c3 = c1 + c0
-  let v1 = par~ i in 0 ..< 2 { kid~(c1, c3, x % 9) }
-  let v2 = par~ i in 0 ..< 3 { prev~((x % 50), c2) + delay~((x % 9), 2, c1) }
+  let v1 = par i in 0 ..< 2 { kid~(c1, c3, x % 9) }
+  let v2 = par i in 0 ..< 3 { prev~((x % 50), c2) + delay~((x % 9), 2, c1) }
   (((v1[0] + v1[1]) + (v2[0] + v2[1] + v2[2])) % 100000)
 }
 pub flow g29(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v1 = par~ i in 0 ..< 2 { kid~(((TBL[1]) + (TBL[1])), (((TBL[1]) + (TBL[1])) + (TBL[1])), x % 9) }
-  let v2 = par~ i in 0 ..< 3 { prev~((x % 50), ((TBL[1]) + (TBL[1]))) + delay~((x % 9), 2, ((TBL[1]) + (TBL[1]))) }
+  let v1 = par i in 0 ..< 2 { kid~(((TBL[1]) + (TBL[1])), (((TBL[1]) + (TBL[1])) + (TBL[1])), x % 9) }
+  let v2 = par i in 0 ..< 3 { prev~((x % 50), ((TBL[1]) + (TBL[1]))) + delay~((x % 9), 2, ((TBL[1]) + (TBL[1]))) }
   (((v1[0] + v1[1]) + (v2[0] + v2[1] + v2[2])) % 100000)
 }
 pub flow f30(x: I32 at sample) -> I32 at sample {
@@ -422,22 +422,22 @@ pub flow g30(x: I32 at sample) -> I32 at sample {
 pub flow f31(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
   let c0 = 3
   let (c1, c1b) = (c0, c0 + 1)
-  let v3 = par~ i in 0 ..< 2 { kid2~(c1, c0) }
+  let v3 = par i in 0 ..< 2 { kid2~(c1, c0) }
   (((delay~(((x % 100) + c1b), 3, c1b)) + (prev~((x % 100) + c0)) + (v3[0] + v3[1]) + (kid2~(c1, c1))) % 100000)
 }
 pub flow g31(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v3 = par~ i in 0 ..< 2 { kid2~((((3), 0).0), (3)) }
+  let v3 = par i in 0 ..< 2 { kid2~((((3), 0).0), (3)) }
   (((delay~(((x % 100) + ((3) + 1)), 3, ((3) + 1))) + (prev~((x % 100) + (3))) + (v3[0] + v3[1]) + (kid2~((((3), 0).0), (((3), 0).0)))) % 100000)
 }
 pub flow f32(x: I32 at sample) -> I32 at sample {
   let c0 = scale(K, 2)
   let _ = K
   let c2 = scale(c0, c0)
-  let v3 = par~ i in 0 ..< 2 { kid2~(c2, c2) }
+  let v3 = par i in 0 ..< 2 { kid2~(c2, c2) }
   (((c2 + c2) + (c0) + (v3[0] + v3[1]) + (delay~((x % 100), 2, c2))) % 100000)
 }
 pub flow g32(x: I32 at sample) -> I32 at sample {
-  let v3 = par~ i in 0 ..< 2 { kid2~((scale((scale(K, 2)), (scale(K, 2)))), (scale((scale(K, 2)), (scale(K, 2))))) }
+  let v3 = par i in 0 ..< 2 { kid2~((scale((scale(K, 2)), (scale(K, 2)))), (scale((scale(K, 2)), (scale(K, 2))))) }
   ((((scale((scale(K, 2)), (scale(K, 2)))) + (scale((scale(K, 2)), (scale(K, 2))))) + ((scale(K, 2))) + (v3[0] + v3[1]) + (delay~((x % 100), 2, (scale((scale(K, 2)), (scale(K, 2))))))) % 100000)
 }
 pub flow f33(n: I32 at init, p: I32 at param) -> I32 at sample {
@@ -482,11 +482,11 @@ pub flow g35(p: I32 at param, x: I32 at sample) -> I32 at sample {
 pub flow f36(n: I32 at init, x: I32 at sample) -> I32 at sample {
   let c0 = K
   let (c1, c1b) = PAIR
-  let v3 = par~ i in 0 ..< 3 { prev~(((x % 50) * c1) + 1) }
+  let v3 = par i in 0 ..< 3 { prev~(((x % 50) * c1) + 1) }
   (((kc~(c0, c1b, x)) + (c1b) + (v3[0] + v3[2])) % 100000)
 }
 pub flow g36(n: I32 at init, x: I32 at sample) -> I32 at sample {
-  let v3 = par~ i in 0 ..< 3 { prev~(((x % 50) * (PAIR.0)) + 1) }
+  let v3 = par i in 0 ..< 3 { prev~(((x % 50) * (PAIR.0)) + 1) }
   (((kc~((K), (PAIR.1), x)) + ((PAIR.1)) + (v3[0] + v3[2])) % 100000)
 }
 pub flow f37(x: I32 at sample) -> I32 at sample {
@@ -551,12 +551,12 @@ pub flow f41(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample
   let c2 = c1 - c0
   let c3 = c2 - c2
   let _ = TBL[1]
-  let v3 = par~ i in 0 ..< 3 { prev~(((x % 50) * c0) + 1) }
+  let v3 = par i in 0 ..< 3 { prev~(((x % 50) * c0) + 1) }
   let v4 = [c1, c1, 1]
   (((c1 + c3) + (pick(c1, c2)) + (v3[0] + v3[2]) + (v4[1])) % 100000)
 }
 pub flow g41(n: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
-  let v3 = par~ i in 0 ..< 3 { prev~(((x % 50) * (1)) + 1) }
+  let v3 = par i in 0 ..< 3 { prev~(((x % 50) * (1)) + 1) }
   let v4 = [(twice(K)), (twice(K)), 1]
   ((((twice(K)) + (((twice(K)) - (1)) - ((twice(K)) - (1)))) + (pick((twice(K)), ((twice(K)) - (1)))) + (v3[0] + v3[2]) + (v4[1])) % 100000)
 }

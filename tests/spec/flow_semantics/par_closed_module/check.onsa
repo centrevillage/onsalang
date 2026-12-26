@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.5", "§15.1"]
 
-// The ends of a closed `par~` range are constants of another module (spec §11.5, §15.1), taken in by
+// The ends of a closed `par` range are constants of another module (spec §11.5, §15.1), taken in by
 // `use` and by the module path. The expected values are worked out by hand.
 
 use flows.{by_use, by_path, at_the_top}

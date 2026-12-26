@@ -45,7 +45,7 @@ out=[0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x0000000
 init 0 when_condition_values.in_an_arm sr=0x41000000
 process 0 frames=12 in c=[true false true false true false true false true false true false]
 out=[0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x3f800000 0x00000000 0x40400000 0x00000000]
-@ a when~ with a slow condition in the body of a par~: each replica holds the condition it reads and counts its own runs
+@ a when~ with a slow condition in the body of a par: each replica holds the condition it reads and counts its own runs
 init 0 when_condition_values.in_a_par sr=0x41000000
 process 0 frames=12
 out=[0x00000000 0x00000000 0x00000000 0x00000000 0x41200000 0x41a00000 0x41f00000 0x42200000 0x424c0000 0x42780000 0x42920000 0x42a80000]

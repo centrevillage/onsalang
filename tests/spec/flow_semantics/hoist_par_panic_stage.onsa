@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§11.6", "§9.2"]
 
-// W7-05 U3/t, S-1157 (D'), S-1080, S-1140 (spec §11.3, §11.6): a part of `param` or of `init` in the body of a `par~` is made by the stage of its clock, so its panic is a panic of that stage:
+// W7-05 U3/t, S-1157 (D'), S-1080, S-1140 (spec §11.3, §11.6): a part of `param` or of `init` in the body of a `par` is made by the stage of its clock, so its panic is a panic of that stage:
 // "`init` の式は `init` で 1 回評価し、…`param` の式の値と panic は、`process` の呼び出しごとに 1 回（0 フレームの呼び出しでも、§11.6）評価したものと同じ" and "`init` の段の式の panic は `init` で起きる". A part of `param` of a body panics
 // in a call of 0 frames (the output is not written), a part of `init` at `init`. It is made for each replica, so the panic is of the replica whose value divides by zero: `100 / (d - i)` is made
 // for i = 0, 1 and divides by zero for d = 1 at i = 1. The index `i` is a value of `init` (§11.5), `x` the `sample` input, `d` and `n` of `param`, `k` and `a` of `init`; the values are `U32` (the
@@ -103,7 +103,7 @@ test "a part of param that holds a part of init: init panics, not param" {
   let _ = init_in_block_part.init(init_in_block_part.Config { k: 1 }, 8.0) //~ PANIC "a part of param that holds a part of init: init panics, not param"
 }
 
-test "a par~ in a par~: the part is made for each pair, and the pair (1, 1) divides by zero for d = 2" {
+test "a par in a par: the part is made for each pair, and the pair (1, 1) divides by zero for d = 2" {
   // d = 3: (0, 0) 33, (0, 1) 50, (1, 0) 50, (1, 1) 100: 233 * x. d = 2: (0, 0) 50, (0, 1) 100, (1, 0) 100, (1, 1) divides by zero.
   let xs: [F32; 1] = [1.0]
   let o = nested.render(nested.Params { d: 3 }, xs, 8.0)
@@ -111,7 +111,7 @@ test "a par~ in a par~: the part is made for each pair, and the pair (1, 1) divi
   var out: [F32; 1] = [7.0]
   var st = nested.init(8.0)
   nested.process(inout st, nested.Params { d: 4 }, xs.slice(0, 0), inout out.slice(0, 0))
-  nested.process(inout st, nested.Params { d: 2 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a par~ in a par~: the part is made for each pair, and the pair (1, 1) divides by zero for d = 2"
+  nested.process(inout st, nested.Params { d: 2 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a par in a par: the part is made for each pair, and the pair (1, 1) divides by zero for d = 2"
   assert out[0] == 7.0
 }
 

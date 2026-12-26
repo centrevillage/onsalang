@@ -11,7 +11,7 @@
 // E0806 を作るので候補を出さない"). §18.1: "候補を作れないときは…後の段で見つける形は E0020 のまま候補を
 // 出さない". So the error stays E0020 and `fixes = 0` checks that it has no candidate. The head is a constant,
 // a field of a constant, the result of an `rt` function, and the element of an array field; the place is
-// the output, a `let`, an operand, a branch and the body of a `par~`. One error per flow (P-01). The same
+// the output, a `let`, an operand, a branch and the body of a `par`. One error per flow (P-01). The same
 // forms in a function, with the candidate, are in tests/spec/fixes/call_forms_field_call_heads.onsa and
 // call_forms_indexed_field_call.onsa.
 

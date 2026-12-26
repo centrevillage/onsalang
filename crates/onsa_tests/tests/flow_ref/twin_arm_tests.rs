@@ -14,8 +14,8 @@ const ARM: Family = ("arm_twins", make_arm);
 /// The seeds of the gate: the case of the wrap `w`, the head `h` and the chain `i` is `w * 3 * 399 + h * 399 + i`; an even seed has
 /// the mutant that negates a condition, an odd one the mutant that does not use the chain. Chosen again when `ARM_COVER` breaks or
 /// a mutant is not caught. The four that hold `slow_in_when`, the form of the finding: 44 is `prev~(xv).reset_if~(c4).when~(true)`,
-/// 449 `delay~` with `reset_if~(c8).when~(cb)`, 2088 `vdelay~` with `when~(c).reset_if~(c4).when~(true)` in a `par~` and 1241 `prev~`
-/// with `reset_if~(c4).when~(true)` in a `par~`.
+/// 449 `delay~` with `reset_if~(c8).when~(cb)`, 2088 `vdelay~` with `when~(c).reset_if~(c4).when~(true)` in a `par` and 1241 `prev~`
+/// with `reset_if~(c4).when~(true)` in a `par`.
 const ARM_GATE: [u64; 8] = [44, 449, 2088, 1241, 400, 802, 10, 83];
 const ARM_COVER: &str = "h_prev h_delay h_vdelay a_match a_par len_1 len_2 len_3 slow_in_when r_slow4 r_slow8 w_sig w_block w_true \
     r_sig r_block reset_then_when when_then_reset";

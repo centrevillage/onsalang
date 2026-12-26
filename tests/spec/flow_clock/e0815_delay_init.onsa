@@ -31,7 +31,7 @@ pub flow computed_init(x: F32 at sample, p: F32 at param) -> F32 at sample {
 }
 
 pub flow in_a_par_body(x: F32 at sample, p: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { prev~(x, p) }                           //~ E0815
+  par i in 0 ..< 2 { prev~(x, p) }                           //~ E0815
 }
 
 pub flow in_an_instance_argument(x: F32 at sample, p: F32 at param) -> F32 at sample {

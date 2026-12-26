@@ -2,11 +2,11 @@
 // [test]
 // spec = ["§11.3", "§11.5", "§18.1"]
 
-// W7-05 U3/t, R-17, S-1157, S-1140, S-1162 (spec §11.5, §11.3): a call of a function that is not `rt` with an argument that is not a constant is evaluated at `init`, so in the body of a `par~` it cannot be in a position of a
+// W7-05 U3/t, R-17, S-1157, S-1140, S-1162 (spec §11.5, §11.3): a call of a function that is not `rt` with an argument that is not a constant is evaluated at `init`, so in the body of a `par` it cannot be in a position of a
 // condition (the branch of an `if`, an arm of a `match`, the right side of `&&` / `||`) when one of the conditions that choose that position is decided at `param` or `sample` ("定数でない引数を持つ呼び出しは、
-// その位置を選ぶ条件のどれかが `init` より速い段で決まる条件の位置には書けない（E0815）"): the same rule as outside a `par~` (e0815_non_rt_call_in_a_condition.onsa), and the body of a `par~` is no exception. The argument here
+// その位置を選ぶ条件のどれかが `init` より速い段で決まる条件の位置には書けない（E0815）"): the same rule as outside a `par` (e0815_non_rt_call_in_a_condition.onsa), and the body of a `par` is no exception. The argument here
 // reads the index `i`, a value of `init` (§11.5), so it is not a constant. A condition of `init` (an input of `init`, the index) decides the place at `init`: there is no error (the flows at the end). The conditions that choose the
-// place include the ones outside the `par~` body (an `if` around the `par~` is not allowed to hold a `par~`, so the conditions here are inside the body) and the ones of an inner `par~`. One error per flow (§18.1), at the call.
+// place include the ones outside the `par` body (an `if` around the `par` is not allowed to hold a `par`, so the conditions here are inside the body) and the ones of an inner `par`. One error per flow (§18.1), at the call.
 // `x` is the `sample` input, `n` and `o` of `param`, `a` of `init`. `design` is not `rt`; `keep` is.
 
 pub fn design(f: F32) -> F32 {

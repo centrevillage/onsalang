@@ -8,7 +8,7 @@ render latency_no_effect.parent_of_late sr=0x41000000 in x=[0x3f800000 0x3f80000
 out=[0x40000000 0x40800000 0x40c00000]
 render latency_no_effect.late_parent_of_late sr=0x473b8000 in x=[0x3f800000 0x3f800000 0x3f800000]
 out=[0x40000000 0x40800000 0x40c00000]
-@ each replica of a par~ keeps its own state under the attribute
+@ each replica of a par keeps its own state under the attribute
 render latency_no_effect.par_of_late sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000]
 out[0]=[0x3f800000 0x40000000 0x40400000]
 out[1]=[0x40000000 0x40800000 0x40c00000]

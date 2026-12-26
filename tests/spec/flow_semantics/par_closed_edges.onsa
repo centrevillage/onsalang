@@ -3,8 +3,8 @@
 // mode = "test"
 // spec = ["§11.5", "§4.2"]
 
-// W7-14 U3/t, S-257: the closed range of the replication, `par~ i in a ..= b { e }`, at the ends of
-// `U32` and with named ends (§11.5: "`par~ i in a ..= b { e }` は `N = b - a + 1` 個並べる", and the
+// W7-14 U3/t, S-257: the closed range of the replication, `par i in a ..= b { e }`, at the ends of
+// `U32` and with named ends (§11.5: "`par i in a ..= b { e }` は `N = b - a + 1` 個並べる", and the
 // index `i` goes from `a` to `b`, the last value of the index being `b` itself). When the upper end is
 // the largest `U32`, `4294967295`, the count `N` is still small (2 or 1), so the replication is
 // accepted: an exclusive end `b + 1`, which would overflow, is not made. The ends are integer literals
@@ -34,7 +34,7 @@ pub flow top_one(x: F32 at sample) -> [F32; 1] at sample {
 
 // N = 2 with a state in each replica: the running sums of x + 0 and x + 1.
 pub flow top_pair_states(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 4294967294 ..= 4294967295 { acc~(x + F32.from(i - 4294967294)) }
+  par i in 4294967294 ..= 4294967295 { acc~(x + F32.from(i - 4294967294)) }
 }
 
 // N = 1 at 0: the index is 0.

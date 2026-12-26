@@ -3,7 +3,7 @@
 // spec = ["§3.3", "§6.6", "§10", "§11.2", "§11.5", "§4.7", "§18.1"]
 
 // W5-14 S1/t: the E0413 of a pair that `as` writes in every place a conversion can be written (spec 3.3): the
-// initializer of a `const`, the body of a flow, the copy of a `par~`, an `rt` function, a closure that `array.from_fn`
+// initializer of a `const`, the body of a flow, the copy of a `par`, an `rt` function, a closure that `array.from_fn`
 // runs, a member of an `impl`, an operand of `?`, the two branches of an `if`, an arm of a `match`, and a `test`.
 // Each place is a unit of its own with one error (P-01). The unit has no candidate, so `fixes` is not written.
 

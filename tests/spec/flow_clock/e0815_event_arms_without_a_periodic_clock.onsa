@@ -40,7 +40,7 @@ pub flow block_scrutinee_with_a_block_guard(x: F32 at sample, a: F32 at param, b
 }
 
 pub flow block_condition_in_a_par(x: F32 at sample, a: F32 at param, b: F32 at param, kb: Bool at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { if~ kb { det~(x, a) } else { det~(x, b) } }   //~ E0815
+  par i in 0 ..< 2 { if~ kb { det~(x, a) } else { det~(x, b) } }   //~ E0815
 }
 
 // ---------------------------------------------------------------- `sample_tick()` alone

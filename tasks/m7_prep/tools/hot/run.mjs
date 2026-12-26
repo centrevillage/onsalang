@@ -72,7 +72,7 @@ const base = F(`let a = res~(x, fc, 80.0)
 let g = lp~(x, 0.3)
 let e = delay~(a, 1000)
 let b = lp~(a, 0.1) + lp~(e, 0.2)
-let v = par~ i in 0..<4 { lp~(b, 0.1 * (F32.from(i) + 1.0)) }
+let v = par i in 0..<4 { lp~(b, 0.1 * (F32.from(i) + 1.0)) }
 b + g + v[0] + v[1] + v[2] + v[3]`);
 const cases = {
   '変更なし': [base, base, 'same'],
@@ -85,7 +85,7 @@ const cases = {
   'let の名前を変える': [base, base.replace(/\be\b(?= =|, 0\.2)/g, 'tail'), 'fresh'],
   '遅延の長さを変える': [base, base.replace('1000', '1200'), 'fresh'],
   '別の呼び出しで包む': [base, base.replace('lp~(a, 0.1) +', 'lp~(lp~(a, 0.1), 0.9) +'), 'fresh'],
-  'par~ の数を変える': [base, base.replace('0..<4', '0..<8'), 'fresh'],
+  'par の数を変える': [base, base.replace('0..<4', '0..<8'), 'fresh'],
 };
 if (process.argv[1].endsWith('hot/run.mjs')) {
   const saw = (t) => 0.3 * (((t * 110 / SR) % 1) * 2 - 1);

@@ -82,7 +82,7 @@ fn an_event_value_is_followed_to_the_place_and_an_at_or_a_flow_output_stops_it()
             ("match~ (v, x) { (a, b) => prev~(b) + a }", Some(("b", "v"))),
             ("match~ x { a if e => prev~(a), _ => lp~(x) }", Some(("a", "e"))),
             ("let t = par i in 0 ..< 2 { v + x }\n  prev~(t[0])", Some(("t[0]", "v"))),
-            ("let t = par~ i in 0 ..< 2 { v + lp~(x) }\n  prev~(t[0])", Some(("t[0]", "v"))),
+            ("let t = par i in 0 ..< 2 { v + lp~(x) }\n  prev~(t[0])", Some(("t[0]", "v"))),
             ("let w = if~ g { v } else { lp~(x) }\n  prev~(w)", Some(("w", "v"))),
             ("prev~(ev~(x) + x)", Some(("ev~(x) + x", "ev~(x)"))),
             ("let d = prev~(^w)\n  let w = v + x\n  d + w", Some(("^w", "v"))),

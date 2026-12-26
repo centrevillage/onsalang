@@ -451,7 +451,7 @@ pub static FORMS: &[Form] = &[
         body: |head, _| format!("var k = x\n  while {head} {{}}\n  k"),
         ..D
     },
-    // ---- a flow: `match~`, `if~`, `prev~`, `par~`, a call
+    // ---- a flow: `match~`, `if~`, `prev~`, `par`, a call
     Form { name: "flow_calls", wrap: |e, _| format!("lp~({e})"), ..FLOW },
     Form { name: "mtilde_arm", wrap: |e, _| format!("match~ k {{\n 0 => {e},\n _ => lp~(x),\n }}"), ..FLOW },
     Form { name: "mtildeg", wrap: |e, _| format!("match~ k {{\n 0 if c => {e},\n _ => lp~(x),\n }}"), ..FLOW },
@@ -478,7 +478,7 @@ pub static FORMS: &[Form] = &[
         prelude: &[LP, SUM1],
         inner: "lp~(lp~(lp~(x)))",
         // One replica a level: two double the state, past U32 at 31 (E0409).
-        wrap: |e, i| format!("sum1(par~ i{i} in 0 ..< 1 {{ lp~({e}) }})"),
+        wrap: |e, i| format!("sum1(par i{i} in 0 ..< 1 {{ lp~({e}) }})"),
         ..FLOW_X
     },
     Form {

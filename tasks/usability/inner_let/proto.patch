@@ -295,7 +295,7 @@ index 68fdef361..fc4cbcbaa 100644
 +        of.iter().zip(solved).for_each(|(o, c)| self.bind_pat(o.2, c));
 +    }
 +
-     /// `par` / `par~` (§11.5), `tilde` its `~`: the `~` its body asks for
+     /// `par` (§11.5), `tilde` its `~`: the `~` its body asks for
      /// ([`Self::par_mark`]), its index at `init`, its body, and its node; one
      /// whose body holds state is a thing with state, in no branch.
 diff --git a/crates/onsa_sema/src/flow/clocks/checks.rs b/crates/onsa_sema/src/flow/clocks/checks.rs
@@ -357,7 +357,7 @@ index 7565665cb..aead4f79e 100644
 --- a/crates/onsa_sema/src/flow/nodes.rs
 +++ b/crates/onsa_sema/src/flow/nodes.rs
 @@ -53,6 +53,11 @@ pub(super) struct NodeBuilder {
-     /// then each `par~` entered.
+     /// then each `par` entered.
      owners: Vec<Owner>,
      namer: names::Namer,
 +    /// PROTOTYPE (B-let): the nested `let`s around the place walked now, each
@@ -622,7 +622,7 @@ index 000000000..5b22054ad
 +//! `match~ e1 { a => match~ e2 { b => t } }` (`match` where the block holds
 +//! no state): one arm that is always taken. The later stages have the
 +//! bindings of an arm already (their clocks, their stages, their place at
-+//! the end of a stage, one for each replica of a `par~`). What they do not
++//! the end of a stage, one for each replica of a `par`). What they do not
 +//! have is kept in [`Ast::block_lets`]: `^b` in `e1` and `e2`, the type
 +//! written on the `let`, and that the arm is always taken.
 +

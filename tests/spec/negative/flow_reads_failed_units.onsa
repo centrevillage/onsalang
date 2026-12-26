@@ -5,7 +5,7 @@
 // W7-14 U3, R-499: a flow body that reads a unit that failed gets no diagnostic for that read (§18.1:
 // "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"). The constant `BAD` has a type
 // error in its own unit (E0401), so its value is not known: as the length of a delay or an end of a
-// `par~` it is an error with no diagnostic (no E0200 of a constant expression, no E0808), and the `par~`
+// `par` it is an error with no diagnostic (no E0200 of a constant expression, no E0808), and the `par`
 // is of the error type. The signature of `id2` has a name that is not found (E0302), so a call of it is
 // an error value whatever its clocks are (no E0815, as the call of a function whose heading was not read,
 // §18.1). The other errors of the same flow are reported as before (E0807, E0813, E0401), each flow

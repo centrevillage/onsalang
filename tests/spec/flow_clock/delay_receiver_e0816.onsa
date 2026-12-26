@@ -94,7 +94,7 @@ pub flow a_slow_delay_of_a_char(l: F32 at (sample / 4), e: Bool at (sample / 4))
 
 pub flow in_a_par_body(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   let v: Char = if x > 0.0 { 'a' } else { 'b' }
-  let ys = par~ i in 0 ..< 2 { prev~(v, 'a').when~(c) }       //~ E0816
+  let ys = par i in 0 ..< 2 { prev~(v, 'a').when~(c) }       //~ E0816
   pick(ys[0]) + pick(ys[1])
 }
 

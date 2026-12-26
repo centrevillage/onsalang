@@ -125,7 +125,7 @@ fn round_trip_of_sources_with_errors() {
         "$ fn f() {}\n",
         "fn f() {\n  let s = \"abc\n}\n",
         "impl A for B[T] {}\n",
-        "fn f() { par~ i in 3 { } }\n",
+        "fn f() { par i in 3 { } }\n",
         "fn f() { g(&mut x, &y) }\n",
         "fn f() {\n  x.\n}\n",
         "@a\n@b(\nfn f() {}\n",
@@ -769,15 +769,15 @@ fn a_broken_tree_names_where() {
     assert_eq!((e.span.start, e.span.end), (10, 13), "{e:?}");
 }
 
-/// The kinds whose keyword takes a `~` (§2.6, §11.5) are `if`, `match` and
-/// `par`, with their keywords, and every `~` the parser reads after a keyword
+/// The kinds whose keyword takes a `~` (§2.6, §11.5) are `if` and `match`,
+/// with their keywords (`par` takes none, S-1551), and every `~` the parser reads after a keyword
 /// is in a node of one of them (and is the `~` of its keyword): the one list
 /// ([`NodeKind::branch_keyword`]) that fmt and the rows read.
 #[test]
 fn the_tilde_after_a_keyword_is_in_a_node_whose_keyword_takes_it() {
     let src = "flow g(x: F32 at sample) -> F32 at sample { x }\nflow f(c: Bool at sample, x: F32 at sample) -> F32 at sample {\n  \
                let a = if~ c { g~(x) } else { x }\n  let b = match~ c {\n    true => g~(x),\n    false => x,\n  }\n  \
-               par~ i in 0..<2 {\n    g~(x)\n  }\n  a + b\n}\n";
+               par i in 0..<2 {\n    g~(x)\n  }\n  a + b\n}\n";
     let p = parse(src);
     assert!(!p.syntax_errors(), "{:?}", p.diagnostics);
     let mut seen = Vec::new();
@@ -788,12 +788,12 @@ fn the_tilde_after_a_keyword_is_in_a_node_whose_keyword_takes_it() {
         seen.push(node);
     }
     use NodeKind::*;
-    assert_eq!(seen, [IfExpr, CallExpr, MatchExpr, CallExpr, ParExpr, CallExpr]);
-    let kinds = [(IfExpr, TokenKind::KwIf), (MatchExpr, TokenKind::KwMatch), (ParExpr, TokenKind::KwPar)];
+    assert_eq!(seen, [IfExpr, CallExpr, MatchExpr, CallExpr, CallExpr]);
+    let kinds = [(IfExpr, TokenKind::KwIf), (MatchExpr, TokenKind::KwMatch)];
     for (kind, kw) in kinds {
         assert!(kind.branch_keyword() == Some(kw) && kind.block_like(), "{kind:?}");
     }
-    assert_eq!(CallExpr.branch_keyword(), None);
+    assert_eq!((CallExpr.branch_keyword(), ParExpr.branch_keyword()), (None, None));
 }
 
 /// The parentheses of an expression are no node (§3.1, S-1316): the tree has

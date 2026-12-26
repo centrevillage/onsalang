@@ -318,13 +318,12 @@ impl<'a> Checker<'a> {
             // one (§11.1). In a flow body, `if~` and `match~` are typed as
             // `if` and `match`, and the walk of the clocks reads the `~`
             // (`flow/clocks.rs`, W7-06); `at`, `^` and `par` are theirs. A
-            // `par` with no `~` is a value outside one (§7, `body/par.rs`).
+            // `par` is a value outside one (§7, `body/par.rs`).
             ExprKind::If { tilde: Some(_), .. } | ExprKind::Match { tilde: Some(_), .. } if self.flow.is_none() => {
                 Err(self.flow_syntax(span))
             }
             ExprKind::Closure { ret_clock: Some(_), .. } | ExprKind::Feedback(_) => Err(self.flow_syntax(span)),
-            ExprKind::Par { tilde: None, .. } => self.check_value_par(e, expected),
-            ExprKind::Par { .. } => Err(self.flow_syntax(span)),
+            ExprKind::Par { .. } => self.check_value_par(e, expected),
             // The names stage reads the operand of `at` before its clock
             // (§18.1), and may stop in it with no error (S-675).
             ExprKind::At { expr, .. } => {

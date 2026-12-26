@@ -1,4 +1,4 @@
-//! The table of values of the events in `par~`, `par`, `if~` and `match~` (`par_arm_values.md`; §11.5, §11.11, §11.3, §11.10, §11.4): each case is the body of a flow `top` of three `sample` inputs (`x`, `y`, `c`) with the shared parts
+//! The table of values of the events in `par`, `if~` and `match~` (`par_arm_values.md`; §11.5, §11.11, §11.3, §11.10, §11.4): each case is the body of a flow `top` of three `sample` inputs (`x`, `y`, `c`) with the shared parts
 //! before it, and the output by hand from the text (`手で出した期待`). The evaluator runs each; a case it stops at (`Unavailable`) is counted, never dropped, and one that gives other values fails.
 
 use super::expr_tests::{def_named, with_checked};

@@ -69,7 +69,7 @@ pub(super) fn checked<'b>(
 /// their paths (an `if` or `Switch` of the condition read at `s`, holding the
 /// bindings of an arm); the constant expressions checked at `s`, for their
 /// panic (S-888 (c′)); and the work of its nodes ([`super::nodes`]), their
-/// arguments and conditions first. That of the body of a `par~` is of each
+/// arguments and conditions first. That of the body of a `par` is of each
 /// replica (S-1140), in a loop over them, in the struct of the replica. A
 /// field of `s` is lowered, its parts with it; in a conditional position, one
 /// of no guard before the conditions ([`placed`]). Where it is written, all
@@ -196,7 +196,7 @@ fn work_of(
         AK::If { tilde: Some(_), .. } => tilde_if_work(lw, cx, info, e, s, state, out)?,
         AK::Match { tilde: Some(_), .. } => tilde_match_work(lw, cx, info, e, s, state, out)?,
         AK::Par { body, .. } => {
-            let Some(&id) = info.node_of.get(&e) else { return Err(internal(span, "a `par~` of no node")) };
+            let Some(&id) = info.node_of.get(&e) else { return Err(internal(span, "a `par` of no node")) };
             Replicas::scoped(lw, cx, (id, state, span), out, |lw, cx, _, elem, b| {
                 work(lw, cx, info, *body, s, elem, b)
             })?;

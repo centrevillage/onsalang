@@ -119,10 +119,10 @@ test "guard56: an if value with the guard sel < 56 is read as it is (0 from 56)"
   }
 }
 
-// ---- the replicas of par~, each with its own delay of (sel & 31) at sample: the first frame reads 0, the next ones b = sel & 31, the sum is 303 + 3 * d + 3 * (i & 7)
+// ---- the replicas of par, each with its own delay of (sel & 31) at sample: the first frame reads 0, the next ones b = sel & 31, the sum is 303 + 3 * d + 3 * (i & 7)
 
 pub flow par_b(i: U32 at sample, sel: U32 at param) -> U32 at sample {
-  let ys = par~ k in 0 ..< 3 { TAB[prev~((sel & 31) at sample) + k + (i & 7)] }
+  let ys = par k in 0 ..< 3 { TAB[prev~((sel & 31) at sample) + k + (i & 7)] }
   ys[0] + ys[1] + ys[2]
 }
 

@@ -84,7 +84,7 @@ pub flow guard_of_a_match_on_a_comparison(m: Note at event, x: F32 at sample, k:
 }
 
 pub flow index_in_the_body_of_a_par(m: [F32; 2] at event, x: F32 at sample, g: Bool at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { lp~(if g { m[0] } else { x }) }   //~ E0815
+  par i in 0 ..< 2 { lp~(if g { m[0] } else { x }) }   //~ E0815
 }
 
 // ---------------------------------------------------------------- a value of the tick `sample / 4`
@@ -96,7 +96,7 @@ pub flow slow_index_of_an_array(p: F32 at param, x: F32 at sample, g: Bool at sa
 }
 
 pub flow slow_index_of_the_results_of_copies(x: F32 at sample, g: Bool at sample) -> F32 at sample {
-  let ps = par~ i in 0 ..< 2 { slow~(x) }
+  let ps = par i in 0 ..< 2 { slow~(x) }
   if g { ps[0].vel at sample } else { x }   //~ E0815
 }
 

@@ -1,0 +1,23 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.5", "§18.1"]
+//
+// [[test.fix]]
+// at = "21:14"
+// code = "E0020"
+// candidate = 1
+// clean = true
+
+// M11-10 U0b/t, S-1551: `par~i`, a `~` glued to the name of the index, with state in the body. The one candidate takes the `~` off and
+// puts a space in its place (§2.6: "前後の字がつながるときは空白に置き換える"; a `pari` would not read), and the file with it checks
+// clean: the `par` that holds state is no error (§11.5). The main position (`at`) is the `~`, as in the other E0020 of a `par`. One
+// error per declaration unit (P-01).
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+pub flow replicas(x: F32 at sample) -> [F32; 2] at sample {
+  let a = par~i in 0 ..< 2 { lp~(x * F32.from(i)) }  //~ E0020
+  a
+}

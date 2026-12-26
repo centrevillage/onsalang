@@ -12,7 +12,7 @@
 //      a gain that goes to 0 between two calls decays by the factor 1 - k each sample.
 //   4. inside `.down~(4)` the sample_rate() is a quarter (§11.4), so T = time * (rate / 4): at 16 Hz and 0.75 s T = 3 (k = 0.25) and the output is held for the 4 samples of a step (§11.9). With the rate
 //      of the outer flow (T = 12) the first value would be 1 / 13.
-//   5. `par~` of two: each replica has its own state (§11.5): the replicas equal the single flows run alone with the same arguments, to the bit. Two call sites of the same flow in one flow have a state each,
+//   5. `par` of two: each replica has its own state (§11.5): the replicas equal the single flows run alone with the same arguments, to the bit. Two call sites of the same flow in one flow have a state each,
 //      and a chain of `smooth~(smooth~(x, t), t)` is the second run on the output of the first.
 //   6. `when~` (§11.10): a stopped instance holds its last output and does not step: the response has a gap and goes on where it stopped (`smooth` and `line`).
 //   7. a pulse of `trig` as the condition of `reset_if~` (the event of a position is seen by the sample of that position, §11.11): a new fade-in at each pulse.
@@ -63,11 +63,11 @@ flow slow(t: F32 at param) -> F32 at sample {
 }
 
 flow two_smooths(x: F32 at sample, t: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { smooth~(x * (1.0 + F32.from(i)), t * (1.0 + F32.from(i))) }
+  par i in 0 ..< 2 { smooth~(x * (1.0 + F32.from(i)), t * (1.0 + F32.from(i))) }
 }
 
 flow two_lines(x: F32 at sample, t: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { line~(x, t * (1.0 + F32.from(i))) }
+  par i in 0 ..< 2 { line~(x, t * (1.0 + F32.from(i))) }
 }
 
 flow chain(x: F32 at sample, t: F32 at param) -> F32 at sample {
@@ -176,7 +176,7 @@ test "smooth~ inside .down~(4): the rate is a quarter (T = 3, k = 0.25 at 16 Hz 
   assert o.out[4] == 0.4375
 }
 
-test "par~ of two smooths: each replica has its own state, and equals the smooth run alone with its arguments (the second has twice the input and twice the time)" {
+test "par of two smooths: each replica has its own state, and equals the smooth run alone with its arguments (the second has twice the input and twice the time)" {
   let x = noise(200, 21)
   var x2: Buf[F32] = Buf.zeroed(200)
   for i in 0 ..< 200 { x2[i] = x[i] * 2.0 }
@@ -189,7 +189,7 @@ test "par~ of two smooths: each replica has its own state, and equals the smooth
   }
 }
 
-test "par~ of two lines with their own times (n = 4 and n = 8 on the same steps of x): each replica equals the line run alone" {
+test "par of two lines with their own times (n = 4 and n = 8 on the same steps of x): each replica equals the line run alone" {
   var x: Buf[F32] = Buf.zeroed(40)
   for i in 0 ..< 40 { x[i] = F32.from(((i / 10) % 3) + 1) }
   let o = two_lines.render(two_lines.Params { t: 0.25 }, x, 16.0)

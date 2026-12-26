@@ -64,7 +64,7 @@ pub const SIGNATURE: &str = "(x: F32 at sample, k: U32 at param, ki: I32 at para
 
 // The forms of the plan, by their tag (the gate asserts its seeds hold the tags of `COVER`). `{s}` is a stateless expression
 // of the sample, `{l}` a literal, `{i}` a small number, `{j}` a small signed one, `{c}` a float to compare with; `IDX` is the
-// index of a `par~` (a name in `fa`, its number in each copy of `fb`), and a form that has it is made in a `par~` only.
+// index of a `par` (a name in `fa`, its number in each copy of `fb`), and a form that has it is made in a `par` only.
 const SEXPRS: &[&str] = &[
     "x",
     "x * 2.0",
@@ -81,7 +81,7 @@ const STATEFUL: &[(&str, &str)] = &[
     ("acc", "acc~({s})"), ("prev", "prev~({s})"), ("prev_init", "prev~({s}, {l})"), ("delay", "delay~({s}, 2)"),
     ("delay_init", "delay~({s}, 2, {l})"), ("scale", "scale~({s}, F32.from(k) * 0.5)"), ("shift", "shift~({s}, n + {i})"),
     ("twice", "twice~({s})"), ("ifnest", "ifnest~({s})"), ("comb", "(acc~(x) + prev~({s})) * 0.5"), ("inst", "prev~(acc~({s}))"),
-    ("par", "sum2(par~ jj in 0 ..< 2 { acc~(x * F32.from(jj + 1)) })"),
+    ("par", "sum2(par jj in 0 ..< 2 { acc~(x * F32.from(jj + 1)) })"),
     ("scale_idx", "scale~(x, F32.from(k + IDX))"), ("shift_idx", "shift~(x, n + IDX)"),
     ("acc_idx", "acc~(x * F32.from(IDX + 1))"), ("prev_idx", "prev~(x + F32.from(IDX))"),
 ];
@@ -98,13 +98,13 @@ const CONDS: &[(&str, &str)] = &[
     ("idx_x", "x > F32.from(IDX) * 0.5"), ("idx_k", "k > IDX"),
 ];
 const STATE_CONDS: &[&str] = &["prev~(x) > 0.0", "acc~(x) > 2.0", "prev~(x * 2.0) < 0.5"];
-/// How the program is wrapped around the chain (`{}`); the last wraps it in a `par~`.
+/// How the program is wrapped around the chain (`{}`); the last wraps it in a `par`.
 #[rustfmt::skip]
 pub const WRAPS: &[(&str, &str)] = &[
     ("wrap_direct", "{}"), ("wrap_let", "let r = ({})\n  r"), ("wrap_twice", "twice~({})"), ("wrap_half", "0.5 * ({})"),
     ("wrap_prev", "prev~({})"), ("wrap_delay", "delay~({}, 2)"), ("wrap_par", ""),
 ];
-/// The ranges of a `par~`, with the numbers its index takes.
+/// The ranges of a `par`, with the numbers its index takes.
 #[rustfmt::skip]
 pub const RANGES: &[(&str, &[usize])] = &[("0 ..< 2", &[0, 1]), ("0 ..< 3", &[0, 1, 2]), ("1 ..= 3", &[1, 2, 3]), ("2 ..< 5", &[2, 3, 4])];
 const XS: &[&str] = &["-1.0", "-0.5", "0.0", "0.25", "0.5", "1.0", "2.0"];
@@ -159,7 +159,7 @@ impl Body {
 
 struct Gen {
     rng: Rng,
-    /// Whether the chain is in a `par~`, and may read its index.
+    /// Whether the chain is in a `par`, and may read its index.
     idx: bool,
     tags: BTreeSet<&'static str>,
     /// What the bindings of the arm of a `match~` around the chain are, as floats (a form may read them).
@@ -169,7 +169,7 @@ struct Gen {
 }
 
 impl Gen {
-    /// A form of `table` (one with `IDX` only in a `par~`), its `{..}` filled in, with its tag (kept by whoever uses the text:
+    /// A form of `table` (one with `IDX` only in a `par`), its `{..}` filled in, with its tag (kept by whoever uses the text:
     /// a tag is of what is in the program).
     fn form(&mut self, table: &[(&'static str, &str)]) -> (&'static str, String) {
         let usable: Vec<_> = table.iter().filter(|(_, t)| self.idx || !t.contains("IDX")).collect();
@@ -255,7 +255,7 @@ pub fn make(seed: u64, rot: bool) -> (String, BTreeSet<&'static str>) {
             .collect();
         let (fa, fb, out) =
             (chain.fa().replace("IDX", "i"), format!("[{}]", names.join(", ")), format!("[F32; {}]", elems.len()));
-        (format!("par~ i in {range} {{ {fa} }}"), fb, out)
+        (format!("par i in {range} {{ {fa} }}"), fb, out)
     } else {
         let b = chain.fb(("", &mut 0), &mut lets, rot);
         (WRAPS[w].1.replace("{}", &chain.fa()), WRAPS[w].1.replace("{}", &b), "F32".to_string())
@@ -282,7 +282,7 @@ pub fn chain_in(
     (chain.fa(), lets, value, g.tags)
 }
 
-/// The forms of a program that is a `par~` are in the `par~`: the tags of the forms that matter there are tagged again.
+/// The forms of a program that is a `par` are in the `par`: the tags of the forms that matter there are tagged again.
 pub fn in_par(par: bool, tags: &mut BTreeSet<&'static str>) {
     const IN: [(&str, &str); 7] = [
         ("nif", "par_nif"),
@@ -301,7 +301,7 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// The `lets` and the `value` of a copy (of a `par~`, or of a form that is written more than once): every name that the `lets`
+/// The `lets` and the `value` of a copy (of a `par`, or of a form that is written more than once): every name that the `lets`
 /// bind ends in `sfx`, so that the copies bind a name each.
 pub fn rename(lets: &[String], value: &str, sfx: &str) -> (Vec<String>, String) {
     let bound: Vec<&str> =
@@ -318,7 +318,7 @@ pub fn rename(lets: &[String], value: &str, sfx: &str) -> (Vec<String>, String) 
 }
 
 /// The program of the flows `fa` and `fb` (their bodies and their type; with `elems`, the type is the array of the copies of a
-/// `par~`, which two flows `ga` and `gb` add up), after `head`, and its tests.
+/// `par`, which two flows `ga` and `gb` add up), after `head`, and its tests.
 pub fn program(rng: &mut Rng, head: &str, (fa, fb, out): (&str, &str, &str), elems: Option<usize>) -> String {
     let flows = format!(
         "pub flow fa{SIGNATURE} -> {out} at sample {{\n  {fa}\n}}\npub flow fb{SIGNATURE} -> {out} at sample {{\n  {fb}\n}}\n"
@@ -335,8 +335,8 @@ pub fn program(rng: &mut Rng, head: &str, (fa, fb, out): (&str, &str, &str), ele
     format!("{head}{flows}{adds}{}", tests(rng, elems, named))
 }
 
-/// The tests of a program (`channels` is the length of the array of a `par~`): `render` of `fa` and `fb` on a grid of the
-/// `param` and `init` inputs; and `process` of `flows` (`fa` and `fb`, or for a `par~` the flows that add up its array, which
+/// The tests of a program (`channels` is the length of the array of a `par`): `render` of `fa` and `fb` on a grid of the
+/// `param` and `init` inputs; and `process` of `flows` (`fa` and `fb`, or for a `par` the flows that add up its array, which
 /// the evaluator does not take as a planar buffer) over three parts of the input (a part may be empty, each into a buffer of
 /// its own) with the inputs changing, and a `reset` before the last.
 pub fn tests(rng: &mut Rng, channels: Option<usize>, flows: (&str, &str)) -> String {

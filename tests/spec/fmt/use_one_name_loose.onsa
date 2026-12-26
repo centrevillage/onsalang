@@ -10,7 +10,7 @@
 // spaces and the `,` were, and writes it again as it is (idempotent). The file is not canonical on purpose
 // (`canonical = false`); it changes today too (the spaces and the `,`), so the case passes before the rewrite of
 // the list is done, and use_one_name_rewrite.onsa is the one that needs it. The tests read the names in a
-// function, a branch, a closure, a generic function and a `par~` of a flow, the same as the path without the
+// function, a branch, a closure, a generic function and a `par` of a flow, the same as the path without the
 // list does (§15.1). The values are worked out by hand from the spec text.
 
 use std.array

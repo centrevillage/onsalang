@@ -468,7 +468,7 @@ pub fn ranged(xs: [P; 2]) -> U32 {
   n
 }
 pub flow replicated(x: U32 at sample) -> U32 at sample {
-  let ys: [P; 2] = par~ i in 0 ..< 2 { step(prev~(^ys[i])) }
+  let ys: [P; 2] = par i in 0 ..< 2 { step(prev~(^ys[i])) }
   ys[0].a + x
 }
 pub flow parts(k: U32 at param) -> U32 at sample {
@@ -498,7 +498,7 @@ pub fn early(inout p: P, c: Bool) {
         ("split", 0),
         ("split_both", 0),
         ("ranged", 0),
-        // Build's own index in par~ permits a read. The separate save stays.
+        // Build's own index in par permits a read. The separate save stays.
         ("replicated.__tick", 1),
         // The same flows as parts, made for the stage of the argument (S-1286).
         ("twice.__at_i.__tick", 0),

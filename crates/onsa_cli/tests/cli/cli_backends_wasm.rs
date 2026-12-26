@@ -408,7 +408,7 @@ fn the_package_math_matches_on_every_backend() {
     package_matches("math", &files, &want);
 }
 
-/// `par~`, `when~`, `if~`, `match~` and a delay line of more than 64 KiB (`@mem(bulk)`).
+/// `par`, `when~`, `if~`, `match~` and a delay line of more than 64 KiB (`@mem(bulk)`).
 #[test]
 fn the_package_states_matches_on_every_backend() {
     let files = [("st.onsa", include_str!("cli_backends_wasm/states/st.onsa"))];

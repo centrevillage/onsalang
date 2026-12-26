@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.9", "§11.10", "§11.5", "§11.3", "§13.4"]
 
-// M5-03 U5/t, S-577, S-1449 (the doc comments of std.dsp cut_down / avg_down / lin_up; spec 11.9 "集めて配る時点", 11.10 `when~`, 11.5 `par~`; the expectations are worked out from them only): the flows
+// M5-03 U5/t, S-577, S-1449 (the doc comments of std.dsp cut_down / avg_down / lin_up; spec 11.9 "集めて配る時点", 11.10 `when~`, 11.5 `par`; the expectations are worked out from them only): the flows
 // in combination. "Call without a rate modifier, and nest conversions for other ratios."
 //   1. the chain `lin_up32~(ctl~(avg_down32~(x)))` of 11.9: the slow values of a part with no modifier come into the stage of the same ratio of the caller, at the position of the call, so `ctl` reads the new mean at the tick
 //      where it is made, and `lin_up32` reads the new value of `ctl` there (the first sample of the ramp already moves towards it). `ctl` is a flow of the user with a slow input and a slow output (11.9: "入出力の宣言に at (sample / N)
@@ -11,7 +11,7 @@
 //   2. other ratios by nesting: `avg_down16` of `avg_down16` run by `.down~(16)` (256), and `cut_down16` of a user `cut4` run by `.down~(4)` (64); the tick of the outer part is before the inner of the same position (11.9: "比の違う遅い刻みどうしは
 //      遅い方から並ぶ"; the inner of the same position is read by the outer one only at its next body sample), so the outer tick of the position c reads the inner values of the ticks up to c - 16 (c - 4), not the one made at c.
 //   3. a slower value promoted to a faster slow input: `lin_up16~(avg_down32~(x) at (sample / 16))` (11.3: `at` makes the value of the slower clock the one of the faster, held; the tick of 32 is before the one of 16).
-//   4. `par~`: the replicas have their own state (11.5).
+//   4. `par`: the replicas have their own state (11.5).
 //   5. `when~`: 11.10: "x.when~(c): the receiver reads c at the ticks of W [the slow clock of its output, for cut_down and avg_down; sample for lin_up] and runs until the next tick if c is true, else it stops ... the sample of the
 //      receiver is the one of the running ticks ... the part holds the last output while it stops (0 if it never ran)"; so the window of a slow tick is the last N running samples: after a stop of the positions 32 .. 63 of a
 //      cut_down16, the tick of 64 (the 32nd running sample) reads the running samples 16 .. 31, that is x[31] (not x[63]), the tick of 80 reads x[79] (11.10: "集める窓は格子に揃い、遅れは N のまま").
@@ -77,13 +77,13 @@ flow mixed(x: F32 at sample) -> F32 at sample {
 }
 
 flow two_avg(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     avg_down16~(x * F32.from(i + 1)) at sample
   }
 }
 
 flow two_lin(p: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     lin_up16~(p * F32.from(i + 1))
   }
 }
@@ -240,7 +240,7 @@ test "lin_up16 of a slower value promoted by at (sample / 16): the ticks of 16 r
   assert o.out[79] == 47.5
 }
 
-test "par~ of avg_down16 and of lin_up16: each replica has its own state (the second, with twice the input, gives twice the output to the bit; the first is the single flow)" {
+test "par of avg_down16 and of lin_up16: each replica has its own state (the second, with twice the input, gives twice the output to the bit; the first is the single flow)" {
   let x = pat(200)
   let one = avg16.render(x, 48000.0)
   let two = two_avg.render(x, 48000.0)

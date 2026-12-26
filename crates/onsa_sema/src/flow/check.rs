@@ -267,7 +267,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `par~ i in a..<b { e }` and `par~ i in a..=b { e }` (§11.5): `i` is
+    /// `par i in a..<b { e }` and `par i in a..=b { e }` (§11.5): `i` is
     /// an `Init`-rate `U32`, the result is `[T; N]` of the `N` instances
     /// (`b - a`, `b - a + 1`), counted without an end past `b` (S-257).
     fn check_par(
@@ -283,7 +283,7 @@ impl<'a> Checker<'a> {
         let lo = self.flow_const_u32(range.lo)?;
         let hi = self.flow_const_u32(range.hi)?;
         // With an end in error, or no instances or more than a `U32` counts
-        // (held), the body is checked and the `par~` is of the error type, so
+        // (held), the body is checked and the `par` is of the error type, so
         // that no later use of it is an error (§18.1).
         let count = match (lo, hi) {
             (Some(lo), Some(hi)) => match crate::body::par::par_count(range.end, lo, hi) {

@@ -14,7 +14,7 @@ out=[0x00000000 0x00000000 0x00000000 0x00000000 0x40800000 0x41200000 0x0000000
 @ a choice in a variant: the arm that is not taken reads the default 0
 render pattern_choice_bind_tilde_values.in_a_variant sr=0x41000000 in k=[0 1 2 3 4 5]
 out=[0x3f800000 0x00000000 0x40a00000 0x40e00000 0x41100000 0x00000000]
-@ a choice in the body of a par~: the replicas have their own counters
+@ a choice in the body of a par: the replicas have their own counters
 render pattern_choice_bind_tilde_values.in_a_par sr=0x41000000 in k=[0 2 0 3]
 out[0]=[0x3f800000 0x40800000 0x40a00000 0x41100000]
 out[1]=[0x40000000 0x00000000 0x40a00000 0x00000000]

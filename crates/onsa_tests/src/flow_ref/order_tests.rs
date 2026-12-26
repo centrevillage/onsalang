@@ -132,13 +132,13 @@ fn what_a_delay_saves_is_made_in_the_order_the_delays_are_written_and_the_delays
 #[test]
 fn a_call_that_the_stage_does_not_read_does_its_work_of_sample_where_it_is_written() {
     // x = 0: `kz` has an output at `sample / 4` and a `let _ = 100 / x` of `sample`. A `let` of the tick that holds the call (`let a = kz~(x)`), or a part of the output kept by the tick (`kz~(x) at sample`), or a
-    // `par~` of them, is not made by the stage of `sample` (its value is kept), but the work of the call in it is done where it is written (S-1206): above `200 / x` it panics first, below it second.
+    // `par` of them, is not made by the stage of `sample` (its value is kept), but the work of the call in it is done where it is written (S-1206): above `200 / x` it panics first, below it second.
     let held = "flow f(x: I32 at sample) -> I32 at sample {\n  let a = kz~(x)\n  (a at sample) + 200 / x\n}";
     let above =
         "flow f(x: I32 at sample) -> I32 at sample {\n  let b = 200 / x\n  let a = kz~(x)\n  (a at sample) + b\n}";
     let kept = "flow f(x: I32 at sample) -> I32 at sample { (kz~(x) at sample) + 200 / x }";
     let kept_later = "flow f(x: I32 at sample) -> I32 at sample { 200 / x + (kz~(x) at sample) }";
-    let par = "flow f(x: I32 at sample) -> I32 at sample {\n  let a = par~ j in 0 ..< 2 { kz~(x) }\n  (a at sample)[0] + 200 / x\n}";
+    let par = "flow f(x: I32 at sample) -> I32 at sample {\n  let a = par j in 0 ..< 2 { kz~(x) }\n  (a at sample)[0] + 200 / x\n}";
     assert_eq!(first(held, &[], &[], i32v(0)), "100 / x");
     assert_eq!(first(above, &[], &[], i32v(0)), "200 / x");
     assert_eq!(first(kept, &[], &[], i32v(0)), "100 / x");
@@ -165,7 +165,7 @@ fn the_calls_and_the_conditions_in_the_first_argument_of_a_delay_are_done_where_
 fn a_call_in_a_branch_an_arm_a_par_or_a_block_in_the_first_argument_of_a_delay_is_done_where_the_delay_is_written() {
     // x = 0, S-1241 for any depth (§11.3, §11.5): the call `kx~(..)` does its work (`100 / x` of its body) where the delay is written, before the `200 / x` written after the delay, in
     // an arm of a `match~` (an arm that is not taken has `T.default()`: `{ 0 => 1, b => kx~(b) }` takes the first, b = 0 in the second, the call runs all the same), in a branch of an `if~` (every
-    // branch is evaluated), in a `par~` (each replica) and in a block. The `200 / x` written before the delay is first, as written.
+    // branch is evaluated), in a `par` (each replica) and in a block. The `200 / x` written before the delay is first, as written.
     let first_of = |first_arg: &str, after: &str| {
         let src = format!("flow f(x: I32 at sample) -> I32 at sample {{ {after} }}").replace("ARG", first_arg);
         first(&src, &[], &[], i32v(0))
@@ -180,8 +180,8 @@ fn a_call_in_a_branch_an_arm_a_par_or_a_block_in_the_first_argument_of_a_delay_i
         assert_eq!(first_of(arg, "prev~(ARG) + 200 / x"), "(100 / x)", "{arg}");
         assert_eq!(first_of(arg, "200 / x + prev~(ARG)"), "200 / x", "{arg}");
     }
-    assert_eq!(first_of("par~ i in 0 ..< 2 { kx~(x) }", "prev~(ARG)[0] + 200 / x"), "(100 / x)");
-    assert_eq!(first_of("par~ i in 0 ..< 2 { kx~(x) }", "200 / x + prev~(ARG)[0]"), "200 / x");
+    assert_eq!(first_of("par i in 0 ..< 2 { kx~(x) }", "prev~(ARG)[0] + 200 / x"), "(100 / x)");
+    assert_eq!(first_of("par i in 0 ..< 2 { kx~(x) }", "200 / x + prev~(ARG)[0]"), "200 / x");
     // The call in the condition of an `if` and in the object of a `match` (not a branch: E0811 keeps one out of those).
     assert_eq!(first_of("if kx~(x) > 0 { 1 } else { 2 }", "prev~(ARG) + 200 / x"), "(100 / x)");
     assert_eq!(first_of("match kx~(x) { 0 => 1, _ => 2 }", "prev~(ARG) + 200 / x"), "(100 / x)");
@@ -259,7 +259,7 @@ fn a_part_of_a_tick_that_reads_a_name_below_is_kept_until_the_next_tick_and_goes
 fn each_replica_of_a_par_has_the_field_of_its_own_for_the_part_that_reads_a_name_below() {
     // S-1244, S-1140: `k = p + 1` = 3 (p = 2) is of `param`; the parts `^k * from(i)` are 0 and 3 (replica 0, 1), each made at the end of `param` and kept by its replica. The delay of replica 1 gives x * 3 a sample late
     // (x = 1 2 3 4: 0 3 6 9), the one of replica 0 gives 0.
-    let src = "flow f(x: U32 at sample, p: U32 at param) -> U32 at sample {\n  let qs = par~ i in 0 ..< 2 { prev~(x * (^k * i)) }\n  let k = p + 1\n  qs[0] + qs[1]\n}";
+    let src = "flow f(x: U32 at sample, p: U32 at param) -> U32 at sample {\n  let qs = par i in 0 ..< 2 { prev~(x * (^k * i)) }\n  let k = p + 1\n  qs[0] + qs[1]\n}";
     let got = with_flow(&format!("{KIDS}{src}"), "f", move |view, def| {
         let mut me = Instance::init(view, def, 8.0, &[], None).expect("init");
         let xs = [1, 2, 3, 4].map(|n| Value::int(IntKind::U32, n));

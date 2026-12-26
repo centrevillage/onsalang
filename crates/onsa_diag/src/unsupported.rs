@@ -148,7 +148,7 @@ features! {
     /// The reserved words (§2.2, §19.1, S-169, S-279): wherever one is read
     /// (`onsa_syntax::token::KEYWORDS`).
     DerivedClocks: Language, "the declaration of a derived clock (the reserved word `clock`)", None;
-    SerialFlows: Language, "the serial copies of a flow, `ser~` (the reserved word `ser`)", None;
+    SerialFlows: Language, "the serial copies of a flow (the reserved word `ser`)", None;
     /// S-615.
     StaticMarks: Language, "the mark of what is static only (the reserved word `static`)", None;
     /// S-96, R-122: the role of the root's `tests/` is the second phase's

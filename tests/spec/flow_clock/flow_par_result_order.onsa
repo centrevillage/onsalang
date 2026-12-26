@@ -9,14 +9,14 @@
 // candidate = 1
 // leaves = ["68:37 E0810"]
 
-// W7-14 U7/t, S-1047 (d) (spec §11.3: the type of the element of the result of a `par~` is the value type of a signal and is Copy, E0810 at the `par~`; §18.1: the stages names → types → flow
+// W7-14 U7/t, S-1047 (d) (spec §11.3: the type of the element of the result of a `par` is the value type of a signal and is Copy, E0810 at the `par`; §18.1: the stages names → types → flow
 // check → modes and moves → rt and effects → unused bindings, and in a stage the first by position, the start and then the end; "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"):
-// where the E0810 of the element of a `par~` comes in the order of the diagnostics of a flow.
+// where the E0810 of the element of a `par` comes in the order of the diagnostics of a flow.
 // - It is an error of the flow check, so an error of the names (E0302) and of the types (E0401) stage is reported over it wherever it is, and it is reported over the unused binding (E0309, the last
 //   stage, §5.1), which is only for a flow that has no other error.
-// - In the flow check it is the first by position when it starts first, and it does not fail a clock rule (the clock of the `par~` is the one its body gives), so a check outside it that reads the
+// - In the flow check it is the first by position when it starts first, and it does not fail a clock rule (the clock of the `par` is the one its body gives), so a check outside it that reads the
 //   clock is made and is the first when it starts first (an `at` that makes it slower, a delay of it).
-// - It is at the `par~`, which starts before the body, so the error of a call in the body (E0805) is after it; of two `par~` the first by the source is the error; an input of a type that is not Copy
+// - It is at the `par`, which starts before the body, so the error of a call in the body (E0805) is after it; of two `par` the first by the source is the error; an input of a type that is not Copy
 //   is an error at the heading, which is before the body, and the body has no second error.
 // One error per flow (§18.1), so each form is a flow of its own and the marker is on its line.
 
@@ -52,7 +52,7 @@ pub flow unknown_name_before_the_par(x: F32 at sample) -> F32 at sample {
   a * F32.from((par i in 0 ..< 2 { "a" })[0].len())
 }
 
-// The unused `q` is bound and never read (E0309) in a flow that has no other error; here the `par~` is one, and it is the only error.
+// The unused `q` is bound and never read (E0309) in a flow that has no other error; here the `par` is one, and it is the only error.
 pub flow unused_let_and_a_par(x: F32 at sample) -> F32 at sample {
   let q = x * 2.0
   x * F32.from((par i in 0 ..< 2 { "a" })[0].len())  //~ E0810 @16
@@ -79,9 +79,9 @@ pub flow slower_at_then_a_par(x: F32 at sample) -> F32 at sample {
   x * F32.from((par i in 0 ..< 2 { "a" })[0].len())
 }
 
-// ---------------------------------------------------------------- the `par~` is no failed clock rule
+// ---------------------------------------------------------------- the `par` is no failed clock rule
 
-// The clock of the `par~` is the clock of its body (a constant here, the text is one), so the delay of it is E0813 and the `par~`, which starts later, is not the error. The first argument is
+// The clock of the `par` is the clock of its body (a constant here, the text is one), so the delay of it is E0813 and the `par`, which starts later, is not the error. The first argument is
 // a call that holds the E0810 of the element in its first argument, so it has no candidate (a candidate of a computed first argument is for one that has no error of its own, W7-05 U2/t).
 pub flow delay_of_a_par(x: F32 at sample) -> F32 at sample {
   prev~(F32.from((par i in 0 ..< 2 { "a" })[0].len())) + x   //~ E0813
@@ -96,7 +96,7 @@ pub flow at_slower_over_a_par_in_a_let(x: F32 at sample) -> F32 at sample {
   a
 }
 
-// ---------------------------------------------------------------- the body, the other `par~`, the heading
+// ---------------------------------------------------------------- the body, the other `par`, the heading
 
 pub flow call_in_the_body(x: F32 at sample) -> F32 at sample {
   x * F32.from((par i in 0 ..< 2 { make(i) })[0].s.len())  //~ E0810 @16

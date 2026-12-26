@@ -242,10 +242,10 @@ test "h1m: four calls with a guard that reads ^hb" {
   assert out[1] == 27
 }
 
-// A `par~` of two replicas (§11.5: each has the index and its own parts): the guard `(v < 13) && (^hb > 2)` with v = bl + i and `bl` = 12 holds for i = 0 (12 < 13, 12 > 2) and not for i = 1 (13 < 13). The replica 0 gives 100 + x, the replica 1
+// A `par` of two replicas (§11.5: each has the index and its own parts): the guard `(v < 13) && (^hb > 2)` with v = bl + i and `bl` = 12 holds for i = 0 (12 < 13, 12 > 2) and not for i = 1 (13 < 13). The replica 0 gives 100 + x, the replica 1
 // 7 + x; their delays [0, 101, 102, 103] and [0, 8, 9, 10]; `q[0] * 1000 + q[1]` = [0, 101008, 102009, 103010].
 pub flow h3(x: U32 at sample, bl: U32 at param) -> U32 at sample {
-  let q = par~ i in 0 ..< 2 { prev~(match (bl + i) { v if (v < 13) && (^hb > 2) => 100 + x, _ => 7 + x }) }
+  let q = par i in 0 ..< 2 { prev~(match (bl + i) { v if (v < 13) && (^hb > 2) => 100 + x, _ => 7 + x }) }
   let hb: U32 = bl
   q[0] * 1000 + q[1] + (hb - hb)
 }

@@ -5,7 +5,7 @@ flow lp(x: F32 at sample, g: F32 at init) -> F32 at sample {
 }
 
 pub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 {
+  let ys = par i in 0 ..< 3 {
     match~ lp~(x, 0.1 * F32.from(i) + 0.1) * c {
       a => a * a + prev~(a)
     }

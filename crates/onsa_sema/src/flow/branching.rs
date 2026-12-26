@@ -57,7 +57,7 @@ pub(super) fn selection(ast: &Ast, m: ExprId, arm: usize) -> Option<impl Iterato
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pos {
     /// Whenever the expression is: an operand, a branch of `if~` / `match~`
-    /// (S-1094), the body of a `par~`.
+    /// (S-1094), the body of a `par`.
     Always,
     /// Whenever the expression is, and it chooses the positions after it:
     /// the first condition of a chain, the scrutinee, the left of `&&` / `||`.

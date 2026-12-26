@@ -4,7 +4,7 @@
 // spec = ["§4.5", "§11.4", "§11.5", "§15.1", "§6.6"]
 
 // W9-12 B4/t, R-195, S-50: the sizes of a flow that a module computes (§4.5, §15.1). The size of a flow is a constant expression, and a name of a constant of another module (`sizes.TAPS`, qualified, or the name
-// that a `use` takes in) is one: the value is the value of the constant that the function `taps()` of the module computes (3), also in an expression (`sizes.TAPS + 1`), as the end of a `par~` and in a flow
+// that a `use` takes in) is one: the value is the value of the constant that the function `taps()` of the module computes (3), also in an expression (`sizes.TAPS + 1`), as the end of a `par` and in a flow
 // of the module that has it as a length (`sizes.echo~(x)`, the length 3 in the flow of the other module, which the flow of this module calls twice: 6 samples). Each size is read after the constant of the other
 // module has its value. No diagnostic.
 
@@ -33,7 +33,7 @@ pub flow flow_of_the_module_twice(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_over_the_constant(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..< sizes.TAPS { acc~(x + F32.from(i)) }
+  par i in 0 ..< sizes.TAPS { acc~(x + F32.from(i)) }
 }
 
 fn ramp() -> [F32; 10] {
@@ -66,7 +66,7 @@ test "the flow of the module has the length that the module computes, once and c
   assert b.out[9] == 4.0
 }
 
-test "a par~ over the constant of a module has TAPS replicas, each with its own instance" {
+test "a par over the constant of a module has TAPS replicas, each with its own instance" {
   // x = 1.0 each sample: the replica i accumulates 1 + i: 1 2 3, 2 4 6 and 3 6 9.
   let xs: [F32; 3] = [1.0, 1.0, 1.0]
   let o = par_over_the_constant.render(xs, 8.0)

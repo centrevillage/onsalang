@@ -4,7 +4,7 @@
 // spec = ["§4.4", "§11.2", "§11.5", "§18.2"]
 
 // The literal with `...` in the body of a flow (spec §4.4, §11.2: a struct literal, the `...` included, is
-// one of the expressions a flow body takes), as a tail, in a `let`, in the body of a `par~`, and as an
+// one of the expressions a flow body takes), as a tail, in a `let`, in the body of a `par`, and as an
 // argument of an instance. The file is canonical. The file is read by the syntax stage only
 // (`mode = "parse"`).
 

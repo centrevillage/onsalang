@@ -164,7 +164,7 @@ flow g(x: F32 at sample) -> F32 at sample { prev~(x) + delay~(x, 3) }
 flow f(x: F32 at sample) -> F32 at sample {
   let z = g~(x)
   let b = g~(x) + g~(x)
-  let v = par~ i in 0..<2 { g~(x) }
+  let v = par i in 0..<2 { g~(x) }
   z + b + v[0]
 }
 "#,
@@ -177,7 +177,7 @@ flow f(x: F32 at sample) -> F32 at sample {
 fn one_over_copy_limit() {
     // One prev per replica and no other state.
     let (p, _) =
-        plan("", "flow f(x: F32 at sample) -> F32 at sample {\n  let v = par~ i in 0..<100001 { prev~(x) }\n  v[0]\n}");
+        plan("", "flow f(x: F32 at sample) -> F32 at sample {\n  let v = par i in 0..<100001 { prev~(x) }\n  v[0]\n}");
     assert!(onsa_driver::state_map(&p, &p).is_none());
 }
 

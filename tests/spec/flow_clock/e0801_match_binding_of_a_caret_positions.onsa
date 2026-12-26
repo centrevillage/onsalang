@@ -5,7 +5,7 @@
 
 // W7-11 U2b/t2, S-1245 (a) (the text is in e0801_match_binding_of_a_caret_in_a_call.onsa: a binding of an arm of a `match~` whose target or guard reads `^名前` is the same as `^名前` in the argument of a flow and the condition of a modifier,
 // E0801, no candidate). The places the binding comes from or is read in, other than the target and the plain argument: a guard that reads `^名前` (the bindings of that arm), a `match~` inside an arm whose target reads a binding of the outer
-// one (a binding of the inner one is such a binding too, also when the outer binding is read in the middle of an expression, and two arms deep), a `par~` around the `match~` or in the delay that holds it, a built-in delay of the
+// one (a binding of the inner one is such a binding too, also when the outer binding is read in the middle of an expression, and two arms deep), a `par` around the `match~` or in the delay that holds it, a built-in delay of the
 // first argument that is slower than `sample` (`.down~(4)` on the call, whose argument the binding is), and a flow that is called with the binding and then called again. The primary position is the line that reads the name of the binding
 // (for the guard, of the binding the guard's arm gives). One error per flow (P-01).
 
@@ -100,7 +100,7 @@ pub flow nested_condition(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_around_the_match(x: F32 at sample) -> F32 at sample {
-  let y = prev~(par~ i in 0 ..< 2 {
+  let y = prev~(par i in 0 ..< 2 {
     match~ ^v {
       V.A(b) => g~(b * F32.from(i + 1)),                             //~ E0801
       V.B => 0.0,
@@ -111,7 +111,7 @@ pub flow par_around_the_match(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_in_the_delay(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 {
+  let ys = par i in 0 ..< 2 {
     prev~(match~ ^v { V.A(b) => g~(b * F32.from(i + 1)), V.B => 0.0 }) //~ E0801
   }
   let v: V = if x > 0.0 { V.A(x) } else { V.B }
@@ -119,7 +119,7 @@ pub flow par_in_the_delay(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_with_a_condition(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 {
+  let ys = par i in 0 ..< 2 {
     prev~(match~ ^v { V.A(b) => g~(x).when~(b > F32.from(i)), V.B => 0.0 }) //~ E0801
   }
   let v: V = if x > 0.0 { V.A(x) } else { V.B }

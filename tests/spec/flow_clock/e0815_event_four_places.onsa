@@ -82,7 +82,7 @@ pub flow tuple_of_both_clocks(m: Bent at event, bend: F32 at sample) -> F32 at s
 }
 
 pub flow in_a_par(m: Bent at event, bend: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     prev~(m.note + bend)                                      //~ E0815
   }
 }

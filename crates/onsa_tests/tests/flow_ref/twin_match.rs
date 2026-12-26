@@ -3,8 +3,8 @@
 //! then a plain `if` that selects), so that the two give the same outputs. The choice looks at the scrutinee, the patterns and
 //! the guards from the top and stops at the first arm that fits (S-1094); a binding is at the clock of the scrutinee and of the
 //! guards of the arms up to its own (S-1131). The helpers of `fb` are `rt fn`s: a plain `match` that is a value has no guard
-//! in a flow (E0200). The forms that nest (U2b): an `if~`, a `match~` or a `par~` of `match~`es in an arm, a `match~` in a
-//! branch of an `if~` (`twin.rs` asks for it), and a `par~` around the `match~`, whose index the scrutinee, the guards and the
+//! in a flow (E0200). The forms that nest (U2b): an `if~`, a `match~` or a `par` of `match~`es in an arm, a `match~` in a
+//! branch of an `if~` (`twin.rs` asks for it), and a `par` around the `match~`, whose index the scrutinee, the guards and the
 //! bodies read (`IDX` is `i` in `fa` and its number in each copy of `fb`, as in `twin.rs`).
 
 use std::collections::BTreeSet;
@@ -201,12 +201,12 @@ pub struct Gen {
     helpers: Vec<String>,
     tags: BTreeSet<&'static str>,
     mutant: bool,
-    /// Whether the `match~` is in a `par~`, and may read its index.
+    /// Whether the `match~` is in a `par`, and may read its index.
     pub idx: bool,
     /// The form that the bugs of the choice by stage hide in: a scrutinee before the sample, a guard on every arm that may
     /// have one, and a staged body after the first.
     force: bool,
-    /// How many arms had a state that reads a binding (`parm_state` is of a `par~` whose arms have one).
+    /// How many arms had a state that reads a binding (`parm_state` is of a `par` whose arms have one).
     states: usize,
 }
 
@@ -303,7 +303,7 @@ impl Gen {
     }
 
     /// A body of an arm (with a state when `need`) that reads the bindings `env` (name, type, clock) in the forms of the table
-    /// of the memo, and in an arm of a `match~` of depth 0 an `if~`, a `match~` of a binding or a `par~` of them.
+    /// of the memo, and in an arm of a `match~` of depth 0 an `if~`, a `match~` of a binding or a `par` of them.
     fn body(&mut self, env: &[(String, &'static str, Clk)], need: bool, after_guard: bool, depth: usize) -> Bd {
         let mut ks = vec!["acc_x", "twice"];
         ks.extend(["lit", "plain"].iter().filter(|_| !need));
@@ -362,7 +362,7 @@ impl Gen {
             "prev_b" => format!("prev~({f} + x)"),
             "delay_b" if c == Sample => format!("delay~({f}, 2)"),
             "delay_b" => format!("delay~({f} + x, 2)"),
-            "par_b" => format!("sum2(par~ jj in 0 ..< 2 {{ prev~({f} + F32.from(jj) + x) }})"),
+            "par_b" => format!("sum2(par jj in 0 ..< 2 {{ prev~({f} + F32.from(jj) + x) }})"),
             "prev_init" => format!("prev~(x, {f})"),
             "delay_init" => format!("delay~(x, 2, {f})"),
             "gsum" => format!("gsum~(x, {f})"),
@@ -385,8 +385,8 @@ impl Gen {
         flat(e, Some(b), k)
     }
 
-    /// The body of an arm that is a `match~` of one of its bindings (`nmatch`), or a `par~` of two `match~`es of it and the index
-    /// of the `par~` (`parm`, whose index is `jp` in `fa` and 0 and 1 in the copies of `fb`).
+    /// The body of an arm that is a `match~` of one of its bindings (`nmatch`), or a `par` of two `match~`es of it and the index
+    /// of the `par` (`parm`, whose index is `jp` in `fa` and 0 and 1 in the copies of `fb`).
     fn nested_match(&mut self, env: &[(String, &'static str, Clk)], k: &'static str, depth: usize) -> Bd {
         let cands: Vec<_> = env.iter().filter(|e| e.1 == "U32" || (k == "nmatch" && e.1 == "I32")).collect();
         let (b, t, c) = (*self.rng.pick_in(&cands)).clone();
@@ -405,7 +405,7 @@ impl Gen {
             names.push(self.nm("t"));
             all.push(format!("let {} = {}", names[j], v.replace("JP", &j.to_string())));
         }
-        let fa = format!("sum2(par~ jp in 0 ..< 2 {{ {} }})", fa.replace("JP", "jp"));
+        let fa = format!("sum2(par jp in 0 ..< 2 {{ {} }})", fa.replace("JP", "jp"));
         Bd { fa, lets: all, fb: format!("sum2([{}])", names.join(", ")), used: vec![b], kind: k }
     }
 
@@ -545,7 +545,7 @@ pub fn make(seed: u64, mutant: bool) -> (String, BTreeSet<&'static str>) {
             all.extend(ls.iter().chain([&format!("let r{p} = {v}")]).map(|l| l.replace("IDX", &e.to_string())));
         }
         let names: Vec<_> = (0..elems.len()).map(|p| format!("r{p}")).collect();
-        let fa = format!("par~ i in {range} {{ {} }}", a.replace("IDX", "i"));
+        let fa = format!("par i in {range} {{ {} }}", a.replace("IDX", "i"));
         (
             fa,
             format!("{}\n  [{}]", all.join("\n  "), names.join(", ")),

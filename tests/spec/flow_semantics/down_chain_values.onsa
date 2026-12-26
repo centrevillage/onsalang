@@ -127,7 +127,7 @@ pub flow mixed(f: F32 at param) -> F32 at sample {
 }
 
 pub flow par_down(f: F32 at param) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { acc~(f * F32.from(i + 1)).down~(2) at sample }
+  let ys = par i in 0 ..< 3 { acc~(f * F32.from(i + 1)).down~(2) at sample }
   ys[0] + ys[1] * 10.0 + ys[2] * 100.0
 }
 
@@ -280,7 +280,7 @@ test "a chain of 1/2, a chain of 1/4 and a call with no chain side by side keep 
   assert o.out[7] == 80402.0
 }
 
-test "the replicas of a par~ have a state each under down 2" {
+test "the replicas of a par have a state each under down 2" {
   // The replica i adds (i + 1) at each tick: after m ticks m (i + 1), and the output is m * (1 + 20 + 300) = 321 m for the frames 2 m - 2 and 2 m - 1.
   let o = par_down.render(par_down.Params { f: 1.0 }, 8, 8.0)
   assert o.out[0] == 321.0

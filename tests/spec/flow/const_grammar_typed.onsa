@@ -6,7 +6,7 @@
 // (`Dev.WIDE`): the leaf is judged by its type (§4.5: "期待型でない定数は E0401"; R-61: `[F32; N]` and `Ring[F32, N]` are the same). The constants
 // of the type `U32` (`K`, `Dev.CAP`, `I32.BITS`) are fine in the same places. The qualified name of a constant of a module is in
 // packages/const_grammar_qualified_names.
-// The places are those of a flow: the length of `delay~`, the maximum of `vdelay~`, the ends of a `par~`, the repeat and the annotation of
+// The places are those of a flow: the length of `delay~`, the maximum of `vdelay~`, the ends of a `par`, the repeat and the annotation of
 // a flow body, and the type of an input.
 // One error per unit (§18.1).
 

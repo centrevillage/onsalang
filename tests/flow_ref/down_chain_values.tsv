@@ -48,7 +48,7 @@ out=[0x42c80000 0x42c80000 0x42c80000 0x42c80000 0x42c80000 0x42c80000 0x42c8000
 @ a chain of 1/2, a chain of 1/4 and a call with no chain side by side keep their own states
 render down_chain_values.mixed sr=0x41000000 params f=0x3f800000 frames=8
 out=[0x461dd400 0x469d0a00 0x46ebf200 0x471d0900 0x47447e00 0x476b8e00 0x47898100 0x479d0900]
-@ the replicas of a par~ have a state each under down 2
+@ the replicas of a par have a state each under down 2
 render down_chain_values.par_down sr=0x41000000 params f=0x3f800000 frames=8
 out=[0x43a08000 0x43a08000 0x44208000 0x44208000 0x4470c000 0x4470c000 0x44a08000 0x44a08000]
 @ the arms of an if~ all advance under down 2, and the arms read at sample are chosen at each frame

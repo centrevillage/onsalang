@@ -264,22 +264,22 @@ fn a_part_waits_for_the_end_of_its_stage_only_where_it_reads_a_name_below() {
     assert_first_stops("stage_order_waiting_parts", &cases);
 }
 
-// ----------------------------------------------------------------------------- `par~`
+// ----------------------------------------------------------------------------- `par`
 
 const KA: &str =
     "flow ka(d: U32 at init) -> U32 at sample {\n  let z = prev~(d at sample, 1)\n  let q = 100 / z\n  q\n}\n\n";
 const KBU: &str =
     "flow kb(d: U32 at init) -> U32 at sample {\n  let z = prev~(d at sample, 1)\n  let q = 300 / z\n  q\n}\n\n";
 
-/// §11.3 "`par~` は複製ごとに本体をこの順でたどる" (S-1233): the replicas in order, the body of each in order: A[0], B[0], A[1], B[1]. `ka~(1 - i)` stops at the frame 1 for i = 1 and `kb~(i)` for i = 0, so B[0]
-/// is before A[1] and `300 / z` stops the run (all the A before all the B would give `100 / z`). A `par~` that nothing reads, and one of which a single element is read, run the same.
+/// §11.3 "`par` は複製ごとに本体をこの順でたどる" (S-1233): the replicas in order, the body of each in order: A[0], B[0], A[1], B[1]. `ka~(1 - i)` stops at the frame 1 for i = 1 and `kb~(i)` for i = 0, so B[0]
+/// is before A[1] and `300 / z` stops the run (all the A before all the B would give `100 / z`). A `par` that nothing reads, and one of which a single element is read, run the same.
 #[test]
 #[rustfmt::skip]
 fn the_replicas_of_a_par_tilde_are_run_one_at_a_time_in_order_read_or_not() {
     let sig = "pub flow f(p: U32 at param) -> U32 at sample {\n";
     let cases = rows(&[
-        ("p_unread", "300 / z", &[KA, KBU, sig, "  let _ = par~ i in 0 ..< 2 { ka~(1 - i) + kb~(i) }\n  p at sample\n}\n"]),
-        ("p_read_one", "300 / z", &[KA, KBU, sig, "  let zs = par~ i in 0 ..< 2 { ka~(1 - i) + kb~(i) }\n  zs[1]\n}\n"]),
+        ("p_unread", "300 / z", &[KA, KBU, sig, "  let _ = par i in 0 ..< 2 { ka~(1 - i) + kb~(i) }\n  p at sample\n}\n"]),
+        ("p_read_one", "300 / z", &[KA, KBU, sig, "  let zs = par i in 0 ..< 2 { ka~(1 - i) + kb~(i) }\n  zs[1]\n}\n"]),
     ], "f.Params { p: 0 }, 5");
     assert_first_stops("stage_order_par", &cases);
 }

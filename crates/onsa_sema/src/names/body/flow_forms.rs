@@ -106,7 +106,7 @@ impl Walker<'_> {
             StmtKind::Var { .. } => "`var`; a flow has no mutable variables, state lives in `prev~` / `delay~`",
             StmtKind::Assign { target, value } if !nested => return self.flow_assign(s, *target, *value),
             StmtKind::Assign { .. } => ASSIGNMENT,
-            StmtKind::For { .. } => "`for`; a flow body has no loops (use `par~` to replicate structure)",
+            StmtKind::For { .. } => "`for`; a flow body has no loops (use `par` to replicate structure)",
             StmtKind::While { .. } => "`while`; a flow body has no loops",
             StmtKind::Break | StmtKind::Continue => "loop control; a flow body has no loops",
             StmtKind::Return(_) => "`return`; the output is the final expression",

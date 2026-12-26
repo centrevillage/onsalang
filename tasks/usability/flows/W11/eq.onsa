@@ -50,7 +50,7 @@ pub flow svf(x: [F32; 2] at sample, c: Coefs at param) -> [F32; 2] at sample {
   let a1 = 1.0 / (1.0 + g * (g + k))
   let a2 = g * a1
   let a3 = g * a2
-  par~ i in 0 ..< 2 { svf_tick~(x[i], a1, a2, a3, m0, m1, m2) }
+  par i in 0 ..< 2 { svf_tick~(x[i], a1, a2, a3, m0, m1, m2) }
 }
 
 flow svf_tick(

@@ -1,0 +1,48 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.6"]
+
+// M11-10 U0b/t, S-1551: a `par` whose body holds state is written `par` (no mark) and is read in a flow: each replica is a separate
+// instance with its own state (§11.5). The values are by hand.
+
+pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
+  xs[0] + xs[1]
+}
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// Three instances of `acc`, each fed with its own multiple of x.
+pub flow bank(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 3 { acc~(x * F32.from(i + 1)) }
+  ys[0] + 10.0 * ys[1] + 100.0 * ys[2]
+}
+
+// A `par` with a delay around a `par` without state: replica 0 is prev of x, replica 1 is prev of 21 x.
+pub flow nest(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    prev~(pair_sum(par j in 0 ..< 2 { x * F32.from(10 * i + j) }))
+  }
+  ys[0] + ys[1]
+}
+
+test "each replica keeps its own state" {
+  // acc of (i + 1) x with x = 1: frame n gives (n + 1)(i + 1): 1 + 20 + 300 = 321, then 642, 963.
+  let xs: [F32; 3] = [1.0, 1.0, 1.0]
+  let o = bank.render(xs, 8.0)
+  assert o.out[0] == 321.0
+  assert o.out[1] == 642.0
+  assert o.out[2] == 963.0
+}
+
+test "a delay in a replica around a replication without state" {
+  // the sum is prev of 22 x: 0, 22, 44.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let o = nest.render(xs, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 22.0
+  assert o.out[2] == 44.0
+}

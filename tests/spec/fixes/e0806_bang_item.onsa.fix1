@@ -14,7 +14,7 @@
 // of a variant, a generic function with its type arguments), the `!` is a mark that does not belong and the one candidate removes it
 // (§11.2: "`f(x)` で呼ぶ項目なら `!` を消す候補を示し"). The callee is an item, so none of these is the E0714 of a function called with `!`
 // (§5.2) that a function body reports: in a flow body the mark is E0806 whatever the callee is (§2.6). The place is the output, a `let`,
-// an operand, the condition and the arm of a branch, the body of a `par~`, the first argument of a delay and the argument of an instance.
+// an operand, the condition and the arm of a branch, the body of a `par`, the first argument of a delay and the argument of an instance.
 // The flows (`lp!(x)`) and the values (`q.put!(x)`) are in other files. One error per flow (P-01): a call inside the argument of another
 // call is reported at the outer one, and its candidate leaves the inner one (`leaves`, §18.1).
 

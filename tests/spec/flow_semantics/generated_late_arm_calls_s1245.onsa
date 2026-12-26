@@ -4,7 +4,7 @@
 // spec = ["§11.2", "§11.3", "§11.5"]
 
 // W8-06 Uc2/f: generated flows whose delays hold a `match~` or an `if~` chosen by `^name`s, with calls (that panic for some frames) in the arms and `if~`s and `match~`es inside the arms that read the bindings of the arms (the form of
-// `late_arm_nested_branches_s1245`). A fixed pick from a generator (a script that is not in the tree; the seeds and the flows are named here): flows `cc9001_*` and `cc9002_*` (mode C: calls, `prev~`s, `par~`s and the state of `gs`
+// `late_arm_nested_branches_s1245`). A fixed pick from a generator (a script that is not in the tree; the seeds and the flows are named here): flows `cc9001_*` and `cc9002_*` (mode C: calls, `prev~`s, `par`s and the state of `gs`
 // in the arms; seeds 9001 and 9002, 120 flows asked), `cd9101_*` and `cd9102_*` (mode D: the same with calls of event flows `evp` and `gev` at `sample`; seeds 9101, 9102, 120 asked) and `ck9202_*` (mode K: `if~` chains and constant
 // conditions, `prev~`s in the arms; seed 9202, 300 asked). The flows are the ones that the evaluator ended with an internal error for ("a local with no value") when the judgment of "late" in the walk of the calls of the arms asked
 // only for a `^name` and not for the bindings that one chooses; each runs in four configurations (`init` and `param` parameters) and two inputs `GS`, `GT`. The values are not written by hand: the harness takes the panics (the frame and the

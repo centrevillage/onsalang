@@ -90,9 +90,9 @@ fn probe(case: &str) -> Vec<Row> {
 const COMPLETE_ONLY_AFTER_THE_BODY: [&str; 2] = ["par_branch.onsa", "branches_tilde.onsa"];
 
 /// The cases with no E0200 left in their flows: `par_tilde_closed_range`
-/// stopped at the E0200 of `par~ ..=` until W7-14 U3, `par_lookback` (where
+/// stopped at the E0200 of `par ..=` until W7-14 U3, `par_lookback` (where
 /// the check of the body stopped) and `lookback_nesting` at the E0200 of
-/// `^` in a `par~` and of a delay inside a delay until W7-07 U1, and
+/// `^` in a `par` and of a delay inside a delay until W7-07 U1, and
 /// `prev_default_types` had the E0200 of the omitted `init` of a value type
 /// that is no number, after the body, until W7-07 U2. No case of these has a
 /// body the check stops at now.

@@ -1,6 +1,7 @@
-//! The rows of the flow syntax (W3-09): the `~` of `if~` / `match~` /
-//! `par~` with a blank (S-354, S-745), the `~` on a later `if` of a chain (S-355), and the clocks
-//! written on a binding or in a type (S-102, S-356).
+//! The rows of the flow syntax (W3-09): the `~` of `if~` / `match~`
+//! with a blank (S-354), the `~` on a later `if` of a chain (S-355), the
+//! `~` after `par` (S-1551), and the clocks written on a binding
+//! or in a type (S-102, S-356).
 
 use onsa_diag::{Diagnostic, Edit, Fix, Span, Stage};
 
@@ -11,18 +12,15 @@ use crate::cst::{Cst, NodeId, NodeKind, TokenIdx};
 use crate::edits::{Insertions, insert_apart};
 use crate::token::{Gap, TokenKind};
 
-// ------------------------------------------------------------ `if~`, `match~`, `par~`
+// ------------------------------------------------------------ `if~`, `match~`
 
-/// Where an `if`, a `match` or a `par` stands whose `~` the parser failed at
+/// Where an `if` or a `match` stands whose `~` the parser failed at
 /// ([`Cursor::branch`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Branch {
     /// A `match`, or the first `if` of a chain: its `~` is the mark of
     /// `match~` / `if~` (§2.6), before an expression.
     First,
-    /// A `par`: its `~` is the mark of `par~` (§2.6), before the name of the
-    /// replication index, so a `~` there has no prefix reading (S-745).
-    Replication,
     /// The `if` after an `else`: a later link of the chain of the first `if`
     /// (§11.5).
     Later,
@@ -31,8 +29,8 @@ pub(super) enum Branch {
 impl Cursor<'_> {
     /// The place of the keyword at token `kw` when the parser failed right
     /// after it, in the expression it opened: the one judgment of the table
-    /// of whether a `~` after `kw` belongs to `if~` / `match~` / `par~`
-    /// (S-354, S-355, S-745).
+    /// of whether a `~` after `kw` belongs to `if~` / `match~`
+    /// (S-354, S-355).
     /// The parser opens the node of an `if` or a `match` at the keyword (the
     /// `if` of a guard opens none, so it is no branch: its `~` is the prefix
     /// `~` of `faust_bit_not`), and reads the `if` after an `else` as the
@@ -47,7 +45,6 @@ impl Cursor<'_> {
             return None;
         }
         Some(match node {
-            NodeKind::ParExpr => Branch::Replication,
             NodeKind::IfExpr if self.later_link(k) => Branch::Later,
             _ => Branch::First,
         })
@@ -70,20 +67,18 @@ impl Cursor<'_> {
     }
 }
 
-/// `if ~ c`, `if ~c`, `match ~ x`, `par ~ i` (S-354, S-745): the `~` of the
-/// first `if` of a chain, or of a `match` or a `par`, after a blank on the line, or after a line break
+/// `if ~ c`, `if ~c`, `match ~ x` (S-354): the `~` of the first `if` of a
+/// chain, or of a `match`, after a blank on the line, or after a line break
 /// in a list or the arms of a `match`, where it is a blank (S-385). The
 /// first candidate takes the blank out (`if~ c`), or moves the `~` up to the
 /// keyword; a `~` that touches its operand (on its line, with no blank) is
-/// also the bitwise negation of C, whose candidate (`if !c`) is the second,
-/// but after `par`, where a name follows (§2.6).
+/// also the bitwise negation of C, whose candidate (`if !c`) is the second.
 pub(super) fn space_after_branch_keyword(c: &Cursor) -> Option<Hit> {
     if c.want != Want::Expr || c.kind(c.at) != TokenKind::Tilde || !c.gap(c.at).is_some() {
         return None;
     }
     let kw = c.sig_before(c.at)?;
-    let branch = c.branch(kw);
-    if !matches!(branch, Some(Branch::First | Branch::Replication)) {
+    if c.branch(kw) != Some(Branch::First) {
         return None;
     }
     let title = format!("write `{}~`", c.src(kw));
@@ -97,10 +92,23 @@ pub(super) fn space_after_branch_keyword(c: &Cursor) -> Option<Hit> {
         super::edits::move_token_up(c, &title, c.at)?
     };
     let mut fixes = vec![first];
-    if branch == Some(Branch::First) {
-        fixes.extend(bit_not(c).unwrap_or_default());
-    }
+    fixes.extend(bit_not(c).unwrap_or_default());
     hit(c.span(c.at), fixes)
+}
+
+/// `par~ i`, `par ~i` (S-1551): a `~` after `par`, which
+/// the parser reads (§2.6; in brackets after a line break too). The
+/// candidate takes it out (the edits put a blank between tokens that would
+/// touch, `par~i` to `par i`).
+pub(super) fn tilde_after_keyword(c: &Cursor) -> Option<Hit> {
+    let kw = c.sig_before(c.at)?;
+    // SPEC-GAP(S-1553): `ser~` is not this row; it stays the E0200 of the reserved word, as `ser` is.
+    if c.kind(c.at) != TokenKind::Tilde || c.kind(kw) != TokenKind::KwPar {
+        return None;
+    }
+    // SPEC-GAP(S-1554): the E0020 is at the `~`, as the E0020 of a blank after `if` / `match`.
+    let s = c.span(c.at);
+    hit(s, vec![Fix::new("remove the `~`", vec![Edit::delete(s)])])
 }
 
 /// `else if~ d` (S-355): a `~` on a later `if` of a chain. The candidate takes
@@ -138,7 +146,7 @@ pub(super) fn else_if_tilde(c: &Cursor) -> Option<Hit> {
 // ------------------------------------------------------------ clocks
 
 /// The clocks the parser read where no clock goes (§11.3): on the binding
-/// side of a `let` or `var` and after the index of `for` and `par~`
+/// side of a `let` or `var` and after the index of `for` and `par`
 /// (`clock_on_binding`, S-378), and in a type or after the type of a
 /// declaration that is no input or output (`clock_in_type`, S-356). Each
 /// clock is an error of its own (one type may hold several). A clock whose
@@ -166,7 +174,7 @@ pub(crate) fn clocks(cst: &Cst, limit: crate::nesting::Limit, out: &mut Vec<Diag
             k if k.takes_clock() => None,
             NodeKind::LetStmt | NodeKind::VarStmt => to_value(cst, text, clock, parent, (marks, &mut side, second))
                 .map(|fixes| (RowId::ClockOnBinding, fixes)),
-            // The index of `for` and `par~` has no value to take the clock:
+            // The index of `for` and `par` has no value to take the clock:
             // the candidate takes it out, in a flow body or not (S-378).
             NodeKind::ForStmt | NodeKind::ParExpr => {
                 side = Side::of(cst, parent);

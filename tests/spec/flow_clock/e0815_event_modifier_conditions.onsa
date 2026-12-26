@@ -3,7 +3,7 @@
 // spec = ["§11.3", "§11.9", "§11.10", "§11.11", "§18.1"]
 
 // W7-11 U1b/t, S-558, S-1095, S-1209 (spec §11.11: "別の入力のイベントのクロックどうしは比べられない"; §11.10: "W より速い条件…と、W 以外のクロックへの `at` は E0815" for `when~`): the condition of `when~` and `reset_if~` where the events of two inputs
-// meet (in a chain, after a `.down~`, in a clump `.up~(2).down~(2)`, in a `par~`), where an event value meets a periodic value faster than W, and where the `at` of an event value goes to a clock that is not W (`hold4~(l4)` is a `sample / 4` output, so W is
+// meet (in a chain, after a `.down~`, in a clump `.up~(2).down~(2)`, in a `par`), where an event value meets a periodic value faster than W, and where the `at` of an event value goes to a clock that is not W (`hold4~(l4)` is a `sample / 4` output, so W is
 // `sample / 4`; `count~(x)` is `sample`). The error is at the condition. The accepted forms are in event_modifier_conditions_accepted.onsa. One error per flow (P-01). `a` and `b` are events, `m` is an event `Bool`, `x` and `g` are `sample` inputs.
 
 pub rt fn is_on(e: U32) -> Bool {
@@ -46,7 +46,7 @@ pub flow when_of_two_events_in_a_clump(a: U32 at event, b: U32 at event, x: F32 
 }
 
 pub flow when_of_two_events_in_a_par(a: U32 at event, b: U32 at event, x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     count~(x).when~(is_on(a) && is_on(b))                     //~ E0815
   }
 }

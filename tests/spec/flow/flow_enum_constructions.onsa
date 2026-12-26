@@ -4,7 +4,7 @@
 
 // W7-04 U1a/t, S-195: the construction of a variant is on the list of the expressions of a flow body (§11.2: "列挙子の構築（`Some(x)`、
 // `None`、`Mode.Gain(g)`。列挙子を関数値として使う形は、関数値なので書けない）"). A call of a variant with its payload, a variant without one and
-// `None` are fine in a `let`, as an argument, in the branch of an `if`, in the arm of a `match`, in a `par~` body, in a struct, in a tuple,
+// `None` are fine in a `let`, as an argument, in the branch of an `if`, in the arm of a `match`, in a `par` body, in a struct, in a tuple,
 // and as the output expression. The forms that use a variant as a function value are E0806 (negative/flow_enum_values.onsa). No diagnostic here.
 
 pub enum Mode {

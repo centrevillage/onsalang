@@ -1,0 +1,76 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§7", "§11.1", "§18.1"]
+// fixes = 1
+
+// M11-10 U0b/t, S-1551 (replaces the W4-20 file negative/e0821_par_tilde_outside_flow.onsa, where a `par~` outside a flow was the E0821):
+// `par~` outside a flow (an `fn`, an `rt fn`, a method, a generic function, a branch, an anonymous function, a `test`, the initializer of a
+// `const`) is the one E0020 of §2.6, with the candidate that takes the `~` off (`par` is written outside a flow too, §7, §11.1). It is of
+// the syntax stage, so the body of the replication is not judged: a call of a flow in it is not reported with it (e0821_* have the
+// E0821 that such a `par` holds, par_in_fn_flow_syntax.onsa). One error per unit (P-01).
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+pub struct Voice {
+  v: F32,
+}
+
+pub fn in_a_let(x: F32) -> F32 {
+  let ys = par~ i in 0 ..< 4 { x * F32.from(i) }  //~ E0020
+  ys[0]
+}
+
+pub fn as_the_tail(x: F32) -> [F32; 2] {
+  par~i in 0 ..< 2 { x * F32.from(i) }            //~ E0020
+}
+
+pub rt fn in_an_rt_fn(x: F32) -> [F32; 2] {
+  par~ i in 0 ..< 2 { x * F32.from(i) }       //~ E0020
+}
+
+impl Voice {
+  pub fn in_a_method(self, x: F32) -> [F32; 2] {
+    par~ i in 0 ..< 2 { x * F32.from(i) }     //~ E0020
+  }
+}
+
+pub fn in_a_generic[T](x: T) -> T {
+  let ys = par~ i in 0 ..< 2 { 1.0 }                //~ E0020
+  x
+}
+
+pub fn in_a_branch(c: Bool, x: F32) -> F32 {
+  if c {
+    let ys = par~ i in 0 ..< 2 { x * F32.from(i) }  //~ E0020
+    ys[0]
+  } else {
+    x
+  }
+}
+
+pub fn in_a_closure(x: F32) -> F32 {
+  let g = fn(y: F32) -> [F32; 2] { par~ i in 0 ..< 2 { y * F32.from(i) } }  //~ E0020
+  g.(x)[0]
+}
+
+pub fn with_an_instance_in_the_body(x: F32) -> F32 {
+  let ys = par~ i in 0 ..< 2 {                      //~ E0020
+    lp~(x)
+  }
+  ys[0]
+}
+
+pub fn with_a_type_error_before(x: F32) -> F32 {
+  let a = x + 1
+  let ys = par~ i in 0 ..< 2 { x * F32.from(i) }  //~ E0020
+  a + ys[0]
+}
+
+test "in a test" {
+  let ys = par~ i in 0 ..< 2 { 1.0 * F32.from(i) }  //~ E0020
+  assert ys[0] == 0.0
+}
+
+pub const IN_A_CONST: [F32; 2] = par~ i in 0 ..< 2 { 1.0 * F32.from(i) }  //~ E0020

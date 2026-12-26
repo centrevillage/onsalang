@@ -99,7 +99,7 @@ pub flow cues(
   // The overdub is written WINDOW samples later.
   let h: Head = delay~(Head { pos: t.pos, step: t.step, back: t.back, punch: t.punch }, WINDOW)
   let late = delay~(dry, WINDOW - 3)
-  let w = par~ c in 0 ..< 2 { taps~(late[c]) }
+  let w = par c in 0 ..< 2 { taps~(late[c]) }
   let live = t.since_kill >= WINDOW && h.punch > 0.0
   let n = h.pos / 2
   let two = h.step == 4

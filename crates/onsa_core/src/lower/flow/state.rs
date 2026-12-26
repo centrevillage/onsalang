@@ -105,7 +105,7 @@ fn probe_ty(lw: &mut Lowerer, clock: Option<Clock>, signal: &Signal, burst: bool
 }
 
 /// The Core fields of a struct of the state, the `State` of the flow or the
-/// replica of a `par~`, of the fields the plan names and orders (S-05,
+/// replica of a `par`, of the fields the plan names and orders (S-05,
 /// S-06, §12.4; [`FlowInfo::fields_of`]): their Core types and what is
 /// known of them; the types of the replicas inside, in `states`.
 fn planned_fields(

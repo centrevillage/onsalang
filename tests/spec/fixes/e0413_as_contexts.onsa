@@ -6,7 +6,7 @@
 // E0413 for a conversion function of a pair that `as` can write (§3.3), inside the other forms of a body: a function
 // passed as an argument (a closure that captures), the first branch of an `if` and the first arm of a `match` (the
 // type that the return type expects reaches them, §4.7), a loop, a call in an argument, a type parameter, the body
-// of a `par~` in a flow, the condition of an `if`, and a `test` block. The candidate is the same as outside them (the
+// of a `par` in a flow, the condition of an `if`, and a `test` block. The candidate is the same as outside them (the
 // `as` form, in parentheses where it is the operand of an operator), and the runner applies it and checks that
 // nothing is left. The later branches and arms are not here (S-880). One error in each function (P-01).
 

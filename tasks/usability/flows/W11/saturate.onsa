@@ -35,8 +35,8 @@ pub struct SatParams {
 flow sat_core(x: [F32; 2] at sample, p: SatParams at param) -> [F32; 2] at sample {
   let drive = glide~(db_to_amp(p.drive), 0.01)
   let level = glide~(db_to_amp(p.level), 0.01)
-  let w = par~ j in 0 ..< 3 { fade~(p.curve == j, 0.01) }
-  par~ i in 0 ..< 2 { level * sat_channel~(x[i] * drive, w) }
+  let w = par j in 0 ..< 3 { fade~(p.curve == j, 0.01) }
+  par i in 0 ..< 2 { level * sat_channel~(x[i] * drive, w) }
 }
 
 flow sat_channel(x: F32 at sample, w: [F32; 3] at sample) -> F32 at sample {
@@ -59,7 +59,7 @@ flow dc_block(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow saturate(x: [F32; 2] at sample, on: Bool at param, p: SatParams at param) -> [F32; 2] at sample {
-  let dry = par~ i in 0 ..< 2 { delay~(x[i], LATENCY) }
+  let dry = par i in 0 ..< 2 { delay~(x[i], LATENCY) }
   let fading = fade~(on, 0.01)
   let active = fading > 0.0
   let was = prev~(active)

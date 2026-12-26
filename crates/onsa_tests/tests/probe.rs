@@ -402,7 +402,7 @@ flow f(x: F32 at sample) -> F32 at sample {
   let s = S { ok: x > 0.0, x: x }
   let t = ([s, s], c, o)
   let d = unpack~(gen~().up~(2))
-  let a = par~ i in 0 ..< 2 { gen~() }
+  let a = par i in 0 ..< 2 { gen~() }
   d + a[0] + t.0[0].x
 }
 "#;

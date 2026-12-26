@@ -10,7 +10,7 @@
 //
 // One name read in the output and in the value another delay stores sees one value: every delay
 // outputs its stored value first, so `p` is read before anything is stored. A value that a
-// replica of a `par~` stores is evaluated at every sample, whether or not it is read yet, so a
+// replica of a `par` stores is evaluated at every sample, whether or not it is read yet, so a
 // panic in it is at the sample that stores it.
 //
 // Every expected sequence is worked out by hand.
@@ -24,7 +24,7 @@ pub flow read_twice(x: F32 at sample) -> F32 at sample {
 
 // Replica i stores 10 / (n - i) and outputs it one sample later.
 pub flow replica_store(n: U32 at sample) -> [U32; 2] at sample {
-  par~ i in 0 ..< 2 { prev~(10 / (n - i)) }
+  par i in 0 ..< 2 { prev~(10 / (n - i)) }
 }
 
 test "a delayed name read in the output and in a stored value" {

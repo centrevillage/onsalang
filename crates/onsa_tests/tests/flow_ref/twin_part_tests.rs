@@ -218,7 +218,7 @@ fn run_seeds(seeds: &[u64], rot: bool) -> Pairs {
 
 /// The seeds of the gate: chosen again when a change of the generator moves what they make and `COVER` breaks.
 const GATE: [u64; 15] = [12, 17, 128, 6, 13, 4, 50, 3, 8, 10, 23, 36, 42, 61, 72];
-/// The forms the seeds of the gate hold: every clock of the input and both stages of the argument (a constant, a value of `init`, one of `param`), every form of the body, both kinds of modifier, a call under `.down~(2)`, in a `par~` and
+/// The forms the seeds of the gate hold: every clock of the input and both stages of the argument (a constant, a value of `init`, one of `param`), every form of the body, both kinds of modifier, a call under `.down~(2)`, in a `par` and
 /// through a flow between, and a panic of each stage in the call that has each of them.
 const COVER: &str = "c_sample c_half c_quarter c_block a_const a_init a_block s_init s_block f_plain f_prev f_delay f_loop f_tick f_cond f_poison f_match f_event \
     m_when m_reset down par nest nest&init nest&param nest&sample par&init par&param par&sample down&init down&param down&sample m_when&init m_when&param m_when&sample m_reset&param";

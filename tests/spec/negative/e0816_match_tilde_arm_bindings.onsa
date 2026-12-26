@@ -104,7 +104,7 @@ pub flow in_the_value_of_a_let(x: F32 at sample) -> F32 at sample {
 
 pub flow in_a_par_tilde_body(x: F32 at sample) -> [F32; 2] at sample {
   let o: Option[Plain] = if x > 0.0 { Some(Plain { a: x }) } else { None }
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     match~ o { Some(p) => acc~(p.a * F32.from(i)), None => 0.0 } //~ E0816
   }
 }

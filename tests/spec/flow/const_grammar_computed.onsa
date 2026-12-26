@@ -4,7 +4,7 @@
 
 // W9-12 B4/tfix: a value that is computed from constants (`K + 1`, `K * 2`) is a constant expression of the grammar (§4.5: "算術の演算子（`+ - * / %`）と前置の `-`、括弧") and its value
 // is computed at compile time and is the size (§4.5: "値はコンパイル時に評価し、型は評価した値で比べる"), wherever it is written: the length of `delay~`, the maximum of `vdelay~`,
-// the ends of a `par~`, the repeat and the annotation of a flow body, and the type of an input. `K` is 4. The value is seen in two ways: a size that is in the range has no diagnostic
+// the ends of a `par`, the repeat and the annotation of a flow body, and the type of an input. `K` is 4. The value is seen in two ways: a size that is in the range has no diagnostic
 // and the type of the length of its value (the annotation `[F32; 8]` of `K * 2`) is the type; a size that is out of the range has the diagnostic of the value, `K % 3` is 1 (E0807, the
 // length of a delay line is 2 or more, `1` is written `prev~`, §11.4) and `K % 4` is 0 (E0808, §11.4), an empty range of a `par` is E0808 (§11.5), and the type of another length is E0401.
 // A maximum of a `vdelay~` is 1 or more, so `K % 3` is fine there and `K % 4` is E0808. One error per unit (§18.1).

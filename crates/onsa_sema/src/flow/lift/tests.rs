@@ -2,7 +2,7 @@
 //! `let`, which no name of the body, of the heading or of the module has;
 //! where it is inserted (right before the statement, at the indent of its
 //! first line); and the forms where it is not made (a binding of an arm
-//! read, the body of a `par` / `par~`).
+//! read, the body of a `par`).
 
 use onsa_diag::{Code, Diagnostic};
 
@@ -49,12 +49,12 @@ fn kinds(src: &str) -> (Code, usize, usize) {
 #[test]
 fn the_name_is_none_of_the_body_the_heading_and_the_module() {
     // `prev_0` a parameter, `prev_1` a `let`, `prev_2` a function of the
-    // module, `prev_3` the index of a `par~`, `prev_4` a binding of an arm
+    // module, `prev_3` the index of a `par`, `prev_4` a binding of an arm
     let src = "pub fn prev_2(v: F32) -> F32 { v }
 
 pub flow f(prev_0: F32 at sample, c: Bool at sample) -> F32 at sample {
   let prev_1 = prev_0 * 2.0
-  let ys = par~ prev_3 in 0 ..< 2 { prev~(prev_0 * F32.from(prev_3)) }
+  let ys = par prev_3 in 0 ..< 2 { prev~(prev_0 * F32.from(prev_3)) }
   let o: Option[F32] = if prev_0 > 2.0 { Some(prev_0) } else { None }
   let z = match o { Some(prev_4) => prev_4, None => 0.0 }
   if c { prev~(prev_1) } else { ys[0] + z }
@@ -66,7 +66,7 @@ pub flow f(prev_0: F32 at sample, c: Bool at sample) -> F32 at sample {
 
 #[test]
 fn the_name_is_of_the_kind_of_the_node() {
-    // a flow instance is named after its flow, a `par~` is `par`
+    // a flow instance is named after its flow, a `par` is `par`
     let src = "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   if c { acc~(x) } else { 0.0 }
 }
@@ -74,11 +74,11 @@ fn the_name_is_of_the_kind_of_the_node() {
     let want = src.replace("  if c { acc~(x) }", "  let acc_0 = acc~(x)\n  if c { acc_0 }");
     assert_eq!(lifted(src, Code::E0811), format!("{HEAD}{want}"));
     let src = "pub flow f(x: F32 at sample) -> Bool at sample {
-  x > 0.0 && pair_sum(par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }) > 1.0
+  x > 0.0 && pair_sum(par i in 0 ..< 2 { prev~(x * F32.from(i)) }) > 1.0
 }
 ";
     let want = "pub flow f(x: F32 at sample) -> Bool at sample {
-  let par_0 = par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }
+  let par_0 = par i in 0 ..< 2 { prev~(x * F32.from(i)) }
   x > 0.0 && pair_sum(par_0) > 1.0
 }
 ";
@@ -141,15 +141,15 @@ fn no_lift_where_the_let_would_not_see_what_the_thing_reads_or_would_leave_a_rep
         "pub flow f(x: F32 at sample) -> F32 at sample {{\n  {opt}\n  match o {{\n    Some(v) if prev~(v) > 0.5 => v,\n    _ => 0.0,\n  }}\n}}\n"
     );
     assert_eq!(kinds(&guard), (Code::E0811, 0, 0));
-    // in the body of a `par~`: a branch has the `~` only, a right of `&&`
+    // in the body of a `par`: a branch has the `~` only, a right of `&&`
     // nothing, though they read no index
     let branch = "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { if c { acc~(x) } else { F32.from(i) } }
+  par i in 0 ..< 2 { if c { acc~(x) } else { F32.from(i) } }
 }
 ";
     assert_eq!(kinds(branch), (Code::E0811, 1, 0));
     let right = "pub flow f(x: F32 at sample) -> [Bool; 2] at sample {
-  par~ i in 0 ..< 2 { x > F32.from(i) && acc~(x) > 1.0 }
+  par i in 0 ..< 2 { x > F32.from(i) && acc~(x) > 1.0 }
 }
 ";
     assert_eq!(kinds(right), (Code::E0806, 0, 0));
@@ -167,7 +167,7 @@ fn under_a_replication_are_its_body_and_its_range() {
     // of the AST alone: the walk reports the E0811 of a `par` with state
     // before the things of its body
     let text = "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  wrap(prev~(x), par i in 0 ..< acc~(x) { acc~(x) }, par~ j in 0 ..< 2 { lp~(x) })
+  wrap(prev~(x), par i in 0 ..< acc~(x) { acc~(x) }, par j in 0 ..< 2 { lp~(x) })
 }
 ";
     let parsed = onsa_syntax::parse(onsa_diag::FileId(0), text);
@@ -186,9 +186,9 @@ fn under_a_replication_are_its_body_and_its_range() {
     assert!(!under_par(find("prev~(x)", 0)));
     assert!(under_par(find("acc~(x)", 0)), "the range of a `par`");
     assert!(under_par(find("acc~(x)", 1)), "the body of a `par`");
-    assert!(under_par(find("lp~(x)", 0)), "the body of a `par~`");
-    let par = find(&text[text.find("par~ j").unwrap()..text.find(" })\n").unwrap() + 2], 0);
-    assert!(!under_par(par), "a `par~` itself is not under it");
+    assert!(under_par(find("lp~(x)", 0)), "the body of a `par`");
+    let par = find(&text[text.find("par j").unwrap()..text.find(" })\n").unwrap() + 2], 0);
+    assert!(!under_par(par), "a `par` itself is not under it");
 }
 
 #[test]

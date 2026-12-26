@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§4.5", "§11.3", "§11.4", "§11.5", "§11.9", "§6.6", "§18.1"]
 
-// E0419: the places of a flow that hold a size (the length of a delay line and the maximum of a `vdelay~`, the ends of a `par` and a `par~`, the N of `.down~` and `.up~`, and the N of a derived
+// E0419: the places of a flow that hold a size (the length of a delay line and the maximum of a `vdelay~`, the ends of a `par`, the N of `.down~` and `.up~`, and the N of a derived
 // clock `at (sample / N)`, in an expression and in the declaration of a port) are constant expressions that are computed at compile time as a length of a type is (§4.5: "値はコンパイル時に評価し" and
 // "溢れとゼロ除算は、その式の位置で E0419", §11.4, §11.5, §11.9, §11.3). An overflow (`ONE - 2` of `U32`, `BIG + 1`) and a division by zero (`TWO / ZERO`) in one of them are E0419 at that expression
 // (§6.6), the same as in a length of an array. One error per flow, so each place is a flow of its own. The values that are computed and are out of range (`ONE - 1`, E0808, E0807) are errors of the check
@@ -55,7 +55,7 @@ pub flow vdelay_division_by_zero(x: F32 at sample, d: F32 at sample) -> F32 at s
   vdelay~(x, d, ONE / ZERO, 0.5) //~ E0419
 }
 
-// ---------------------------------------------------------------- the ends of a par and a par~
+// ---------------------------------------------------------------- the ends of a par and a par
 
 pub flow par_subtraction(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< ONE - 2 { //~ E0419
@@ -79,7 +79,7 @@ pub flow par_closed_division_by_zero(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_tilde_subtraction(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< ONE - 2 { //~ E0419
+  let ys = par i in 0 ..< ONE - 2 { //~ E0419
     prev~(x * F32.from(i))
   }
   ys[0]

@@ -11,6 +11,6 @@ panic sample 0
 @ qd: the inner match~ chosen by a ^name of its own
 render late_arm_calls_order_s1245.qd sr=0x41000000 params bl=12 in x=[1 2 3 4 5 6]
 panic sample 0
-@ qe: the replicas of a par~ in an arm, then the next arm
+@ qe: the replicas of a par in an arm, then the next arm
 render late_arm_calls_order_s1245.qe sr=0x41000000 params bl=12 in x=[1 2 3 4 5 6]
 panic sample 0

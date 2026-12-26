@@ -5,7 +5,7 @@ digraph "top" {
   "a" [label="a: F32 at sample" color="black" fontcolor="black"]
   "b" [label="b = lp~: F32 at sample" color="black" fontcolor="black"]
   "c" [label="c = prev~: F32 at sample" color="black" fontcolor="black"]
-  "vs" [label="vs = par~ 0..<2: [F32; 2] at sample" color="black" fontcolor="black"]
+  "vs" [label="vs = par 0..<2: [F32; 2] at sample" color="black" fontcolor="black"]
   "_out" [label="out: F32 at sample" shape=doubleoctagon color="black" fontcolor="black"]
   "a.prev_0" [label="prev_0 = prev~: F32 at sample" style=rounded color="black" fontcolor="black"]
   "a.lp_0" [label="lp_0 = lp~: F32 at sample" style=rounded color="black" fontcolor="black"]
@@ -13,7 +13,7 @@ digraph "top" {
   "b.prev_0" [label="prev_0 = prev~: F32 at sample" style=rounded color="black" fontcolor="black"]
   "c.lp_0" [label="lp_0 = lp~: F32 at sample" style=rounded color="black" fontcolor="black"]
   subgraph "cluster_vs" {
-    label="par~ i in 0..<2（×2）"
+    label="par i in 0..<2（×2）"
     "vs.i" [label="i: U32 at init" shape=ellipse color="gray40" fontcolor="gray40"]
     "vs.lp_0" [label="lp_0 = lp~: F32 at sample" style=rounded color="black" fontcolor="black"]
     "vs.prev_0" [label="prev_0 = prev~: F32 at sample" style=rounded color="black" fontcolor="black"]

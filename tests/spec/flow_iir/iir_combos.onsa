@@ -3,13 +3,13 @@
 // mode = "test"
 // spec = ["§11.9", "§11.10", "§11.5", "§11.3", "§13.4"]
 
-// M5-03 U2/t, S-1433, S-568 (the doc of `iir_up2`: "Nest the pair for 4x and above"; §11.10: `reset_if~`, "範囲は受け手の … 生成する `reset` と同じ部分木 … 入れ子のインスタンス、遅延の値と書き込み位置"; §11.5: `par~` has its own state in each
+// M5-03 U2/t, S-1433, S-568 (the doc of `iir_up2`: "Nest the pair for 4x and above"; §11.10: `reset_if~`, "範囲は受け手の … 生成する `reset` と同じ部分木 … 入れ子のインスタンス、遅延の値と書き込み位置"; §11.5: `par` has its own state in each
 // replica, `if~` runs all arms): the std flows `iir_up2` and `iir_down2` in the shapes of a use.
 //   1. 4x by nesting (the shape of a use: `iir_down2~(drive2~(iir_up2~(x)).up~(2))` with the identity as the shaper): the round trip is flat, |H| = 1, at 1 kHz, 10 kHz and 20 kHz (48 kHz). The tolerance is 1e-4.
 //   2. `reset_if~` on the up, on the down and on a user flow that holds both: the response after the reset (with a state full of a noise before it) is the response from the start, bit for bit. The pulse is at n = 100 and
 //      the condition is true at the tick 100 only (`sample_tick() == 100`: the tick is 0 at the first sample, §11.4); the reset comes before the step of the tick, so the pulse sees the state 0. Without it the response differs
 //      (the sanity of the input: a noise leaves a state).
-//   3. `par~` of two round trips: the replicas have a state each. The second gets twice the input, and the scaling by 2 is exact in F32 (no overflow, no subnormal in 300 samples), so each output of the second is
+//   3. `par` of two round trips: the replicas have a state each. The second gets twice the input, and the scaling by 2 is exact in F32 (no overflow, no subnormal in 300 samples), so each output of the second is
 //      exactly twice the one of the first, and the first is the round trip alone, to the bit.
 //   4. The mix with the dry signal: the dry 0 samples late is 0.5 x + 0.5 y, and the dry 2 samples late is 0.5 x[n-2] + 0.5 y (`prev~(prev~(x))` is x[n-2], §11.4). The amplitude is |0.5 d + 0.5 H| with d = 1 and d = e^(-2 j w):
 //      at 1, 5, 10, 15, 18 kHz (48 kHz) it is 0.99430 0.85523 0.39515 0.39977 0.89617 (dry 0) and 0.99971 0.99399 0.98959 0.99983 0.94744 (dry 2), exact (calc2.py); the tolerance is 2e-4. (The doc comment of the std flows says
@@ -66,7 +66,7 @@ flow round_trip_reset(x: F32 at sample) -> F32 at sample {
 }
 
 flow two_round_trips(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { round_trip~(x * (1.0 + F32.from(i))) }
+  par i in 0 ..< 2 { round_trip~(x * (1.0 + F32.from(i))) }
 }
 
 flow mix_dry_0(x: F32 at sample) -> F32 at sample {
@@ -147,7 +147,7 @@ test "reset_if~ on a user flow that holds both: the nested instances are reset t
   assert n.out[101].to_bits() != fresh.out[1].to_bits()
 }
 
-test "par~ of two round trips: each replica has its own state (the second, with twice the input, gives twice the output to the bit)" {
+test "par of two round trips: each replica has its own state (the second, with twice the input, gives twice the output to the bit)" {
   let x = noise(300, 21)
   let o = two_round_trips.render(x, 48000.0)
   let alone = round_trip.render(x, 48000.0)

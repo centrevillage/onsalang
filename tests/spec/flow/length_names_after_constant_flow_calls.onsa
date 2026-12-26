@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§4.5", "§15.1", "§18.1", "§11.4", "§11.5"]
 
-// W5-16 U1a/t, S-967 (W5-16 U1b2): a call in the length of `delay~` or `vdelay~` and in the ends of a `par~` whose callee or argument has a
+// W5-16 U1a/t, S-967 (W5-16 U1b2): a call in the length of `delay~` or `vdelay~` and in the ends of a `par` whose callee or argument has a
 // name after a constant (`g(U.x)`, `U.x.()`, `g(P.N.x)`, `F32.PI.x.()`) is E0417, as the same form in the repeat of a flow, in the repeat of a
 // function and in the heading of an item is (types/length_names_after_constant_places.onsa): the name after a value is the field of a value, outside
 // the grammar of a constant expression, and the call is outside it too (§4.5: "関数の呼び出しは書けない"; "値のフィールド（`K.x`、…）… E0417").

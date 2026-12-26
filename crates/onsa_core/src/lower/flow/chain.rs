@@ -490,7 +490,7 @@ pub(super) fn stored(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: N
 /// that gave `v`, the event or none: of an event its function, the one place
 /// that calls it, at the time of this one, which gives the event of the
 /// output or none to this function that gives it (`FlowInfo::gives`,
-/// [`Gave`]); in a `par~`, of this replica. Of a callee that gives several
+/// [`Gave`]); in a `par`, of this replica. Of a callee that gives several
 /// (`FlowInfo::burst`), of each in their order, after all its work (S-1251).
 fn give(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, v: Expr) -> R<()> {
     let (span, none) = (w.span, || internal(w.span, "an event given out of no source"));

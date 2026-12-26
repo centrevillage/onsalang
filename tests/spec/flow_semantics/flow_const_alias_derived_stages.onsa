@@ -7,7 +7,7 @@
 // (`let l0 = K; let c = l0 + l0`, so c = 4) is read by each stage and form that reads the alias
 // directly in flow_const_alias_stages.onsa: a `let` of `param` and of `sample`, the output expression,
 // the condition of an `if`, an argument of an `rt fn`, the body of a delay, an argument of an instance
-// of a flow, a promoted value (`at`), the body of `par~`, an argument of a generic function, an array
+// of a flow, a promoted value (`at`), the body of `par`, an argument of a generic function, an array
 // literal (a `let` of the constant clock too), and an instance of a flow whose own body does the same.
 // (The reads of an `init` stage run now: flow_const_alias_derived_init_calls.onsa.) A `let` of the
 // constant clock "コンパイル時" does not change the stage or the result of what reads it: "let に分けても
@@ -109,7 +109,7 @@ pub flow at_promote(x: I32 at sample) -> I32 at sample {
 pub flow par_body(x: F32 at sample) -> F32 at sample {
   let l0 = K
   let c = l0 + l0
-  let a = par~ i in 0 ..< 2 { prev~(x * F32.from(c) * F32.from(i + 1)) }
+  let a = par i in 0 ..< 2 { prev~(x * F32.from(c) * F32.from(i + 1)) }
   sum(a)
 }
 

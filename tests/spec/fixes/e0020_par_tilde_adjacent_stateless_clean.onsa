@@ -1,0 +1,18 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.5", "§18.1"]
+//
+// [[test.fix]]
+// at = "16:14"
+// code = "E0020"
+// candidate = 1
+// clean = true
+
+// M11-10 U0b/t, S-1551: a `par~ i` without state in the body, which was the E0812 before S-1551. It is the one E0020 now, whose
+// candidate takes the `~` off; the file with it checks clean (the `par` without state is no thing with state, §11.5). One error per
+// declaration unit (P-01).
+
+pub flow replicas(x: F32 at sample) -> [F32; 2] at sample {
+  let a = par~ i in 0 ..< 2 { x * F32.from(i) }  //~ E0020
+  a
+}

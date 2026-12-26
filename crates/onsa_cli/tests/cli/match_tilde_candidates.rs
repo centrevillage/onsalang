@@ -83,14 +83,14 @@ fn the_e0811_of_a_guard_of_a_match_tilde_has_the_lift_only() {
     }
 }
 
-/// S-394 (X1), S-1172 (§11.5: "式が腕の束縛を読むときと、`par~` の本体の中にあるときと、移すと囲む `if~`・`match~` の本体が状態を持たなくなる（E0812）ときは、この候補を作らない"): the E0811 of a guard whose thing with
-/// state reads a binding of its arm, or that is in the body of a `par~`, has no candidate at all, and is still the E0811 (no E0200, no crash).
+/// S-394 (X1), S-1172 (§11.5: "式が腕の束縛を読むときと、`par` の本体の中にあるときと、移すと囲む `if~`・`match~` の本体が状態を持たなくなる（E0812）ときは、この候補を作らない"): the E0811 of a guard whose thing with
+/// state reads a binding of its arm, or that is in the body of a `par`, has no candidate at all, and is still the E0811 (no E0200, no crash).
 #[test]
 fn the_e0811_of_a_guard_that_cannot_be_lifted_has_no_candidate() {
     let forms = [
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }\n  match~ o {\n    Some(v) if acc~(v) > 0.5 => prev~(x),\n    _ => 0.0,\n  }\n}\n",
         "pub flow f(k: U32 at sample, x: F32 at sample) -> F32 at sample {\n  match~ k {\n    0 => acc~(x),\n    n if prev~(F32.from(n)) > 0.5 => 1.0,\n    _ => 0.0,\n  }\n}\n",
-        "pub flow f(k: U32 at sample, x: F32 at sample) -> [F32; 2] at sample {\n  par~ i in 0 ..< 2 {\n    match~ k {\n      0 if prev~(x) > 0.0 => acc~(x),\n      _ => 0.0,\n    }\n  }\n}\n",
+        "pub flow f(k: U32 at sample, x: F32 at sample) -> [F32; 2] at sample {\n  par i in 0 ..< 2 {\n    match~ k {\n      0 if prev~(x) > 0.0 => acc~(x),\n      _ => 0.0,\n    }\n  }\n}\n",
     ];
     for (n, flow) in forms.iter().enumerate() {
         let source = program(flow);

@@ -68,7 +68,7 @@ pub struct NodeId(pub u32);
 
 /// The part of the body that holds a node, by the tree of the body: the
 /// initializer of the `let` k of [`FlowInfo::lets`], the output, or the
-/// body of a `par~`.
+/// body of a `par`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Owner {
     Let(u32),
@@ -77,7 +77,7 @@ pub enum Owner {
 }
 
 /// A vertex of the edges of the plan ([`FlowInfo::edges`]): a local read (an
-/// input, a local of a `let`, the index of a `par~`, a binding of an arm), a
+/// input, a local of a `let`, the index of a `par`, a binding of an arm), a
 /// node, the initializer of the `let` k of [`FlowInfo::lets`], or the output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Vertex {
@@ -133,12 +133,12 @@ pub enum PlanKind {
         args: Vec<ExprId>,
         span: Span,
     },
-    /// `par~ var in a..<b { body }` or `a..=b` (`end`, as written):
+    /// `par var in a..<b { body }` or `a..=b` (`end`, as written):
     /// `count` (one or more) replicas whose `var` is `from` (`a`) and up,
     /// with no end past the last (S-257, a last of `U32`'s maximum);
     /// `children` are the nodes its body holds, in the order of the table,
     /// and `fields` the fields of its replica (none: it has no state).
-    /// `state`: its body holds state (a `par~`, §11.5, S-1177), the one
+    /// `state`: its body holds state (a `par`, §11.5, S-1177), the one
     /// judgement of it; the replicas of a `par` have no node to set, reset
     /// or run.
     Par {
@@ -179,11 +179,11 @@ impl PlanKind {
 pub struct NodeShape {
     /// The delay whose buffer is marked `@mem(bulk)` (§12.4).
     pub bulk: bool,
-    /// The call or the `par~` expression.
+    /// The call or the `par` expression.
     pub expr: ExprId,
     pub owner: Owner,
     /// The clock of the node: of a delay its output, of an instance the
-    /// output of the callee in the frame of the call, of a `par~` its
+    /// output of the callee in the frame of the call, of a `par` its
     /// expression's.
     pub clock: Clock,
     /// The name in the part of the body that holds it (§11.6): the name of
@@ -234,10 +234,10 @@ impl std::ops::Deref for PlanNode {
 pub struct PlanNode {
     pub shape: Arc<NodeShape>,
     pub kind: PlanKind,
-    /// The arguments and the clocks they are read at (none of a `par~`).
+    /// The arguments and the clocks they are read at (none of a `par`).
     pub args: Vec<ArgRead>,
     /// The place of its first field in the struct that holds it
-    /// ([`FlowInfo::fields_of`]); none of a `par~` with no state.
+    /// ([`FlowInfo::fields_of`]); none of a `par` with no state.
     pub field: Option<u32>,
     /// Of an instance, its work in each stage of this flow (§11.9, S-1088,
     /// S-1207), one entry of a stage, slowest first, then of each event an
@@ -544,7 +544,7 @@ pub enum Kept {
 }
 
 /// The nodes each `let` and the output hold, in the order of the table:
-/// made once with the table ([`build`]), with the `children` of each `par~`.
+/// made once with the table ([`build`]), with the `children` of each `par`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Roots {
     lets: Vec<Vec<NodeId>>,
@@ -572,7 +572,7 @@ impl FlowInfo {
         &self.nodes[id.0 as usize]
     }
 
-    /// The nodes `owner` holds itself (not those of a `par~` in it), in the
+    /// The nodes `owner` holds itself (not those of a `par` in it), in the
     /// order of the table.
     pub fn roots(&self, owner: Owner) -> &[NodeId] {
         match owner {
@@ -586,7 +586,7 @@ impl FlowInfo {
     }
 
     /// The `let` (the output by `lets.len()`) that holds each node, through
-    /// the `par~`s around it.
+    /// the `par`s around it.
     pub fn outer(&self) -> Vec<usize> {
         let out = self.lets.len();
         let mut outer: Vec<usize> = Vec::with_capacity(self.nodes.len());
@@ -617,7 +617,7 @@ impl FlowInfo {
         names::scopes(self.lets.iter().map(|l| l.locals.as_slice()), &self.body)
     }
 
-    /// The `par~`s (and the `par`s) around what `owner` owns, the outermost
+    /// The `par`s around what `owner` owns, the outermost
     /// first: the one walk of them (D-15).
     pub fn around(&self, mut owner: Owner) -> Vec<NodeId> {
         let mut pars = Vec::new();
@@ -628,7 +628,7 @@ impl FlowInfo {
         pars
     }
 
-    /// The nodes no `par~` holds: of each `let` in their order, then of the
+    /// The nodes no `par` holds: of each `let` in their order, then of the
     /// output.
     pub fn top(&self) -> impl Iterator<Item = NodeId> + '_ {
         self.roots.lets.iter().flatten().chain(&self.roots.output).copied()

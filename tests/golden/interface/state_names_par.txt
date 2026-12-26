@@ -23,7 +23,7 @@ pub flow whole_value(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct whole_value.State  // Affine; size 28, bulk 0, align 4, bulk align 1
-    saws: [par~; 2]  // offset 0, size 24
+    saws: [par; 2]  // offset 0, size 24
       lp_0: lp.State
       _hoist_0: F32  // implicit
     _poisoned: Bool  // implicit; offset 24, size 1
@@ -40,7 +40,7 @@ pub flow inside_value(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct inside_value.State  // Affine; size 28, bulk 0, align 4, bulk align 1
-    a.par_0: [par~; 2]  // offset 0, size 24
+    a.par_0: [par; 2]  // offset 0, size 24
       lp_0: lp.State
       _hoist_0: F32  // implicit
     _poisoned: Bool  // implicit; offset 24, size 1
@@ -57,7 +57,7 @@ pub flow two_kinds(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct two_kinds.State  // Affine; size 52, bulk 0, align 4, bulk align 1
-    vs: [par~; 2]  // offset 0, size 48
+    vs: [par; 2]  // offset 0, size 48
       lp_0: lp.State
       prev_0: prev[F32]
       lp_1: lp.State
@@ -76,8 +76,8 @@ pub flow nested(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct nested.State  // Affine; size 52, bulk 0, align 4, bulk align 1
-    m: [par~; 2]  // offset 0, size 48
-      par_0: [par~; 2]
+    m: [par; 2]  // offset 0, size 48
+      par_0: [par; 2]
         lp_0: lp.State
         _hoist_0: F32  // implicit
     _poisoned: Bool  // implicit; offset 48, size 1
@@ -94,7 +94,7 @@ pub flow in_output(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct in_output.State  // Affine; size 28, bulk 0, align 4, bulk align 1
-    _out.par_0: [par~; 2]  // offset 0, size 24
+    _out.par_0: [par; 2]  // offset 0, size 24
       lp_0: lp.State
       _hoist_0: F32  // implicit
     _poisoned: Bool  // implicit; offset 24, size 1
@@ -111,7 +111,7 @@ pub flow with_a_let(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct with_a_let.State  // Affine; size 24, bulk 0, align 4, bulk align 1
-    ps: [par~; 2]  // offset 0, size 16
+    ps: [par; 2]  // offset 0, size 16
       prev_0: prev[F32]
       _hoist_0: F32  // implicit
     q.prev_0: prev[F32]  // offset 16, size 4

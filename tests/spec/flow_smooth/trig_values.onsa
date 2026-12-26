@@ -51,7 +51,7 @@ flow note_on_pulse(m: Note at event) -> Bool at sample {
 }
 
 flow two_gates(m: U32 at event) -> [Bool; 2] at sample {
-  par~ i in 0 ..< 2 { trig~(m > 100 + 50 * i) }
+  par i in 0 ..< 2 { trig~(m > 100 + 50 * i) }
 }
 
 const P1: [Bool; 8] = [false, false, false, true, false, false, false, false]
@@ -203,7 +203,7 @@ test "an event of a struct type: trig~(m.on && m.key == 60) pulses on the note 6
   }
 }
 
-test "par~ of two triggers with their own conditions (above 100, above 150): each replica has its own pulses" {
+test "par of two triggers with their own conditions (above 100, above 150): each replica has its own pulses" {
   let o = two_gates.render([two_gates.Event.m(1, 50), two_gates.Event.m(2, 120), two_gates.Event.m(4, 170), two_gates.Event.m(6, 120)], 8, 48000.0)
   for i in 0 ..< 8 {
     assert o.out[0][i] == P11A[i]

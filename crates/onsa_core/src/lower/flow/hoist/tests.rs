@@ -122,7 +122,7 @@ fn a_guarded_field_is_written_under_its_condition() {
     assert!(!tick.contains("100:I32"), "{tick}");
 }
 
-/// S-1140: a field of the body of a `par~` is of each replica: the stage
+/// S-1140: a field of the body of a `par` is of each replica: the stage
 /// writes it in a loop over the replicas, of the nested one too, one at
 /// `param` reading one at `init` of its replica, and `tick` reads it of the
 /// replica it lowers. A replica with hoisted fields only gets no loop to
@@ -137,7 +137,7 @@ pub flow f(x: F32 at sample, level: F32 at param) -> F32 at sample {
   a[0] + b[1]
 }";
     let d = crate::dump::dump(&crate::tests::core(src));
-    // S-1175: a `par~` whose body holds no node is named as one with no name.
+    // S-1175: a `par` whose body holds no node is named as one with no name.
     assert!(d.contains("type t.f.a.par_0.par_0.__State = struct { _hoist_0: F32 }"), "{d}");
     assert!(d.contains("type t.f.a.par_0.__State = struct { par_0: [t.f.a.par_0.par_0.__State; 2] }"), "{d}");
     assert!(d.contains("type t.f.b.par_0.__State = struct { _hoist_0: F32, _hoist_1: F32 }"), "{d}");
@@ -185,7 +185,7 @@ pub flow f(x: F32 at sample, o: Option[I32] at param, n: I32 at param) -> F32 at
 /// the function of the ring lowers and reads, is written by the function
 /// of its stage before the call: in a field of that stage (the call lifted
 /// with `at`) or of a slower one, in a `let` of that stage or a slower
-/// one, and in a `par~` (its replica's). The ring is written of the field
+/// one, and in a `par` (its replica's). The ring is written of the field
 /// the slower function writes; the lowering checks that every field read
 /// is written ([`super::HoistUses`]).
 #[test]
@@ -202,7 +202,7 @@ flow g4(a: U32 at (sample * 4)) -> U32 at sample { a[0] + a[1] + a[2] + a[3] }
         "g4~((h + 1) at sample).down~(4) at sample",
         "let r = g2~((h + 1) at sample).down~(2)\n  r at sample",
         "let r = g4~((h + 1) at sample).down~(4)\n  r at sample",
-        "let ys = par~ i in 0 ..< 2 { g2~((h + 1) at sample).down~(2) at sample }\n  ys[0] + ys[1]",
+        "let ys = par i in 0 ..< 2 { g2~((h + 1) at sample).down~(2) at sample }\n  ys[0] + ys[1]",
     ];
     for body in bodies {
         let src =
@@ -325,7 +325,7 @@ fn numbered_alike(line: &str) -> String {
 }
 
 /// R-595, S-1326 (the same, in more forms): a late part in nested delays is
-/// written once in a `par~` (inside a `par~`, and beside a `match~`), in the
+/// written once in a `par` (inside a `par`, and beside a `match~`), in the
 /// arms of a `match~` of two arms, in an `if~`, in a delay with `.when~` or
 /// `.reset_if~`, at a slower clock (`at (sample / 4)`) and at the clock of an event
 /// (`^d` of `gen_ev~`): no line
@@ -341,12 +341,12 @@ fn a_late_part_is_written_once_in_a_par_a_branch_a_modifier_and_a_slow_clock() {
         )
     };
     let q = |q: &str| flow(&format!("  let q = {q}\n"), "y: U32 = bl at sample", "q + (y - y)");
-    let par = "par~ i in 0 ..< 2";
+    let par = "par i in 0 ..< 2";
     let srcs = vec![
         q(&format!("prev~(x + ({par} {{ prev~(x + (100 / (i + ^y + 1))) }})[1])")),
         q(&format!("prev~(x + ({par} {{ prev~(prev~(100 / (i + ^y + 1))) }})[1])")),
         q(&format!(
-            "prev~(x + ({par} {{ prev~(x + (par~ k in 0 ..< 2 {{ prev~(prev~(100 / (i + k + ^y + 1))) }})[1]) }})[1])"
+            "prev~(x + ({par} {{ prev~(x + (par k in 0 ..< 2 {{ prev~(prev~(100 / (i + k + ^y + 1))) }})[1]) }})[1])"
         )),
         flow(
             &format!("  let ps = {par} {{ prev~(x + (match~ bl {{ v => prev~(prev~(100 / (v + i + ^y))) }})) }}\n"),

@@ -182,12 +182,12 @@ pub(super) fn chain_reads(c: &Cursor, from: usize, s: usize, op: BinOp, braces: 
 /// a chain ([`ends_chain`]). A block-like operand (§3.1, S-537) is passed
 /// whole: after a block (`{ … }`) the keyword of an `if` with its `else`
 /// arms, a `match`, an anonymous function (its `->` too), an `unsafe`, a
-/// `handle` or a `par~` (the `in` and the range of its head too) is in it,
+/// `handle` or a `par` (the `in` and the range of its head too) is in it,
 /// and the operand ends there (an `if` after an `else` goes on with it);
 /// with no block passed since, or after an operand on its line (a guard),
 /// an `if` or a `match` is the head the chain is the condition of. None at
 /// another token, which the scan does not know (R-445: the `->` of `a as
-/// fn(I32) -> I32`; an `in` or a range after a block with no `par~`
+/// fn(I32) -> I32`; an `in` or a range after a block with no `par`
 /// before), and at the start of the file.
 fn chain_start(c: &Cursor, prev: usize) -> Option<usize> {
     use TokenKind::*;
@@ -226,7 +226,7 @@ fn chain_start(c: &Cursor, prev: usize) -> Option<usize> {
 /// R-469), the end of the file, a token that ends a chain
 /// ([`ends_chain`]; the line break that ends the line of `s`), and the `{`
 /// of the body of the head the failure is in ([`super::operators::in_head`]);
-/// a range only in a `for` or `par~` head (§7). None at another token (R-445),
+/// a range only in a `for` or `par` head (§7). None at another token (R-445),
 /// a bracket its kind does not close ([`closing`]), another closer with `closer`,
 /// and operands and operators that do not alternate ([`alternation`], to an
 /// operand at the end). With them, whether a `{` opened at the depth of `from`.

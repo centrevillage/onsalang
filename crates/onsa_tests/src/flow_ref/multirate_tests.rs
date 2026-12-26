@@ -313,13 +313,13 @@ flow outer4(p: F32 at param) -> F32 at sample {{ slow_in~(p) }}"
 
 #[test]
 fn a_chain_in_a_par_and_in_an_if_tilde_runs_for_each_replica_and_in_every_branch() {
-    // §11.5, §11.9: `par~` makes an instance of the body for each replica, `if~` evaluates every branch. Two replicas of `cnt~(p).down~(2)` each count 1, 2, 3, 4 at
+    // §11.5, §11.9: `par` makes an instance of the body for each replica, `if~` evaluates every branch. Two replicas of `cnt~(p).down~(2)` each count 1, 2, 3, 4 at
     // c = 0, 2, 4, 6, so the sum is 2, 4, 6, 8, held for two frames: 2 2 4 4 6 6 8 8. In `if~ s { cnt~(p).down~(2) } else { 0.0 }` the branch not taken runs as well, so with `s` false at
     // first (call 1, 2 frames) and then true (call 2, 4 frames) the counter has run at c = 0 already when it is first taken, at c = 2 (n = 2), and then n = 3 at
     // c = 4: 0 0 | 2 2 | 3 3 (a branch that was not run would give 1 1 | 2 2).
     let src = format!(
         "{CNT}flow parr(p: F32 at param) -> F32 at sample {{
-  let r = par~ i in 0 ..< 2 {{ cnt~(p).down~(2) }}
+  let r = par i in 0 ..< 2 {{ cnt~(p).down~(2) }}
   (r[0] + r[1]) at sample
 }}
 flow ifn(p: F32 at param, s: Bool at param) -> F32 at sample {{
@@ -532,7 +532,7 @@ flow dtt() -> U32 at sample {{
 
 #[test]
 fn with_bindings_takes_the_replicas_and_the_scope_off_the_run_when_it_is_done() {
-    // §11.4, §11.5: a delay in a `par~` saves the bindings it is read under, and a replica's are taken off when it is done, else each replica would carry
+    // §11.4, §11.5: a delay in a `par` saves the bindings it is read under, and a replica's are taken off when it is done, else each replica would carry
     // the ones of those before it (the saves would grow with the square of the replicas). Inside, the run holds the replicas and the bindings given; after, the
     // ones that were there.
     let src = "flow f(x: F32 at sample) -> F32 at sample { x }";

@@ -4,7 +4,7 @@
 
 // A flow body calls effect-free functions only (§11.5): a call of a function with an effect row
 // that is not empty (`Alloc` included) is E0805, at the call, wherever the call is (an input of the
-// flow's own clock, a `param` value, the argument of a delay or an instance, a branch, a `par~`
+// flow's own clock, a `param` value, the argument of a delay or an instance, a branch, a `par`
 // body, the loop of a `^` reference, a method). One error per flow (§18.1), so each form is a flow
 // of its own.
 

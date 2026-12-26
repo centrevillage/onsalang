@@ -1,5 +1,5 @@
 //! The table of the nodes of a flow (R-91 (1)): the owner of each node by
-//! the tree of the body, the `children` of a `par~`, the one index
+//! the tree of the body, the `children` of a `par`, the one index
 //! [`NodeId`], the order of [`FlowInfo::roots`] and the empty table of a
 //! flow in error.
 
@@ -16,7 +16,7 @@ const SRC: &str = "pub flow g(x: F32 at sample) -> F32 at sample {
 pub flow f(x: F32 at sample) -> F32 at sample {
   let a = prev~(x)
   let b = g~(a) + delay~(x, 4)
-  let s = (par~ i in 0..<2 { prev~(x) + (par~ j in 0..<2 { delay~(x, 2) })[0] })[1]
+  let s = (par i in 0..<2 { prev~(x) + (par j in 0..<2 { delay~(x, 2) })[0] })[1]
   a + b + s + prev~(b)
 }
 ";
@@ -54,8 +54,8 @@ fn the_owner_is_the_let_or_the_output() {
     assert_eq!(prev.args.iter().map(|r| r.at).collect::<Vec<_>>(), vec![Clock::SAMPLE]);
 }
 
-/// A `par~` holds the nodes of its body, an inner `par~` its own; the slot
-/// of a `par~` comes before those of its body.
+/// A `par` holds the nodes of its body, an inner `par` its own; the slot
+/// of a `par` comes before those of its body.
 #[test]
 fn a_par_holds_the_nodes_of_its_body() {
     let a = check(SRC);
@@ -65,14 +65,14 @@ fn a_par_holds_the_nodes_of_its_body() {
     assert_eq!(names(f, f.roots(Owner::Par(outer))), vec!["s.par_0.prev_0", "s.par_0.par_0"]);
     assert_eq!(names(f, f.roots(Owner::Par(inner))), vec!["s.par_0.par_0.delay_0"]);
     for (p, kids) in [(outer, f.roots(Owner::Par(outer))), (inner, f.roots(Owner::Par(inner)))] {
-        let PlanKind::Par { children, .. } = &f.node(p).kind else { panic!("not a par~") };
+        let PlanKind::Par { children, .. } = &f.node(p).kind else { panic!("not a par") };
         assert_eq!(children.as_slice(), kids);
         assert!(kids.iter().all(|&k| f.node(k).owner == Owner::Par(p)));
     }
     assert!(f.node(outer).args.is_empty());
 }
 
-/// `node_of` gives the one index of a node, of a `par~` and of a node in
+/// `node_of` gives the one index of a node, of a `par` and of a node in
 /// its body too.
 #[test]
 fn node_of_gives_the_node_id() {
@@ -150,7 +150,7 @@ pub flow f(x: F32 at sample, k: F32 at param, t: F32 at init) -> F32 at sample {
 /// around it, once, in the order of the text; a node read by the one around
 /// its call, not the whole value of a `let`, which is its vertex; a node in
 /// the first argument of a delay and what is in it, a tick later; the index
-/// of a `par~` read in its body.
+/// of a `par` read in its body.
 #[test]
 fn the_edges_are_the_reads_in_the_order_of_the_text() {
     let src = "pub flow h(x: F32 at sample) -> F32 at sample {
@@ -159,7 +159,7 @@ fn the_edges_are_the_reads_in_the_order_of_the_text() {
 pub flow f(x: F32 at sample) -> F32 at sample {
   let a = x * x
   let y = prev~(h~(a) + ^y)
-  let s = par~ i in 0..<2 { h~(x * F32.from(i)) }
+  let s = par i in 0..<2 { h~(x * F32.from(i)) }
   a + y + s[0]
 }
 ";
@@ -169,7 +169,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
     let local = |k: usize| Local(f.lets[k].locals[0]);
     let (x, la, ly, ls) = (Local(f.inputs[0]), local(0), local(1), local(2));
     let [y, h, s, sh] = ["y", "y.h_0", "s", "s.h_0"].map(|p| Node(named(f, p)));
-    let PlanKind::Par { var, .. } = f.node(named(f, "s")).kind else { panic!("not a par~") };
+    let PlanKind::Par { var, .. } = f.node(named(f, "s")).kind else { panic!("not a par") };
     let edges = [(x, Let(0), false), (h, y, true), (la, h, false), (ly, y, true)];
     let edges = edges.into_iter().chain([(sh, s, false), (x, sh, false), (Local(var), sh, false)]);
     let edges = edges.chain([(la, Output, false), (ly, Output, false), (ls, Output, false)]);
@@ -177,7 +177,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 }
 
 /// S-1131, §11.4: the record of each `match~` (the bindings of its arms in
-/// order, the `par~`s around it, the outermost first), and the bindings read in the first argument of a delay, which the
+/// order, the `par`s around it, the outermost first), and the bindings read in the first argument of a delay, which the
 /// end of `tick` reads (of each replica); not one read elsewhere.
 #[test]
 fn the_plan_records_the_match_tildes_and_the_bindings_stored() {
@@ -187,7 +187,7 @@ fn the_plan_records_the_match_tildes_and_the_bindings_stored() {
 pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
   let o = if x > 0.0 { Some(x) } else { None }
   let a = match~ o { Some(v) => acc~(v), None => acc~(x) }
-  let s = (par~ i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.from(n)) } })[0]
+  let s = (par i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.from(n)) } })[0]
   a + s
 }
 ";
@@ -1180,8 +1180,8 @@ pub flow calls(x: F32 at sample) -> F32 at sample {
 /// instance of `sample` (r = 0) runs each stage of the body of its callee
 /// in the same stage of its caller, the slow ones first, and reads it at
 /// the one that makes the output; the caller has those stages too, of a
-/// grandchild through its child and of a child in a `par~`, and reads the
-/// time when a callee does. A node is of the stage of its clock, a `par~`
+/// grandchild through its child and of a child in a `par`, and reads the
+/// time when a callee does. A node is of the stage of its clock, a `par`
 /// of none ([`FlowInfo::node_stage`]).
 #[test]
 fn the_table_gives_the_runs_of_the_stages_of_the_callees() {
@@ -1194,7 +1194,7 @@ pub flow ch(x: F32 at sample, p: F32 at param) -> F32 at sample {
 }
 pub flow top(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let d = prev~(p at (sample / 2))
-  ch~(x, p) + (par~ i in 0..<2 { ch~(x, p) })[1] + (d at sample)
+  ch~(x, p) + (par i in 0..<2 { ch~(x, p) })[1] + (d at sample)
 }
 pub flow plain(x: F32 at sample) -> F32 at sample {
   prev~(x)

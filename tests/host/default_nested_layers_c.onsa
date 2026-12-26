@@ -65,7 +65,7 @@
 // ]
 //
 // [[test.host]]
-// name = "c: each replica of par~ has its own state from the default"
+// name = "c: each replica of par has its own state from the default"
 // target = "host"
 // flow = "default_nested_layers_c.replicas"
 // steps = [
@@ -163,7 +163,7 @@ flow cell(x: F32 at sample) -> U32 at sample {
 
 @export
 pub flow replicas(x: F32 at sample) -> F32 at sample {
-  let q = par~ i in 0 ..< 2 { cell~(x * F32.from(i)) }
+  let q = par i in 0 ..< 2 { cell~(x * F32.from(i)) }
   F32.from(q[0]) * 1000000.0 + F32.from(q[1])
 }
 
@@ -200,7 +200,7 @@ test "outer length 9: +0.0 at the start and after reset" {
   assert z == [0.0]
 }
 
-test "each replica of par~ has its own state" {
+test "each replica of par has its own state" {
   var st = replicas.init(48000.0)
   var y = [9.0; 2]
   replicas.process(inout st, [2.0, 0.0], inout y)

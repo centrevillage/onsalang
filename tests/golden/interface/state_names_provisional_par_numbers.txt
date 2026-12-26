@@ -24,7 +24,7 @@ pub flow inner_numbers(
 ) -> F32 at sample
   pub struct inner_numbers.State  // Affine; size 20, bulk 0, align 4, bulk align 1
     a.prev_0: prev[F32]  // offset 0, size 4
-    a.par_0: [par~; 2]  // offset 4, size 8
+    a.par_0: [par; 2]  // offset 4, size 8
       prev_0: prev[F32]
     a.prev_1: prev[F32]  // offset 12, size 4
     _poisoned: Bool  // implicit; offset 16, size 1
@@ -42,7 +42,7 @@ pub flow lp_after_par(
 ) -> F32 at sample
   pub struct lp_after_par.State  // Affine; size 32, bulk 0, align 4, bulk align 1
     b.prev_0: prev[F32]  // offset 0, size 4
-    b.par_0: [par~; 2]  // offset 4, size 16
+    b.par_0: [par; 2]  // offset 4, size 16
       lp_0: lp.State
     b.lp_0: lp.State  // offset 20, size 8
     _poisoned: Bool  // implicit; offset 28, size 1

@@ -3,9 +3,9 @@
 // mode = "test"
 // spec = ["§11.5", "§11.9", "§11.3"]
 
-// W7-16 U5b2/t, S-1088, S-565, S-578 (spec §11.5: all the arms of an `if~` / `match~` and all the replicas of a `par~` run, the one that is chosen is the value that is read; "`match~` の取られない腕の束縛は、値型の既定値
+// W7-16 U5b2/t, S-1088, S-565, S-578 (spec §11.5: all the arms of an `if~` / `match~` and all the replicas of a `par` run, the one that is chosen is the value that is read; "`match~` の取られない腕の束縛は、値型の既定値
 // `T.default()` になり"; "束縛を読む式は、他の式と同じく、そのクロックの段で評価する"; §11.9: a stage of a child is a stage of the parent at the place of the call): a child with a delay at `sample / 4` in the arms of an `if~`
-// and a `match~`, in the replicas of a `par~`, in a `par~` in an arm, and fed by the binding of an arm. The child of an arm that is not chosen goes on ticking, and an instance that is in an arm that is not taken is fed
+// and a `match~`, in the replicas of a `par`, in a `par` in an arm, and fed by the binding of an arm. The child of an arm that is not chosen goes on ticking, and an instance that is in an arm that is not taken is fed
 // the default of the binding. The values are those of the same delays written in the parent (`flow_semantics/slow_tick_branches.onsa`). Worked out by hand.
 
 flow held(p: F32 at param) -> F32 at sample {
@@ -24,13 +24,13 @@ pub flow in_match(n: U32 at param, p: F32 at param) -> F32 at sample {
 }
 
 pub flow in_replicas(p: F32 at param) -> F32 at sample {
-  let zs = par~ i in 0 ..< 2 { held~(p * F32.from(i + 1)) }
+  let zs = par i in 0 ..< 2 { held~(p * F32.from(i + 1)) }
   zs[0] + zs[1] * 10.0
 }
 
 pub flow replicas_in_an_arm(c: Bool at param, p: F32 at param) -> F32 at sample {
   if~ c {
-    (par~ i in 0 ..< 2 { held~(p * F32.from(i + 1)) })[1]
+    (par i in 0 ..< 2 { held~(p * F32.from(i + 1)) })[1]
   } else {
     held~(p * 100.0)
   }
@@ -64,7 +64,7 @@ test "a match~ keeps the child of the arm that is not chosen ticking" {
   assert out == [0.0, 0.0, 0.0, 0.0, 6.0, 6.0, 6.0, 6.0, 3.0, 3.0, 3.0, 3.0]
 }
 
-test "the replicas of a par~ have a child each, with its own delay" {
+test "the replicas of a par have a child each, with its own delay" {
   // The replica 0 stores 3 and the replica 1 stores 6: from the frame 4, 3 + 6 * 10 = 63.
   var out: [F32; 8] = [-1.0; 8]
   var st = in_replicas.init(8.0)
@@ -72,7 +72,7 @@ test "the replicas of a par~ have a child each, with its own delay" {
   assert out == [0.0, 0.0, 0.0, 0.0, 63.0, 63.0, 63.0, 63.0]
 }
 
-test "the replicas of a par~ in an arm tick when the arm is not chosen" {
+test "the replicas of a par in an arm tick when the arm is not chosen" {
   // c true in call 1: the replica 1 gives 0 at the tick 0 and stores 6. c false in call 2: the other arm stored 300 at the tick 0 and gives it at the tick 4. Call 3 (c true): the replica 1 stored 6 at the tick 4.
   var out: [F32; 12] = [-1.0; 12]
   var st = replicas_in_an_arm.init(8.0)

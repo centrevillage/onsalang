@@ -251,7 +251,7 @@ pub flow exported_no_max(
   x
 }
 
-// ---- a flow that others call: one E0809 at its declaration, none at the calls (plain, in a branch, in `par~`, in a
+// ---- a flow that others call: one E0809 at its declaration, none at the calls (plain, in a branch, in `par`, in a
 // chain)
 
 priv const TAPS: [F32; 3] = [1.0, 2.0, 3.0]
@@ -273,7 +273,7 @@ pub flow calls_it_in_a_branch(x: F32 at sample, on: Bool at param) -> F32 at sam
 }
 
 pub flow calls_it_in_par(x: F32 at sample) -> F32 at sample {
-  let ys = par~ k in 0 ..< 3 { called~(x * TAPS[k], 0.5) }
+  let ys = par k in 0 ..< 3 { called~(x * TAPS[k], 0.5) }
   ys[0] + ys[1] + ys[2]
 }
 

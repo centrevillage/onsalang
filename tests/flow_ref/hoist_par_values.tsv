@@ -26,7 +26,7 @@ out=[0x41400000]
 @ a part of param that holds a part of init: 6 * g * k * x
 render hoist_par_values.init_in_block sr=0x41000000 cfg k=0x40800000 params g=0x3e800000 in x=[0x3f800000 0x40400000]
 out=[0x40c00000 0x41900000]
-@ a part that reads a let of param outside the par~: g = 2 * f0
+@ a part that reads a let of param outside the par: g = 2 * f0
 render hoist_par_values.reads_a_let_of_block sr=0x41000000 params f0=0x3f000000 in x=[0x3f800000 0x40000000]
 out=[0x40400000 0x40c00000]
 @ the argument of an instance in the body is a part of param of each replica
@@ -48,7 +48,7 @@ out=[0x00000000 0x40400000]
 reset 0
 process 0 params f0=0x3f800000 frames=2 in x=[0x3f800000 0x40000000]
 out=[0x00000000 0x40c00000]
-@ a par~ in a par~: the part of the inner body is made for each pair, 8 * f0 * x
+@ a par in a par: the part of the inner body is made for each pair, 8 * f0 * x
 render hoist_par_values.nested sr=0x41000000 params f0=0x3e800000 in x=[0x3f800000 0x40000000]
 out=[0x40000000 0x40800000]
 @ the range of ..= : 9 * f0 * x
@@ -71,10 +71,10 @@ out=[0x424c0000 0xc0000000]
 @ the frame that does not take the branch does not make the part (n = 0)
 render hoist_par_values.sample_guard sr=0x41000000 params n=0 in x=[0xbf800000 0x00000000]
 out=[0xc0000000 0x00000000]
-@ a par~ that has parts of init only: 0 + 1 + 4 + 9 + 16 = 30
+@ a par that has parts of init only: 0 + 1 + 4 + 9 + 16 = 30
 render hoist_par_values.slow_only sr=0x41000000 in x=[0x3f800000 0x40000000]
 out=[0x42700000 0x42b40000]
-@ the whole par~ is a part of param: 3 * f0 * x, made again by each block
+@ the whole par is a part of param: 3 * f0 * x, made again by each block
 init 0 hoist_par_values.whole_par_of_block sr=0x41000000
 process 0 params f0=0x3f000000 frames=1 in x=[0x40000000]
 out=[0x40400000]

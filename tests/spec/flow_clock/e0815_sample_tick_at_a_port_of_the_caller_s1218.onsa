@@ -57,7 +57,7 @@ pub flow beside_a_block_value(n: U32 at param) -> U32 at sample {
 }
 
 pub flow in_a_par_tilde() -> U32 at sample {
-  let ys = par~ i in 0 ..< 2 { g2~(sample_tick() +% i) }          //~ E0815
+  let ys = par i in 0 ..< 2 { g2~(sample_tick() +% i) }          //~ E0815
   ys[0] +% ys[1]
 }
 

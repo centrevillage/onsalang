@@ -21,7 +21,7 @@ process 1 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 
 out=[0x00000000 0x00000000 0x42820000 0x427c0000 0x427c0000 0x42a80000]
 process 2 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000] r=[false false false true false false]
 out=[0x42ae0000 0x42ae0000 0x41a80000 0x42ae0000 0x42ae0000 0x42580000]
-@ the copies of a par~ have a state of their own (the flag of a delay that has run too): the condition differs by the copy
+@ the copies of a par have a state of their own (the flag of a delay that has run too): the condition differs by the copy
 init 0 delay_receiver_corner_values.par_when sr=0x41000000
 init 1 delay_receiver_corner_values.par_reset sr=0x41000000
 process 0 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000] c=[false true false true true false]

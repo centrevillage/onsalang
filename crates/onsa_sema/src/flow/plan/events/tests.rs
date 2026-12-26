@@ -283,7 +283,7 @@ fn the_flags_of_a_delay_a_late_event_resets() {
     let chain = "delay~(x, 2).reset_if~(e > 3).reset_if~(c).reset_if~(m > 3).when~(c).reset_if~(e > 5)";
     assert_eq!(below(chain), ["y._open", "y._back_0", "y._back_4"]);
     assert_eq!(below("prev~(prev~(x, 9).reset_if~(e > 3), 7)"), ["y.prev_0._open", "y.prev_0._back_0"]);
-    let par = "(par~ i in 0..<2 { prev~(x).reset_if~(e > i) })[1]";
+    let par = "(par i in 0..<2 { prev~(x).reset_if~(e > i) })[1]";
     assert_eq!(below(par), no::<String>(), "the fields of a replica are of its own struct");
     let mid = "  let e = prev~(^f)\n  let y = prev~(x).reset_if~(e > 3)\n  let d = gen~(x)\n  let f = fwd~(d)\n  y";
     assert_eq!(fields(mid), ["y._open", "y._back_0"]);
@@ -332,7 +332,7 @@ fn the_flags_of_a_delay_a_late_event_resets() {
         let f = flow(&a, "top");
         f.nodes.iter().filter(|n| !n.late.is_empty()).map(|n| n.path.clone()).collect::<Vec<String>>()
     };
-    let par = |y: &str| format!("  let y = par~ i in 0..<2 {{ {y} }}");
+    let par = |y: &str| format!("  let y = par i in 0..<2 {{ {y} }}");
     let below = format!("  let e = prev~(^d)\n{}\n  let d = gen~(x)\n  y[1]", par("prev~(x + i).reset_if~(e > 3)"));
     assert_eq!(of(&below), ["y.prev_0"]);
     let input = format!("{}\n  y[1]", par("prev~(x + i).reset_if~(m > 3)"));
@@ -563,19 +563,19 @@ fn the_chains_run() {
     }
 }
 
-/// The forms in a `par~`, a `par`, an `if~` and a `match~` (the conditions, the
+/// The forms in a `par`, an `if~` and a `match~` (the conditions, the
 /// scrutinee and the guards too): a call of a flow with an event port, a
 /// delay at an event, a condition at one and a computed part of one run.
 #[test]
 fn the_replicas_and_the_arms() {
     for run in [
-        "  let y = par~ i in 0..<2 { cnt~(m) + i }\n  y[0] + y[1]",
-        "  let y = par~ i in 0..<2 { cnt~(gen~(x + i)) }\n  y[0] + y[1]",
-        "  let y = par~ i in 0..<2 { (prev~(m) at sample) + prev~(x) + i }\n  y[0] + y[1]",
-        "  let y = par~ i in 0..<2 { ((m * 2) at sample) + prev~(x) + i }\n  y[0] + y[1]",
-        "  let y = par~ i in 0..<2 { own~(x).reset_if~(m > 3) + i }\n  y[0] + y[1]",
-        "  let y = par~ i in 0..<2 { cnt~(m).reset_if~(gen~(x + i) > 3) }\n  y[0] + y[1]",
-        "  let y = par~ i in 0..<2 { own~(x).when~(m > 3) + i }\n  y[0]",
+        "  let y = par i in 0..<2 { cnt~(m) + i }\n  y[0] + y[1]",
+        "  let y = par i in 0..<2 { cnt~(gen~(x + i)) }\n  y[0] + y[1]",
+        "  let y = par i in 0..<2 { (prev~(m) at sample) + prev~(x) + i }\n  y[0] + y[1]",
+        "  let y = par i in 0..<2 { ((m * 2) at sample) + prev~(x) + i }\n  y[0] + y[1]",
+        "  let y = par i in 0..<2 { own~(x).reset_if~(m > 3) + i }\n  y[0] + y[1]",
+        "  let y = par i in 0..<2 { cnt~(m).reset_if~(gen~(x + i) > 3) }\n  y[0] + y[1]",
+        "  let y = par i in 0..<2 { own~(x).when~(m > 3) + i }\n  y[0]",
         "  let y = par i in 0..<2 { ((m * 2) at sample) + x + i }\n  y[0] + y[1]",
         "  prev~((par i in 0..<2 { ((m * 2) at sample) + x + i })[1])",
         "  if~ c { cnt~(gen~(x)) } else { prev~(x) }",
@@ -589,9 +589,9 @@ fn the_replicas_and_the_arms() {
     }
     // A chain in them too.
     for run in [
-        "  let y = par~ i in 0..<2 { cnt~(m).when~(c) + i }\n  y[0]",
-        "  let y = par~ i in 0..<2 { own~(x + i).when~(c).reset_if~(m > 3) }\n  y[0]",
-        "  let y = par~ i in 0..<2 { par~ j in 0..<2 { cnt~(gen~(x)).down~(2) at sample } }\n  y[0][0]",
+        "  let y = par i in 0..<2 { cnt~(m).when~(c) + i }\n  y[0]",
+        "  let y = par i in 0..<2 { own~(x + i).when~(c).reset_if~(m > 3) }\n  y[0]",
+        "  let y = par i in 0..<2 { par j in 0..<2 { cnt~(gen~(x)).down~(2) at sample } }\n  y[0][0]",
         "  if~ c { own~(3).when~(m > 3).down~(2) at sample } else { prev~(x) }",
         "  if~ cnt~(m).when~(c) > 3 { prev~(x) } else { x }",
         "  match~ x { 0 => prev~(x).when~(c).reset_if~(m > 3), v => v }",

@@ -5,7 +5,7 @@
 
 // W7-03 U1c/t, S-542 (§2.2, §5.1, §11.4): `prev`, `delay`, `vdelay`, `sample_rate` and `sample_tick` are the built-in names of a flow and they are seen in the whole body
 // of a flow, so a pattern of a `match` in the body that binds one of them is E0304, on the name in the pattern, with no candidate, as an input, a `let` and the
-// index of a `par~` are (module/overlap_flow_builtin_locals.onsa). A name that only starts like one (`previous`) is free
+// index of a `par` are (module/overlap_flow_builtin_locals.onsa). A name that only starts like one (`previous`) is free
 // (flow/state_names_match_arm_names_free.onsa has them, and the same patterns in a `fn`, where the names are not built-in). Each flow is a unit with
 // one error (§18.1) and is otherwise correct; the name of the E0304 is not counted as a binding, so the use of it in the arm has no other diagnostic.
 

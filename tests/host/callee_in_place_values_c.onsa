@@ -1787,7 +1787,7 @@ pub flow held_read(x: F32 at sample) -> F32 at sample {
 
 @export
 pub flow replicas(x: F32 at sample) -> F32 at sample {
-  let ys: [F32; 2] = par~ r in 0 ..< 2 {
+  let ys: [F32; 2] = par r in 0 ..< 2 {
     b_read~(x + F32.from(r))
   }
   ys[1] - ys[0]
@@ -2938,7 +2938,7 @@ test "held_read: a closure reads a copy made before the call" {
   }
 }
 
-test "replicas: each replica of a par~ has its own state" {
+test "replicas: each replica of a par has its own state" {
   let o = replicas.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 8.0)
   let want: [F32; 8] = [1.0, -10019.0, 21.0, 121.0, 25121.0, -97879.0, 102123.0, 192013.0]
   for n in 0 ..< 8 {

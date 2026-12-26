@@ -6,7 +6,7 @@
 // used only when the output or a `let _` reaches it, going through the initializers of the `let`s that
 // are read, also through `^y`, so everything here is reached and the file has no diagnostic. The
 // negatives are in negative/flow_unused_*. The inputs of a flow are not binding forms of E0309, and
-// neither is the index of a `par~` (S-393 (a)).
+// neither is the index of a `par` (S-393 (a)).
 
 pub struct Pair {
   l: F32,
@@ -199,7 +199,7 @@ pub flow unused_input_is_not_reported(x: F32 at sample, spare: F32 at param, unu
 }
 
 pub flow unused_replica_index_is_not_reported(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 4 {
+  let ys = par i in 0 ..< 4 {
     tap~(x)
   }
   ys[0] + ys[3]
@@ -220,7 +220,7 @@ pub flow replica_inclusive_unused_index(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow replica_result_read_by_a_let_underscore(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 {
+  let ys = par i in 0 ..< 2 {
     tap~(x)
   }
   let _ = ys

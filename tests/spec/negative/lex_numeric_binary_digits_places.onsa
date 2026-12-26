@@ -9,7 +9,7 @@
 // lex_numeric_binary_digits_e0001.onsa: E0001 on the line, one token, no candidate (`fixes = 0`: the report of
 // `S[0b12]` has no candidate that inserts a `,` between `0b1` and `2`). The places: an argument, a return, an
 // early return, a field, an element, a tuple, an operand, a comparison, a pattern, an arm, a branch, a closure
-// body, a block in a block, a generic function, the header of `for` and of `par~`, a flow, a `const`, the
+// body, a block in a block, a generic function, the header of `for` and of `par`, a flow, a `const`, the
 // count of a repeated element, the length of an array type, an argument of `@param`, and the constant
 // argument of a type (a parameter type, a field type, a type alias, a `let` annotation). One error per
 // declaration (P-01).

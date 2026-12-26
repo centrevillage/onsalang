@@ -331,7 +331,7 @@ impl<'a> Parser<'a> {
 
     /// A clock on the binding side (§11.3, S-378): after the name or the
     /// pattern of a `let` or `var`, before its type annotation, and after the
-    /// index of `for` and `par~`. It is read as a clock, which is no place
+    /// index of `for` and `par`. It is read as a clock, which is no place
     /// for one: the table reports it on the tree (`clock_on_binding`).
     pub(super) fn parse_binding_clock(&mut self) -> PResult<()> {
         if self.at(TokenKind::KwAt) {

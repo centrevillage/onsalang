@@ -88,7 +88,7 @@ pub flow a_match_in_an_arm_of_a_block_scrutinee(x: F32 at sample, k: U32 at para
 }
 
 pub flow in_a_par_tilde_body(x: F32 at sample, k: U32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     match~ k {
       n => lp~(x * F32.from(i), F32.from(n)),
     }

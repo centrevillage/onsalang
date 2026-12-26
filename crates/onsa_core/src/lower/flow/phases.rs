@@ -82,7 +82,7 @@ fn stage(cx: &FnCx) -> ClockStage {
 }
 
 /// The work `f` of each of the nodes `ids` in the order of the table, in
-/// the scope of `state`; after the work of a `par~` that holds state, its
+/// the scope of `state`; after the work of a `par` that holds state, its
 /// children in a loop of its replicas, each in the scope of its element of
 /// the state, if they have any.
 fn each_node(
@@ -202,7 +202,7 @@ fn restart(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, s: &Expr) -> R<
 /// The fields of `fields` of the struct `state` that start at
 /// `T.default()` (§11.3, S-1186, [`FlowInfo::starts_default`]) set to it,
 /// written so and not left to the zeroed state (a hand-written `Default`),
-/// and those of the replicas of a `par~` among them in a loop of them
+/// and those of the replicas of a `par` among them in a loop of them
 /// (`FlowInfo::starts_default_in`).
 fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Field], state: &Expr) -> R<()> {
     let (info, span) = (plan(cx), state.span);
@@ -547,7 +547,7 @@ pub(super) fn wrap_add(x: Expr, span: Span) -> Expr {
 
 /// The end-of-tick store of a node (§11.4) in node order (S-1126, S-1154):
 /// `prev` saves its argument, `delay` / `vdelay` write the argument at `w`
-/// and advance; a `par~` that stores stores its replicas in a loop of its
+/// and advance; a `par` that stores stores its replicas in a loop of its
 /// own at its place in the order ([`each_node`]). Of a delay of another
 /// stage, the work of this one in its first argument that reads a `^name`
 /// (`FlowInfo::late`, S-1244), but of one the walk of a delay around it did

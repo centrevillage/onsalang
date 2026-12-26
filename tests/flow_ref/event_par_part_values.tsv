@@ -38,7 +38,7 @@ out=[0x00000000 0x00000000 0x00000000 0x00000000 0x3fc00000 0x3fc00000 0x4080000
 @ a par in a par is the array of arrays [[m, m + 1], [m + 2, m + 3]]: the outer number i is the row, the inner j the column
 render event_par_part_values.nested_par sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 6050403 6050403 6050403 8070605 8070605 8070605 10090807 12111009 12111009 12111009 14131211]
-@ a par in a par~: each replica k has the part with its own number, and the delay of the replica gives the one before
+@ a par in a par: each replica k has the part with its own number, and the delay of the replica gives the one before
 render event_par_part_values.par_in_a_par_tilde sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out[0]=[0 0 0 0 304 304 304 506 708 708 708 910]
 out[1]=[0 0 0 0 607 607 607 1011 1415 1415 1415 1819]
@@ -57,7 +57,7 @@ out=[0 0 2 7 8 10 11 14 16 15 19 22]
 @ vdelay~ of a length 2.0 of x + 2 m + 1 (the replica 1) gives the value of two frames before: the part is 0.0 up to the first event
 render event_par_part_values.mixed_vdelay sr=0x41000000 params d=0x40000000 in x=[0x00000000 0x40000000 0x00000000 0x00000000 0x40800000 0x00000000 0x40c00000 0x00000000 0x00000000 0x41200000]
 out=[0x00000000 0x00000000 0x00000000 0x40e00000 0x40a00000 0x40a00000 0x41500000 0x41100000 0x41980000 0x41500000]
-@ a par~ of delays of a par of an event: the replica k has the part m (k + 1) + 1 of its own, and its own delay
+@ a par of delays of a par of an event: the replica k has the part m (k + 1) + 1 of its own, and its own delay
 render event_par_part_values.mixed_in_replicas sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out[0]=[0 2 7 8 10 11 14 16 15 19 22 24]
 out[1]=[0 2 10 11 13 16 19 21 22 28 31 33]
@@ -76,7 +76,7 @@ out=[0 2 8 9 11 12 15 17 16 20 23 25]
 @ a delay written above the maker that saves a part with the name e of an event (not a ^name) saves it where it is written: the event of the frame comes after, so the part is the one of the event before
 render event_par_part_values.mixed_with_a_delayed_event sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 2 3 6 8 7 13 15 12 16 21 23]
-@ the part e + 2 of a name e saved where it is written is the same inside a par, in a let, in a par~, in a par in a par and in the arms of a match~ as it is outside a par
+@ the part e + 2 of a name e saved where it is written is the same inside a par, in a let, in a par, in a par in a par and in the arms of a match~ as it is outside a par
 render event_par_part_values.saved_plain sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 2 3 6 8 7 13 15 12 16 21 23]
 render event_par_part_values.saved_via_a_let sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]

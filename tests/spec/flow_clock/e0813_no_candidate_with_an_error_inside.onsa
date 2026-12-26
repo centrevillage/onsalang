@@ -7,7 +7,7 @@
 // (e0813_candidate_computed.onsa). When the first argument holds an error of its own, one that the flow reports after the E0813 (one error per flow, the first by position) but that stays when
 // the candidate is applied, the candidate would leave the unit with that error, which is what the promise of a candidate does not allow ("候補を当てると、その単位の診断が消える": the runner checks
 // it for each candidate, W3-17). So there is no candidate for such a first argument (`fixes = 0`): the error inside has to be mended first. The forms here are the delay whose first argument holds, after its start, a value that `at` makes slower
-// (`x at param`, E0815, hidden by the E0813 that starts first). The function values (E0810) are in negative/flow_fn_value_clock_forms.onsa and the `par~` with an element that is not Copy
+// (`x at param`, E0815, hidden by the E0813 that starts first). The function values (E0810) are in negative/flow_fn_value_clock_forms.onsa and the `par` with an element that is not Copy
 // in flow_clock/flow_par_result_order.onsa. (An inner error of a call that is found while the argument is read, an effect (E0805) or a call of a function that is not `rt` with an argument of `sample`
 // (E0815), is the error reported, and the delay has no E0813 to hang a candidate on.)
 

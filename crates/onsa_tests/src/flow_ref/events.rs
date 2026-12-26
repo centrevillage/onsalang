@@ -139,7 +139,7 @@ impl<'a> Frame<'a> {
 
     /// The largest parts of `e` (a step of a faster clock) that an event stage makes and keeps (`hoist::run_plan`) start at `T.default()`; a step of the event clock itself is run whole in its stage and has no part. A part under a condition
     /// of a later stage (`sample`) is not made by the event stage, as the plan goes (`guard` is the clock of the conditions on the way to it), but a field read of a name is, whatever the conditions say (S-1197, `hoist::free`).
-    /// The body of a `par~` has a part for each replica (S-1140, `hoist::run_plan`), each starting at its default; one with no part is not walked.
+    /// The body of a `par` has a part for each replica (S-1140, `hoist::run_plan`), each starting at its default; one with no part is not walked.
     fn default_parts(
         &mut self,
         known: &Known,
@@ -237,7 +237,7 @@ impl<'a> Frame<'a> {
             (run.stage, std::mem::take(&mut run.gathered), run.step.take(), run.saves_len(), run.serial);
         run.stage = Stage::Event(k);
         run.serial = next_serial();
-        // A maker in a replica of a `par~` runs the stage of that replica: the walk goes through the replicas the call is in, whichever it is called from (`Frame::replicate`).
+        // A maker in a replica of a `par` runs the stage of that replica: the walk goes through the replicas the call is in, whichever it is called from (`Frame::replicate`).
         let inside = (std::mem::take(&mut run.replicas), std::mem::take(&mut run.scope));
         let pin = run.pin.replace((key.call, key.replicas.clone()));
         let decided = std::mem::take(&mut self.decided);
@@ -346,7 +346,7 @@ impl<'a> Frame<'a> {
     }
 
     /// The reads of the names of an event in `expr` and what they are now (S-1240): for a delay that saves `expr`, and for a part of a slower clock that reads a `^name` and is made at the end of its stage (S-1249: the `p` of `(p at (sample / 4)) * 2 + ^k`).
-    /// The locals of the `par~`s and the arms the evaluation is in are in the run's scope, not in the clocks of the steps. The index of a `par~` is of `init` (§11.5); the binding of an arm of a `match~` has the clock its object and guards gave it, which the
+    /// The locals of the `par`s and the arms the evaluation is in are in the run's scope, not in the clocks of the steps. The index of a `par` is of `init` (§11.5); the binding of an arm of a `match~` has the clock its object and guards gave it, which the
     /// run does not keep, and is given `init` as well (not its clock when the object is an event's; no case reads the difference).
     pub(super) fn event_reads(&mut self, expr: ExprId) -> Result<Vec<Snap>, Stop> {
         let known = self.run.as_ref().and_then(|r| r.steps.clone()).and_then(|s| s.first().map(|s| s.known.clone()));
@@ -375,7 +375,7 @@ impl<'a> Frame<'a> {
         Ok(parts)
     }
 
-    /// `root` and the bindings of the arms that a `^name` chooses (S-1249); a part of an event clock that reads one is made at the end of the stage whole, as one that has a `^name` is. `base` is the number of the replicas of the `par~`s the delay is in:
+    /// `root` and the bindings of the arms that a `^name` chooses (S-1249); a part of an event clock that reads one is made at the end of the stage whole, as one that has a `^name` is. `base` is the number of the replicas of the `par`s the delay is in:
     /// the replicas a read is in below them are its own (`Snap`).
     fn reads_of_events(
         &mut self,

@@ -43,9 +43,9 @@ pub const PAIRS: [Pair; 12] = [
     ("late_in_a_flow_argument", true, &["let y = twice~(prev~(x * (^kb * 2.0)))", KB, "y + x"], &[KB, "let y = twice~(prev~(x * (kb * 2.0)))", "y + x"]),
     // A read of a value of the grid of `sample / 4` brought to `sample` by `at` (§11.3: "段が刻みの計算した部分式は…その刻みで評価し"; the value is the tick's).
     ("late_slow", true, &[D4, "let y = prev~((^k4 * 2.0) at sample)", K4, "y + x"], &[D4, K4, "let y = prev~((k4 * 2.0) at sample)", "y + x"]),
-    // A `par~` of the argument whose copies read the slow value (§11.5: the copies are of the same stage and each copy has the call of its own).
-    ("late_par_slow", true, &[D4, "let y = prev~(par~ i in 0 ..< 2 { gg~(x) + ((^k4 * F32.from(i + 1)) at sample) })", K4, "sum2(y) + x"],
-        &[D4, K4, "let y = prev~(par~ i in 0 ..< 2 { gg~(x) + ((k4 * F32.from(i + 1)) at sample) })", "sum2(y) + x"]),
+    // A `par` of the argument whose copies read the slow value (§11.5: the copies are of the same stage and each copy has the call of its own).
+    ("late_par_slow", true, &[D4, "let y = prev~(par i in 0 ..< 2 { gg~(x) + ((^k4 * F32.from(i + 1)) at sample) })", K4, "sum2(y) + x"],
+        &[D4, K4, "let y = prev~(par i in 0 ..< 2 { gg~(x) + ((k4 * F32.from(i + 1)) at sample) })", "sum2(y) + x"]),
     // Modifiers on the call in the argument and on the delay itself (§11.10: the conditions are evaluated where they are written; the reset is of the part that is the receiver).
     ("late_modifiers", true, &[D4, "let y = prev~(gg~(x).reset_if~(x < -4.0) + ((^k4 * 2.0) at sample)).reset_if~(x > 6.5)", K4, "y + x"],
         &[D4, K4, "let y = prev~(gg~(x).reset_if~(x < -4.0) + ((k4 * 2.0) at sample)).reset_if~(x > 6.5)", "y + x"]),
@@ -54,14 +54,14 @@ pub const PAIRS: [Pair; 12] = [
     // The read in the `d` of a `vdelay~` with a `reset_if~`, and the inner delay as the `let` that `prev~` reads (§11.4: `prev~(inner)` stores the output of the inner one before its store, which `let t = inner` and `prev~(t)` give).
     ("vdelay_d_with_a_reset", false, &["let c = x < -4.0", "let y = prev~(vdelay~(x, ^kd, 8).reset_if~(c))", KD, "y + x"],
         &["let c = x < -4.0", KD, "let t = vdelay~(x, kd, 8).reset_if~(c)", "let y = prev~(t)", "y + x"]),
-    // Calls in the argument of a delay in a `par~` and the read of a `let` of the sample below (the call of each copy is its own; the `let w` is a name, so it stays where it is).
-    ("calls_in_a_par", false, &["let ys = par~ i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1)) + ^w) }", W, "sum2(ys) + x"],
-        &[W, "let ys = par~ i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1)) + w) }", "sum2(ys) + x"]),
+    // Calls in the argument of a delay in a `par` and the read of a `let` of the sample below (the call of each copy is its own; the `let w` is a name, so it stays where it is).
+    ("calls_in_a_par", false, &["let ys = par i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1)) + ^w) }", W, "sum2(ys) + x"],
+        &[W, "let ys = par i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1)) + w) }", "sum2(ys) + x"]),
     // A call in the argument of a delay in the argument of a call in a delay; the call that is written inside is moved into a `let` above (§11.3: the same value, and the same place of the work of the call).
     ("nested_calls", false, &["let y = prev~(gg~(prev~(gg~(x) + ^w)) + ^w)", W, "y + x"], &["let a = gg~(x)", W, "let c = gg~(prev~(a + w))", "let y = prev~(c + w)", "y + x"]),
-    // A `when~` on the delay over a `par~` of calls; the calls of the copies move into a `let` of the array that `ys` reads by the index (§11.10: the receiver is the delay, its argument is of the caller's stage).
-    ("when_over_calls_in_a_par", false, &["let c = x > -4.0", "let ys = par~ i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1)) + ^w).when~(c) }", W, "sum2(ys) + x"],
-        &["let c = x > -4.0", W, "let gs = par~ i in 0 ..< 2 { gg~(x * F32.from(i + 1)) }", "let ys = par~ i in 0 ..< 2 { prev~(gs[i] + w).when~(c) }", "sum2(ys) + x"]),
+    // A `when~` on the delay over a `par` of calls; the calls of the copies move into a `let` of the array that `ys` reads by the index (§11.10: the receiver is the delay, its argument is of the caller's stage).
+    ("when_over_calls_in_a_par", false, &["let c = x > -4.0", "let ys = par i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1)) + ^w).when~(c) }", W, "sum2(ys) + x"],
+        &["let c = x > -4.0", W, "let gs = par i in 0 ..< 2 { gg~(x * F32.from(i + 1)) }", "let ys = par i in 0 ..< 2 { prev~(gs[i] + w).when~(c) }", "sum2(ys) + x"]),
     // A delay that has a reset of a condition of `sample / 4` as the first argument of another one, and the reset delay as a `let` (§11.10: "条件の刻みは、条件の式のクロックで決まり"; §11.3: "初期化した後の値").
     ("slow_reset_in_a_delay", false, &[D4, C4, "let y = prev~(prev~(x).reset_if~(c4))", "y + x"], &[D4, C4, "let a = prev~(x).reset_if~(c4)", "let y = prev~(a)", "y + x"]),
     // A binding of an arm of a `match~` whose target reads `^v`, read in the `d` of a delay in the arm (S-1245 (a): the `d` is not the argument of a flow); the `match~` as a `let` below that `prev~` reads.
@@ -82,10 +82,10 @@ pub const HEADS: [Head; 5] = [
     ("call_sum", false, &[], "w", W, "gg~(x) + {R}"),
 ];
 
-/// The wraps of the term `{T}` (the first argument of the delay it is in): by themselves, in a delay, in a `par~`, with the modifiers of the delay, and in the argument of a flow.
+/// The wraps of the term `{T}` (the first argument of the delay it is in): by themselves, in a delay, in a `par`, with the modifiers of the delay, and in the argument of a flow.
 #[rustfmt::skip]
 pub const WRAPS: [(&str, &str); 7] = [
-    ("direct", "prev~({T})"), ("in_a_delay", "prev~(prev~({T}))"), ("par", "sum2(par~ j in 0 ..< 2 { prev~({T}) })"),
+    ("direct", "prev~({T})"), ("in_a_delay", "prev~(prev~({T}))"), ("par", "sum2(par j in 0 ..< 2 { prev~({T}) })"),
     ("when", "prev~({T}).when~(x > -4.0)"), ("reset", "prev~({T}).reset_if~(x > 6.5)"), ("flow_arg", "twice~(prev~({T}))"),
     ("when_reset", "prev~({T}).when~(x > -4.0).reset_if~(x > 6.5)"),
 ];

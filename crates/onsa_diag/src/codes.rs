@@ -409,15 +409,15 @@ codes! {
     E0807 = 807, Flow, [Flow], Optional, Optional,
         "`delay~` with length 1; write `prev~` instead";
     E0808 = 808, Flow, [Types, Flow], Optional, Optional,
-        "delay length or `par` / `par~` range out of its allowed values (a non-constant one is E0417)";
+        "delay length or `par` range out of its allowed values (a non-constant one is E0417)";
     E0809 = 809, Flow, [Flow, Build], Optional, Optional,
         "`@param` is missing, misplaced, or malformed";
     E0810 = 810, Flow, [Names, Types, Flow], Optional, Optional,
         "a flow input or output without `at` or at a clock it may not have, a signal value type that is not Copy, a type that holds a function type (inputs, outputs, the body) or an Affine type in the body, a value type that cannot cross (a struct `sample` input), or an input named `_` (its name is a field of the generated types)";
     E0811 = 811, Flow, [Names, Flow], Optional, Optional,
-        "a flow call or a `par` that holds state needs `~`, and nothing with state stands where it is not evaluated every sample";
+        "a flow call needs `~`, and nothing with state stands where it is not evaluated every sample";
     E0812 = 812, Flow, [Names, Flow], Optional, Optional,
-        "`~` used on something that is not a flow, or on an `if` / `match` / `par` with no state in it";
+        "`~` used on something that is not a flow, or on an `if` / `match` with no state in it";
     E0813 = 813, Flow, [Flow], Optional, Optional,
         "first argument of `prev~` / `delay~` / `vdelay~` must be at the clock `sample`";
     E0815 = 815, Flow, [Flow], Optional, Optional,

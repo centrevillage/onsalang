@@ -5,7 +5,7 @@
 
 // W7-06 U1/t, S-110, S-1172, S-1173 (§11.5: "`&&` / `||` の右辺には、状態を持つものを書けない（E0806。修正候補は前の `let` に
 // 出すこと）"): the right operand of `&&` and `||` is evaluated only when the left one does not decide the result, so a thing
-// with state (an instance, a built-in delay, a `par~`) in it would advance on some samples only. The place does not
+// with state (an instance, a built-in delay, a `par`) in it would advance on some samples only. The place does not
 // matter (the condition of an `if`, the scrutinee of a `match`, a `let`, an argument, a nest of operators); the left
 // operand and a `par` without state are no error (the last flows). The one candidate is the lift into a `let` before the
 // expression (`fixes = 1`: there is no `~` candidate for an operand). The flow check stage reports it (S-1173, the
@@ -65,7 +65,7 @@ pub flow right_after_a_chain(x: F32 at sample) -> Bool at sample {
 }
 
 pub flow right_holds_a_par_tilde(x: F32 at sample) -> Bool at sample {
-  x > 0.0 && pair_sum(par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }) > 1.0 //~ E0806
+  x > 0.0 && pair_sum(par i in 0 ..< 2 { prev~(x * F32.from(i)) }) > 1.0 //~ E0806
 }
 
 pub flow right_holds_state_inside_a_call(x: F32 at sample) -> Bool at sample {

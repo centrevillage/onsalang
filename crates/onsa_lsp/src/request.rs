@@ -19,7 +19,7 @@
 //! or `Par`) and `kind`.
 //! Pieces refer to their head row. Types (`ty`) use `onsa interface` spelling.
 //! Placement gives the region (`bulk` or fast), byte `offset` relative to the
-//! containing type, byte `size` and any second `bulk_offset`. For `par~`,
+//! containing type, byte `size` and any second `bulk_offset`. For `par`,
 //! `count` is the number of replicas and the referenced body's `fast` and
 //! `bulk` are the widths in bytes of one replica. The rows omit fixed
 //! fields. See `onsa/interface` for those fields and their placement.

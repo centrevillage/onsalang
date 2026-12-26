@@ -6,7 +6,7 @@
 // S-329 (W5-24 U6a): the syntax of a const argument that is `Rg::[…].CAP` when the list of the `::[` holds another one, two
 // const arguments of a type (`Mat[F32, 2, Rg::[F32, 3].CAP]`, either or both), the elements of the list of the `::[` that are
 // a type of any shape (a generic type, a tuple, an array, a function type), and the places of a value and of a flow
-// (the ends of a `par~`). The file is read by the parser only (`mode = "parse"`): which type is generic and what the arguments
+// (the ends of a `par`). The file is read by the parser only (`mode = "parse"`): which type is generic and what the arguments
 // are belong to the later stages, so the syntax stage reports nothing. The single level is in
 // type_args_syntax_in_const_args.onsa. The file is written the way `onsa fmt` writes it (spec/tools.md §3.2).
 

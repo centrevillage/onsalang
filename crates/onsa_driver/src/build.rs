@@ -848,7 +848,7 @@ const BAD: I32 = 1 / 0
 }
 flow mid(x: F32 at sample) -> F32 at sample { small~(x) }
 pub flow tap(x: F32 at sample) -> F32 at sample {
-  let v = par~ i in 0 ..< 110000000 { mid~(x) }
+  let v = par i in 0 ..< 110000000 { mid~(x) }
   v[0]
 }
 ";

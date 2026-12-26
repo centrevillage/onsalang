@@ -5,7 +5,7 @@
 
 // M5-03 U2/t, S-1433, S-568, S-576 (§11.6: "宣言が無ければ遅れは 0 で、子の flow の宣言は合成しない"; "コンパイラは報告する値を本体から数えない"; §6.5: an attribute changes no value of the program; the docs of std.dsp: `iir_up2` and `iir_down2`
 // declare `@latency`, an approximate value of 1 sample each): the `@latency` of a child changes no value of a parent that uses the pair. The round trip is written three ways: with no attribute, with the attribute (64 samples
-// and 0.5 s), and as the child of an exported parent that declares nothing; and the replicas of a `par~` of the child under a declaration of the parent. All the outputs are the same bits (a noise of 200 samples).
+// and 0.5 s), and as the child of an exported parent that declares nothing; and the replicas of a `par` of the child under a declaration of the parent. All the outputs are the same bits (a noise of 200 samples).
 // What the C reports for `<prefix>_latency` of each parent (0 for a parent with no declaration, whatever its child declares; the declared value for the others, computed at `init`) is no step of the host sequences
 // (`call` is init, process, reset or fn), so it is not asserted here (reported: no way to read it in a case). The C of a round trip is compared in tests/conformance/iir_round_trip.onsa.
 
@@ -30,7 +30,7 @@ pub flow undeclared_parent_of_late(x: F32 at sample) -> F32 at sample {
 @latency(samples: 4)
 @export
 pub flow par_of_late(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { late~(x * (1.0 + F32.from(i))) }
+  par i in 0 ..< 2 { late~(x * (1.0 + F32.from(i))) }
 }
 
 fn noise(n: U32) -> Buf[F32] uses {Alloc} {
@@ -54,7 +54,7 @@ test "the declaration of the child changes no value: every way of writing the ro
   }
 }
 
-test "the replicas of a par~ under a declaration keep their own states (the second, with twice the input, gives twice the output)" {
+test "the replicas of a par under a declaration keep their own states (the second, with twice the input, gives twice the output)" {
   let x = noise(200)
   let a = plain.render(x, 48000.0)
   let o = par_of_late.render(x, 48000.0)

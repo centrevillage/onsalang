@@ -2,13 +2,12 @@
 // [test]
 // spec = ["§2.6", "§11.5", "§18.1"]
 
-// W4-20 U1/t, S-745; W7-06 U0/t, S-1177: a replication whose body holds nothing with state (no instance, no
-// built-in delay, no `par~` that has one) is written `par` without the `~`, as `if` is for a branch with no
-// state (§11.5: "状態を持つものがあるかは、書いた `~` でなく中身（呼び先の種類と入れ子）で決める"), and is no
-// error. The `par~` with the same body is the E0812 of negative/e0812_par_tilde_without_state.onsa, and the
-// `par` with state in its body is the E0811 of negative/e0811_par_without_tilde.onsa. The same holds for each
-// place of the replication and for nesting. A `par~` with state in its body is in par_tilde_forms.onsa; the
-// `par` in the branches, the guards and the right sides of `&&` / `||` is in par_in_plain_branches.onsa.
+// W4-20 U1/t, S-745; W7-06 U0/t, S-1177; S-1551: a replication whose body holds nothing with state (no instance, no
+// built-in delay, no `par` that has one) is not a thing with state (§11.5: "状態を持たない `par` は、`if` / `match` の枝とガード、
+// `&&` / `||` の右辺にも書け"), and is no error. Which it is, is decided by the content (the kind of the callee and the nest),
+// not by a mark: there is one `par` (the old mark is the E0020 of fixes/e0020_par_tilde_*). The same holds for each place of the
+// replication and for nesting. A `par` with state in its body is in par_tilde_forms.onsa; the `par` in the branches, the guards
+// and the right sides of `&&` / `||` is in par_in_plain_branches.onsa.
 
 pub rt fn scale(x: F32, i: U32) -> F32 {
   x * F32.from(i)
@@ -64,12 +63,12 @@ pub flow beside_a_flow_with_state(x: F32 at sample) -> F32 at sample {
 
 pub flow stateless_beside_stateful(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< 4 { x * F32.from(i) }
-  let zs = par~ i in 0 ..< 4 { lp~(x) * F32.from(i) }
+  let zs = par i in 0 ..< 4 { lp~(x) * F32.from(i) }
   total(ys) + total(zs)
 }
 
 pub flow a_stateless_inner_in_a_replication_with_state(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 0 ..< 3 {
+  par i in 0 ..< 3 {
     lp~(x) * pair_sum(par j in 0 ..< 2 { x * F32.from(i + j) })
   }
 }

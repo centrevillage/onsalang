@@ -60,7 +60,7 @@ pub flow live(x: F32 at sample, e: F32 at event) -> [F32; 2] at sample {
 }
 
 pub flow bank(x: F32 at sample, time: F32 at param) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     vdelay~(x, time * sample_rate() + F32.from(i), 4)
   }
 }

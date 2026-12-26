@@ -462,6 +462,7 @@ fn recovered_statements_answer_hover_and_definition() {
         s.no_definition(doc, usage);
     }
 
+    // `par~` is the E0020 of S-1551, read on as `par`.
     let tilde = s.open(&top.join("tilde.onsa"), &FLOWPAR.replace("par k", "par~ k"));
     s.no_definition(tilde, "let y = ⟦k⟧");
 

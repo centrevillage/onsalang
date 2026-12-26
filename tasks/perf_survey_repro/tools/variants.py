@@ -8,7 +8,7 @@
   rdhoist  R-638: rdsub に加え、param の値の遅延の整数部と端数を param の段で 1 回作る
   nocheck  R-639: 整数の検査（溢れ・添字・NaN の変換）を全て外す
   fminmax  R-640: std の min・max を C の fminf・fmaxf にする（NaN の扱いが違うので、測りのためだけ）
-  parsum   R-641: pargate の par~ の出力を配列に書かず、足しながら回す（足す順は同じ）
+  parsum   R-641: pargate の par の出力を配列に書かず、足しながら回す（足す順は同じ）
   share    R-642: pardup の 8 本で同じ係数 exp を 1 回だけ作り、写す
   nojmp    R-643: 公開の process の setjmp と浮動小数の環境の出入りを外す（初期化の旗の確かめは残す）
 """

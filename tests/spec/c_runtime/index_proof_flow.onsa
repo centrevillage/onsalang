@@ -18,11 +18,11 @@
 // spec = ["§9.2", "§11.4", "§11.5", "§13.4"]
 //
 // # W8-03 U5/t, S-1264 P2 (§9.2: a compiler may remove a check that it can prove, and "意味は変わらない"; the write position of a delay is the position that the compiler writes itself, and the index of a replica of
-// # `par~` is `i - a`): the values of the state that the lowering of a flow makes. No form here panics, so what is checked is that a removed check (or a wrong position) does not change a value. The input is
+// # `par` is `i - a`): the values of the state that the lowering of a flow makes. No form here panics, so what is checked is that a removed check (or a wrong position) does not change a value. The input is
 // # x[n] = n + 1 for 24 frames, which is far more than the length of every delay here, so the write position goes round its ring many times. The expected arrays are worked out by hand from §11.4 (`delay~(e, N)`:
-// # "出力は `buf[w]`（= `e[n - N]`）、その後 `buf[w] = e`、`w = (w + 1) % N`") and §11.5 (`par~ i in a ..< b` has `b - a` replicas and `i` goes from `a`), never from an output. In the host, `process` runs twice
+// # "出力は `buf[w]`（= `e[n - N]`）、その後 `buf[w] = e`、`w = (w + 1) % N`") and §11.5 (`par i in a ..< b` has `b - a` replicas and `i` goes from `a`), never from an output. In the host, `process` runs twice
 // # (13 frames and 11) so that the write position goes round across two calls. The same flows run in the interpreter (`render`, the tests below). What the other tests of delays already cover:
-// # `tests/spec/flow_semantics/prev_delay.onsa` (`delay~` of 2 and 3 over 6 and 8 frames), `tests/spec/flow_semantics/par_tilde_closed_range.onsa` and `tests/conformance/par_closed_range.onsa` (the closed range of `par~`).
+// # `tests/spec/flow_semantics/prev_delay.onsa` (`delay~` of 2 and 3 over 6 and 8 frames), `tests/spec/flow_semantics/par_tilde_closed_range.onsa` and `tests/conformance/par_closed_range.onsa` (the closed range of `par`).
 //
 // # `delays`: delay~(x, N) for N of 2 (the least), 3, 5 and 7 (not powers of 2) and 4 and 8 (powers of 2): the output is the input N frames late, 0 before. 24 frames wrap the ring of 2 twelve
 // # times, of 8 three times
@@ -48,7 +48,7 @@
 //   { call = "process", params = {}, frames = 11, input = [14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0], status = 0, output = [[12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0], [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0], [11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5]] },
 // ]
 //
-// # `par_delays`: par~ i in 2 ..< 5 { delay~(x * i, 3) }: the replica c has i = 2 + c and is (2 + c) * x[n - 3], so a replica that kept the state of another one gives a wrong value
+// # `par_delays`: par i in 2 ..< 5 { delay~(x * i, 3) }: the replica c has i = 2 + c and is (2 + c) * x[n - 3], so a replica that kept the state of another one gives a wrong value
 // [[test.host]]
 // name = "c: par_delays over two calls of process"
 // target = "host"
@@ -59,7 +59,7 @@
 //   { call = "process", params = {}, frames = 11, input = [14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0], status = 0, output = [[22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0, 40.0, 42.0], [33.0, 36.0, 39.0, 42.0, 45.0, 48.0, 51.0, 54.0, 57.0, 60.0, 63.0], [44.0, 48.0, 52.0, 56.0, 60.0, 64.0, 68.0, 72.0, 76.0, 80.0, 84.0]] },
 // ]
 //
-// # `par_accs`: par~ i in 2 ..< 5 { acc~(x + i) } with acc the running sum y[n] = x[n] + y[n - 1]: the replica c is the sum of (x[m] + 2 + c) for m up to n = (n + 1)(n + 2) / 2 + (2 + c)(n + 1)
+// # `par_accs`: par i in 2 ..< 5 { acc~(x + i) } with acc the running sum y[n] = x[n] + y[n - 1]: the replica c is the sum of (x[m] + 2 + c) for m up to n = (n + 1)(n + 2) / 2 + (2 + c)(n + 1)
 // [[test.host]]
 // name = "c: par_accs over two calls of process"
 // target = "host"
@@ -87,14 +87,14 @@ pub flow vdelays(x: F32 at sample) -> [F32; 3] at sample {
 
 @export
 pub flow par_delays(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 2 ..< 5 {
+  par i in 2 ..< 5 {
     delay~(x * F32.from(i), 3)
   }
 }
 
 @export
 pub flow par_accs(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 2 ..< 5 {
+  par i in 2 ..< 5 {
     acc~(x + F32.from(i))
   }
 }

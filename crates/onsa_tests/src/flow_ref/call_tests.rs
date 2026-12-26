@@ -478,7 +478,7 @@ fn a_body_the_check_rules_out_is_not_evaluated() {
 
 /// A function for each form a body may be made of: `evaluated` of each by hand (a body of the forms of `evaluates` is the
 /// evaluator's, any other goes to the host), and for the first group the value of `k(5)` by hand. The functions of the
-/// second group are not called. A form of the syntax a function cannot write has no function: `_`, `^x`, `par~`, `f~(x)`
+/// second group are not called. A form of the syntax a function cannot write has no function: `_`, `^x`, `par`, `f~(x)`
 /// (flows only), `a..<b` (a `for` head, a statement) and `at` (E0821).
 const KINDS: &str = "
 struct P { x: I32, y: I32 }

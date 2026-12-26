@@ -115,24 +115,24 @@ pub flow vdelay_max_zero_then_vdelay_i32(x: F32 at sample, d: F32 at sample, i: 
 
 pub flow delay_clock_then_vdelay_i32_in_a_par_body(x: I32 at sample, p: F32 at param) -> [I32; 2] at sample {
   let b = prev~(p)
-  par~ i in 0 ..< 2 { vdelay~(x, 1, 8) }                         //~ E0416
+  par i in 0 ..< 2 { vdelay~(x, 1, 8) }                         //~ E0416
 }
 
 pub flow clock_then_vdelay_i32_in_a_par_body(x: I32 at sample, p: F32 at param) -> I32 at sample {
   let a = prev~(p)
-  let ys = par~ i in 0 ..< 2 { vdelay~(x, 1, 8) }                //~ E0416
+  let ys = par i in 0 ..< 2 { vdelay~(x, 1, 8) }                //~ E0416
   ys[0]
 }
 
 pub flow clock_then_vdelay_i32_in_a_nested_par_body(x: I32 at sample, p: F32 at param) -> I32 at sample {
   let a = prev~(p)
-  let ys = par~ i in 0 ..< 2 { par~ j in 0 ..< 2 { vdelay~(x, 1, 8) } }   //~ E0416
+  let ys = par i in 0 ..< 2 { par j in 0 ..< 2 { vdelay~(x, 1, 8) } }   //~ E0416
   ys[0][0]
 }
 
 pub flow let_type_then_vdelay_i32_in_a_par_body(x: I32 at sample) -> I32 at sample {
   let s = "text"
-  let ys = par~ i in 0 ..< 2 { vdelay~(x, 1, 8) }                //~ E0416
+  let ys = par i in 0 ..< 2 { vdelay~(x, 1, 8) }                //~ E0416
   ys[0]
 }
 

@@ -188,8 +188,8 @@ pub(super) struct Walked {
     /// Stage 2: the clocks of the expressions and the locals.
     pub(super) info: ClockInfo,
     /// Stage 2: the clocks of the delays and the instance calls in the order
-    /// of the text (each before its arguments'), flat: the nodes of a `par~`
-    /// body too, and not the `par~` itself. Read in the walk and the marking
+    /// of the text (each before its arguments'), flat: the nodes of a `par`
+    /// body too, and not the `par` itself. Read in the walk and the marking
     /// only, which run with a diagnostic too; the plan has the clocks of its
     /// nodes.
     pub(super) nodes: Vec<NodeClock>,
@@ -257,7 +257,7 @@ pub(super) struct Walk<'a> {
     bottom: bool,
     /// `Deps`: the `let`s read.
     deps: Vec<usize>,
-    /// The clocks of the bindings of a `match` arm and of a `par~` index.
+    /// The clocks of the bindings of a `match` arm and of a `par` index.
     scoped: HashMap<LocalId, Option<Clock>>,
     checked: Vec<Option<Clock>>,
     bad_clocks: HashSet<ExprId>,
@@ -680,7 +680,7 @@ impl Walk<'_> {
                 self.join(e, &ops)
             }
             ExprKind::Index { base, index } => self.join_of(e, [*base, *index]),
-            ExprKind::Par { tilde, body, .. } => self.par(e, *tilde, *body),
+            ExprKind::Par { body, .. } => self.par(e, *body),
             ExprKind::Call { callee, args, .. } => self.call(e, *callee, args, call_args),
         }
     }
@@ -799,18 +799,14 @@ impl Walk<'_> {
         self.join(e, &ops)
     }
 
-    /// `par` / `par~` (§11.5), `tilde` its `~`: the `~` its body asks for
-    /// ([`Self::par_mark`]), its index at `init`, its body, and its node; one
-    /// whose body holds state is a thing with state, in no branch.
-    fn par(&mut self, e: ExprId, tilde: Option<Span>, body: ExprId) -> Option<Clock> {
+    /// `par` (§11.5): its index at `init`, its body, and its node; one whose
+    /// body holds state is a thing with state, in no branch.
+    fn par(&mut self, e: ExprId, body: ExprId) -> Option<Clock> {
         let Some(&(var, from, count, end)) = self.cx.pars.get(&e) else {
-            onsa_diag::internal::bug(self.span(e), "a `par~` the check did not record")
+            onsa_diag::internal::bug(self.span(e), "a `par` the check did not record")
         };
         let (check, span) = (self.checking(), self.ast.expr(e).span);
         let holds = super::nodes::holds_state(self.ast, body);
-        if check {
-            self.par_mark(e, tilde, holds);
-        }
         if holds && !self.stateful_here(e, crate::flow_names::PAR, Some(ClockFrame::BODY)) {
             return Some(Clock::Error);
         }

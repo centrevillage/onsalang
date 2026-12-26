@@ -125,7 +125,7 @@ pub flow master(
 
   // 検出の信号: 選ぶ → ハイパス → 回す → ルックアヘッドの分だけ早く読む
   let source = par c in 0 ..< 2 { lerp(main[c], side[c], ext_s) }
-  let picked = par~ c in 0 ..< 2 { lerp(source[c], highpass~(source[c], hpf_freq), hpf_s) }
+  let picked = par c in 0 ..< 2 { lerp(source[c], highpass~(source[c], hpf_freq), hpf_s) }
   let key_gain = lerp(1.0, 0.70710678, ms_s)
   let key = [
     key_gain * (co * picked[0] + si * picked[1]),
@@ -134,14 +134,14 @@ pub flow master(
   let full = F32.from(U32.trunc_sat(LOOKAHEAD_MAX * sample_rate()))
   let ahead = F32.from(U32.trunc_sat(0.001 * lookahead * sample_rate() + 0.5))
   let key_delay = glide~(1.0 + max(full - ahead, 0.0), GLIDE)
-  let early = par~ c in 0 ..< 2 { vdelay~(key[c], key_delay, DELAY_MAX) }
+  let early = par c in 0 ..< 2 { vdelay~(key[c], key_delay, DELAY_MAX) }
 
   // レベル（dB）とリンク
-  let level = par~ c in 0 ..< 2 { level_db(abs(early[c]), mean_square~(early[c]), rms_s) }
+  let level = par c in 0 ..< 2 { level_db(abs(early[c]), mean_square~(early[c]), rms_s) }
   let loud = max(level[0], level[1])
 
   // 静的な曲線とエンベロープ
-  let cut_db = par~ c in 0 ..< 2 {
+  let cut_db = par c in 0 ..< 2 {
     envelope~(
       reduction(lerp(level[c], loud, link_s), thr_s, slope_s, knee_s),
       0.001 * attack,
@@ -151,7 +151,7 @@ pub flow master(
   }
 
   // 音の経路
-  let dry = par~ c in 0 ..< 2 { vdelay~(main[c], 1.0 + full, DELAY_MAX) }
+  let dry = par c in 0 ..< 2 { vdelay~(main[c], 1.0 + full, DELAY_MAX) }
   let a = db_to_amp(makeup_s - cut_db[0]) * (co * dry[0] + si * dry[1])
   let b = db_to_amp(makeup_s - cut_db[1]) * (co * dry[1] - si * dry[0])
   let wet = [co * a - si * b, si * a + co * b]
@@ -160,10 +160,10 @@ pub flow master(
 
   MasterOut {
     main: lim.out,
-    comp_db: par~ c in 0 ..< 2 { interval_peak~(cut_db[c]) },
+    comp_db: par c in 0 ..< 2 { interval_peak~(cut_db[c]) },
     limit_db: interval_peak~(-amp_to_db(lim.gain)),
-    in_peak: par~ c in 0 ..< 2 { interval_peak~(x[c]) },
-    out_peak: par~ c in 0 ..< 2 { interval_peak~(lim.out[c]) },
+    in_peak: par c in 0 ..< 2 { interval_peak~(x[c]) },
+    out_peak: par c in 0 ..< 2 { interval_peak~(lim.out[c]) },
   }
 }
 

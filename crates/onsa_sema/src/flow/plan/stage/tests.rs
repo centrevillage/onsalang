@@ -64,7 +64,7 @@ fn a_stage_reads_from_the_state_what_another_stage_made() {
 /// What `init` writes of each kind of field (`FlowInfo::init_by`, V-17):
 /// `Later` the inputs, `let`s and hoisted fields of `param`, a field hoisted
 /// to `init` and written under conditions, `_ran`; all others `Set`, of the
-/// replica of a `par~` too, one hoisted to an event and written by arms.
+/// replica of a `par` too, one hoisted to an event and written by arms.
 #[test]
 fn init_sets_each_field_but_those_written_later() {
     use crate::flow::{FieldInit, PlanKind};
@@ -81,7 +81,7 @@ pub flow f(x: F32 at sample, k: F32 at param, a: I32 at init, o: Option[I32] at 
     Some(v) => x * F32.from(100 / (v - 1)),
     None => x,
   }
-  let r = par~ i in 1 ..< 3 { prev~(x + F32.from(i), u).when~(c) }
+  let r = par i in 1 ..< 3 { prev~(x + F32.from(i), u).when~(c) }
   p + w + u + g + m + r[0] + x * (k * 3.0) + sample_rate()
 }
 pub flow late(x: U32 at sample) -> U32 at sample {

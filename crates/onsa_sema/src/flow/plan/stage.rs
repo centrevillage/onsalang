@@ -98,7 +98,7 @@ impl FlowInfo {
         }
     }
 
-    /// Whether the replica of the `par~` `par` holds a field that starts at
+    /// Whether the replica of the `par` `par` holds a field that starts at
     /// `T.default()` ([`FlowInfo::starts_default`]), in a replica inside it
     /// too: the Core writes them in a loop of its replicas at `init` and
     /// `reset`. Of the set made once with the fields (`fields::build`).
@@ -186,7 +186,7 @@ impl FlowInfo {
 
     /// The stage of the function a node is read in ([`FlowInfo::run_stage`]
     /// of its clock): a delay's stores there too, an instance's value is
-    /// read there; none of a `par~`, whose replicas run where its body is
+    /// read there; none of a `par`, whose replicas run where its body is
     /// read. The one place of it (D-15).
     pub fn node_stage(&self, id: NodeId) -> Option<ClockStage> {
         let n = self.node(id);

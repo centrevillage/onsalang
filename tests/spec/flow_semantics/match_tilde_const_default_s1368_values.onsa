@@ -5,7 +5,7 @@
 
 // S-1368, W9-12 B9/t (§11.5: "`match~` の取られない腕の束縛は、値型の既定値 `T.default()` になり"; §11.3: 定数のクロックの式は `const` の初期化式と同じ評価器でコンパイル時に評価する): the default of the binding
 // of an arm that is not taken is made at compile time when the target and the guards up to the arm are constants, and a default that does not panic changes no value. KA takes `M.A`; the arm `M.B(q)`
-// is not taken and reads `q` (= Pt.default(), a = 3.0) in the same six ways as `M.A(p)` (a field, the name, a child flow, the initial value of a delay, inside `par~`), and the output of the taken arm is
+// is not taken and reads `q` (= Pt.default(), a = 3.0) in the same six ways as `M.A(p)` (a field, the name, a child flow, the initial value of a delay, inside `par`), and the output of the taken arm is
 // worked out by hand (x = 1 2 3). What stays as it is with a default that panics (`Bad`): an arm that is taken, a binding that only a guard reads, `_`, a target of `param` or `sample` (no run
 // makes its default), an arm with a guard of `sample` (a default is made on the samples where the guard fails), and the state of an arm that is not taken (the sum of the arm of `x + default`).
 
@@ -28,7 +28,7 @@ pub flow name(x: F32 at sample) -> Pt at sample { match~ KA { M.A(p) => p, M.B(q
 pub flow calc(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => prev~(x) + (p.a * 2.0), M.B(q) => prev~(x) + (q.a * 2.0), M.C => x } }
 pub flow dly(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => prev~(x, p.a), M.B(q) => prev~(x, q.a), M.C => x } }
 pub flow child(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => start~(x, p), M.B(q) => start~(x, q), M.C => x } }
-pub flow in_par(x: F32 at sample) -> F32 at sample { (par~ i in 0 ..< 2 { match~ KA { M.A(p) => prev~(x) + p.a + F32.from(i), M.B(q) => prev~(x) + q.a, M.C => x } })[1] }
+pub flow in_par(x: F32 at sample) -> F32 at sample { (par i in 0 ..< 2 { match~ KA { M.A(p) => prev~(x) + p.a + F32.from(i), M.B(q) => prev~(x) + q.a, M.C => x } })[1] }
 pub flow summed(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => sum~(x + p.a), M.B(q) => sum~(x + q.a), M.C => x } }
 pub flow nested(x: F32 at sample) -> F32 at sample { match~ x > 1.5 { true => match~ KA { M.A(p) => prev~(x) + p.a, M.B(q) => prev~(x) + q.a, M.C => x }, false => x } }
 pub flow taken(x: F32 at sample) -> F32 at sample { match~ SB { Some(p) => prev~(x, p.a) + (p.a * 2.0), None => x } }

@@ -296,7 +296,7 @@ pub flow tape_delay(
 
   // 帰還の輪
   let back = prev~(^write)
-  let echo = par~ c in 0 ..< 2 {
+  let echo = par c in 0 ..< 2 {
     tape~(back[c], side_delay(seconds, spread * 0.01, c, sample_rate()), slide, wob)
   }
   let from = par c in 0 ..< 2 { mix2(echo[c], echo[1 - c], pp) }
@@ -304,7 +304,7 @@ pub flow tape_delay(
   let feed = [mix2(dry[0], mono, pp), dry[1] * (1.0 - pp)]
   let fb = soft~(feedback * 0.01, 0.02)
   let gain = soft~(db_to_amp(drive), 0.02)
-  let write: [F32; 2] = par~ c in 0 ..< 2 {
+  let write: [F32; 2] = par c in 0 ..< 2 {
     record~(feed[c] * (1.0 - fz) + fb * from[c], from[c], fz, gain, low_cut, high_cut)
   }
 

@@ -291,7 +291,7 @@ fn entries<'a>(a: &'a Analysis, entry: &'a Option<DefId>) -> &'a [DefId] {
     if entry.is_some() { entry.as_slice() } else { &a.exports }
 }
 
-// Use plan identities, including specializations and instances inside par~.
+// Use plan identities, including specializations and instances inside par.
 fn probe_flows(a: &Analysis, roots: &[DefId]) -> HashSet<FlowId> {
     let mut todo: Vec<_> = roots.iter().copied().map(FlowId::decl).collect();
     let mut seen = HashSet::new();

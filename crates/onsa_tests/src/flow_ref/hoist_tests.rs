@@ -361,7 +361,7 @@ fn a_struct_of_copy_elements_is_copy_and_a_part_of_its_own() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// W7-05 U3/t, S-1157, S-1140 (§11.3, §11.5): the body of a `par~`. The index `i` is a value of `init`, so a part of the body that reads it
+// W7-05 U3/t, S-1157, S-1140 (§11.3, §11.5): the body of a `par`. The index `i` is a value of `init`, so a part of the body that reads it
 // and a part of `param` are parts of each replica, made by their stage, once for each replica (S-1140, provisional: the field of the part is
 // one for each replica). `100 / (d - i)` is made for i = 0, 1 and is a division by zero for d = 1 at i = 1; `d - i` is a `U32`.
 

@@ -40,13 +40,13 @@ pub flow m3(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sampl
 }
 
 pub flow m4(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
-  let v0 = (par~ i000 in 0 ..< 2 { (noisy(x) + lp~(x, x)) })[0]  //~ E0412
+  let v0 = (par i000 in 0 ..< 2 { (noisy(x) + lp~(x, x)) })[0]  //~ E0412
   prev~((vdelay~(x, x, 0) + lp~(x, x)))
 
 }
 
 pub flow m5(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
-  let v0 = (par~ i000 in 3 ..< 3 { delay~((undef_name + x), 1) })[0]  //~ E0302
+  let v0 = (par i000 in 3 ..< 3 { delay~((undef_name + x), 1) })[0]  //~ E0302
   let 1 = x
   let v2 = id1(x, x)
   x
@@ -97,7 +97,7 @@ pub flow m11(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at samp
 }
 
 pub flow m12(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
-  let v0 = vdelay~((par~ i000 in 0 ..< 2 { delay~(slow(x), 4) })[0], x, 8)  //~ E0815
+  let v0 = vdelay~((par i000 in 0 ..< 2 { delay~(slow(x), 4) })[0], x, 8)  //~ E0815
   let v1 = prev~(delay~(x, 1))
   delay~((delay~((if c { lp~(x) } else { x }), 0) + x), 1)
 
@@ -126,7 +126,7 @@ pub flow m15(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at samp
 pub flow m16(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
   let v0 = (delay~(x, n) + x)  //~ E0417
   let v1 = ((prev~((delay~(x, 5000000000) + (if c { prev~(x) } else { x }))) + x) + x)
-  let v2 = (par~ i000 in 0 ..< 2 { delay~(x, 1) })[0]
+  let v2 = (par i000 in 0 ..< 2 { delay~(x, 1) })[0]
   x
 
 }
@@ -141,7 +141,7 @@ pub flow m17(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at samp
 
 pub flow m18(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
   let v0 = ((par j000 in 2 ..< 2 { x })[0] + x)  //~ E0808
-  (par~ i001 in 3 ..< 3 { (par~ i002 in 0 ..< 2 { (par~ i003 in 3 ..< 3 { delay~(x, 1 + 1) })[0] })[0] })[0]
+  (par i001 in 3 ..< 3 { (par i002 in 0 ..< 2 { (par i003 in 3 ..< 3 { delay~(x, 1 + 1) })[0] })[0] })[0]
 
 }
 
@@ -179,7 +179,7 @@ pub flow m23(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at samp
 
 pub flow m24(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
   let P { a: q000, zz: r001 } = P { a: x, b: x }
-  let v1 = prev~((par~ i002 in 0 ..< 2 { lp~((sample_tick() + (if c { prev~(x) } else { x }))) })[0])
+  let v1 = prev~((par i002 in 0 ..< 2 { lp~((sample_tick() + (if c { prev~(x) } else { x }))) })[0])
   let v2 = (undef_name + x)  //~ E0302
   x
 
@@ -187,14 +187,14 @@ pub flow m24(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at samp
 
 pub flow m25(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
   let 1 = x  //~ E0502
-  let v1 = (par~ i000 in 3 ..< 3 { delay~(x, 1 + 1) })[0]
+  let v1 = (par i000 in 3 ..< 3 { delay~(x, 1 + 1) })[0]
   let v2 = delay~(x, 0)
   x
 
 }
 
 pub flow m26(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
-  let v0 = (par~ i000 in 0 ..< 2 { (if c { prev~(x) } else { x }) })[0]
+  let v0 = (par i000 in 0 ..< 2 { (if c { prev~(x) } else { x }) })[0]
   let 1 = x  //~ E0502
   x
 
@@ -221,14 +221,14 @@ pub flow m29(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at samp
 
 pub flow m30(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
   let s000 = "text"
-  let v1 = (par~ i001 in 3 ..< 3 { lp~((par~ i002 in 0 ..< 2 { (slow(x) + lp~(x, x)) })[0]) })[0]  //~ E0412
+  let v1 = (par i001 in 3 ..< 3 { lp~((par i002 in 0 ..< 2 { (slow(x) + lp~(x, x)) })[0]) })[0]  //~ E0412
   delay~(x, 1)
 
 }
 
 pub flow m31(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
   let v0 = (delay~(x, n) + lp~(x, x))  //~ E0417
-  (par~ i000 in 0 ..< 2 { (((if c { prev~(x) } else { x }) + (par j001 in 2 ..< 2 { x })[0]) + x) })[0]
+  (par i000 in 0 ..< 2 { (((if c { prev~(x) } else { x }) + (par j001 in 2 ..< 2 { x })[0]) + x) })[0]
 
 }
 
@@ -240,8 +240,8 @@ pub flow m32(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at samp
 }
 
 pub flow m33(x: F32 at sample, p: F32 at param, k: I32 at sample, n: U32 at sample, c: Bool at sample) -> F32 at sample {
-  let v0 = (par~ i000 in 3 ..< 3 { (if c { lp~(x) } else { x }) })[0]  //~ E0808
-  let v1 = (par~ i001 in 0 ..< 2 { delay~((if c { lp~(x) } else { x }), 1) })[0]
+  let v0 = (par i000 in 3 ..< 3 { (if c { lp~(x) } else { x }) })[0]  //~ E0808
+  let v1 = (par i001 in 0 ..< 2 { delay~((if c { lp~(x) } else { x }), 1) })[0]
   x
 
 }

@@ -72,7 +72,7 @@ pub(super) fn ring_len(kind: &PlanKind, span: Span) -> R<u32> {
     }
 }
 
-/// The replicas of a `par~` (§11.5): its variable, its first value and
+/// The replicas of a `par` (§11.5): its variable, its first value and
 /// their number as the plan gives them, read in this one place. The loop
 /// over them is of the variable ([`Replicas::ends`]), and the index of the
 /// replica of the iteration is the variable less the first
@@ -85,25 +85,25 @@ pub(super) struct Replicas {
     pinned: bool,
 }
 
-/// The variable of a `par~`, its first value and the number of its replicas.
+/// The variable of a `par`, its first value and the number of its replicas.
 type Range = (onsa_sema::LocalId, u32, u32);
 
-/// The [`Range`] of the `par~` `id`.
+/// The [`Range`] of the `par` `id`.
 fn range(info: &FlowInfo, id: NodeId, span: Span) -> R<Range> {
     match info.node(id).kind {
         PlanKind::Par { var, from, count, .. } => Ok((var, from, count)),
-        _ => Err(internal(span, "the replicas of no `par~`")),
+        _ => Err(internal(span, "the replicas of no `par`")),
     }
 }
 
-/// The `par~`s around `owner` (§11.11), the outermost first, each with its
+/// The `par`s around `owner` (§11.11), the outermost first, each with its
 /// [`range`]: the variables the stage of an event of a call there takes,
 /// which its caller gives it, and their values (`FlowFns::ranges`, V-37).
 pub(super) fn around(info: &FlowInfo, owner: Owner, span: Span) -> R<Vec<(NodeId, Range)>> {
     info.around(owner).into_iter().map(|p| Ok((p, range(info, p, span)?))).collect()
 }
 
-/// The replicas of the `par~` `id`, and the state of the one of the
+/// The replicas of the `par` `id`, and the state of the one of the
 /// iteration in `state` (or it, of none).
 fn replicas(lw: &Lowerer, cx: &FnCx, id: NodeId, state: &Expr, span: Span) -> R<(Replicas, Expr)> {
     let f = cx.flow.as_ref().expect("flow context");
@@ -143,7 +143,7 @@ pub(super) fn replicas_place(
     Ok(place)
 }
 
-/// The index of the replica of the variable `var` of a `par~` from `from`:
+/// The index of the replica of the variable `var` of a `par` from `from`:
 /// the variable, of a `from` of 0, else `var -% from`, which does not wrap
 /// and the stage of the bounds proves below their number (§9.2): the
 /// variable is at least `from` in a loop over them ([`Replicas::each`]), and
@@ -182,7 +182,7 @@ fn read_as(c: ChildMut<'_>, (from, to): (LocalId, LocalId)) {
 }
 
 impl Replicas {
-    /// The one way the work of the body of the `par~` `id` is lowered of each
+    /// The one way the work of the body of the `par` `id` is lowered of each
     /// of its replicas, in the scope of `state` (§11.5, S-1140): `body` of
     /// the element of the replica of the iteration, in its scope, into the
     /// statements of a loop over them ([`Replicas::each`]), none when it
@@ -257,7 +257,7 @@ impl Replicas {
         }
     }
 
-    /// The body `stmts` in a loop over them, of the variable of the `par~`,
+    /// The body `stmts` in a loop over them, of the variable of the `par`,
     /// into `out`; of the one of the function, as it is.
     pub(super) fn each(&self, out: &mut Vec<Stmt>, span: Span, mut stmts: Vec<Stmt>) {
         if self.pinned {
@@ -434,7 +434,7 @@ impl<'b> Gen<'b> {
     /// (§11.5, S-1131): a clock constant (S-1368), or a local of the function,
     /// which a read of the binding reads and [`super::branches::choose`]
     /// writes: of one the end of `tick` reads (`FlowInfo::store_bindings`),
-    /// an element for each replica of the `par~`s around it.
+    /// an element for each replica of the `par`s around it.
     pub(super) fn slots(&mut self, info: &FlowInfo, lw: &mut Lowerer) -> R<()> {
         let (stage, span) = (self.flow().now.stage, self.span);
         for t in info.tilde_matches.values() {

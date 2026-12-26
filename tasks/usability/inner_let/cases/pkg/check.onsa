@@ -17,7 +17,7 @@ pub fn same(a: Span[F32], b: Span[F32]) {
   }
 }
 
-test "par~ and if~" {
+test "par and if~" {
   for on in [true, false] {
     let x = noise(400, 5)
     let n = basic.nested.render(basic.nested.Params { c: 0.7, on: on }, x, 48000.0)

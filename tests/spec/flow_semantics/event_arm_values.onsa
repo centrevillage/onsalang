@@ -349,7 +349,7 @@ test "reset_if~ of an event in an arm resets its receiver at the event, chosen o
   }
 }
 
-// ---- an if~ in an if~, a par~ in an if~, an if~ in a par~
+// ---- an if~ in an if~, a par in an if~, an if~ in a par
 
 pub flow nested_if(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
@@ -366,14 +366,14 @@ pub flow nested_if(x: U32 at sample) -> U32 at sample {
 
 pub flow par_in_arms(x: U32 at sample) -> [U32; 2] at sample {
   if~ x % 2 == 1 {
-    par~ i in 0 ..< 2 { acc~(hit~(x, i + 2)) }
+    par i in 0 ..< 2 { acc~(hit~(x, i + 2)) }
   } else {
-    par~ i in 0 ..< 2 { acc~(hit~(x, i + 3)) }
+    par i in 0 ..< 2 { acc~(hit~(x, i + 3)) }
   }
 }
 
 pub flow if_in_a_par(x: U32 at sample) -> [U32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     if~ x % 2 == i {
       acc~(hit~(x, 2))
     } else {
@@ -391,7 +391,7 @@ test "an if~ in an if~ runs the inner arms too: the outer chooses the inner if~ 
   }
 }
 
-test "a par~ with events in the arms of an if~, and an if~ with events in a par~: the divisors and the choice of each replica" {
+test "a par with events in the arms of an if~, and an if~ with events in a par: the divisors and the choice of each replica" {
   // par_in_arms: odd x takes the sums of hit 2 and hit 3, even x those of hit 3 and hit 4. if_in_a_par: the replica i takes A where x % 2 == i, else B.
   let a = par_in_arms.render(XS, 8.0)
   let b = if_in_a_par.render(XS, 8.0)

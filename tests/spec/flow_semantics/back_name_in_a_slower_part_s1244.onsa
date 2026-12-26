@@ -39,7 +39,7 @@ pub flow under_a_condition(x: F32 at sample, n: I32 at param) -> F32 at sample {
 }
 
 pub flow in_replicas(x: F32 at sample, b: F32 at param) -> F32 at sample {
-  let qs = par~ i in 0 ..< 2 { prev~(x * (^k * F32.from(i))) }
+  let qs = par i in 0 ..< 2 { prev~(x * (^k * F32.from(i))) }
   let k = b + 1.0
   qs[0] + qs[1]
 }
@@ -97,7 +97,7 @@ test "under a condition of param the part is evaluated where the condition holds
   assert z.out[2] == 2.0
 }
 
-test "in the replicas of a par~, each with the part of its own" {
+test "in the replicas of a par, each with the part of its own" {
   // b = 2: k = 3, the parts are 0 and 3.  x * 0 + x * 3 a sample late: 0 3 6 9.
   let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
   let o = in_replicas.render(in_replicas.Params { b: 2.0 }, xs, 8.0)

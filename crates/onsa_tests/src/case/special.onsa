@@ -543,7 +543,7 @@ pub flow tap(x: F32 at sample, y: F32 at sample) -> F32 at sample {
 }
 
 flow mid(x: F32 at sample, y: F32 at sample) -> F32 at sample {
-  let pair = par~ i in 0 ..< 2 { tap~(x, y + F32.from(i)) }
+  let pair = par i in 0 ..< 2 { tap~(x, y + F32.from(i)) }
   pair[0] + pair[1]
 }
 

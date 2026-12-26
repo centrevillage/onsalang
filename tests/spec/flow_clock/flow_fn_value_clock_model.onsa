@@ -12,9 +12,9 @@
 //
 // Atoms (clock): f1 `applyf(FF, x)` (sample), f2 `KS.gain` (constant), f3 `mks(x).gain` (sample), f4 `applyf(FF, prev~(p))` (error: E0813 of the delay in it), f5 `applyf(FF, slow(x))` (error:
 // E0815 of the call that is not `rt`), f6 `prev~(KS.gain)` (error: E0813), f7 `first((x, FF))` (sample), f8 `Sh { gain: x, cb: FF }.gain` (sample), f9 `applyf(FF, p)` (param),
-// f10 `applyf(FF, 1.0)` (constant). Wraps: id; lp `lp~(A)`; par `(par~ i in 0 ..< 2 { A })[0]`; add `(A + x)`; atb `(A) at param`; nrt `slow(A)` (not `rt`, E0815 for an argument at
+// f10 `applyf(FF, 1.0)` (constant). Wraps: id; lp `lp~(A)`; par `(par i in 0 ..< 2 { A })[0]`; add `(A + x)`; atb `(A) at param`; nrt `slow(A)` (not `rt`, E0815 for an argument at
 // `param` or `sample`); tob `to_block~(A)` (an input at `param`); prev `prev~(A)`, del `delay~(A, 4)`, vdel `vdelay~(A, x, 8)` (the first argument at `sample`, E0813; a delay in it is read at its own clock, and an atom that is a delay (f6) is the E0810 of the function value in it);
-// pinit `prev~(x, A)` (`init` at `init` or a constant); par0 `(par~ i in 3 ..< 3 { A })[0]` (E0808 at the `par~`); del0 `delay~(A, 0)` (E0808 at the `0`).
+// pinit `prev~(x, A)` (`init` at `init` or a constant); par0 `(par i in 3 ..< 3 { A })[0]` (E0808 at the `par`); del0 `delay~(A, 0)` (E0808 at the `0`).
 // The row f10_atb is in `flow_fn_value_clock_model_atb_constant.onsa` (it was in this file's list of the rows that this version could not report: an `at` that makes a
 // computed expression faster was an E0200 until W7-05).
 
@@ -235,7 +235,7 @@ pub flow f4_lp(x: F32 at sample, p: F32 at param) -> F32 at sample {
 }
 
 pub flow f4_par(x: F32 at sample, p: F32 at param) -> F32 at sample {
-  let v = (par~ i in 0 ..< 2 { applyf(FF, prev~(p)) })[0]  //~ E0810
+  let v = (par i in 0 ..< 2 { applyf(FF, prev~(p)) })[0]  //~ E0810
   x
 }
 
@@ -280,7 +280,7 @@ pub flow f4_pinit(x: F32 at sample, p: F32 at param) -> F32 at sample {
 }
 
 pub flow f4_par0(x: F32 at sample, p: F32 at param) -> F32 at sample {
-  let v = (par~ i in 3 ..< 3 { applyf(FF, prev~(p)) })[0]  //~ E0808
+  let v = (par i in 3 ..< 3 { applyf(FF, prev~(p)) })[0]  //~ E0808
   x
 }
 
@@ -365,7 +365,7 @@ pub flow f6_lp(x: F32 at sample, p: F32 at param) -> F32 at sample {
 }
 
 pub flow f6_par(x: F32 at sample, p: F32 at param) -> F32 at sample {
-  let v = (par~ i in 0 ..< 2 { prev~(KS.gain) })[0]  //~ E0810
+  let v = (par i in 0 ..< 2 { prev~(KS.gain) })[0]  //~ E0810
   x
 }
 
@@ -410,7 +410,7 @@ pub flow f6_pinit(x: F32 at sample, p: F32 at param) -> F32 at sample {
 }
 
 pub flow f6_par0(x: F32 at sample, p: F32 at param) -> F32 at sample {
-  let v = (par~ i in 3 ..< 3 { prev~(KS.gain) })[0]  //~ E0808
+  let v = (par i in 3 ..< 3 { prev~(KS.gain) })[0]  //~ E0808
   x
 }
 

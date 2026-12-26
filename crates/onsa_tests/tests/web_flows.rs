@@ -1064,13 +1064,13 @@ flow f(x: F32 at sample, c: Bool at sample, xs: [F32; 4] at param, n: U32 at par
   let b = thru~(x).when~((c))
   let d = prev~((a), (0.5))
   let e = (xs)[((n))]
-  let g = par~ q in 0 ..< 2 { thru~(((x))) }
+  let g = par q in 0 ..< 2 { thru~(((x))) }
   let h = if (c) { ((a)) } else { (b) }
   thru~((h)) + a + b + d + e + g[0]
 }
 ";
 
-/// Point 1: the reads of arguments, of modifiers, of delays, of an index, in `par~`, in the branches of
+/// Point 1: the reads of arguments, of modifiers, of delays, of an index, in `par`, in the branches of
 /// `if` and in the output are as those of a `let`.
 #[test]
 fn the_span_of_a_read_in_arguments_takes_the_parentheses() {

@@ -3,9 +3,9 @@
 //! W7-15 U3 (4)), beside the cycle of solid edges (§1.2) that
 //! [`onsa_driver::graph::check_graphs`] checks. Each is O(V + E) of the text:
 //! - a name is one vertex's, and each end of an edge is a vertex declared;
-//! - one frame (a cluster, §1.3) of each `par~` / `par`, named by the path of
+//! - one frame (a cluster, §1.3) of each `par`, named by the path of
 //!   its node, which is a vertex of the enclosing frame; the heading
-//!   `par~ i in a..<b（×N）` (or `..=`) counts `N` as the range does;
+//!   `par i in a..<b（×N）` (or `..=`) counts `N` as the range does;
 //! - in a frame, one vertex of its index (an ellipse of `i: U32 at init`
 //!   named by the path of the frame), and each vertex named by a path
 //!   `P.x` of a frame `P` is in the innermost such frame;
@@ -142,7 +142,7 @@ pub fn dot_problems(dot: &str) -> (usize, Vec<String>) {
         problems.extend(frame_problems(k, f, &frames, &verts));
     }
     // A vertex named `P.x` of a frame `P` is in the innermost frame whose path
-    // qualifies its name (the node of a nested `par~` in the frame of the outer).
+    // qualifies its name (the node of a nested `par` in the frame of the outer).
     for (name, v) in &verts {
         let want = (0..frames.len())
             .filter(|&k| name.strip_prefix(frames[k].path.as_str()).is_some_and(|r| r.starts_with('.')))
@@ -161,10 +161,10 @@ fn frame_problems(k: usize, f: &Frame, frames: &[Frame], verts: &HashMap<String,
     let mut problems = Vec::new();
     let path = &f.path;
     if !verts.contains_key(path) {
-        problems.push(format!("the frame `{path}` has no vertex of its `par~`"));
+        problems.push(format!("the frame `{path}` has no vertex of its `par`"));
     }
     let Some((index, (written, range))) = heading(&f.heading) else {
-        problems.push(format!("the heading `{}` of the frame `{path}` is not `par~ i in a..<b（×N）`", f.heading));
+        problems.push(format!("the heading `{}` of the frame `{path}` is not `par i in a..<b（×N）`", f.heading));
         return problems;
     };
     if written != range {
@@ -191,10 +191,10 @@ fn frame_problems(k: usize, f: &Frame, frames: &[Frame], verts: &HashMap<String,
     problems
 }
 
-/// The index variable of a heading `par~ i in a..<b（×N）`, and `N` against
+/// The index variable of a heading `par i in a..<b（×N）`, and `N` against
 /// the count the range gives.
 fn heading(h: &str) -> Option<(String, (u64, u64))> {
-    let rest = h.strip_prefix("par~ ").or_else(|| h.strip_prefix("par "))?;
+    let rest = h.strip_prefix("par ")?;
     let (var, range) = rest.split_once(" in ")?;
     let (range, times) = range.split_once("（×")?;
     let n: u64 = times.strip_suffix('）')?.parse().ok()?;

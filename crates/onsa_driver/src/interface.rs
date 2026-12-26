@@ -405,7 +405,7 @@ impl StateTypes<'_> {
             }
             Some(FieldTy::State(d)) => self.a.state_name(d, &display_name(self.a, self.module, d.flow)),
             // S-1382: use the same replica type for a plain par holding only hoists (§11.5).
-            Some(FieldTy::Replicas(_, _, count)) => format!("[{PAR}~; {count}]"),
+            Some(FieldTy::Replicas(_, _, count)) => format!("[{PAR}; {count}]"),
         }
     }
 }

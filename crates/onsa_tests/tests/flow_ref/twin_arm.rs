@@ -3,13 +3,13 @@
 //! the chain with a `let` before (`let y = <chain>`, then `g2~(y).down~(2) at sample`): §11.5 says a `match~` value is the one of
 //! the `let` and an `if~` that write its binding, so the two give the same outputs. The chain is evaluated once in a frame
 //! however the ring that gathers the binding reads it, so a `when~` that counts the ticks it ran counts one in a frame (a
-//! `reset_if~` of a slower tick inside it, §11.10, shows it). The same form in the copies of a `par~` is the second wrap.
+//! `reset_if~` of a slower tick inside it, §11.10, shows it). The same form in the copies of a `par` is the second wrap.
 //!
 //! The matrix (`arm_cases`) is every chain of one to three modifiers over the letters `when~(c)`, `when~(cb)`, `when~(true)`,
 //! `reset_if~(c)`, `reset_if~(cb)`, `reset_if~(c4)` and `reset_if~(c8)` (`c4` and `c8` are signals of `sample / 4` and
 //! `sample / 8`), on `prev~`, `delay~` with an `init` and `vdelay~`, in the two wraps: the case of the wrap `w`, the head `h` and
 //! the chain `i` is the seed `w * 3 * N + h * N + i` (`N` chains). The mutants of `fb` (`rot`): the first condition negated (an
-//! even seed), or the chain not used (an odd seed: `g2~(y - y + xv)`, and in a `par~` `xv + F32.from(i) + <chain> * 0.0`:
+//! even seed), or the chain not used (an odd seed: `g2~(y - y + xv)`, and in a `par` `xv + F32.from(i) + <chain> * 0.0`:
 //! the chain is read, so no binding is unused).
 
 use std::collections::BTreeSet;
@@ -96,7 +96,7 @@ pub fn make_arm(seed: u64, rot: bool) -> (String, BTreeSet<&'static str>) {
     let text = |mods: &[Mod]| format!("{}{}", head.text().0, mods.iter().map(Mod::text).collect::<String>());
     let (fa_chain, fb_chain, unused) = (text(&mods), text(&fb_mods), rot && seed % 2 == 1);
     let (fa, fb) = if par {
-        let each = |body: String| format!("let ys = par~ i in 0 ..< 2 {{ {body} }}\n  ys[0] + ys[1] * 10.0");
+        let each = |body: String| format!("let ys = par i in 0 ..< 2 {{ {body} }}\n  ys[0] + ys[1] * 10.0");
         let value =
             if unused { format!("xv + F32.from(i) + {fb_chain} * 0.0") } else { format!("{fb_chain} + F32.from(i)") };
         (

@@ -33,7 +33,7 @@ pub(in crate::flow) struct Stmt {
 
 /// The candidate that moves the thing with state `thing`, the outermost in
 /// its place (the walk reports that one: a node before its arguments, a
-/// `par~` before its body; of two side by side the first, S-1190), into a
+/// `par` before its body; of two side by side the first, S-1190), into a
 /// new `let` right before `stmt`, at the indent of its line, and writes the
 /// name of that `let` in its place. The name is `<kind>_<n>` (`kind` the kind
 /// of its node, §11.6), the first `n` that no binding of the body, parameter
@@ -100,7 +100,7 @@ fn emptied(ast: &Ast, x: ExprId, thing: ExprId) -> bool {
 }
 
 /// Whether every binding `thing` reads is an input or a `let` of the body,
-/// or is bound in `thing` (the index of a `par~` it is).
+/// or is bound in `thing` (the index of a `par` it is).
 fn reads_seen(b: &Body, thing: ExprId) -> bool {
     let span = b.ast.expr(thing).span;
     let mut todo = vec![thing];

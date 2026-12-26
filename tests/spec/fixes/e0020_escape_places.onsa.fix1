@@ -9,7 +9,7 @@
 // candidate are those of e0020_escape_u4.onsa, e0020_escape_u8.onsa, e0020_escape_x.onsa and
 // e0020_escape_control.onsa. The places: an argument, a return, an early return, a field, an element, a tuple,
 // a branch, a match arm, a closure body, a block in a block, a generic function, a loop body, a method, a
-// `const`, a `test`, a flow, the body of a `par~` and a literal that holds a hole. The functions that follow stand on their own: one error
+// `const`, a `test`, a flow, the body of a `par` and a literal that holds a hole. The functions that follow stand on their own: one error
 // per function (P-01).
 
 pub struct Pair {

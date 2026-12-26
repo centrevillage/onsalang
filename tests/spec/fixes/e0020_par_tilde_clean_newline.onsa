@@ -8,7 +8,7 @@
 // candidate = 1
 // clean = true
 
-// W4-20 U1/t, S-745: a line break between `par` and the `~` inside parentheses; the one candidate moves the `~` to the keyword. The one error of the file has the one candidate and the file with it
+// W4-20 U1/t, S-745: a line break between `par` and the `~` inside parentheses; the one candidate takes the `~` off (S-1551). The one error of the file has the one candidate and the file with it
 // checks clean (`clean` is about the whole file, so it has this one error). The main position (`at`) is the
 // `~`. One error per declaration unit (P-01).
 

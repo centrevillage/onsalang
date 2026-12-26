@@ -6,7 +6,7 @@
 // M5-03 U4/t, S-1433, S-1448, S-568, S-576 (§11.6: "宣言が無ければ遅れは 0 で、子の flow の宣言は合成しない"; "`samples` は、その flow の本体の `sample` の刻みで数える（変換の flow でも同じ、§11.9）"; "コンパイラは報告する値を本体から数えない";
 // §6.5: an attribute changes no value of the program; the docs of std.dsp: `fir_up2` and `fir_down2` declare `@latency(samples: 6)` each, six samples of the body `sample` (the base rate), S-1433): the `@latency` of a child changes no
 // value of a parent that uses the pair, and a conversion flow written by the user with its own declaration is the same. The round trip is written four ways: with no attribute, with the attribute (12 samples and 0.5 s), as the child of
-// an exported parent that declares nothing, and (4x by nesting) with 18 samples declared and with none; and the replicas of a `par~` of the child under a declaration of the parent. All the outputs are the same bits (a noise of 200 samples).
+// an exported parent that declares nothing, and (4x by nesting) with 18 samples declared and with none; and the replicas of a `par` of the child under a declaration of the parent. All the outputs are the same bits (a noise of 200 samples).
 // What the C reports for `<prefix>_latency` of each parent (0 for a parent with no declaration, whatever its child declares; the declared value for the others, computed at `init`: 12 samples + 0.5 s for `late`, 18 for the
 // 4x one, 4 for `par_of_late`, and 0 for `undeclared_parent_of_late`, whose child `late` declares 12 and 0.5 s) is no step of the host sequences (`call` is init, process, reset or fn), so it is not asserted here (reported: no way
 // to read it in a case; as in tests/spec/flow_iir/iir_latency.onsa).
@@ -32,7 +32,7 @@ pub flow undeclared_parent_of_late(x: F32 at sample) -> F32 at sample {
 @latency(samples: 4)
 @export
 pub flow par_of_late(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 {
+  par i in 0 ..< 2 {
     late~(x * (1.0 + F32.from(i)))
   }
 }
@@ -123,7 +123,7 @@ test "4x by nesting: the declaration of 18 samples of the parent changes no valu
   }
 }
 
-test "the replicas of a par~ under a declaration keep their own states (the second, with twice the input, gives twice the output)" {
+test "the replicas of a par under a declaration keep their own states (the second, with twice the input, gives twice the output)" {
   let x = noise(200)
   let a = plain.render(x, 48000.0)
   let o = par_of_late.render(x, 48000.0)

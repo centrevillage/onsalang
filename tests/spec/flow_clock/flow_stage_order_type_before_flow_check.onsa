@@ -6,7 +6,7 @@
 // then `rt` and effects, and a unit with an error in a stage does not get the later ones; between the
 // stages that depend on each other the error of the earlier stage is reported, whatever the positions
 // (§18.1). The length of a delay (E0807 for 1, E0808 for 0 and for the `MAX` of `vdelay~`) and the
-// bounds of a `par~` (E0808, empty or reversed) are checks of the flow stage (§11.4, §11.5), so a
+// bounds of a `par` (E0808, empty or reversed) are checks of the flow stage (§11.4, §11.5), so a
 // type error that is written after them, in the same flow, is the error reported: the flow check is
 // made on a body that has its types (§4.7). The type errors are the mismatch of a type (E0401), the
 // number of the arguments of a call and of an instance (E0412), a `let` pattern of a wrong shape
@@ -96,19 +96,19 @@ pub flow par_empty_in_a_nested_par_then_type_error(x: F32 at sample) -> F32 at s
 }
 
 pub flow delay_one_in_a_par_body_then_type_error(x: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { delay~(x, 1) }
+  let a = par i in 0 ..< 2 { delay~(x, 1) }
   let b: Bool = 1.0                                              //~ E0401
   x
 }
 
 pub flow delay_zero_in_a_par_body_then_type_error(x: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { delay~(x, 0) }
+  let a = par i in 0 ..< 2 { delay~(x, 0) }
   let b: Bool = 1.0                                              //~ E0401
   x
 }
 
 pub flow vdelay_zero_in_a_nested_par_body_then_type_error(x: F32 at sample, d: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { par~ j in 0 ..< 2 { vdelay~(x, d, 0) } }
+  let a = par i in 0 ..< 2 { par j in 0 ..< 2 { vdelay~(x, d, 0) } }
   let b: Bool = 1.0                                              //~ E0401
   x
 }

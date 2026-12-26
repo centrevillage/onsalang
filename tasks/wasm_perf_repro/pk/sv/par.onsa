@@ -1,4 +1,4 @@
-// par~: 複製した声とフィルターの列、入れ子の par~、when~・reset_if~ との組み合わせ
+// par: 複製した声とフィルターの列、入れ子の par、when~・reset_if~ との組み合わせ
 use std.math.{exp, sin, cos, sum, floor}
 
 const TAU: F32 = 6.2831855
@@ -27,7 +27,7 @@ pub flow par_voices(
   @param(min: 20.0, max: 20000.0, default: 2000.0)
   fc: F32 at param,
 ) -> F32 at sample {
-  let vs = par~ i in 0 ..< NV { voice~(f0 * ratio(i), fc) }
+  let vs = par i in 0 ..< NV { voice~(f0 * ratio(i), fc) }
   sum(vs) * 0.125
 }
 
@@ -55,7 +55,7 @@ pub flow par_bank(
   @param(min: 0.5, max: 30.0, default: 8.0)
   q: F32 at param,
 ) -> F32 at sample {
-  let ys = par~ i in 0 ..< NV { bp~(x, base * F32.from(i + 1), q) }
+  let ys = par i in 0 ..< NV { bp~(x, base * F32.from(i + 1), q) }
   sum(ys)
 }
 
@@ -67,18 +67,18 @@ pub flow lp1(x: F32 at sample, a: F32 at param) -> F32 at sample {
 
 /// 4 本の一次を並べた束
 pub flow stack(x: F32 at sample, a: F32 at param) -> F32 at sample {
-  let ys = par~ j in 0 ..< 4 { lp1~(x, a * (0.9 + 0.02 * F32.from(j))) }
+  let ys = par j in 0 ..< 4 { lp1~(x, a * (0.9 + 0.02 * F32.from(j))) }
   sum(ys)
 }
 
-/// 入れ子の par~（4 x 4）
+/// 入れ子の par（4 x 4）
 @export
 pub flow par_nested(
   x: F32 at sample,
   @param(min: 0.0, max: 0.999, default: 0.9)
   a: F32 at param,
 ) -> F32 at sample {
-  let ys = par~ i in 0 ..< 4 { stack~(x, a * (1.0 - 0.01 * F32.from(i))) }
+  let ys = par i in 0 ..< 4 { stack~(x, a * (1.0 - 0.01 * F32.from(i))) }
   sum(ys) * 0.0625
 }
 
@@ -99,7 +99,7 @@ pub flow par_gated(
   time: F32 at param,
 ) -> F32 at sample {
   let k = exp(-1.0 / (time * sample_rate()))
-  let vs = par~ i in 0 ..< NV {
+  let vs = par i in 0 ..< NV {
     voice_env~(gate, F32.from(i) * 0.125, f0 * ratio(i), k)
   }
   sum(vs) * 0.125

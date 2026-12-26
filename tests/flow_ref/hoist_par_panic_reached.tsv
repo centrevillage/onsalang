@@ -27,7 +27,7 @@ out=[0xc0000000]
 init 0 hoist_par_panic_reached.sample_guard sr=0x41000000
 process 0 params d=1 frames=1 in x=[0x3f800000]
 panic sample 0
-@ the whole par~ is a part of param: it panics in a call of 0 frames in the replica that divides by zero
+@ the whole par is a part of param: it panics in a call of 0 frames in the replica that divides by zero
 init 0 hoist_par_panic_reached.whole_par_of_block sr=0x41000000
 process 0 params d=2 frames=0 in x=[]
 out=[]

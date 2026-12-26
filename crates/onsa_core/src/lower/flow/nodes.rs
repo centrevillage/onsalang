@@ -21,7 +21,7 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
         }
         // A hoisted subexpression of an earlier stage: its field (§11.3), of
         // the scope it is lowered in: the `State` (a `let` or the output
-        // holds it), or the replica of the `par~` whose body does (S-1140);
+        // holds it), or the replica of the `par` whose body does (S-1140);
         // `sample_tick()` of a slower tick too (S-1210). Before it, the work
         // of this stage in it ([`super::hoist::work`]).
         if let Some(h) = f.info.hoist_of(e).filter(|&h| f.info.hoist(h).stage < f.now.stage) {
@@ -48,7 +48,7 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
     };
     let name = &info.node(id).path;
     // A node is read in the function of the stage the plan gives it, a
-    // `par~` where its body is.
+    // `par` where its body is.
     let outside = || internal(span, format!("`{name}` evaluated outside the function of its tick"));
     let mut stmts = Vec::new();
     let value = match &info.node(id).kind {
@@ -251,7 +251,7 @@ pub(super) fn saved_reads(
     Ok(())
 }
 
-/// The read `e` of [`saved_reads`] in the `par~`s `pars` (the outermost
+/// The read `e` of [`saved_reads`] in the `par`s `pars` (the outermost
 /// first) of the scope it is lowered in, each a loop of its replicas.
 fn saved_read(
     lw: &mut Lowerer,
@@ -271,7 +271,7 @@ fn saved_read(
 }
 
 /// `v`, made in the scope of `owner` for `name`, as a value the end of the
-/// stage reads: a `let` ([`super::chain::hold`]); in a `par~`, whose loop ends
+/// stage reads: a `let` ([`super::chain::hold`]); in a `par`, whose loop ends
 /// before, the element of the replica of a local of the function.
 fn keep(cx: &mut FnCx, out: &mut Vec<Stmt>, (name, owner): (&str, Owner), v: Expr, tys: &mut Types) -> R<Expr> {
     let pars = cx.flow.as_ref().expect("flow context").info.around(owner);
