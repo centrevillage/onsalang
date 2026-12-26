@@ -2511,6 +2511,182 @@ pub flow inbox(e: U32 at event) -> U32 at sample {
 }
 "#;
 
+/// M11-02 U4df (S-1538 8): a reason only of a write logged before the read, of `reuse` refused (the
+/// parameter read before the result is first written, `f_early`; a read home read in the condition of
+/// the result, `f_cond`; the read home returned, `f_ret`); a read in the Let that writes, in either order
+/// (the heads of the flows, `f_back`); no choice where every arm copies (`f_cond`, `f_same`, then the
+/// reason of the home) and one of two arms (`f_two`); none of a field of a tuple (`f_pair`). As `build` shows them.
+#[test]
+fn build_notes_a_reason_of_a_write_before_the_read() {
+    let mut input = onsa_driver::PackageInput::single_file("m.onsa", WRITE_BEFORE_READ_SRC);
+    input.manifest = Some(onsa_driver::ManifestSource {
+        path: "onsa.toml".into(),
+        text: "[package]\nname = 'm'\nedition = '2026'\n[export]\nprefix = 'm_'\n\
+               [targets.src]\nkind = 'source'\nlang = 'c'\nplatform = 'aarch64-unknown-linux-gnu'\n"
+            .into(),
+        form: onsa_driver::ManifestForm::File,
+    });
+    let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let built = onsa_driver::build::build_analyzed(&loaded, &analyzed, "src").unwrap_or_else(|e| panic!("{e:?}"));
+    let noted = onsa_driver::copies::noted_copies(&built.module, &loaded.sources);
+    let shown: Vec<String> = noted.iter().map(onsa_driver::copies::NotedCopy::shown).collect();
+    let got: Vec<_> =
+        noted.iter().zip(&shown).map(|(c, s)| (c.line, c.col, s.split("every sample").nth(1).unwrap())).collect();
+    let both =
+        |w: &str, r: &str| format!("; its place is written at m.onsa:{w} while it is read at m.onsa:{r} (§12.7)");
+    let (none, two) = (" (§12.7)", "; the arm at m.onsa:97:49 takes the value from another place (§12.7)");
+    let back = "; the copy is written at m.onsa:109:5 (§12.7)";
+    let want = [
+        (21, 11, none),
+        (27, 1, &*both("29:11", "29:17")),
+        (37, 12, none),
+        (39, 3, none),
+        (42, 1, &both("44:11", "44:16")),
+        (51, 13, none),
+        (55, 3, none),
+        (58, 1, &both("60:11", "60:21")),
+        (66, 11, &both("67:3", "68:14")),
+        (72, 1, &both("74:11", "74:16")),
+        (80, 16, none),
+        (80, 17, none),
+        (80, 20, none),
+        (87, 1, &both("89:11", "89:16")),
+        (97, 14, two),
+        (108, 13, back),
+        (111, 14, &both("108:13", "110:14")),
+        (116, 21, none),
+    ];
+    assert_eq!(got, want, "{shown:#?}");
+}
+
+const WRITE_BEFORE_READ_SRC: &str = r#"const N: U32 = 1024
+
+struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn total(l: Line) -> F32 {
+  l.buf[l.w]
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.buf[n.w] = x
+  n.w = (n.w + 1) % N
+  n
+}
+
+// reuse refused, the parameter read before the result is first written
+rt fn early(s: Line, x: F32) -> Line {
+  var n = s
+  let k = total(s)
+  n.buf[0] = x + k
+  n
+}
+
+@export
+pub flow f_early(x: F32 at sample) -> F32 at sample {
+  let a = early(prev~(^a), x)
+  a.buf[0]
+}
+
+// reuse refused, a read home read in the condition of the result
+rt fn cond(s: Line, x: F32) -> Line {
+  let t = s
+  if x > 0.0 {
+    return if t.w > 0 { push(s, x) } else { s }
+  }
+  s
+}
+
+@export
+pub flow f_cond(x: F32 at sample) -> F32 at sample {
+  let a = cond(prev~(^a), x)
+  a.buf[0]
+}
+
+// reuse refused, the read home returned
+rt fn early_ret(s: Line, x: F32) -> Line {
+  if x > 0.0 {
+    var n = s
+    n.buf[0] = x
+    return n
+  }
+  s
+}
+
+@export
+pub flow f_ret(x: F32 at sample) -> F32 at sample {
+  let a = early_ret(prev~(^a), x)
+  a.buf[0]
+}
+
+// every arm copies
+rt fn same(s: Line, x: F32) -> Line {
+  var n = if x > 0.0 { s } else { s }
+  n.buf[0] = x
+  n.buf[1] = s.buf[0]
+  n
+}
+
+@export
+pub flow f_same(x: F32 at sample) -> F32 at sample {
+  let a = same(prev~(^a), x)
+  a.buf[0]
+}
+
+// a field of a tuple refused
+rt fn pair(s: Line, x: F32) -> Line {
+  let (a, b) = (s, s)
+  var n = a
+  n.buf[0] = x
+  n.buf[1] = b.buf[0]
+  n
+}
+
+@export
+pub flow f_pair(x: F32 at sample) -> F32 at sample {
+  let a = pair(prev~(^a), x)
+  a.buf[0]
+}
+
+// two arms, one copies
+@export
+pub flow f_two(x: F32 at sample, @param(min: 0.0, max: 2.0, default: 0.0) m: F32 at param) -> F32 at sample {
+  let old = prev~(^line)
+  let line = if m < 1.0 { push(old, x) } else { Line.default() }
+  line.buf[line.w]
+}
+
+struct Host: Default {
+  l: Line,
+  k: F32,
+}
+
+impl Host {
+  rt fn put(inout self, x: F32) {
+    var n = self.l
+    n.buf[0] = x
+    self.k = self.l.buf[1]
+    self.l = n
+  }
+}
+
+rt fn use_back(l: Line, x: F32) -> F32 {
+  var h = Host { l: l, k: 0.0 }
+  h.put!(x)
+  h.k
+}
+
+@export
+pub flow f_back(x: F32 at sample) -> F32 at sample {
+  let a = push(prev~(^a), x)
+  use_back(a, x)
+}
+"#;
+
 /// M11-02 U3f: the copy at the head of a body of a Copy aggregate taken by `move` (R-664) is noted
 /// at the name of its parameter, quoting it: of a function, of `self` and of an anonymous function.
 #[test]
@@ -2532,9 +2708,9 @@ fn build_notes_a_move_parameter_at_its_name() {
     assert_eq!(
         lines,
         [
-            format!("t.onsa:5:24: `self` {every}; it is written at t.onsa:6:5 (§12.7)"),
-            format!("t.onsa:10:15: `h` {every}; it is written at t.onsa:11:3 (§12.7)"),
-            format!("t.onsa:18:20: `k` {every}; it is written at t.onsa:19:5 (§12.7)"),
+            format!("t.onsa:5:24: `self` {every}; the copy is written at t.onsa:6:5 (§12.7)"),
+            format!("t.onsa:10:15: `h` {every}; the copy is written at t.onsa:11:3 (§12.7)"),
+            format!("t.onsa:18:20: `k` {every}; the copy is written at t.onsa:19:5 (§12.7)"),
         ]
     );
     let why: Vec<_> = noted.iter().map(|c| c.why.clone()).collect();

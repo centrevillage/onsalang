@@ -278,6 +278,7 @@ impl Cx<'_> {
             }
         }
         let itself = |v: &&Expr| dest.is_some_and(|p| self.kept(p, v));
+        let all = tails.len();
         let tails: Vec<&Expr> = tails.into_iter().filter(|v| !itself(v)).collect();
         let Some((v, one)) = tails.iter().find_map(|v| Some((*v, self.copied(v, dest)?))) else { return };
         let kind = match role {
@@ -294,7 +295,9 @@ impl Cx<'_> {
             }
             _ => None,
         };
-        let why = if tails.len() > 1 {
+        // A choice only if an arm is not copied, there already or fresh (S-1538 8).
+        let chosen = tails.len() < all || tails.iter().any(|v| self.copied(v, dest).is_none());
+        let why = if tails.len() > 1 && chosen {
             Some(CopyWhy::Chosen(v.span))
         } else {
             reused()

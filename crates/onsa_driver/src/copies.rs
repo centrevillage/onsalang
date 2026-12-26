@@ -139,7 +139,7 @@ impl NotedCopy {
             Some(CopyWhy::Written { write, read: Some(r) }) => {
                 format!("; its place is written at {write} while it is read at {r}")
             }
-            Some(CopyWhy::Written { write, read: None }) => format!("; it is written at {write}"),
+            Some(CopyWhy::Written { write, read: None }) => format!("; the copy is written at {write}"),
             Some(CopyWhy::Chosen(c)) => format!("; the arm at {c} takes the value from another place"),
         };
         format!("{file}:{line}:{col}: {what} ({b}) is copied in flow{s} {}, {when}{why} (§12.7)", flows.join(", "))

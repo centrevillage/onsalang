@@ -53,8 +53,8 @@ struct LocalInfo {
     built: bool,
     split: bool,
     fixed: bool,
-    // Where it is first written.
-    written: Option<Span>,
+    // Where it is first written: its entry of `log`.
+    written: Option<usize>,
     // Copied back whole by a writer of a statement's value (`Scan::closes`).
     closed: bool,
     // The place its `Let` copies.
@@ -95,6 +95,8 @@ struct Scan<'a> {
     exits: usize,
     // Of the statements whose value is the result's, where the first starts.
     first: Option<usize>,
+    // Of those statements, the end of the first to end: where the result is first written.
+    wrote: Option<usize>,
     // The parameter `reuse` and the result's local, one root to compare (`Scan::root`).
     reused: Option<(LocalId, LocalId)>,
     // Of the value tried, the homes refused and why (`Scan::refuse`).
@@ -147,17 +149,18 @@ pub(super) fn reuse(m: &Module, f: &FnDef, why: &mut Option<(LocalId, CopyWhy)>)
         tails.iter().zip(&fits).any(|(t, &w)| w || reuse_call(m, t).is_some()).then_some((p.local, fits))
     })?;
     let mut s = scan(m, f, body);
-    let first = match r.by {
+    // Of the statements whose value is the result's: where the first starts, where the result is first written.
+    let (first, wrote) = match r.by {
         ResultBy::Let => {
             let (d, last) = (s.locals[r.local.0 as usize].def?, s.locals[b.0 as usize].slot.last);
             if last >= d.end {
-                let read = Some(s.spans[last]);
-                *why = s.locals[r.local.0 as usize].written.map(|write| (b, CopyWhy::Written { write, read }));
+                // Only of a write before the read (S-1538 8).
+                *why = s.locals[r.local.0 as usize].written.filter(|&w| w < last).map(|w| (b, s.why(w, Some(last))));
                 return None;
             }
-            d.start
+            (d.start, d.end - 1)
         }
-        _ => s.first?,
+        _ => (s.first?, s.wrote?),
     };
     let fed = |t: &Expr| {
         let Some((Place::Local(t), _)) = reuse_call(m, t) else { return false };
@@ -180,7 +183,7 @@ pub(super) fn reuse(m: &Module, f: &FnDef, why: &mut Option<(LocalId, CopyWhy)>)
         if shared[src.root().0 as usize] && m.tys.is_aggregate(f.locals[i].ty) {
             let last = s.locals[i].info(*part)?.last;
             if last >= first {
-                *why = Some((b, CopyWhy::Written { write: s.spans[first], read: Some(s.spans[last]) }));
+                *why = (wrote < last).then(|| (b, s.why(wrote, Some(last))));
                 return None;
             }
             shared[i] = true;
@@ -221,6 +224,7 @@ fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
         budget: 0,
         exits: 0,
         first: None,
+        wrote: None,
         reused: None,
         value: f.span,
         refused: vec![],
@@ -477,7 +481,7 @@ impl Scan<'_> {
         }
         let Some(dest) = Path::one(Path::of_place(&self.aliases, at)) else { return false };
         // Of the refusals: the last use of `l`, its Let.
-        let (last, made) = (self.spans[slot.last], self.spans[def.end - 1]);
+        let (last, made) = (slot.last, def.end - 1);
         let (start, end) = if let Some(p) = back {
             if p.block != def.block || p.start < def.end || slot.last >= p.end {
                 return false;
@@ -485,7 +489,7 @@ impl Scan<'_> {
             (def.start, p.end)
         } else {
             if let Some(write) = x.written {
-                return self.refuse(l, CopyWhy::Written { write, read: None });
+                return self.refuse(home, write, None);
             }
             if self.unknown.is_some_and(|k| k >= def.start) {
                 return false;
@@ -527,7 +531,7 @@ impl Scan<'_> {
                             && (*b != def.block || (*copy != Some(l) && own.is_none()) || !self.same(&dest, q))
                     }) =>
                 {
-                    return self.refuse(l, CopyWhy::Written { write: self.spans[k], read: Some(last) });
+                    return self.refuse(home, k, Some(last));
                 }
                 Access::Use(Some(_), true) if back.is_some_and(|p| p.assign && k == p.start) => {}
                 Access::Jump(_) if own.is_some() => {}
@@ -559,8 +563,8 @@ impl Scan<'_> {
                         continue;
                     }
                     if !self.apart(&dest, p) {
-                        let (write, read) = if *write { (self.spans[k], last) } else { (made, self.spans[k]) };
-                        return self.refuse(l, CopyWhy::Written { write, read: Some(read) });
+                        let (write, read) = if *write { (k, last) } else { (made, k) };
+                        return self.refuse(home, write, Some(read));
                     }
                 }
                 _ => {}
@@ -587,10 +591,17 @@ impl Scan<'_> {
         true
     }
 
-    // Refuse the home of `l` of the value tried, for `collect`.
-    fn refuse(&mut self, l: LocalId, why: CopyWhy) -> bool {
-        self.refused.push((self.value, l, why));
+    // Refuse the home of the value tried, for `collect`: why, of a whole local only (S-1538 8).
+    fn refuse(&mut self, home: &Home, write: usize, read: Option<usize>) -> bool {
+        if home.part.is_none() {
+            self.refused.push((self.value, home.local, self.why(write, read)));
+        }
         false
+    }
+
+    // Of the entries of `log` written and read, why a copy is needed.
+    fn why(&self, write: usize, read: Option<usize>) -> CopyWhy {
+        CopyWhy::Written { write: self.spans[write], read: read.map(|r| self.spans[r]) }
     }
 
     fn apart(&self, dest: &Path, p: &Path) -> bool {
@@ -907,6 +918,7 @@ impl Scan<'_> {
             {
                 if Some(p.root()) == self.f.result_local() {
                     self.first = Some(self.first.map_or(start, |k| k.min(start)));
+                    self.wrote = self.wrote.or(Some(self.log.len() - 1));
                 }
                 self.back(v, Point { block: b, start, end: self.log.len(), exits: self.exits, assign }, p, false);
             }
@@ -925,7 +937,7 @@ impl Scan<'_> {
             x.slot.previous = Some(x.slot.last);
             x.slot.last = self.log.len();
             if write {
-                x.written = x.written.or(Some(self.at));
+                x.written = x.written.or(Some(self.log.len()));
             }
             if let Some(paths::Step::Field(k)) = p.steps.first() {
                 if let Some(y) = x.parts.get_mut(*k as usize) {
