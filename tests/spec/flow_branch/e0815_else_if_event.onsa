@@ -1,0 +1,26 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5"]
+
+// M11-10 U4/t: the third E0815 of a call in a branch (§11.5: "囲むいずれかの分岐の式のクロックが、この呼び出しが出すイベントのクロックになるもの") where the branch is the inner one of a chain: `else if` is counted as `else { if … }`, so the
+// expression of the inner `if` is the clock of the events of `det`, though the whole chain is of `sample`. There is no candidate. One error per call.
+
+flow det(x: U32 at sample) -> U32 at event {
+  if x != 0 { Some(x) } else { None }
+}
+
+pub flow chain(x: U32 at sample, gate: Bool at sample, k: U32 at param) -> U32 at sample {
+  if gate { 0 } else if k != 0 { det~(x) } else { 1 } //~ E0815
+}
+
+pub flow written_out(x: U32 at sample, gate: Bool at sample, k: U32 at param) -> U32 at sample {
+  if gate {
+    0
+  } else {
+    if k != 0 {
+      det~(x) //~ E0815
+    } else {
+      1
+    }
+  }
+}

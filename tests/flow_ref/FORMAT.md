@@ -32,8 +32,8 @@ test の名前の改行とタブは空白にする。
 | 行 | 意味 |
 |---|---|
 | `init <n> <flow> sr=<値> [cfg <名前>=<値> …]` | `var st = F.init(..)`。`n` はその test が作った状態の順（0 から） |
-| `process <n> [cfg …] [params …] frames=<数> [in <名前>=[<列>] …]` | `F.process(inout st, ..)`。`in` は `sample` の入力の名前ごとの列で、`frames` は全ての `Span` の長さ |
-| `render <flow> sr=<値> [cfg …] [params …] [frames=<数>] [in …]` | `F.render(..)`。`frames` は `sample` の入力の無い flow だけ |
+| `process <n> [cfg …] [params …] frames=<数> [in <名前>=[<列>] …] [events=[<位置>:<名前>=<値> …]]` | `F.process(inout st, ..)`。`in` は `sample` の入力の名前ごとの列で、`frames` は全ての `Span` の長さ。`events` はイベントの入力の列（列の順、空なら書かない） |
+| `render <flow> sr=<値> [cfg …] [params …] [frames=<数>] [in …] [events=[…]]` | `F.render(..)`。`frames` は `sample` の入力の無い flow だけ |
 | `reset <n>` | `F.reset(inout st)` |
 | `out<経路>=[<フレームごとの値>]` | 直前の `process`・`render` の出力の葉ごと。経路は、スカラが空、`[k]` がチャンネル、`.f` が struct の出力のフィールド、`.f[k]` がそのチャンネル。葉は出力の型から決める（フレームが 0 でも `out.l=[]`・`out.r=[]`、チャンネルの配列は `out[0]=[]`・`out[1]=[]`）。`process` の行も struct の出力のフィールドの名前で書く |
 | `panic <段>` | test の最後の行。段は `init`、`start`（入力の長さの比べ）、`param`、`sample <n>`（その呼び出しでフレーム `n`）、`eval`（test の中の式の panic。範囲外の添字など。`xs.slice(from, to)` の端の逆転 `from > to` は、範囲外と別の誤りとして panic し、ここ、S-1148） |

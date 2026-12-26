@@ -1,0 +1,19 @@
+# flow_ref 1 source=tests/spec/flow_branch/stage_init.onsa tests=4 evaluated=4 unavailable=0 skipped=0 waiting=1
+@ a choosing side of init guards the init stage of the part
+render stage_init.chosen_by_init sr=0x41000000 cfg n=0 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+render stage_init.chosen_by_init sr=0x41000000 cfg n=4 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x41d00000 0x41e00000 0x41f80000]
+render stage_init.chosen_by_init_inner sr=0x41000000 cfg n=0 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+@ a part chosen by a parameter is initialized and starts from its init value
+render stage_init.chosen_by_param sr=0x41000000 cfg n=4 params d=false in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+render stage_init.chosen_by_param sr=0x41000000 cfg n=4 params d=true in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x41d00000 0x41e00000 0x41f80000]
+@ the init stage of a part chosen by a parameter runs whatever the parameter is
+render stage_init.chosen_by_param sr=0x41000000 cfg n=0 params d=false in x=[0x3f800000 0x40000000]
+panic init
+@ a choosing side that is a false constant does not evaluate the branch, not at compile time either
+render stage_init.never_chosen sr=0x41000000 in x=[0x3f800000 0x40000000]
+out=[0x3f800000 0x40000000]

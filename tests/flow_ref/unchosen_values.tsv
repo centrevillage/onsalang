@@ -1,0 +1,12 @@
+# flow_ref 1 source=tests/spec/flow_branch/unchosen_values.onsa tests=3 evaluated=3 unavailable=0 skipped=0 waiting=1
+@ the argument of a call in a branch that is not chosen is not evaluated
+render unchosen_values.argument_not_evaluated sr=0x41000000 in d=[5 0 20] c=[true false true]
+out=[0x41a00000 0xbf800000 0x41c80000]
+@ a part in a branch that is not chosen does not run
+render unchosen_values.part_not_run sr=0x41000000 in d=[5 0 20]
+out=[0x41a00000 0xbf800000 0x41c80000]
+render unchosen_values.arm_not_evaluated sr=0x41000000 in d=[5 0 20]
+out=[0x41a00000 0xbf800000 0x41c80000]
+@ the condition of a modifier in a branch that is not chosen is not evaluated
+render unchosen_values.condition_not_evaluated sr=0x41000000 in d=[1 0 2 1] c=[true false true true]
+out=[0x3f800000 0xbf800000 0x40000000 0x3f800000]

@@ -310,7 +310,12 @@ impl<'a> Frame<'a> {
     }
 
     fn branch(&mut self, cond: ExprId, then: ExprId, else_: Option<ExprId>, at: Span) -> Eval {
-        let taken = if self.truth(cond, at)? { Some(then) } else { else_ };
+        // What the stage chose where the `if` is written is kept (§11.3, `hoist::chosen_branch`).
+        let holds = match self.chosen_truth(cond) {
+            Some(b) => b,
+            None => self.truth(cond, at)?,
+        };
+        let taken = if holds { Some(then) } else { else_ };
         taken.map_or(Ok(Value::Unit), |branch| self.eval(branch))
     }
 

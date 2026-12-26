@@ -26,12 +26,12 @@ use onsa_syntax::ast::{ExprId, ExprKind, MatchArm, StmtKind};
 use super::arm_reads;
 use super::events::{chosen_bindings, reads_late};
 use super::expr::{Frame, LOW_STACK, Stop};
-use super::flow::{Clock, Inst, Known};
-use super::plan::{Item, Node, Path, Site, StagePlan, stage_plan};
+use super::flow::{Asked, Clock, Inst, Known};
+use super::plan::{Item, Node, Path, Site, StagePlan, event_reads, stage_plan};
 use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
-use super::stage::{Kid, Way, has_state, kept, kids, operands, stage_of, tilde_chain, with_index};
+use super::stage::{Kid, Way, cond_clock_in, has_state, kept, kids, operands, stage_of, tilde_chain, with_index};
 use super::state::NodeKey;
 use super::value::Value;
 
@@ -199,7 +199,20 @@ pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
             let inits: Vec<ExprId> = inits.chain(b.tail).filter(|x| !reads_bound_within(&body, *x, e)).collect();
             return inits.into_iter().try_for_each(|x| hoisted_calls(f, x));
         }
-        // The bindings of an arm are made where the expression is evaluated: what is in them is reached there.
+        // The calls of the branch taken do their work here (`chosen_branch`); what an event of another source would choose is reached where it is evaluated.
+        ExprKind::If { tilde: None, .. } | ExprKind::Match { tilde: None, .. } => {
+            let choice = match &body.ast.expr(e).kind {
+                ExprKind::If { cond, .. } => *cond,
+                ExprKind::Match { scrutinee, .. } => *scrutinee,
+                _ => return Err(Stop { fault: Fault::Internal("not a branch"), at: body.ast.expr(e).span }),
+            };
+            hoisted_calls(f, choice)?;
+            return match f.run.as_ref().map(|r| r.stage) {
+                Some(Stage::Tick(_) | Stage::Event(_)) if f.choice_read(e)? => f.chosen_branch(e, hoisted_calls),
+                _ => Ok(()),
+            };
+        }
+        // The bindings of an arm of a `match~` are made where the expression is evaluated: what is in them is reached there.
         ExprKind::Match { .. } => return Ok(()),
         _ => {}
     }
@@ -256,7 +269,7 @@ pub(super) fn gather_args(
     })
 }
 
-/// What a run of a stage has decided (§11.3: a condition is decided once, where the stage meets it), by the expression, what of it (0 a condition, `n + 1` the condition `n` of an `if~`, `usize::MAX` the object of a `match`) and the replicas.
+/// What a run of a stage has decided (§11.3: a condition is decided once, where the stage meets it), by the expression, what of it (0 a condition, `n + 1` the condition `n` of an `if~`, `usize::MAX` the object of a `match`, `usize::MAX - 1` the folded value of a `let`, with no replicas) and the replicas.
 #[derive(Default)]
 pub(super) struct Decided(HashMap<(ExprId, usize, Vec<u32>), Memo>);
 
@@ -264,6 +277,7 @@ type Taken = Option<(usize, Vec<(LocalId, Value)>)>;
 
 enum Memo {
     Truth(bool),
+    Folded(Option<Value>),
     /// The value of the object, how many arms have been asked (the first that matches is the one taken), and what its pattern binds.
     Object {
         value: Value,
@@ -404,7 +418,18 @@ impl<'a> Frame<'a> {
             None => go(self),
             Some(i) => {
                 let node: &Node = &plan.ways[i];
-                self.under(plan, base, node.up, end, &mut |f| f.step(node, end, go))
+                // A step the stage does not read is no reason to stop (§11.5, `Node::read_by`).
+                let read = self.run.as_ref().is_none_or(|r| node.read_by(Clock::from(r.stage)));
+                self.under(plan, base, node.up, end, &mut |f| {
+                    // A branch that no run takes runs no part, whatever the stage reads (S-1555).
+                    if node.never.as_ref().map(|n| f.never(n)).transpose()? == Some(true) {
+                        Ok(())
+                    } else if read {
+                        f.step(node, end, go)
+                    } else {
+                        go(f)
+                    }
+                })
             }
         }
     }
@@ -465,6 +490,65 @@ impl<'a> Frame<'a> {
         }
     }
 
+    /// Does the stage read what chooses in the `if` or `match` `e`? A tick reads all of it, an event what is of it or before (`Node::read_by`).
+    pub(super) fn choice_read(&mut self, e: ExprId) -> Result<bool, Stop> {
+        let (body, at) = (self.body, self.body.ast.expr(e).span);
+        let stop = |fault| Stop { fault, at };
+        let Some((Stage::Event(k), Some((known, root)))) = self.run.as_ref().map(|r| (r.stage, r.step.clone())) else {
+            return Ok(true);
+        };
+        let conds = match &body.ast.expr(e).kind {
+            ExprKind::If { cond, .. } => vec![*cond],
+            ExprKind::Match { scrutinee, arms, .. } => {
+                std::iter::once(*scrutinee).chain(arms.iter().filter_map(|a| a.guard)).collect()
+            }
+            _ => return Err(stop(Fault::Internal("not a branch"))),
+        };
+        for c in conds {
+            let cc = cond_clock_in(&mut Asked::default(), &body, &known, root, c).map_err(stop)?;
+            if !event_reads(cc, Clock::Event(k)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `go` on the branch of the `if` or `match` `e` that is taken, with the bindings of its arm: the choice is made once where it is written and kept (`Decided`), so the second phase reads the same (§11.3).
+    pub(super) fn chosen_branch(
+        &mut self,
+        e: ExprId,
+        go: impl FnOnce(&mut Self, ExprId) -> Result<(), Stop>,
+    ) -> Result<(), Stop> {
+        let (body, at) = (self.body, self.body.ast.expr(e).span);
+        match &body.ast.expr(e).kind {
+            ExprKind::If { cond, then, else_, .. } => {
+                if self.truth_at((*cond, 0), *cond)? {
+                    go(self, *then)
+                } else {
+                    else_.map_or(Ok(()), |x| go(self, x))
+                }
+            }
+            ExprKind::Match { arms, .. } => match self.ask(e, arms.len())? {
+                Some((n, binds)) => self.with_bindings(&[], binds, |f| go(f, arms[n].body)),
+                None => Ok(()),
+            },
+            _ => Err(Stop { fault: Fault::Internal("not a branch"), at }),
+        }
+    }
+
+    /// What the stage chose for the condition `c`, if it has.
+    pub(super) fn chosen_truth(&self, c: ExprId) -> Option<bool> {
+        match self.decided.0.get(&self.memo_key(c, 0)) {
+            Some(Memo::Truth(b)) => Some(*b),
+            _ => None,
+        }
+    }
+
+    /// Has the stage kept the object of the `match` `m`?
+    pub(super) fn has_object(&self, m: ExprId) -> bool {
+        self.decided.0.contains_key(&self.memo_key(m, usize::MAX))
+    }
+
     fn memo_key(&self, e: ExprId, n: usize) -> (ExprId, usize, Vec<u32>) {
         (e, n, self.run.as_ref().map(|r| r.replicas.clone()).unwrap_or_default())
     }
@@ -476,6 +560,21 @@ impl<'a> Frame<'a> {
             Site::Object(m) => self.object(m).map(drop),
             Site::Arm { m, n } => self.ask(m, n + 1).map(drop),
         }
+    }
+
+    /// The value of the tree of the `let` whose value is `init` (`never::Fold`), asked the first time in a run.
+    pub(super) fn folded_once(
+        &mut self,
+        init: ExprId,
+        make: impl FnOnce(&mut Self) -> Result<Option<Value>, Stop>,
+    ) -> Result<Option<Value>, Stop> {
+        let key = (init, usize::MAX - 1, Vec::new());
+        if let Some(Memo::Folded(v)) = self.decided.0.get(&key) {
+            return Ok(v.clone());
+        }
+        let v = make(self)?;
+        self.decided.0.insert(key, Memo::Folded(v.clone()));
+        Ok(v)
     }
 
     /// The truth of the condition `c`, decided the first time it is asked.
@@ -524,13 +623,13 @@ impl<'a> Frame<'a> {
 
     /// Does the arm `n` of the `match` `m` take the object `v`: its pattern matches (what it binds is put to the locals), and its guard holds when `guard`? The one place of the question for `ask` (the pattern and the guard) and the step `Guard` (the
     /// pattern: the guard is what is under that step).
-    fn takes(&mut self, m: ExprId, n: usize, v: &Value, guard: bool) -> Result<bool, Stop> {
+    pub(super) fn takes(&mut self, m: ExprId, n: usize, v: &Value, guard: bool) -> Result<bool, Stop> {
         let (arms, ty, at) = self.match_of(m)?;
         self.arm(arms[n].pat, v, ty, arms[n].guard.filter(|_| guard), at)
     }
 
     /// The arms of the `match` `m` asked from the top up to the first `count` or the first that matches (the pattern, and the guard: S-623, S-1094 (1)): the arm taken so far, with what its pattern binds.
-    fn ask(&mut self, m: ExprId, count: usize) -> Result<Taken, Stop> {
+    pub(super) fn ask(&mut self, m: ExprId, count: usize) -> Result<Taken, Stop> {
         let (arms, _, at) = self.match_of(m)?;
         let key = self.memo_key(m, usize::MAX);
         self.object(m)?;

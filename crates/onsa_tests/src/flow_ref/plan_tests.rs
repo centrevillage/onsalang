@@ -33,9 +33,10 @@ fn stages(body: &Body, plan: &Plan) -> BTreeSet<Clock> {
     stages
 }
 
-/// Is a step of the path a condition position (any but `Binds`)?
+/// Is a step of the path a position where no call is allowed (a right side, a guard, a later condition of a chain)? A branch of `if` or an arm of `match` holds calls (§11.5), `Binds` chooses nothing.
 fn conditional(p: &StagePlan, path: Option<usize>) -> bool {
-    std::iter::successors(path, |i| p.ways[*i].up).any(|i| !matches!(p.ways[i].way, Way::Binds { .. }))
+    std::iter::successors(path, |i| p.ways[*i].up)
+        .any(|i| matches!(p.ways[i].way, Way::Short { .. } | Way::Guard { .. } | Way::Link { .. }))
 }
 
 /// Does `e` hold a call of an instance of a flow (not a delay)?
@@ -368,8 +369,8 @@ fn a_plan_is_made_once_for_a_flow() {
 
 #[test]
 fn the_audit_sees_a_late_part_that_holds_an_instance_and_a_work_under_a_condition() {
-    // I2 and I1 hold in every flow (the checker keeps a call out of a condition: E0811, E0806), so the check is shown here on plans made by hand: a late part that is a call of an instance, a work under the
-    // step of an `if`; the same without the `late` and the step are no problem.
+    // I2 and I1 hold in every flow (the checker keeps a call out of a right side and a guard: E0806, E0811), so the check is shown here on plans made by hand: a late part that is a call of an instance, a work under the
+    // step of a right side; the same without the `late` and the step are no problem, and one under a branch of an `if` is none (§11.5).
     let src = "flow g(y: U32 at sample) -> U32 at sample { prev~(y) }\nflow f(x: U32 at sample) -> U32 at sample { g~(x) + 1 }";
     with_flow(src, "f", |view, def| {
         let (body, plans) = (view.body(def).expect("body"), Plans::default());
@@ -380,13 +381,14 @@ fn the_audit_sees_a_late_part_that_holds_an_instance_and_a_work_under_a_conditio
             let items =
                 vec![Item::Part { e: call, path: None, late, known: known.clone() }, Item::Work { call, path, known }];
             let (mut parts, mut bad) = (BTreeMap::new(), Vec::new());
-            let ways = vec![Node { up: None, way: Way::If { cond: call, want: true }, late: false }];
+            let node = |way| Node { up: None, way, late: false, cc: Clock::Sample, guard: Clock::Sample, never: None };
+            let ways = vec![node(Way::Short { lhs: call, want: true }), node(Way::If { cond: call, want: true })];
             check(&items, &StagePlan { ways, items: Rc::from([]) }, &body, &mut parts, &mut bad);
             bad
         };
         let bad = run(true, Some(0));
         assert!(bad.len() == 2 && bad[0].starts_with("I2") && bad[1].starts_with("I1"), "{bad:?}");
-        assert!(run(false, None).is_empty());
+        assert!(run(false, None).is_empty() && run(false, Some(1)).is_empty());
     });
 }
 

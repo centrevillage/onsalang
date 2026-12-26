@@ -275,6 +275,57 @@ pub(super) fn kept(body: &Body, known: &Known, e: ExprId) -> Result<bool, Fault>
     Ok(copy && (!atom(body, e) || slow_event) && !read_in_place && !reads_unknown(body, known, e, e))
 }
 
+/// Is the call `call` in a branch of an `if` or an arm of a `match` of its flow (§11.5)? What chooses (a condition, an object, a guard) is not in one, and the branches of an `if~` and the arms of a `match~` are all made.
+pub(super) fn in_branch(body: &Body, call: ExprId) -> Result<bool, Fault> {
+    fn find(body: &Body, e: ExprId, call: ExprId, inside: bool) -> Option<bool> {
+        if e == call {
+            return Some(inside);
+        }
+        let go = |x: ExprId, inside: bool| find(body, x, call, inside);
+        match &body.ast.expr(e).kind {
+            ExprKind::If { cond, then, else_, tilde: None } => {
+                go(*cond, inside).or_else(|| go(*then, true)).or_else(|| else_.and_then(|x| go(x, true)))
+            }
+            ExprKind::Match { scrutinee, arms, tilde: None } => go(*scrutinee, inside)
+                .or_else(|| arms.iter().find_map(|a| a.guard.and_then(|g| go(g, inside)).or_else(|| go(a.body, true)))),
+            _ => body.ast.sub_exprs(e).into_iter().find_map(|x| go(x, inside)),
+        }
+    }
+    let root = body.view.flow(body.def)?.body;
+    find(body, root, call, false).ok_or(Fault::Internal("a call that is not in the body of its flow"))
+}
+
+/// The clocks of the names where `call` (a part of `root`) is written, the bindings of the arms of the `match`es that hold it at the fastest clock of what chooses their arm (§11.5: "状態を持つものが読む腕の束縛のクロックは、
+/// その束縛の腕の選ぶ側のクロックのうち最も速いもの", the choosing sides of the branches around included, those inside the arm not). What a call and its modifiers read is asked with these.
+pub(super) fn arm_clocks(
+    asked: &mut Asked,
+    body: &Body,
+    known: &Known,
+    root: ExprId,
+    call: ExprId,
+) -> Result<Known, Fault> {
+    fn holds(body: &Body, x: ExprId, call: ExprId) -> bool {
+        let (s, t) = (body.ast.expr(x).span, body.ast.expr(call).span);
+        s.file == t.file && s.start <= t.start && t.end <= s.end
+    }
+    let (mut known, mut e, mut guard) = (known.clone(), root, Clock::Const);
+    while e != call {
+        let kids = kids_in(asked, body, &known, root, e, guard)?;
+        let Some(kid) = kids.into_iter().find(|k| holds(body, k.expr, call)) else { break };
+        let mut inner = kid.known;
+        if let (Some(Way::Arm { m, n }), ExprKind::Match { arms, .. }) = (kid.way, &body.ast.expr(e).kind) {
+            debug_assert_eq!(m, e);
+            for l in body.pat_locals(arms[n].pat)? {
+                if inner.get(&l).is_some_and(|s| kid.guard > s.stage) {
+                    inner.insert(l, Seen::both(kid.guard));
+                }
+            }
+        }
+        (known, e, guard) = (inner, kid.expr, kid.guard);
+    }
+    Ok(known)
+}
+
 /// The clocks of the names in scope in the body of a `par` whose variable is written at `at`: the index is of `init` (§11.5).
 pub(super) fn with_index(body: &Body, known: &Known, at: Span) -> Result<Known, Fault> {
     let mut inside = known.clone();

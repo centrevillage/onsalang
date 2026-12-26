@@ -33,6 +33,7 @@ fn run(shape: &[(&str, Option<usize>)], leaves: &[&str], inputs: &[(&str, &str, 
         params: vec![],
         frames: None,
         inputs: inputs.iter().map(|(n, _, c)| (n.to_string(), c.clone())).collect(),
+        events: vec![],
         outs: None,
     }
 }

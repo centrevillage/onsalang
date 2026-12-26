@@ -364,7 +364,14 @@ impl Walk<'_> {
     /// The clock the event input `input` of `g` reads its argument `x`, at
     /// the clock `c`, at: the clock of an event value itself (§11.11). Of
     /// another value E0815 at `x`, and in error.
-    pub(super) fn bound_event(&mut self, x: ExprId, c: Clock, input: &FlowInput, g: DefId) -> Clock {
+    pub(super) fn bound_event(
+        &mut self,
+        x: ExprId,
+        c: Clock,
+        input: &FlowInput,
+        g: DefId,
+        raised: Option<Raised>,
+    ) -> Clock {
         if matches!(c, Clock::Event(_) | Clock::Error) {
             return c;
         }
@@ -377,10 +384,27 @@ impl Walk<'_> {
             crate::clock::EVENT
         );
         let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg).with_found(self.src(span));
+        let d = self.arm_note(d, raised);
         self.report(d.with_rule(
             "an event value is an event input of the flow, the event output of a call, or an expression of one of them with values at `param`, `init` or of constants",
         ));
         Clock::Error
+    }
+
+    /// The note of an argument of a part in an arm that reads a binding of
+    /// it at the faster clock `raised` ([`Walk::fast_read`], §11.5): at the
+    /// selecting expression of that clock.
+    fn arm_note(&self, d: Diagnostic, raised: Option<Raised>) -> Diagnostic {
+        let Some((x, c, l)) = raised else { return d };
+        let span = self.ast.expr(x).span;
+        let name = &self.body.locals[l.0 as usize].name;
+        d.with_note(
+            span,
+            format!(
+                "this chooses the arm at `{}`, so a flow call in it reads `{name}` at that clock, the fastest of what chooses the arm (§11.5)",
+                shown(c, span)
+            ),
+        )
     }
 
     /// The `if~` / `match~` (`of` and its `~` `tilde`) whose branches or
@@ -589,7 +613,17 @@ impl Walk<'_> {
     /// and `sample_tick()`, which is there of the `sample` of the body
     /// however the argument holds it (§11.4, S-1218), with a note of the
     /// flows that make its time or its copies.
-    pub(super) fn check_arg(&mut self, e: ExprId, x: ExprId, c: Clock, at: Clock, input: &FlowInput, g: DefId) {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn check_arg(
+        &mut self,
+        e: ExprId,
+        x: ExprId,
+        c: Clock,
+        at: Clock,
+        input: &FlowInput,
+        g: DefId,
+        raised: Option<Raised>,
+    ) {
         let time = c == Clock::Ambient && at.burst();
         if !self.checking() || (readable_at(c, at).is_ok() && !time) {
             return;
@@ -610,6 +644,7 @@ impl Walk<'_> {
         );
         let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg).with_found(self.src(span));
         let d = self.to_sample_input(c, input, g).into_iter().fold(d, Diagnostic::with_fix);
+        let d = self.arm_note(d, raised);
         let mut d = if time { d.with_note(span, SAMPLE_TICK_AT_BURSTS) } else { d };
         // §11.9: the instance runs at the combined rate. A derived input has its own ratio on top.
         if at != input.caller_clock()

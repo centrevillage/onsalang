@@ -1,0 +1,76 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.11"]
+
+// A branch chosen by a `sample` value reads the events that its own maker gives, and the maker gives none at the frame that chooses the branch again: the value is the last one from before the branch stopped (S-1557; §11.11, "その位置までの
+// 最後の値"), not the default and not one of the frames that the maker did not move at (§11.5). Before the first event it is `T.default()`. Every value is worked out by hand.
+
+flow pulse(x: U32 at sample) -> U32 at event {
+  if x != 0 {
+    Some(x)
+  } else {
+    None
+  }
+}
+
+pub flow by_if(gate: Bool at sample, x: U32 at sample) -> U32 at sample {
+  if gate {
+    pulse~(x)
+  } else {
+    100
+  }
+}
+
+pub flow two_makers(gate: Bool at sample, x: U32 at sample, y: U32 at sample) -> U32 at sample {
+  if gate {
+    pulse~(x)
+  } else {
+    pulse~(y)
+  }
+}
+
+pub flow in_a_par(gate: Bool at sample, x: U32 at sample) -> U32 at sample {
+  let v = par i in 0 ..< 2 {
+    if gate {
+      pulse~(x * (i + 1))
+    } else {
+      100
+    }
+  }
+  v[0] * 1000 + v[1]
+}
+
+test "the last value from before the branch stopped is read where the maker gives no event" {
+  // gate = f t t f f t t f t. The maker does not move at the frames 0, 3, 4, 7, so it has seen no 9, 7 or 8: at the frame 1 it has given no event yet (the default), at the frames 5 and 8 the last events are 5 and 4.
+  let gate: [Bool; 9] = [false, true, true, false, false, true, true, false, true]
+  let x: [U32; 9] = [9, 0, 5, 7, 8, 0, 4, 3, 0]
+  let o = by_if.render(by_if.In { gate: gate, x: x }, 8.0)
+  let w: [U32; 9] = [100, 0, 5, 100, 100, 5, 4, 100, 4]
+  for i in 0 ..< 9 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "the maker of each branch has a last value of its own" {
+  // gate = t f t f t f t f: the maker of `x` moves at the frames 0, 2, 4, 6 (x = 1, 0, 0, 5) and that of `y` at 1, 3, 5, 7 (y = 2, 0, 0, 4).
+  let gate: [Bool; 8] = [true, false, true, false, true, false, true, false]
+  let x: [U32; 8] = [1, 7, 0, 8, 0, 9, 5, 1]
+  let y: [U32; 8] = [6, 2, 5, 0, 3, 0, 1, 4]
+  let o = two_makers.render(two_makers.In { gate: gate, x: x, y: y }, 8.0)
+  let w: [U32; 8] = [1, 2, 1, 2, 1, 2, 5, 4]
+  for i in 0 ..< 8 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "each replica of a par has the last value of its own maker" {
+  // gate = t f t t, x = 3 4 0 5: the replica 0 gives x and the replica 1 gives 2 * x.
+  let gate: [Bool; 4] = [true, false, true, true]
+  let x: [U32; 4] = [3, 4, 0, 5]
+  let o = in_a_par.render(in_a_par.In { gate: gate, x: x }, 8.0)
+  let w: [U32; 4] = [3006, 100100, 3006, 5010]
+  for i in 0 ..< 4 {
+    assert o.out[i] == w[i]
+  }
+}

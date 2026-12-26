@@ -153,7 +153,8 @@ pub(super) enum Place {
     /// In a field written at this stage.
     Hoist(ClockStage),
     /// In a field written at each tick of this stage whatever the conditions
-    /// on its path: a field read of a name ([`Choose::of_name`], S-1197).
+    /// on its path: a field read of a name ([`Choose::of_name`], S-1197), the
+    /// output of a node (§11.5).
     Field(ClockStage),
     /// Such a field read of a binding of an arm (of a `match`, or of a
     /// `match~` in a guard), written at the ticks the patterns that bind it
@@ -203,7 +204,9 @@ impl Choose<'_> {
     /// than `at` ([`Choose::tick_field`]) is in a field written at the tick,
     /// guarded under conditions of constants, `init` and that tick; under one
     /// decided at another stage it is refused (S-1158 (c)), but for a field
-    /// read of a name, which does not panic (S-1197).
+    /// read of a name, which does not panic (S-1197). A node is in a field
+    /// whatever the conditions: its ticks come while its branch is chosen only
+    /// (§11.5).
     pub(super) fn place(&self, e: ExprId, at: ClockStage, g: Cond) -> Place {
         let d = match self.clocks.stage(e) {
             Some(Clock::Init) => ClockStage::Init,
@@ -216,7 +219,8 @@ impl Choose<'_> {
                 let Some(d) = slow else { return Place::Here };
                 // S-1195: of a type that is not Copy, E0200.
                 return match g.admits(d) {
-                    _ if !self.nodes.contains_key(&e) && !self.copy(e) => Place::NotCopy(d),
+                    _ if self.nodes.contains_key(&e) => Place::Field(d),
+                    _ if !self.copy(e) => Place::NotCopy(d),
                     _ if self.of_name(e).is_some() => Place::Field(d),
                     true => Place::Hoist(d),
                     false => Place::Refuse(d),

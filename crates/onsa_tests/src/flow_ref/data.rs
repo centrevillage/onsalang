@@ -103,7 +103,9 @@ fn run_text(run: &Run) -> String {
     let frames = run.frames.map_or(String::new(), |n| format!(" frames={n}"));
     let columns = run.inputs.iter().map(|(n, c)| format!(" {n}=[{}]", list(c, false))).collect::<String>();
     let ins = if columns.is_empty() { String::new() } else { format!(" in{columns}") };
-    format!("{}{}{frames}{ins}", named(" cfg", &run.config), named(" params", &run.params))
+    let events = run.events.iter().map(|(n, input, v)| format!("{n}:{input}={}", val(v, false))).collect::<Vec<_>>();
+    let events = if events.is_empty() { String::new() } else { format!(" events=[{}]", events.join(" ")) };
+    format!("{}{}{frames}{ins}{events}", named(" cfg", &run.config), named(" params", &run.params))
 }
 
 fn named(key: &str, items: &Named<Value>) -> String {

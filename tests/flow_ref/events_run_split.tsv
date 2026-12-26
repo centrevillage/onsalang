@@ -1,4 +1,12 @@
-# flow_ref 1 source=tests/spec/flow_semantics/events_run_split.onsa tests=3 evaluated=0 unavailable=0 skipped=3 waiting=0
-- an audio output is the same when the call is split	skipped nocall
-- events made are the same when the call is split	skipped nocall
+# flow_ref 1 source=tests/spec/flow_semantics/events_run_split.onsa tests=3 evaluated=1 unavailable=0 skipped=2 waiting=0
+@ an audio output is the same when the call is split
+init 0 events_run_split.vox sr=0x41000000
+init 1 events_run_split.vox sr=0x41000000
+process 0 frames=6 in x=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] events=[1:m=2 3:m=1 4:m=1]
+out=[0x00000000 0x40000000 0x40400000 0x40900000 0x40c80000 0x40e40000]
+process 1 frames=3 in x=[0x3f800000 0x3f800000 0x3f800000] events=[1:m=2]
+out=[0x00000000 0x40000000 0x40400000]
+process 1 frames=3 in x=[0x3f800000 0x3f800000 0x3f800000] events=[0:m=1 1:m=1]
+out=[0x40900000 0x40c80000 0x40e40000]
+- events made are the same when the call is split	skipped layout
 - the phase of sample / 4 goes on over the calls	skipped layout

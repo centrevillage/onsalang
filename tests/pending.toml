@@ -228,56 +228,7 @@ note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md)
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow_branch/e0815_arm_binding_clock.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/e0815_branch_event_tick.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/e0815_slow_part.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow_branch/event_output_in_branch.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_e0815_branch_clock.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_e0815_one_per_call.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_e0815_other_event_choice.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_e0815_periodic_choice.onsa"
 reasons = ["S-1546"]
 until = "M11-10"
 note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
@@ -393,6 +344,20 @@ target = "tests/spec/flow_branch/unchosen_values.onsa"
 reasons = ["S-1546"]
 until = "M11-10"
 note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_branch/arm_binding_in_branch.onsa"
+reasons = ["S-1546", "S-1556"]
+until = "M11-10"
+note = "M11-10 U4: forms that pass, written from the texts; an E0200 until the lowering of branches (U5 to U8)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_branch/events_last_value.onsa"
+reasons = ["S-1557"]
+until = "M11-10"
+note = "M11-10 U2: the last value before the branch stopped, written from the texts; an E0200 until the lowering of branches (U5 to U8)"
 
 [[pending]]
 kind = "fix-contract"

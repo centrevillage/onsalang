@@ -1,0 +1,41 @@
+# flow_ref 1 source=tests/spec/flow_branch/stage_param.onsa tests=6 evaluated=6 unavailable=0 skipped=0 waiting=1
+@ a choosing side of param guards the argument and the part's param stage
+render stage_param.guarded_param_input sr=0x41000000 params d=0 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+render stage_param.guarded_sample_input sr=0x41000000 params d=0 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+render stage_param.guarded_arm sr=0x41000000 params d=0 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+render stage_param.guarded_inner sr=0x41000000 params d=0 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+render stage_param.guarded_param_input sr=0x41000000 params d=5 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x41a80000 0x41b80000 0x41d00000]
+render stage_param.guarded_sample_input sr=0x41000000 params d=5 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x41a80000 0x41b80000 0x41d00000]
+@ a part chosen by param stops and goes on across the calls of process
+init 0 stage_param.guarded_param_input sr=0x41000000
+process 0 params d=0 frames=1 in x=[0x3f800000]
+out=[0x3f800000]
+process 0 params d=5 frames=1 in x=[0x41200000]
+out=[0x41f00000]
+process 0 params d=0 frames=1 in x=[0x42c80000]
+out=[0x42c80000]
+process 0 params d=5 frames=1 in x=[0x447a0000]
+out=[0x4480c000]
+@ a choice of param stops the instance from one call to the next
+init 0 stage_param.chosen_by_param sr=0x41000000
+process 0 params k=true frames=2 in x=[0x3f800000 0x40000000]
+out=[0x3f800000 0x40400000]
+process 0 params k=false frames=2 in x=[0x41200000 0x41a00000]
+out=[0xbf800000 0xbf800000]
+process 0 params k=true frames=1 in x=[0x42c80000]
+out=[0x42ce0000]
+@ a part chosen by a sample runs as the sample chooses when d is not zero
+render stage_param.chosen_by_sample sr=0x41000000 params d=5 in x=[0xbf800000 0x40000000 0xc0400000 0x40800000]
+out=[0xbf800000 0x41b00000 0xc0400000 0x41d00000]
+@ the param stage of a part chosen by a sample runs whatever the choice
+render stage_param.chosen_by_sample sr=0x41000000 params d=0 in x=[0xbf800000 0xc0000000]
+panic param
+@ a side of sample outside a side of param does not guard the param stage
+render stage_param.sample_outside sr=0x41000000 params d=0 in x=[0x3f800000 0x40000000] gate=[false false]
+panic param

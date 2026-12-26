@@ -104,7 +104,7 @@ fn emptied(ast: &Ast, x: ExprId, thing: ExprId) -> bool {
 /// or is bound in `thing` (the index of a `par` it is), and every `^name`
 /// in it is in the first argument of a delay in it: out of the delay around
 /// it, one would be the E0801 of §11.2.
-fn reads_seen(b: &Body, thing: ExprId) -> bool {
+pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId) -> bool {
     let span = b.ast.expr(thing).span;
     let mut todo = vec![(thing, false)];
     while let Some((x, fed)) = todo.pop() {

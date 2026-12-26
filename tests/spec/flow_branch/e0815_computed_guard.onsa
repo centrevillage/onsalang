@@ -1,0 +1,62 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.11"]
+
+// M11-10 U4/t, S-1558 and R-679: a guard computed at the ticks of an event, in a `match` chosen by another step, is E0815
+// at the guard (§11.3: "条件の位置の中では、その位置を選ぶ条件が全て定数・`init`・その式と同じ刻みで決まるときだけ書け"; a guard of
+// a `match` is a position of a condition). The names alone pass (name_only_guard.onsa). One error per flow.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+pub flow the_first_guard(m: U32 at event, n: U32 at event) -> U32 at sample {
+  let a = acc~(m)
+  match m {
+    0 if n != 0 => a, //~ E0815
+    _ => 0,
+  }
+}
+
+pub flow the_guard_of_a_later_arm(m: U32 at event, n: U32 at event) -> U32 at sample {
+  let a = acc~(m)
+  match m {
+    0 => a,
+    1 if n != 0 => a, //~ E0815
+    _ => 0,
+  }
+}
+
+pub flow the_arm_reads_a_sample(m: U32 at event, n: U32 at event, x: U32 at sample) -> U32 at sample {
+  match m {
+    0 if n != 0 => x, //~ E0815
+    _ => 0,
+  }
+}
+
+pub flow chosen_by_a_sample(m: U32 at event, n: U32 at event) -> U32 at sample {
+  let a = acc~(m)
+  match (m at sample) {
+    0 if n != 0 => a, //~ E0815
+    _ => 0,
+  }
+}
+
+pub flow chosen_by_a_param(k: U32 at param, n: U32 at event, x: U32 at sample) -> U32 at sample {
+  match k {
+    0 if n != 0 => x, //~ E0815
+    _ => 0,
+  }
+}
+
+pub flow in_a_branch(m: U32 at event, n: U32 at event, x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g {
+    match m {
+      0 if n != 0 => x, //~ E0815
+      _ => 0,
+    }
+  } else {
+    0
+  }
+}

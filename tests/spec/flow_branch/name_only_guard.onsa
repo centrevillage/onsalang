@@ -1,0 +1,58 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.11"]
+
+// M11-10 U4/t, S-1558 and R-679: a guard that is only a name, or a field of one, is read at every tick without a guard of
+// its own (§11.3: "名前と、そのフィールド・組の要素の連なりを取り出すだけの式…は…書ける"), and a `match` with an operand of a
+// periodic clock passes. So does a guard computed at the tick of the scrutinee. No part is in a branch. The errors are in
+// e0815_computed_guard.onsa.
+
+pub struct Msg: Default {
+  on: Bool,
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+pub flow a_guard_of_a_name(m: U32 at event, b: Bool at event) -> U32 at sample {
+  let a = acc~(m)
+  match m { 0 if b => a, _ => 0 }
+}
+
+pub flow a_binding_and_a_name(m: U32 at event, b: Bool at event) -> U32 at sample {
+  let a = acc~(m)
+  match m { v if b => v + a, _ => 0 }
+}
+
+pub flow the_arm_reads_a_sample(m: U32 at event, b: Bool at event, x: U32 at sample) -> U32 at sample {
+  match m { 0 if b => x, _ => 0 }
+}
+
+pub flow a_later_arm_guard(m: U32 at event, b: Bool at event) -> U32 at sample {
+  let a = acc~(m)
+  match m { 0 => a, _ if b => 1, _ => 0 }
+}
+
+pub flow a_scrutinee_at_sample(m: U32 at event, b: Bool at event) -> U32 at sample {
+  let a = acc~(m)
+  match (m at sample) { 0 if b => a, _ => 0 }
+}
+
+pub flow a_named_comparison(m: U32 at event, n: U32 at event) -> U32 at sample {
+  let a = acc~(m)
+  let c = n != 0
+  match m { 0 if c => a, _ => 0 }
+}
+
+pub flow a_field_of_a_name(m: U32 at event, s: Msg at event) -> U32 at sample {
+  let a = acc~(m)
+  match m { 0 if s.on => a, _ => 0 }
+}
+
+// The guard is computed at the tick of the scrutinee itself.
+pub flow computed_at_the_same_tick(m: U32 at event) -> U32 at sample {
+  let a = acc~(m)
+  match m { 0 if m != 0 => a, _ => 0 }
+}

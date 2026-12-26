@@ -1,0 +1,22 @@
+# flow_ref 1 source=tests/spec/flow_branch/select_values.onsa tests=7 evaluated=6 unavailable=1 skipped=0 waiting=1
+@ a branch stops while it is not chosen and goes on where it was
+render select_values.one_if sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000 0x49742400] c=[false true false true true false true]
+out=[0xbf800000 0x41200000 0xbf800000 0x447c8000 0x462c0800 0xbf800000 0x4976d420]
+@ each branch of an else-if chain has its own instance
+render select_values.chain sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000] k=[1 2 3 2 1 3]
+out=[0x3f800000 0x41200000 0x42c80000 0x447c8000 0x461c4400 0x47c38200]
+@ only the arm the pattern and the guard choose runs
+render select_values.guarded sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000] k=[0 0 1 0 0 1] g=[true false true true false false]
+out=[0x3f800000 0x41200000 0x42c80000 0x447a4000 0x461c6800 0x47c38200]
+@ an arm that binds runs only on the samples that match it
+render select_values.arm_binding sr=0x41000000 in x=[0x3f800000 0xbf800000 0x40000000 0xbf800000 0x40800000]
+out=[0x40000000 0xbf800000 0x40a00000 0xbf800000 0x41200000]
+render select_values.arm_binding_without_default sr=0x41000000 in x=[0x3f800000 0xbf800000 0x40000000 0xbf800000 0x40800000]
+out=[0x3f800000 0xbf800000 0x40400000 0xbf800000 0x40e00000]
+@ a branch in a branch runs only when every choosing side points to it
+render select_values.nested sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000] k=[0 2 3 1 3 2]
+out=[0x3f800000 0x41200000 0x42c80000 0x447a4000 0x461dd000 0x47c35500]
+@ a flow call in the condition of a nested if in else runs on the samples of the else
+render select_values.condition_in_else sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] c=[false true true false false]
+out=[0x00000000 0xbf800000 0xbf800000 0x00000000 0x3f800000]
+? a branch that gives a type without Default, and a generic value around a call	unavailable a case with no Core

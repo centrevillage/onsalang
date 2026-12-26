@@ -1,0 +1,77 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.11", "§11.3"]
+
+// M11-10 U4/t, three groups.
+// (1) One call that meets two conditions of E0815 in a branch has one diagnostic (§11.5: "一つの呼び出しに二つ以上当たれば、
+//     次の順で最初の一つ"): 2 and 3, and 1 (two times) with 2. The other pairs are in events_e0815_one_per_call.onsa.
+// (2) Provisional, until the gaps are decided: S-1565 and S-1566 (the comments at the flows).
+// (3) Until U10 removes `if~` / `match~`, the condition 3 is only for the branches without `~` (§11.5), so a call that gives
+//     events in them passes as today.
+
+flow det(x: U32 at sample) -> U32 at event { if x != 0 { Some(x) } else { None } }
+
+flow slow_det(v: U32 at (sample / 4)) -> U32 at event { if v != 0 { Some(v) } else { None } }
+
+flow mix(a: U32 at event, v: U32 at (sample / 4)) -> U32 at sample {
+  let s = prev~(^s) + a
+  s + (v at sample)
+}
+
+flow lp(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow count() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+// (1)
+pub flow a_slow_input_and_events_given(p: U32 at param, k: Bool at param) -> U32 at sample {
+  let v = if k { slow_det~(p) } else { 0 } //~ E0815
+  v at sample
+}
+
+pub flow an_event_an_outside_reset_and_a_slow_input(gate: Bool at sample, m: U32 at event, p: U32 at param) -> U32 at sample {
+  if gate { mix~(m, p).reset_if~(m != 0) } else { 0 } //~ E0815
+}
+
+// (2)
+// SPEC-GAP(S-1565): an event value of a part of the branch computed in the branch; provisionally E0815 (§11.3 as written).
+pub flow computed_from_a_part_of_the_branch(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  let v = if g { det~(x) + 1 } else { 0 } //~ E0815
+  v at sample
+}
+
+// SPEC-GAP(S-1565): the same in an arm.
+pub flow computed_from_a_part_of_an_arm(x: U32 at sample, k: U32 at sample) -> U32 at sample {
+  let v = match k {
+    0 => det~(x) * 2, //~ E0815
+    _ => 0,
+  }
+  v at sample
+}
+
+// SPEC-GAP(S-1566): the choosing sides of the arm are two other events, so the binding has no fastest clock; provisionally
+// E0815 where the part reads it.
+pub flow a_binding_of_two_events(m: F32 at event, b: Bool at event) -> F32 at sample {
+  match m { v if b => lp~(v), _ => 0.0 } //~ E0815
+}
+
+// SPEC-GAP(S-1566): the same for a condition of `when~`.
+pub flow a_binding_of_two_events_in_when(m: Bool at event, b: Bool at event) -> F32 at sample {
+  match m { v if b => count~().when~(v), _ => 0.0 } //~ E0815
+}
+
+// (3)
+pub flow by_if_tilde(x: U32 at sample, k: Bool at param) -> U32 at sample {
+  let v = if~ k { det~(x) } else { 0 }
+  v at sample
+}
+
+pub flow by_match_tilde(x: U32 at sample, k: Bool at param) -> U32 at sample {
+  let v = match~ k { true => det~(x), false => 0 }
+  v at sample
+}

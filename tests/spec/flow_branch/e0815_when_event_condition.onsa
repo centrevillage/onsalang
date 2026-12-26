@@ -1,0 +1,55 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§11.10"]
+
+// M11-10 U4/t, S-1556: a part in a branch whose condition of `when~` is computed at the ticks of an event. `when~` reads its
+// condition at the ticks of the part (§11.10), so it is not a condition read at the stage of an event (§11.5), and the
+// expression cannot be written where a condition of another stage decides it (§11.3: "条件のどれかが他の段（`param`、別の刻み、
+// `sample`）で決まる位置には書けない（E0815"). The note shows the two ways to repair. The passing forms are in
+// arm_binding_in_branch.onsa. One error per flow.
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+flow lead(n: U32 at event) -> U32 at sample {
+  let s = prev~(^s) + n
+  s
+}
+
+flow thru(v: U32 at sample) -> U32 at sample { v }
+
+rt fn is_on(e: U32) -> Bool { e != 0 }
+
+pub flow chosen_by_sample(m: U32 at event, gate: Bool at sample) -> U32 at sample {
+  if gate { count~().when~(m != 0) } else { 999 } //~ E0815
+}
+
+pub flow chosen_by_param(m: U32 at event, k: Bool at param) -> U32 at sample {
+  if k { lead~(m).when~(is_on(m)) } else { 0 } //~ E0815
+}
+
+pub flow in_the_else_branch(m: U32 at event, k: Bool at param) -> U32 at sample {
+  if k { 0 } else { count~().when~(m != 0) } //~ E0815
+}
+
+pub flow in_an_arm(m: U32 at event, mode: U32 at sample) -> U32 at sample {
+  match mode { 0 => count~().when~(m != 0), _ => 0 } //~ E0815
+}
+
+pub flow a_call_of_a_function(m: U32 at event, gate: Bool at sample) -> U32 at sample {
+  if gate { count~().when~(is_on(m)) } else { 0 } //~ E0815
+}
+
+pub flow in_an_argument_of_a_part(m: U32 at event, gate: Bool at sample) -> U32 at sample {
+  if gate { thru~(count~().when~(m != 0)) } else { 0 } //~ E0815
+}
+
+pub flow in_a_par(m: U32 at event, gate: Bool at sample) -> U32 at sample {
+  if gate { (par i in 0 ..< 2 { count~().when~(m != 0) })[1] } else { 0 } //~ E0815
+}
+
+pub flow second_of_the_chain(m: U32 at event, gate: Bool at sample, g: Bool at sample) -> U32 at sample {
+  if gate { count~().when~(g).when~(m != 0) } else { 0 } //~ E0815
+}

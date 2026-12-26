@@ -99,7 +99,11 @@ mod twin_wrap;
 mod twin_wrap_tests;
 
 /// The roots of the cases that are run on the evaluator, from the repository root (one place; a root is added here).
-const ROOTS: &[&str] = &["tests/spec/flow_semantics/"];
+const ROOTS: &[&str] = &["tests/spec/flow_semantics/", "tests/spec/flow_branch/"];
+
+/// The cases of `ROOTS` the checker still stops with a diagnostic that is no E0200, so the evaluator does not take them; each is checked to be so still (`the_cases_held_are_still_not_read`), and leaves the list when it is read.
+/// None now: M11-10 U4 took the E0815 of the outputs of parts in branches away (`events_made_inside_values`, `events_last_value`).
+const HELD: &[&str] = &[];
 
 /// The directory of the data, and the files of the cases the parts have run (the last part to finish writes or compares
 /// the `MANIFEST`, which is of all of them).
@@ -139,13 +143,28 @@ const PARTS: usize = 4;
 fn cases_of(part: usize) -> (Vec<(String, String, PackageInput)>, usize) {
     let (cases, errors) = case::collect(&repo_root());
     assert!(errors.is_empty(), "{errors:?}");
-    let mine = cases.iter().filter(|c| ROOTS.iter().any(|r| c.path.starts_with(r)));
+    let mine = cases.iter().filter(|c| ROOTS.iter().any(|r| c.path.starts_with(r)) && !HELD.contains(&c.path.as_str()));
     let tests = |c: &&case::Case| c.setup.as_ref().is_ok_and(|s| s.test.mode == Mode::Test);
     let total = mine.clone().filter(tests).count();
     let of_part = mine.enumerate().filter(|(i, _)| i % PARTS == part).map(|(_, c)| c);
     let setup = |c: &case::Case| c.setup.as_ref().unwrap_or_else(|e| panic!("{}: {e}", c.path)).clone();
     let all = of_part.map(|c| (c, setup(c))).filter(|(_, s)| s.test.mode == Mode::Test);
     (all.map(|(c, s)| (c.path.clone(), c.name.clone(), s.input)).collect(), total)
+}
+
+#[test]
+fn the_cases_held_are_still_not_read() {
+    onsa_diag::stack::run(|| {
+        let (cases, errors) = case::collect(&repo_root());
+        assert!(errors.is_empty(), "{errors:?}");
+        let wrappers = Wrappers::default();
+        for path in HELD {
+            let case = cases.iter().find(|c| c.path == *path).unwrap_or_else(|| panic!("{path}: no such case"));
+            let setup = case.setup.as_ref().unwrap_or_else(|e| panic!("{path}: {e}"));
+            let read = run_case(setup.input.clone(), &wrappers);
+            assert!(read.is_err(), "{path} is read now: take it out of HELD");
+        }
+    });
 }
 
 fn run_all(part: usize) -> Tally {

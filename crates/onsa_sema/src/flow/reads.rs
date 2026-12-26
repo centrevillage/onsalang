@@ -92,6 +92,10 @@ struct Marker<'a> {
     /// The `match` / `match~` and the arm that bind each binding of an arm
     /// marked ([`Marker::chain`]).
     arm_of: HashMap<LocalId, (ExprId, u32)>,
+    /// The arguments of a part under a condition (in a branch, §11.5) are
+    /// marked now, of the flow `def` ([`Marker::refuse`]).
+    branch_arg: bool,
+    def: DefId,
     out: Marked,
 }
 
@@ -113,6 +117,10 @@ struct Bound {
     g: Cond,
     depth: (usize, usize),
 }
+
+/// The rule of an E0815 of a part of a tick refused in an argument of a part
+/// in a branch, whose two fixes differ (§11.5, S-1556).
+const TWO_FIXES: &str = "the two fixes differ: `at` on the names it reads keeps it in the branch, computed where it is reached, and the flow runs as before; a `let` before the condition takes it out of the branch, so the parts in it run always, and a value it reads of a call in the branch differs right after the branch is chosen again (§11.5)";
 
 /// Why [`Choose::place`] refused a part of a tick ([`Marker::refuse`]).
 enum Why {
@@ -181,6 +189,8 @@ pub(super) fn mark_all(
         selected: HashSet::default(),
         guard: None,
         arm_of: HashMap::default(),
+        branch_arg: false,
+        def: id,
         out: Marked {
             read_at: HashMap::default(),
             bound_at: HashMap::default(),
@@ -406,8 +416,9 @@ impl Marker<'_> {
                         (_, Some(missing)) => missing.get(&e).map_or(&[][..], Vec::as_slice),
                         _ => onsa_diag::internal::bug(Some(expr.span), "a node the walk of the clocks did not reach"),
                     };
-                    // A node is in no branch (K-08): its arguments are roots
-                    // of their own, under the body of a `par` around it.
+                    // Its arguments are roots of their own, under the body of
+                    // a `par` around it and the conditions on its path.
+                    let outer = std::mem::replace(&mut self.branch_arg, g != Cond::None);
                     for r in args {
                         // The `init` of a delay in the first argument of another.
                         if r.at == Clock::Init && self.back(r.expr) {
@@ -417,6 +428,7 @@ impl Marker<'_> {
                             self.mark(r.expr, s, g);
                         }
                     }
+                    self.branch_arg = outer;
                 } else if self.choose.sample_rate.contains(&e) {
                     self.out.sample_rate_at = Some(self.out.sample_rate_at.map_or(at, |s| s.max(at)));
                 } else if self.choose.sample_tick.contains(&e) {
@@ -776,10 +788,20 @@ impl Marker<'_> {
                     s.shown(span),
                     c.shown(span)
                 );
-                Diagnostic::new(Stage::Flow, Code::E0815, span, msg)
+                let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg);
+                if self.branch_arg && self.liftable(e) { d.with_rule(TWO_FIXES) } else { d }
             }
         };
         Diagnostic::keep_first(&mut self.out.diag, d.with_found(span.text_in(self.text)), self.ast.bare());
+    }
+
+    /// Whether `e` reads nothing a `let` before its statement does not see
+    /// (§11.5: the candidate that lifts a thing with state, [`lift::reads_seen`]).
+    fn liftable(&self, e: ExprId) -> bool {
+        let a = self.choose.a;
+        let Some(names) = a.names.get(&self.def) else { return false };
+        let b = super::lift::Body { a, def: self.def, ast: self.ast, text: self.text, names };
+        super::lift::reads_seen(&b, e)
     }
 
     /// The E0816 at `e` of a value of the tick `s` a faster stage reads from

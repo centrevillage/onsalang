@@ -26,7 +26,7 @@ use super::rate::{Bound, Level, args_of, chain_of, child_time, counted, levels, 
 use super::reread::Stages;
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Called, Stage, input_stage_in};
-use super::stage::has_state;
+use super::stage::{has_state, in_branch};
 use super::value::{IntKind, Scalar, Shape, Value};
 
 /// The places an instance takes in the limit of the tree (`Limits::most`): some 100 thousand instances, not 2^20.
@@ -418,9 +418,12 @@ impl<'a> Frame<'a> {
         }
         let (at, here) = (body.ast.expr(e).span, |fault| Stop { fault, at: body.ast.expr(e).span });
         match &body.ast.expr(e).kind {
-            // A branch or an arm of an `if` or a `match` is no place of an instance (E0811): only what chooses.
-            ExprKind::If { cond, tilde: None, .. } => return self.early_in(*cond, chosen),
-            ExprKind::Match { scrutinee, tilde: None, .. } => return self.early_in(*scrutinee, chosen),
+            // What chooses, then the calls of the branch it takes where the delay is written (§11.5); a choice that reads a `^name` has no state in its branches (E0811).
+            ExprKind::If { cond: choice, tilde: None, .. } | ExprKind::Match { scrutinee: choice, tilde: None, .. } => {
+                self.early_in(*choice, chosen)?;
+                let in_branches = body.ast.sub_exprs(e).into_iter().any(|x| x != *choice && has_state(&body, x));
+                return if in_branches { self.chosen_branch(e, |f, x| f.early_in(x, chosen)) } else { Ok(()) };
+            }
             // A condition that reads a `^name` has no value yet where the call is written: the branches are all evaluated whatever it is, so their calls go in the order written without it.
             ExprKind::If { .. } if self.selects_late(e, chosen) => {
                 let mut link = e;
@@ -890,7 +893,8 @@ impl<'a> Frame<'a> {
             let conds = Inst::planned(self.body.view, self.body.def, &mine, &plans).map_err(|stop| stop.fault)?.conds;
             conds.get(&c).copied().ok_or(Internal("a condition of a modifier with no clock"))
         };
-        levels(decl, (&slow, &stages), bounds, &clock).map_err(|fault| Stop { fault, at })
+        let branched = in_branch(&self.body, head).map_err(|fault| Stop { fault, at })?;
+        levels(decl, (&slow, &stages), bounds, &clock, branched).map_err(|fault| Stop { fault, at })
     }
 
     /// The instance of the flow `def` that the call `e` makes: kept in the state, then its `init` (the arguments of that clock).
@@ -916,6 +920,10 @@ impl<'a> Frame<'a> {
         let here = |fault| Stop { fault, at };
         let mut gates = Vec::new();
         for lv in parts {
+            if lv.branch {
+                gates.push(Some(Gate::new(Value::Unit)));
+                continue;
+            }
             if lv.when().is_none() {
                 gates.push(lv.reset().map(|_| Gate::new(Value::Unit)));
                 continue;
@@ -983,8 +991,15 @@ impl<'a> Frame<'a> {
             }
             let calls: Vec<NodeKey> =
                 f.run.as_ref().map(|r| r.state.children.keys().cloned().collect()).unwrap_or_default();
-            calls.iter().try_for_each(|k| f.restart(k, true))
+            calls.iter().try_for_each(|k| f.restart_call(k))
         })
+    }
+
+    /// [`Self::restart`] of the call at `key` of an instance that is put back, the event it gave too: that event is a value the instance keeps and reads between the events (§11.10: "イベントの値を含む"; §11.11), so it is
+    /// `T.default()` again, as before its first. The event of the instance that is put back is its caller's, which may still be on the way to it (a `reset_if~` by its own event).
+    pub(super) fn restart_call(&mut self, key: &NodeKey) -> Result<(), Stop> {
+        self.restart(key, true)?;
+        self.start_events(key, key.call)
     }
 
     /// The arguments of the call `call` of the flow `decl`: one for each of its inputs (the checker sees to it).

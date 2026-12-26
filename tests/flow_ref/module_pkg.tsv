@@ -1,0 +1,9 @@
+# flow_ref 1 source=tests/spec/flow_branch/module_pkg tests=2 evaluated=2 unavailable=0 skipped=0 waiting=1
+@ a flow of another module stops with its branch
+render main.qualified sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000] c=[true false true true]
+out=[0x3f800000 0xbf800000 0x42ca0000 0x4489a000]
+render main.imported sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000] c=[true false true true]
+out=[0x3f800000 0xbf800000 0x42ca0000 0x4489a000]
+@ a delay wrapped in a flow holds the last value of the samples that ran
+render main.wrapped_delay sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000] c=[true false true true]
+out=[0x00000000 0xbf800000 0x3f800000 0x42c80000]

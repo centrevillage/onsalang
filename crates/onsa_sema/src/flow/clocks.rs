@@ -39,11 +39,13 @@ use crate::body::LocalKind;
 use crate::clock::{self, ClockFrame, EventSrc, Ratio, delay_out, grounded, loop_clock, rebase, rooted};
 use crate::names::body::BodyNames;
 
+mod branches;
 mod checks;
 mod mix;
 pub(super) mod stages;
 mod to_sample;
 
+use branches::{Outside, Raised, Sel};
 use checks::{Branching, Thing};
 
 /// Whether the receiver and arguments are all constant (§11.3, S-1049).
@@ -226,9 +228,10 @@ pub(super) struct Walked {
 // one in the other.
 #[derive(Debug, Clone, Copy)]
 enum Site {
-    /// A branch of `if` / `match`; `past`: one a `^name` chooses (§11.2,
-    /// [`BodyNames::past_chosen`]).
-    Branch { past: bool },
+    /// A branch `body` of `if` / `match` with no `~`; `past`: one a `^name`
+    /// chooses (§11.2, [`BodyNames::past_chosen`]); `head` the `if` of its
+    /// link or the `match`; `sel` what chooses it there (§11.5).
+    Branch { past: bool, head: ExprId, body: ExprId, sel: Sel },
     /// A guard of a `match` or a condition of a chain after the first, which
     /// chooses (E0811, S-1094, S-394: no `~` makes it evaluated every sample).
     Choose,
@@ -311,6 +314,18 @@ pub(super) struct Walk<'a> {
     let_stages: Vec<Clock>,
     /// [`Walked::output`].
     output: Clock,
+    /// The arguments and conditions of parts around the expression walked
+    /// ([`Walk::part_arg`]), and the bindings of the arms of `match` with
+    /// the number of them at the arm and the clock a part in it reads them at
+    /// ([`Walk::bind_fast`], §11.5); the last such read made faster.
+    parts: u32,
+    fast: HashMap<LocalId, (u32, Sel)>,
+    raised: Option<Raised>,
+    /// At `Check`: the event each part in a branch receives from outside it
+    /// (E0815 1), by its head, and the parts with an E0815 of a branch, one
+    /// per call (§11.5, [`Walk::branch_call`]).
+    outside: HashMap<ExprId, Outside>,
+    branch_hit: HashSet<ExprId>,
 }
 
 /// An operand of a join: its expression (none for an implicit operand)
@@ -394,6 +409,11 @@ pub(super) fn walk(
         reader: None,
         let_stages: Vec::new(),
         output: Clock::SAMPLE,
+        parts: 0,
+        fast: HashMap::default(),
+        raised: None,
+        outside: HashMap::default(),
+        branch_hit: HashSet::default(),
     };
     for (l, input) in cx.inputs.iter().zip(&decl.inputs) {
         Arc::make_mut(&mut w.out.locals).insert(*l, input.body_clock());
@@ -596,10 +616,10 @@ impl Walk<'_> {
     fn placed(&mut self, x: ExprId, p: Pos) -> Option<Clock> {
         let site = match p {
             Pos::Always | Pos::Cond => return self.expr(x),
-            Pos::Branch { head } => Site::Branch { past: self.names.past_chosen.contains(&head) },
             Pos::Choose => Site::Choose,
             Pos::Right => Site::Right,
             Pos::Link => onsa_diag::internal::bug(self.span(x), "a later `if` of a chain walked as a part"),
+            Pos::Branch { .. } => onsa_diag::internal::bug(self.span(x), "a branch walked as a part"),
         };
         self.at(site, |w| w.expr(x))
     }
@@ -732,7 +752,10 @@ impl Walk<'_> {
             };
         }
         if let Some(&c) = self.scoped.get(&id) {
-            return c;
+            return match self.fast.get(&id) {
+                Some(&(level, sel)) if self.parts > level => self.fast_read(e, id, c, sel),
+                _ => c,
+            };
         }
         match self.out.locals.get(&id) {
             Some(&c) => Some(c),
@@ -753,7 +776,8 @@ impl Walk<'_> {
     /// with no `~` the places of the `if` at its head, of an `if~` evaluated
     /// every sample, which holds state in one ([`Self::check_tilde`]). The
     /// later `if`s of the chain have the clocks of their links, joined from
-    /// the last. One loop over the chain.
+    /// the last; with no `~`, one at the event clock of a call in its branch
+    /// is in error ([`Self::gives_clock`]). One loop over the chain.
     fn if_chain(&mut self, e: ExprId, tilde: Option<Span>) -> Option<Clock> {
         let chain = super::branching::chain(self.ast, e);
         if let (Some(t), Some(first)) = (tilde.filter(|_| self.checking()), chain.links.first()) {
@@ -765,22 +789,36 @@ impl Walk<'_> {
         // SPEC-GAP(S-1563): a `^name` in a later condition leaves the branches before it free (a nested chain).
         let names = self.names;
         let past = |k: usize| chain.links.iter().take(k + 1).any(|l| names.past_chosen.contains(&l.at));
-        let parts = super::positions(self.ast, e).filter(|&(_, p)| p != Pos::Link);
-        let ops: Vec<Op> = parts
-            .enumerate()
-            .map(|(i, (x, p))| match p {
-                Pos::Branch { .. } => (Some(x), self.at(Site::Branch { past: past(i / 2) }, |w| w.expr(x))),
-                _ => (Some(x), self.placed(x, p)),
-            })
-            .collect();
+        // What chooses the branch of link k: the conditions to it (§11.5); the last `else`, all.
+        let (mut sel, mut ops) = (Sel::NONE, Vec::new());
+        for (i, (x, p)) in super::positions(self.ast, e).filter(|&(_, p)| p != Pos::Link).enumerate() {
+            let c = match p {
+                Pos::Branch { .. } => {
+                    let head = chain.links[(i / 2).min(chain.links.len() - 1)].at;
+                    self.at(Site::Branch { past: past(i / 2), head, body: x, sel }, |w| w.expr(x))
+                }
+                _ => self.placed(x, p),
+            };
+            if matches!(p, Pos::Cond | Pos::Choose) {
+                sel = sel.join(x, c);
+            }
+            ops.push((Some(x), c));
+        }
         let (mut c, mut rest) = (chain.last.and_then(|_| ops.last()?.1), chain.last);
         let later = if self.checking() { chain.links.len() } else { 1 };
         for (k, l) in chain.links.iter().enumerate().take(later).skip(1).rev() {
             c = self.join(l.at, &[(rest, c), ops[2 * k], ops[2 * k + 1]]);
+            if tilde.is_none() {
+                c = self.gives_clock(l.at, l.cond, c);
+            }
             rest = Some(l.at);
             Arc::make_mut(&mut self.out.exprs).insert(l.at, c.unwrap_or(Clock::Const));
         }
-        self.join(e, &ops)
+        let c = self.join(e, &ops);
+        match chain.links.first() {
+            Some(l) if tilde.is_none() => self.gives_clock(e, l.cond, c),
+            _ => c,
+        }
     }
 
     /// `match` / `match~` (§11.3, §11.5), `tilde` its `~`: the scrutinee, the
@@ -789,8 +827,10 @@ impl Walk<'_> {
     /// state in one ([`Self::check_tilde`]). The bindings of a pattern have
     /// the clock of the scrutinee in the guard; in the body of a `match~`, the
     /// join of it and the guards of the arms to this one (S-1131), the
-    /// default of their type on a sample that does not take it (E0816).
-    /// At `Check`, the record of a `match~`.
+    /// default of their type on a sample that does not take it (E0816); in
+    /// the body of a `match`, a part reads them at the fastest clock of what
+    /// chooses the arm ([`Self::bind_fast`]). At `Check`, the record of a
+    /// `match~`.
     fn match_arms(&mut self, e: ExprId, scrutinee: ExprId, arms: &[MatchArm], tilde: Option<Span>) -> Option<Clock> {
         let record = tilde.is_some() && self.checking();
         if let Some(t) = tilde.filter(|_| self.checking()) {
@@ -800,6 +840,9 @@ impl Walk<'_> {
         let mut parts = super::positions(self.ast, e);
         let s = parts.next().and_then(|(x, p)| self.placed(x, p));
         let (mut ops, mut chosen, mut bound) = (vec![(Some(scrutinee), s)], s, Vec::new());
+        // What chooses an arm of a `match`: the scrutinee and the guards to it,
+        // joined with no report (§11.5, R-679).
+        let mut sel = Sel::NONE.join(scrutinee, s);
         for arm in arms {
             self.bind_pat(arm.pat, s);
             for (x, p) in parts.by_ref() {
@@ -807,18 +850,29 @@ impl Walk<'_> {
                     self.bind_pat(arm.pat, chosen);
                     bound.push(self.check_arm_bindings(arm.pat));
                 }
-                let c = self.placed(x, p);
+                let c = match p {
+                    Pos::Branch { head } => {
+                        self.bind_fast(arm.pat, sel);
+                        let past = self.names.past_chosen.contains(&head);
+                        self.at(Site::Branch { past, head, body: x, sel }, |w| w.expr(x))
+                    }
+                    _ => self.placed(x, p),
+                };
                 ops.push((Some(x), c));
                 if x == arm.body {
                     break;
                 }
-                chosen = self.join(e, &[(Some(scrutinee), chosen), (Some(x), c)]);
+                if tilde.is_some() {
+                    chosen = self.join(e, &[(Some(scrutinee), chosen), (Some(x), c)]);
+                }
+                sel = sel.join(x, c);
             }
         }
         if record {
             self.tilde.insert(e, TildeMatch { arms: bound, owner: self.recorder.owner_now() });
         }
-        self.join(e, &ops)
+        let c = self.join(e, &ops);
+        if tilde.is_none() { self.gives_clock(e, scrutinee, c) } else { c }
     }
 
     /// `par` (§11.5): its index at `init`, its body, and its node; one whose
@@ -929,13 +983,20 @@ impl Walk<'_> {
             Some(false) => return Some(Clock::Error),
             Some(true) => {}
             None => {
-                args.iter().for_each(|x| _ = self.cut(x.expr));
+                args.iter().for_each(|x| _ = self.part_arg(x.expr));
                 if let (Some(NodeKind::Delay(..)), Some(at @ Clock::Event(_))) = (call.map(|c| &c.kind), c) {
                     self.event_delay_modifier(e, head, at);
                 }
             }
         }
-        if call.is_some() && frame.is_some() { c } else { Some(Clock::Error) }
+        let last = self.cx.chains.get(&head).and_then(|x| x.mods.last()).is_some_and(|m| m.call == e);
+        match call.map(|x| &x.kind) {
+            Some(&NodeKind::Instance(g)) if frame.is_some() && last && self.branch_call(head, e, g) => {
+                Some(Clock::Error)
+            }
+            Some(_) if frame.is_some() => c,
+            _ => Some(Clock::Error),
+        }
     }
 
     /// The condition of the `.when~` or the `.reset_if~` `e` of the chain of
@@ -964,7 +1025,7 @@ impl Walk<'_> {
             None => (guards.iter().find(|x| x.at == i as u32)?.w, false),
         };
         let w = Ratio(own.0.saturating_add(outside));
-        let c = self.cut(cond);
+        let (c, _) = self.part_arg(cond);
         // §11.10: the condition of `.reset_if~` resets at the tick of its clock, `at` too.
         let apart = !reset && self.at_apart(cond, Clock::Tick(w));
         let faster = matches!(c, Some(Clock::Tick(k)) if k > w);
@@ -976,6 +1037,7 @@ impl Walk<'_> {
             return Some(true);
         }
         if let Some(at @ Clock::Event(src)) = c.filter(|_| reset) {
+            self.received(head, src);
             if let Some(&k) = self.node_of.get(&head) {
                 self.node_clocks[k].args.push(ArgRead { expr: cond, at, stage: None });
                 self.node_clocks[k].resets.push((i as u32, ClockStage::Event(src)));
@@ -1116,7 +1178,12 @@ impl Walk<'_> {
         // Its node is the innermost reader of its arguments (none of an E0816).
         let own = slot.as_ref().is_some_and(|(_, recorded)| recorded.is_ok());
         let (clock, args) = match call.kind {
-            NodeKind::Instance(d) => self.instance(e, d, call),
+            NodeKind::Instance(d) => {
+                let (c, args) = self.instance(e, d, call);
+                // A chain is checked at its outermost modifier (S-392).
+                let hit = !self.cx.chains.contains_key(&e) && self.branch_call(e, e, d);
+                (if hit { Some(Clock::Error) } else { c }, args)
+            }
             NodeKind::Delay(delay, _) => self.delay(delay, call, own),
         };
         if let Some((k, recorded)) = slot {
@@ -1161,12 +1228,15 @@ impl Walk<'_> {
         let mut reads = Vec::new();
         let outer = std::mem::replace(&mut self.frame, frame.unwrap_or(ClockFrame::BODY));
         for (&x, input) in call.args.iter().zip(&f.inputs) {
-            if let Some(c) = self.cut(x) {
+            if let (Some(c), raised) = self.part_arg(x) {
                 let at = match input.caller_clock() {
-                    Clock::Event(_) => self.bound_event(x, c, input, g),
+                    Clock::Event(_) => self.bound_event(x, c, input, g, raised),
                     at => rebased(at),
                 };
-                self.check_arg(e, x, c, at, input, g);
+                if let Clock::Event(src) = at {
+                    self.received(e, src);
+                }
+                self.check_arg(e, x, c, at, input, g, raised);
                 reads.push(ArgRead { expr: x, at, stage: None });
             }
         }

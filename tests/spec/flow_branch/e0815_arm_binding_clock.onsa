@@ -3,7 +3,7 @@
 // spec = ["§11.5", "§11.3"]
 
 // M11-10 U1a/t, S-1546: the binding of an arm read by a thing with state has the fastest clock of the choosing sides, the
-// enclosing branches included (§11.5: "状態を持つものが読む腕の束縛のクロックは、選ぶ側のクロックのうち最も速いものである"). The
+// enclosing branches included (§11.5: "状態を持つものが読む腕の束縛のクロックは、その束縛の腕の選ぶ側のクロックのうち最も速いものである"). The
 // scrutinee is a param here, and a side of sample makes the binding a value of sample, which the param input of the
 // part refuses (§11.5: "`param` の入力に `sample` の値…を渡すと E0815"). The candidates of this E0815 are not fixed by the spec.
 

@@ -3,9 +3,9 @@
 // mode = "test"
 // spec = ["§11.5", "§11.3", "§9.2"]
 
-// M11-10 U1a/t, S-1546: the `init` and `param` stages of a part in a branch. §11.5: "部品の `init`・`param` の段と、その段で
-// 読む引数は、選ぶ側の全てがその段までに決まる（§11.3）ときは取る枝のものだけが動き、そうでなければ選びによらず動く", and the
-// code example of §11.5 (`d` is a parameter, `x` and `gate` are samples). "部品が `init`・`param`・イベントの段で読む引数と修飾子の
+// M11-10 U1a/t, S-1546: the `init` and `param` stages of a part in a branch. §11.5: "部品の `init`・`param` の段と、その段で読む引数は、
+// 囲む枝のうち、選ぶ側の全てがその段までに決まる（§11.3）ものが取られないときは動かず、ほかは、…選びによらず動く", and the code example of
+// §11.5 (`d` is a parameter, `x` and `gate` are samples). "部品が `init`・`param`・イベントの段で読む引数と、イベントの段で読む修飾子の
 // 条件は…部品のその段が動くときに評価する（段は §11.3 の読み替えの後で決める）".
 
 pub flow acc(x: F32 at sample) -> F32 at sample {

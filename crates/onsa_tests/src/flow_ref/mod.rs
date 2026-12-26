@@ -62,6 +62,7 @@ pub mod flow;
 mod hoist;
 pub mod host;
 pub mod interp_host;
+mod never;
 pub mod pattern;
 mod plan;
 mod rate;
@@ -89,6 +90,8 @@ mod branch_tests;
 mod call_tests;
 #[cfg(test)]
 mod chain_table_tests;
+#[cfg(test)]
+mod choice_tests;
 #[cfg(test)]
 mod conversion_tests;
 #[cfg(test)]

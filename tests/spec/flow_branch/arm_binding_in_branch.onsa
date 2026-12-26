@@ -1,0 +1,130 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§11.10"]
+
+// M11-10 U4/t, S-1546: the binding of an arm read by a part has the fastest clock of the choosing sides of that arm
+// (§11.5: "状態を持つものが読む腕の束縛のクロックは、その束縛の腕の選ぶ側のクロックのうち最も速いものである"). The choosing
+// sides are the scrutinee and the patterns and guards up to the arm, and the same of the enclosing branches (§11.5:
+// "枝の選ぶ側は…囲む全ての分岐の同じ式"). A condition inside the arm, and a guard of a later arm, are not among them.
+// Every form passes the check. The last group is of S-1556: conditions of `when~` in a branch that can be written. The errors are in
+// e0815_arm_binding_sides.onsa, e0815_arm_binding_clock.onsa and e0815_when_event_condition.onsa.
+
+flow add(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  let y = x + prev~(^y)
+  y + F32.from(g)
+}
+
+flow add_init(x: F32 at sample, g: I32 at init) -> F32 at sample {
+  let y = x + prev~(^y)
+  y + F32.from(g)
+}
+
+flow count() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+// The scrutinee is a param, and the condition of sample is inside the arm: v is a value of param.
+pub flow inner_if_of_sample(x: F32 at sample, n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match o {
+    Some(v) => if gate { add~(x, v) } else { x },
+    None => x,
+  }
+}
+
+pub flow inner_match_of_sample(x: F32 at sample, n: I32 at param, k: U32 at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match o {
+    Some(v) => match k { 0 => add~(x, v), _ => x },
+    None => x,
+  }
+}
+
+pub flow inner_else_if_of_sample(x: F32 at sample, n: I32 at param, c: Bool at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match o {
+    Some(v) => if c { x } else if gate { add~(x, v) } else { x },
+    None => x,
+  }
+}
+
+pub flow inner_par_of_sample(x: F32 at sample, n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match o {
+    Some(v) => if gate { (par i in 0 ..< 2 { add~(x, v) })[1] } else { x },
+    None => x,
+  }
+}
+
+pub flow a_guard_of_a_later_arm_does_not_count(x: F32 at sample, n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match o {
+    Some(v) => add~(x, v),
+    None if gate => x * 2.0,
+    None => x,
+  }
+}
+
+pub flow a_binding_of_init(x: F32 at sample, i: I32 at init, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if i > 0 { Some(i) } else { None }
+  match o {
+    Some(v) => if gate { add_init~(x, v) } else { x },
+    None => x,
+  }
+}
+
+// The match is in the argument of a part, outside its arms: the arm does not read a binding by a part.
+pub flow a_match_in_an_argument(x: F32 at sample, n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  if gate { add~(x, match o { Some(v) => v, None => 0 }) } else { x }
+}
+
+// The condition of `when~` reads a binding, at the ticks of the part.
+pub flow a_binding_in_when(n: I32 at param) -> F32 at sample {
+  let o: Option[Bool] = if n > 0 { Some(n > 1) } else { None }
+  match o {
+    Some(v) => count~().when~(v),
+    None => 0.0,
+  }
+}
+
+pub flow a_binding_of_sample_in_when(n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[Bool] = if n > 0 { Some(n > 1) } else { None }
+  match o {
+    Some(v) if gate => count~().when~(v),
+    _ => 0.0,
+  }
+}
+
+pub flow a_binding_in_when_under_a_side_of_sample(n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[Bool] = if n > 0 { Some(n > 1) } else { None }
+  if gate {
+    match o {
+      Some(v) => count~().when~(v),
+      None => 0.0,
+    }
+  } else {
+    0.0
+  }
+}
+
+// S-1556: a condition of `when~` in a branch that is a name, or is computed at `sample` or at `param`, or is computed before
+// the branch in a `let` (§11.3: "名前…は…書ける"; a value of sample or param is not computed at the ticks of an event).
+pub flow when_of_a_name(m: U32 at event, gate: Bool at sample) -> F32 at sample {
+  let on = m != 0
+  if gate { count~().when~(on) } else { -1.0 }
+}
+
+pub flow when_computed_at_sample(m: U32 at event, gate: Bool at sample) -> F32 at sample {
+  if gate { count~().when~((m at sample) != 0) } else { -1.0 }
+}
+
+pub flow when_computed_at_param(k: U32 at param, gate: Bool at sample) -> F32 at sample {
+  if gate { count~().when~(k != 0) } else { -1.0 }
+}
+
+pub flow when_lifted_before_the_branch(m: U32 at event, gate: Bool at sample) -> F32 at sample {
+  let y = count~().when~(m != 0)
+  if gate { y } else { -1.0 }
+}

@@ -11,11 +11,11 @@ use onsa_syntax::ast::{CallKind, ClockRatio, ExprId, ExprKind, PatId, RatioOp};
 
 use super::call::parts;
 use super::expr::{Frame, LIMITS, LOW_STACK, Stop};
-use super::flow::{Clock, Ctx, Inst, Keys, Known, Plans, Seen, Step, clock_of, join};
+use super::flow::{Asked, Clock, Ctx, Inst, Keys, Known, Plans, Seen, Step, clock_of, join};
 use super::reread::{Stages, reads_rewritten, stages_of};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage, View, input_ratio, output_stage};
-use super::stage::{feedback, kids, stage_of};
+use super::stage::{arm_clocks, feedback, in_branch, kids, stage_of};
 use super::value::Value;
 use onsa_sema::def::FlowDef;
 
@@ -229,6 +229,8 @@ pub(super) struct Level {
     pub made: i32,
     /// Of a `.when~(c)` and a `.reset_if~(c)`: its condition and the tick it is read at.
     pub guard: Option<Guard>,
+    /// The part that the call of a branch of an `if` or a `match` makes, outside every modifier (§11.5: as a `when~` with a condition that holds): no condition, W the `sample` of the caller.
+    pub branch: bool,
 }
 
 impl Level {
@@ -297,6 +299,7 @@ pub(super) fn levels(
     (slow, stages): (&[i32], &[Option<Clock>]),
     bounds: &[Bound],
     clock: &dyn Fn(ExprId) -> Result<CondClock, Fault>,
+    branch: bool,
 ) -> Result<Rc<[Level]>, Fault> {
     let m = out_ratio(decl)?;
     let head = Level {
@@ -314,6 +317,7 @@ pub(super) fn levels(
         stages: slow.iter().copied().chain([0]).collect(),
         made: body_out_stage(m),
         guard: None,
+        branch: false,
     };
     let (mut all, mut at_run) = (vec![head], Vec::new());
     for (i, &bound) in bounds.iter().enumerate() {
@@ -367,8 +371,12 @@ pub(super) fn levels(
             stages: stages.into_iter().collect(),
             made,
             guard: None,
+            branch: false,
         };
         all.push(next);
+    }
+    if branch {
+        all.push(branch_level(&all[all.len() - 1]));
     }
     // The stage of the caller each condition is read in. A value of a tick is an expression of the caller at its own clock there (`sample_tick()` alone at W, as with the `at` of W, S-1230 (G)): it is made at the tick of the body
     // that wrote it and kept, and the part reads the last one at the ticks it runs, which an outer `when~` may have moved off that grid (§11.4, §11.10: "同じクロックの頭の入力と同じ時点の値"). A tickless value is
@@ -377,6 +385,10 @@ pub(super) fn levels(
         let Some(mut g) = all[b].guard else { continue };
         g.at = all[b + 1..].iter().fold(g.w, |x, l| l.outer(x));
         all[b].guard = Some(g);
+    }
+    // The conditions of a call in a branch are read at the `sample` where the branch is chosen (§11.5: the choice is of the clock of the call): the stage of a slower tick does not know it, and a name of that tick holds there the value of that tick.
+    if branch {
+        all.iter_mut().filter_map(|l| l.guard.as_mut()).for_each(|g| g.at = g.at.max(0));
     }
     let top = all.len() - 1;
     let read = all.iter().filter_map(|l| l.guard.filter(|g| !g.ev).map(|g| g.at));
@@ -399,6 +411,7 @@ fn when_level(inside: &Level, cond: ExprId) -> Level {
         stages: Vec::new(),
         made: w,
         guard: Some(Guard { kind: Modifier::When, cond, w, at: w, port: None, ev: false }),
+        branch: false,
     };
     // The stages the part runs in are those inside moved out by `outer` (the one rule of what a `when~` runs in W), W and the `sample`, and the tick of an input slower than W. The moving shows in no value (`run_when` does nothing in a stage slower than W, so a mutant of it passes the gate and `heavy_`); it is kept so that `stages` says what the part runs in.
     let slow = inside.ins.iter().flatten().copied().filter(|k| *k < w);
@@ -420,6 +433,24 @@ fn reset_level(inside: &Level, cond: ExprId, tick: i32) -> Level {
         stages: stages.into_iter().collect(),
         made: inside.made.max(tick),
         guard: Some(Guard { kind: Modifier::ResetIf, cond, w: tick, at: tick, port: None, ev: false }),
+        branch: false,
+    }
+}
+
+/// The part that a call in a branch makes of the part `inside`, the outermost one (§11.5: "中の刻みの数え方と順は、連鎖の一番外に `when~` を書いた形と同じ"): the ports and output of [`when_level`] with W the `sample`
+/// of the caller and a condition that holds where the call is made at all (`plan.rs` chooses). It holds no output (S-1557: what a reader saw last stays in the reader).
+fn branch_level(inside: &Level) -> Level {
+    // The part runs in the `sample` of the caller alone: no input or output of it is slower (E0815, §11.5), and its own slower ticks are run there first (`Frame::run_branch`).
+    Level {
+        ratio: 0,
+        ins: inside.ins.clone(),
+        out: inside.out,
+        gathers: Vec::new(),
+        deals: false,
+        stages: vec![0],
+        made: 0,
+        guard: None,
+        branch: true,
     }
 }
 
@@ -611,11 +642,17 @@ fn visit(
     let chain = chain_of(body, e).map_err(here)?;
     // The stages of an instance that is called here are stages of this one: those of the last part of its chain (`levels`; of the head alone for no modifier).
     let (call, bounds) = chain.as_ref().map_or((e, &[][..]), |c| (c.head, &c.bounds[..]));
+    // What the call and its modifiers read of the bindings of the arms around it has the clocks of what chooses the arms (`arm_clocks`).
+    let seen = if chain.is_some() || matches!(body.called(call), Ok(Called::Flow(_))) {
+        arm_clocks(&mut Asked::default(), body, known, root, e).map_err(here)?
+    } else {
+        known.clone()
+    };
     // S-1421 (2): a condition that reads an input read at a slower stage is a value of a tick if its declared clock is one (the boundary gathers it).
     let clock = |c| {
-        let clock = clock_of(body, known, root, c)?;
-        let tick = matches!(stage_of(body, known, root, c)?, Clock::Tick(_))
-            || (matches!(clock, Clock::Tick(_)) && reads_rewritten(body, known, c));
+        let clock = clock_of(body, &seen, root, c)?;
+        let tick = matches!(stage_of(body, &seen, root, c)?, Clock::Tick(_))
+            || (matches!(clock, Clock::Tick(_)) && reads_rewritten(body, &seen, c));
         Ok(CondClock { clock, tick })
     };
     // The clock K of a delay a chain is on is kept with them (§11.10: its W).
@@ -625,9 +662,10 @@ fn visit(
     }
     if let Ok(Called::Flow(def)) = body.called(call) {
         let decl = view.flow(def).map_err(here)?;
-        let stages = stages_of(body, known, root, (decl, call, bounds)).map_err(here)?;
+        let stages = stages_of(body, &seen, root, (decl, call, bounds)).map_err(here)?;
         let body_ticks = Inst::planned(view, def, &stages, plans)?.slow;
-        let parts = levels(decl, (&body_ticks, &stages), bounds, &clock).map_err(here)?;
+        let branched = in_branch(body, call).map_err(here)?;
+        let parts = levels(decl, (&body_ticks, &stages), bounds, &clock, branched).map_err(here)?;
         out.0.extend(parts[parts.len() - 1].stages.iter().copied().filter(|s| *s < 0));
         out.2.insert(call, stages);
     }

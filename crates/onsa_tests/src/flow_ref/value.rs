@@ -236,6 +236,8 @@ impl Value {
             }
             // The frames a `render` gave are the `Buf` of a field of its `Rendered` (§11.6).
             (Value::Array(vs), Ty::Builtin(BuiltinTy::Buf, a)) => all(vs, &vec![a[0]; vs.len()], view, env),
+            // An event of `f.Event`, a type that shows nothing of what it holds (§11.6): the evaluator holds the frame, the number of the input and the value in a tuple (`walk::events_of`).
+            (Value::Tuple(..), Ty::Named(def, _)) if view.is_event(*def) => Ok(true),
             (Value::Struct(vs), Ty::Named(def, args)) => {
                 let fs = view.struct_fields(*def)?;
                 all(vs, &fs.iter().map(|f| f.ty).collect::<Vec<_>>(), view, Some(&Env { args, outer: env }))

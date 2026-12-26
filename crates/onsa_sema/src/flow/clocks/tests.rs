@@ -862,3 +862,129 @@ pub flow events(q: F32 at sample) -> F32 at sample { listen~(q).down~(2) at samp
     assert!(ds[3].notes.is_empty() && ds[4].notes.is_empty());
     assert!(matches!(&ds[5].notes[..], [rule] if rule.span.is_none()));
 }
+
+/// §11.5: one E0815 of a branch per call, the first of the rules 1, 2 and 3
+/// in their order, decided at the end of its chain, not by the order of
+/// diagnostics at one place: an event from outside before a slow port, the
+/// first event received (an argument before a `.reset_if~`), a slow port
+/// before the clock its events would give the branch.
+#[test]
+fn a_call_in_a_branch_has_one_e0815_of_the_first_rule_it_meets() {
+    let head = "flow acc(e: U32 at event) -> U32 at sample {\n  let n = prev~(^n) + e\n  n\n}\n\
+                flow hit(a: U32 at event, b: U32 at event) -> U32 at sample {\n  acc~(a).reset_if~(b != 0)\n}\n\
+                flow slowdet(v: U32 at (sample / 4)) -> U32 at event {\n  if v != 0 { Some(v) } else { None }\n}\n";
+    let flows = [
+        (
+            "if gate { acc~(m).down~(4) at sample } else { 0 }",
+            "acc~(m).down~(4)",
+            "from outside it, at the event clock of `m`",
+        ),
+        ("if gate { hit~(m, n) } else { 0 }", "hit~(m, n)", "at the event clock of `m`"),
+        ("if gate { acc~(n).reset_if~(m != 0) } else { 0 }", "acc~(n).reset_if~(m != 0)", "at the event clock of `n`"),
+        ("(if k { slowdet~(p) } else { 0 }) at sample", "slowdet~(p)", "at `sample / 4`"),
+    ];
+    for (body, at, says) in flows {
+        let src = format!(
+            "{head}pub flow f(gate: Bool at sample, k: Bool at param, p: U32 at param, m: U32 at event, n: U32 at event) -> U32 at sample {{\n  {body}\n}}\n"
+        );
+        let a = check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("one diagnostic expected: {:?}\n{src}", a.diagnostics) };
+        assert_eq!((d.code, d.span.text_in(&src)), (onsa_diag::Code::E0815, at), "{body}");
+        assert!(d.message.contains(says), "{body}: {}", d.message);
+    }
+}
+
+/// §11.5: the clock of a binding of an arm read by a part in the arm is the
+/// fastest of what chooses the arm and the branches around it, not the
+/// branches in the arm; a part around the `match` reads the value of the
+/// `match`. The note of its E0815 is at what made it faster. In a condition
+/// of `.when~` too. Events alone have no fastest clock (S-1566).
+#[test]
+fn a_part_reads_a_binding_of_its_arm_at_the_fastest_clock_of_its_choice() {
+    let head = "flow add(x: U32 at sample, g: U32 at param) -> U32 at sample {\n  let y = x + prev~(^y)\n  y + g\n}\n\
+                flow lp(x: U32 at sample) -> U32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n\
+                flow count() -> U32 at sample {\n  let n = prev~(^n) + 1\n  n\n}\n";
+    let flow = |body: &str| {
+        format!(
+            "{head}pub flow f(x: U32 at sample, gate: Bool at sample, o: Option[U32] at param, b: Bool at event, m: U32 at event) -> U32 at sample {{\n  {body}\n}}\n"
+        )
+    };
+    let src = flow("if gate { match o { Some(v) => add~(x, v), None => x } } else { x }");
+    let a = check(&src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!((d.code, d.span.text_in(&src)), (onsa_diag::Code::E0815, "v"));
+    let notes: Vec<&str> = d.notes.iter().filter_map(|n| Some(n.span?.text_in(&src))).collect();
+    assert_eq!(notes, ["gate"]);
+    let e0200 = (onsa_diag::Code::E0200, "add~(x, v)".to_string());
+    assert_eq!(reported(&flow("match o { Some(v) => if gate { add~(x, v) } else { x }, None => x }")), [e0200]);
+    assert!(reported(&flow("add~(x, match o { Some(v) => v, None => 0 })")).is_empty());
+    let f = walk_of(&flow("if gate { match o { Some(v) => count~().when~(v != 0), None => 0 } } else { 0 }"), "f");
+    assert_eq!((f.expr("v"), f.local("v")), (S, Clock::Param));
+    let src = flow("match m { v if b => lp~(v), _ => 0 }");
+    assert_eq!(reported(&src), [(onsa_diag::Code::E0815, "v".to_string())]);
+}
+
+/// R-679, S-1558 (§11.3): a `match` with no `~` joins its guards with its
+/// scrutinee with no report: a guard of a name of another event passes, a
+/// computed one is refused at the guard.
+#[test]
+fn a_guard_of_another_event_is_no_clash_of_the_match() {
+    let flow = |body: &str| {
+        format!(
+            "flow acc(e: U32 at event) -> U32 at sample {{\n  let n = prev~(^n) + e\n  n\n}}\n\
+             pub flow f(m: U32 at event, n: U32 at event, b: Bool at event) -> U32 at sample {{\n  let a = acc~(m)\n  {body}\n}}\n"
+        )
+    };
+    assert!(reported(&flow("match m { 0 if b => a, _ => 0 }")).is_empty());
+    assert_eq!(
+        reported(&flow("match m { 0 if n != 0 => a, _ => 0 }")),
+        [(onsa_diag::Code::E0815, "n != 0".to_string())]
+    );
+}
+
+/// S-1556: the E0815 of an event computed in an argument of a part in a
+/// branch has the rule of the two fixes, which both hold; none of a part in
+/// no branch nor of a value that reads a binding of an arm. A part in a
+/// branch is in a field whatever chooses it (§11.5): no E0815, the E0200 of
+/// this version. `if~` keeps its clock (U10).
+#[test]
+fn the_rule_of_two_fixes_is_of_a_part_in_a_branch() {
+    let head = "flow sm(x: U32 at sample) -> U32 at sample {\n  let y = prev~(^y) + x\n  y\n}\n\
+                flow count() -> U32 at sample {\n  let n = prev~(^n) + 1\n  n\n}\n\
+                flow det(x: U32 at sample) -> U32 at event {\n  if x != 0 { Some(x) } else { None }\n}\n";
+    let flows = [
+        ("if gate { count~().when~(m != 0) } else { 999 }", Some("m != 0"), true),
+        ("sm~(if gate { m + 1 } else { 0 })", Some("m + 1"), false),
+        ("match k { 0 => 0, n => if gate { sm~(m + n) } else { 0 } }", Some("m + n"), false),
+        ("if k != 0 { det~(x) at sample } else { 0 }", None, false),
+        ("let v = if~ k != 0 { det~(x) } else { 0 }\n  v at sample", None, false),
+    ];
+    for (body, at, rule) in flows {
+        let src = format!(
+            "{head}pub flow f(x: U32 at sample, gate: Bool at sample, k: U32 at param, m: U32 at event) -> U32 at sample {{\n  {body}\n}}\n"
+        );
+        let a = check(&src);
+        let e0815 = a.diagnostics.iter().find(|d| d.code == onsa_diag::Code::E0815);
+        assert_eq!(e0815.map(|d| d.span.text_in(&src)), at, "{body}: {:?}", a.diagnostics);
+        let rules = e0815.map_or(0, |d| d.notes.iter().filter(|n| n.message.contains("the two fixes differ")).count());
+        assert_eq!(rules, usize::from(rule), "{body}");
+    }
+}
+
+/// An E0815 of a branch at `Check` alone in a loop of `let`s (the event
+/// received, of a stage-2 cut) puts the `let` in error with the diagnostic,
+/// with no internal error of the two stages.
+#[test]
+fn an_e0815_of_a_branch_in_a_loop_is_no_internal_error() {
+    let head = "flow acc(e: U32 at event) -> U32 at sample {\n  let n = prev~(^n) + e\n  n\n}\n\
+                flow det(x: U32 at sample) -> U32 at event {\n  if x != 0 { Some(x) } else { None }\n}\n";
+    for (body, at) in [
+        ("let y = prev~(^y) + (if gate { acc~(m) } else { 0 })\n  y", "acc~(m)"),
+        ("let y = prev~(^y) + ((if k { det~(x) } else { 0 }) at sample)\n  y", "det~(x)"),
+    ] {
+        let src = format!(
+            "{head}pub flow f(x: U32 at sample, gate: Bool at sample, k: Bool at param, m: U32 at event) -> U32 at sample {{\n  {body}\n}}\n"
+        );
+        assert_eq!(reported(&src), [(onsa_diag::Code::E0815, at.to_string())], "{body}");
+    }
+}

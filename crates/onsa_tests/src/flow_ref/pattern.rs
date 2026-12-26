@@ -46,6 +46,11 @@ impl<'a> Frame<'a> {
         let ExprKind::Match { scrutinee, arms, .. } = &self.body.ast.expr(e).kind else {
             return Err(Stop { fault: Fault::Internal("not a match"), at });
         };
+        if self.has_object(e) {
+            if let Some((n, binds)) = self.ask(e, arms.len())? {
+                return self.with_bindings(&[], binds, |f| f.eval(arms[n].body));
+            }
+        }
         let v = self.eval(*scrutinee)?;
         let ty = self.body.ty(*scrutinee).map_err(|fault| Stop { fault, at })?;
         for arm in arms {

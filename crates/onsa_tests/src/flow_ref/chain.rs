@@ -175,6 +175,9 @@ impl<'a> Frame<'a> {
             return self.run_head(key, &levels[0], s, ctx, &ins);
         }
         let (lv, inside) = (&levels[b], &levels[b - 1]);
+        if lv.branch {
+            return self.run_branch(key, levels, b, s, ctx, ins);
+        }
         if lv.when().is_some() {
             return self.run_when(key, levels, b, s, ctx, ins);
         }
@@ -331,6 +334,34 @@ impl<'a> Frame<'a> {
         Ok(())
     }
 
+    /// The stage `s` of the part `b`, the one a call in a branch makes (`rate::branch_level`, §11.5): the `when~` of a condition that holds, run in the `sample` of the caller, the slower stages of the part first on the grid of the
+    /// frames the part ran. What it gave is kept for the read of the call in this frame; where the branch is not chosen nothing comes here, and the caller reads none.
+    fn run_branch(
+        &mut self,
+        key: &NodeKey,
+        levels: &Rc<[Level]>,
+        b: usize,
+        s: i32,
+        ctx: Ctx,
+        ins: Vec<Value>,
+    ) -> Result<(), Stop> {
+        if s != 0 {
+            return Ok(());
+        }
+        let at = self.body.ast.expr(key.call).span;
+        let runs = self.gate(key, b, at)?.runs;
+        let part = ctx.with_grid(runs);
+        let inside = &levels[b - 1];
+        let slower = inside.stages.iter().copied().filter(|y| *y < 0);
+        for y in slower.chain(inside.stages.contains(&0).then_some(0)).collect::<Vec<_>>() {
+            self.run_level(key, levels, b - 1, y, part, ins.clone())?;
+        }
+        let held = self.level_out(key, levels, b - 1, part, at)?;
+        let gate = self.gate(key, b, at)?;
+        (gate.held, gate.runs) = (held, gate.runs.wrapping_add(1));
+        Ok(())
+    }
+
     /// The stage `s` of the part `b`, a `.reset_if~(c)` (§11.10, S-1186, S-1218), in its frame at the time `ctx`: at its tick it takes its condition (`cond_of`), and if it holds the part is due to be put back before the first
     /// work of it that is not in a slower stage (`cut`), or else after the stage it makes its output in (`Level::made`, before the caller reads it there) or its last stage of the frame (a part with no such work here: one that a
     /// `when~` inside stops, a boundary that deals an array made at a slower tick).
@@ -459,7 +490,15 @@ impl<'a> Frame<'a> {
         if lv.when().is_some() && !gives {
             return child.whens.get(b).and_then(Option::as_ref).map(|g| g.held.clone()).ok_or(here(Internal(NO_GATE)));
         }
-        if lv.reset().is_some() || lv.when().is_some() {
+        // A part of a branch gives what its last run gave; where it has not run, or was put back since, what is inside it does.
+        if lv.branch && !gives {
+            let held =
+                child.whens.get(b).and_then(Option::as_ref).map(|g| g.held.clone()).ok_or(here(Internal(NO_GATE)))?;
+            if !matches!(held, Value::Unit) {
+                return Ok(held);
+            }
+        }
+        if lv.reset().is_some() || lv.when().is_some() || lv.branch {
             return self.level_out(key, levels, b - 1, ctx, at);
         }
         match (b, r.cmp(&0)) {

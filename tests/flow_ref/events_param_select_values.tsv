@@ -1,0 +1,51 @@
+# flow_ref 1 source=tests/spec/flow_branch/events_param_select_values.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=1
+@ an event reaches only the part of the chosen branch of the call's param, and is not given later
+init 0 events_param_select_values.by_bool sr=0x41000000
+process 0 params k=true frames=4 events=[1:m=3 3:m=5]
+out=[0 3 3 8]
+process 0 params k=false frames=4 events=[0:m=7 2:m=1]
+out=[1007 1007 1008 1008]
+process 0 params k=true frames=3
+out=[8 8 8]
+process 0 params k=false frames=2 events=[1:m=2]
+out=[1008 1010]
+process 0 params k=true frames=2 events=[0:m=1]
+out=[9 9]
+@ a match on a param value: each arm has its own part, the arm with no part discards the event
+init 0 events_param_select_values.by_value sr=0x41000000
+process 0 params k=0 frames=2 events=[0:m=1]
+out=[1 1]
+process 0 params k=2 frames=2 events=[0:m=5]
+out=[7 7]
+process 0 params k=1 frames=2 events=[1:m=4]
+out=[100 104]
+process 0 params k=0 frames=2
+out=[1 1]
+process 0 params k=0 frames=1 events=[0:m=2]
+out=[3]
+@ a part that holds the last event it got keeps it: an event that came while it was not chosen is not its last event
+init 0 events_param_select_values.hold sr=0x41000000
+process 0 params k=true frames=2 events=[1:m=4]
+out=[0 4]
+process 0 params k=false frames=2 events=[0:m=9]
+out=[999 999]
+process 0 params k=true frames=2
+out=[4 4]
+process 0 params k=true frames=2 events=[1:m=6]
+out=[4 6]
+@ the sample stage of a part that is not chosen does not run either, and goes on from where it stopped
+init 0 events_param_select_values.count_while_chosen sr=0x41000000
+process 0 params k=true frames=3 events=[0:m=1]
+out=[101 201 301]
+process 0 params k=false frames=3 events=[0:m=2]
+out=[0 0 0]
+process 0 params k=true frames=2
+out=[401 501]
+@ when~ in a chosen branch stops the sound but takes the events; a branch that is not chosen takes none
+init 0 events_param_select_values.muted sr=0x41000000
+process 0 params k=true frames=4 in g=[true false false true] events=[0:m=1 1:m=2 3:m=4]
+out=[1 1 1 7]
+process 0 params k=false frames=2 in g=[true true] events=[0:m=100]
+out=[999 999]
+process 0 params k=true frames=2 in g=[false true]
+out=[7 7]

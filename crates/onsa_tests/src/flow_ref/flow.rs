@@ -617,7 +617,7 @@ impl Inst {
         let unavailable = |fault| Stop { fault, at: view.name_span(def) };
         let (body, decl) = (view.body(def).map_err(unavailable)?, view.flow(def).map_err(unavailable)?);
         let Plan { steps, slow, .. } = Inst::planned(view, def, stages, plans)?;
-        let levels = levels(decl, (&slow, stages), &[], &|_| Err(Fault::Internal("a modifier of no chain")))
+        let levels = levels(decl, (&slow, stages), &[], &|_| Err(Fault::Internal("a modifier of no chain")), false)
             .map_err(unavailable)?;
         Ok((
             Inst {
@@ -797,7 +797,23 @@ impl<'a> Instance<'a> {
     where
         'a: 'h,
     {
-        Outcome::of(self.stages(params, inputs, frames, host, &Events::default()))
+        self.process_given(params, inputs, frames, &[], host)
+    }
+
+    /// [`Self::process_outcome`] of a flow with event inputs, given the events `(frame, input name, value)` in the order of the list (§11.6); the events the flow gives are not kept.
+    pub(super) fn process_given<'h>(
+        &mut self,
+        params: &[(&str, Value)],
+        inputs: &[(&str, &[Value])],
+        frames: usize,
+        given: &[(usize, String, Value)],
+        host: Option<&'h mut dyn FnHost>,
+    ) -> Result<Outcome, Stop>
+    where
+        'a: 'h,
+    {
+        let events = Events { given: given.to_vec(), took: Default::default() };
+        Outcome::of(self.stages(params, inputs, frames, host, &events))
     }
 
     /// The one `process`, with the stage a stop is at (`param`, then each frame).
@@ -823,6 +839,11 @@ impl<'a> Instance<'a> {
             stage = PanicAt::Start;
             if inputs.iter().any(|(_, column)| column.len() != frames) {
                 return Err(Stop { fault: Fault::Panic(PanicKind::Length), at });
+            }
+            // §11.6: "イベントの列の前提: `pos < frames`…列の順に `pos` が減らない。破れば呼び出しの最初に panic する".
+            let back = events.given.windows(2).any(|w| w[1].0 < w[0].0);
+            if back || events.given.iter().any(|(pos, ..)| *pos >= frames) {
+                return Err(Stop { fault: Fault::Panic(PanicKind::Bounds), at });
             }
             stage = PanicAt::Param;
             enter(&mut f, &mut self.me, decl, Stage::Param, params)?;
@@ -884,6 +905,21 @@ impl<'a> Instance<'a> {
         def: DefId,
         sample_rate: f32,
         call: &Call,
+        host: Option<&'h mut dyn FnHost>,
+    ) -> Result<Outcome, Stop>
+    where
+        'a: 'h,
+    {
+        Instance::render_given(view, def, sample_rate, call, &[], host)
+    }
+
+    /// [`Self::render`] of a flow with event inputs (`process_given`).
+    pub(super) fn render_given<'h>(
+        view: View<'a>,
+        def: DefId,
+        sample_rate: f32,
+        call: &Call,
+        given: &[(usize, String, Value)],
         mut host: Option<&'h mut dyn FnHost>,
     ) -> Result<Outcome, Stop>
     where
@@ -903,7 +939,7 @@ impl<'a> Instance<'a> {
         };
         let first = host.as_mut().map(|h| &mut **h as &mut dyn FnHost);
         match Instance::init(view, def, sample_rate, config, first) {
-            Ok(mut me) => me.process_outcome(params, inputs, n, host),
+            Ok(mut me) => me.process_given(params, inputs, n, given, host),
             Err(stop) => Outcome::of(Err((PanicAt::Init, stop))),
         }
     }
@@ -923,7 +959,7 @@ impl<'a> Instance<'a> {
         let steps = self.me.steps.clone();
         let done = f.default_events(&steps, self.decl, &mut self.me.out).and_then(|()| {
             let calls: Vec<_> = f.run.as_ref().map(|r| r.state.children.keys().cloned().collect()).unwrap_or_default();
-            calls.iter().try_for_each(|k| f.restart(k, true))
+            calls.iter().try_for_each(|k| f.restart_call(k))
         });
         done.and(self.me.keep(f, at))
     }

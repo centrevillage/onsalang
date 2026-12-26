@@ -1,0 +1,23 @@
+# flow_ref 1 source=tests/spec/flow_branch/events_periodic_select_values.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=1
+@ an event value passed to a sample input in a branch chosen by sample is read as the last value, only while chosen
+render events_periodic_select_values.feed sr=0x41000000 in gate=[true true false true true] events=[1:m=2 3:m=5]
+out=[0 2 999 7 12]
+@ match on a sample value: each arm sums the last value on the frames it runs
+render events_periodic_select_values.feed_arms sr=0x41000000 in mode=[0 1 0 1] events=[0:m=3]
+out=[3 103 6 106]
+@ when~ of the level of an event in a branch: the count goes on where the branch is chosen and the level holds
+render events_periodic_select_values.level sr=0x41000000 in gate=[true true true false false true true] events=[1:m=1 4:m=0 6:m=1]
+out=[0 1 2 999 999 2 3]
+@ a reset_if of a sample condition made of an event acts only on the frames the branch is chosen
+render events_periodic_select_values.cleared sr=0x41000000 in gate=[true true true false true true] events=[1:m=1 4:m=0]
+out=[1 1 1 999 2 3]
+@ the first branch of a chain is chosen by its own condition only: a param above a sample else if may hold a receiver
+init 0 events_periodic_select_values.first_arm sr=0x41000000
+process 0 params k=true frames=3 in gate=[true true true] x=[1 2 3] events=[1:m=7]
+out=[0 7 7]
+process 0 params k=false frames=3 in gate=[true false true] x=[4 5 6] events=[0:m=9]
+out=[4 0 10]
+process 0 params k=true frames=2 in gate=[true true] x=[100 100]
+out=[7 7]
+process 0 params k=false frames=1 in gate=[true] x=[1]
+out=[11]

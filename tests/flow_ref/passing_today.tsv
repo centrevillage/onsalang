@@ -1,0 +1,21 @@
+# flow_ref 1 source=tests/spec/flow_branch/passing_today.onsa tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
+@ calls before the branch run on every sample
+render passing_today.lifted sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000] c=[false true false true]
+out=[0x40000000 0x41300000 0x435e0000 0x448ae000]
+@ when~(c).reset_if~(!c) starts again every time it is chosen
+render passing_today.from_the_start sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000 0x49742400] c=[true true false true true false true]
+out=[0x3f800000 0x41300000 0xbf800000 0x447a0000 0x462be000 0xbf800000 0x49742400]
+@ the first condition and the scrutinee hold state and always run
+render passing_today.first_condition sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000]
+out=[0x00000000 0x3f800000 0x3f800000]
+render passing_today.scrutinee sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000]
+out=[0x00000000 0x3f800000 0x3f800000]
+@ when~ around the slow grid: the chosen samples
+render passing_today.half_when sr=0x41000000 in c=[true true false true true true]
+out=[0x3f800000 0x3f800000 0xbf800000 0x40000000 0x40000000 0x40400000]
+@ when~ around a block of 2: the chosen samples
+render passing_today.block_when sr=0x41000000 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000] c=[true true false false true true true]
+out=[0x00000000 0x00000000 0xbf800000 0xbf800000 0x3f800000 0x40000000 0x40a00000]
+@ a back reference chooses a par without state
+render passing_today.back_reference_with_a_plain_par sr=0x41000000 in x=[0x40400000 0x40a00000 0x40e00000 0x41100000]
+out=[0x00000000 0x3f800000 0x41200000 0x41600000]

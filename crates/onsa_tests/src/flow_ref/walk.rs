@@ -24,12 +24,12 @@ use super::host::{FnHost, HostCall};
 use super::interp_host::{GENERATED, InterpHost, Wrappers};
 use super::scalar::{Fault, PanicKind};
 use super::sema_view::{Body, Callee, Stage, View, inputs_at};
-use super::value::{Scalar, Value};
+use super::value::{IntKind, Scalar, Value};
 use crate::{Markers, parse_markers};
 use onsa_sema::prim::PrimRow;
 
 use super::reads::{elem, part, rendered_struct};
-pub use super::walk_model::{CaseRun, Event, Named, Panic, Run, Shape, Skip, TestRun, Types, Verdict};
+pub use super::walk_model::{CaseRun, Event, Given, Named, Panic, Run, Shape, Skip, TestRun, Types, Verdict};
 
 /// Run the tests of `input` on the evaluator, its functions through the interpreter host. Call it on a thread of a
 /// large stack. `Err` is a case that is not read (no check or a diagnostic that is not of a feature this version does not
@@ -294,10 +294,14 @@ impl<'a> Walk<'_, 'a> {
     /// of its output and `reset` gives nothing.
     fn call(&mut self, body: Body<'a>, e: ExprId) -> Result<Option<Gave<'a>>, Halt> {
         let (kind, flow, callee) = self.generated_call(body, e).ok_or(Fault::Internal("not a generated call"))?;
+        // An event written where a statement is, not in a list of them, is no call of a flow.
+        if matches!(kind, FlowFn::Event(_)) {
+            return Err(Halt::Skip(Skip::Statement));
+        }
         self.generated += 1;
         let ExprKind::Call { args, .. } = &body.ast.expr(e).kind else { return Err(Fault::Internal("a call").into()) };
         let (view, decl) = (body.view, body.view.flow(flow)?);
-        if kind == FlowFn::ProcessInplace || event_border(body, e) {
+        if kind == FlowFn::ProcessInplace || event_output(body, e) {
             return Err(Halt::Skip(Skip::Layout));
         }
         let args = self.split(body, &callee, args)?;
@@ -328,6 +332,7 @@ impl<'a> Walk<'_, 'a> {
         let (view, decl) = (body.view, body.view.flow(flow)?);
         let sampled = inputs_at(decl, Stage::Sample)?;
         let (sample_rate, rest) = self.rate(body, &args.rest)?;
+        let (given_events, rest) = self.events_of(body, decl, rest)?;
         let (frames, rest) = match (sampled.is_empty(), rest.split_last()) {
             (true, Some((n, rest))) => match self.eval(body, n.expr)? {
                 Value::Int(_, n, _) => (Some(n as usize), rest),
@@ -338,7 +343,8 @@ impl<'a> Walk<'_, 'a> {
         let given = sample_exprs(body, &sampled, &rest.iter().map(|a| a.expr).collect::<Vec<_>>())?;
         let columns = given.iter().map(|e| self.column(body, *e)).collect::<Result<Vec<_>, _>>()?;
         let call = (&args.config, &args.params);
-        let (outcome, mut event) = render_run(&mut *self.host, view, flow, call, (sample_rate, frames, &columns))?;
+        let what = (sample_rate, frames, &columns[..], &given_events[..]);
+        let (outcome, mut event) = render_run(&mut *self.host, view, flow, call, what)?;
         if let Event::Render { written, .. } = &mut event {
             *written = written_flow(body, e);
         }
@@ -358,8 +364,9 @@ impl<'a> Walk<'_, 'a> {
     /// into the part of the buffer of the output (a plain local or `xs.slice(a, b)`; the other layouts are skipped).
     fn process(&mut self, body: Body<'a>, decl: &FlowDef, args: &Args, params: &[(&str, Value)]) -> Result<(), Halt> {
         let sampled = inputs_at(decl, Stage::Sample)?;
-        let (outs, ins): (Vec<&&Arg>, Vec<&&Arg>) = args.rest.iter().partition(|a| a.mode == Mode::Inout);
+        let (outs, ins): (Vec<&Arg>, Vec<&Arg>) = args.rest.iter().copied().partition(|a| a.mode == Mode::Inout);
         let &[out] = &outs[..] else { return Err(Halt::Skip(Skip::Layout)) };
+        let (given_events, ins) = self.events_of(body, decl, &ins)?;
         let given = sample_exprs(body, &sampled, &ins.iter().map(|a| a.expr).collect::<Vec<_>>())?;
         if given.len() != sampled.len() {
             return Err(Halt::Skip(Skip::Layout));
@@ -382,8 +389,10 @@ impl<'a> Walk<'_, 'a> {
         };
         let inputs = named_columns(&sampled, &columns);
         let (state, st) = Self::state(&mut self.states, body, args)?;
-        let outcome = st.process_outcome(params, &inputs, frames, Some(&mut *self.host))?;
-        let run = run_of((&args.config, &args.params), Some(frames), &inputs, &outcome, io(body.view, decl, &sampled));
+        let outcome = st.process_given(params, &inputs, frames, &given_events, Some(&mut *self.host))?;
+        let mut run =
+            run_of((&args.config, &args.params), Some(frames), &inputs, &outcome, io(body.view, decl, &sampled));
+        run.events = given_events;
         self.events.push(Event::Process { state, run });
         match outcome {
             Outcome::Ok(gave) => {
@@ -410,6 +419,32 @@ impl<'a> Walk<'_, 'a> {
             }
             Outcome::Panic { at, stop } => Err(Halt::Panic(Panic::Call(at), Some(stop.at))),
         }
+    }
+
+    /// The events a call of `process` or `render` of a flow with event inputs is given (§11.6: the argument before the inputs, a list of them or a part of one), as `(frame, input name, value)`, and the arguments after it.
+    fn events_of<'e>(
+        &mut self,
+        body: Body<'a>,
+        decl: &FlowDef,
+        args: &'e [&'e Arg],
+    ) -> Result<(Given, &'e [&'e Arg]), Halt> {
+        if decl.event_inputs().next().is_none() {
+            return Ok((Vec::new(), args));
+        }
+        let (first, rest) = args.split_first().ok_or(Fault::Internal("no events"))?;
+        let (whole, part) = self.slice_of(body, first.expr)?;
+        let Value::Array(vs) = self.eval(body, whole)? else { return Err(Halt::Skip(Skip::Layout)) };
+        let one = |v: &Value| match v {
+            Value::Tuple(f, _) => match &f[..] {
+                [Value::Int(_, pos, _), Value::Int(_, k, _), v] => {
+                    let input = decl.inputs.get(*k as usize).ok_or(Fault::Internal("an event of no input"))?;
+                    Ok((*pos as usize, input.name.clone(), v.clone()))
+                }
+                _ => Err(Fault::Internal("an event")),
+            },
+            _ => Err(Fault::Internal("an event")),
+        };
+        Ok((vs[cut(&vs, part)?.1].iter().map(one).collect::<Result<_, _>>()?, rest))
     }
 
     /// The arguments of a call, the `Config` and the `Params` evaluated.
@@ -502,8 +537,11 @@ fn run_of(
 ) -> Run {
     let outs = if let Outcome::Ok(o) = outcome { Some(o.clone()) } else { None };
     let inputs = inputs.iter().map(|(n, c)| (n.to_string(), c.to_vec())).collect();
-    Run { shape, types, config: config.clone(), params: params.clone(), frames, inputs, outs }
+    Run { shape, types, config: config.clone(), params: params.clone(), frames, inputs, events: Vec::new(), outs }
 }
+
+/// The rate, the frames, the columns of the `sample` inputs and the events of a call of `render`.
+type Rate<'c> = (f32, Option<usize>, &'c [Vec<Value>], &'c [(usize, String, Value)]);
 
 /// A call of `render` on the evaluator with its `Config` and `Params` and its rate, frames and input columns: what it gave,
 /// and the event it is in the data.
@@ -512,15 +550,17 @@ fn render_run<'a>(
     view: View<'a>,
     flow: DefId,
     (config, params): (&Named<Value>, &Named<Value>),
-    (sample_rate, frames, columns): (f32, Option<usize>, &[Vec<Value>]),
+    (sample_rate, frames, columns, events): Rate<'_>,
 ) -> Result<(Outcome, Event), Fault> {
     let decl = view.flow(flow)?;
     let sampled = inputs_at(decl, Stage::Sample)?;
     let inputs = named_columns(&sampled, columns);
     let (cfg, prm) = (by_name(config), by_name(params));
     let call = Call { config: &cfg, params: &prm, inputs: &inputs, frames };
-    let outcome = Instance::render(view, flow, sample_rate, &call, Some(host)).map_err(|stop| stop.fault)?;
-    let run = run_of((config, params), frames, &inputs, &outcome, io(view, decl, &sampled));
+    let outcome =
+        Instance::render_given(view, flow, sample_rate, &call, events, Some(host)).map_err(|stop| stop.fault)?;
+    let mut run = run_of((config, params), frames, &inputs, &outcome, io(view, decl, &sampled));
+    run.events = events.to_vec();
     Ok((outcome, Event::Render { flow: view.qualified_name(flow), written: None, sample_rate, run }))
 }
 
@@ -542,7 +582,14 @@ struct Door<'d> {
 
 impl FnHost for Door<'_> {
     fn call(&mut self, call: HostCall) -> Result<Value, Fault> {
+        // `f.Event.<input>(pos, v)` (§11.6): the frame, the number of the input in the declaration and the value, which `process` and `render` take in a list (`Walk::events_of`).
+        if let (Some((FlowFn::Event(k), _)), [pos, v]) = (call.view.flow_fn(call.callee.def), &call.args[..]) {
+            return Ok(Value::tuple(vec![pos.clone(), Value::int(IntKind::U32, k as i128), v.clone()]));
+        }
         let Some((FlowFn::Render, flow)) = call.view.flow_fn(call.callee.def) else { return self.host.call(call) };
+        if call.view.flow(flow)?.event_inputs().next().is_some() {
+            return Err(Fault::Unavailable("a render with events in a function"));
+        }
         let (view, sampled) = (call.view, inputs_at(call.view.flow(flow)?, Stage::Sample)?);
         let (mut config, mut params, mut rest) = (Vec::new(), Vec::new(), Vec::new());
         for (p, v) in call.callee.func.params.iter().zip(call.args) {
@@ -560,7 +607,7 @@ impl FnHost for Door<'_> {
         let columns: Vec<Vec<Value>> =
             rest.iter().map(|v| if let Value::Array(vs) = v { vs.clone() } else { Vec::new() }).collect();
         let args = (&config, &params);
-        let (outcome, event) = render_run(&mut *self.host, view, flow, args, (*rate, frames, &columns))?;
+        let (outcome, event) = render_run(&mut *self.host, view, flow, args, (*rate, frames, &columns, &[]))?;
         self.events.push(event);
         *self.generated += 1;
         match outcome {
@@ -664,6 +711,14 @@ fn views(body: Body, e: ExprId) -> bool {
         body.view.flow_ty(t).is_some_and(|(_, f)| f.views()) || matches!(body.view.ty(t), Ty::Builtin(..))
     });
     of || event_border(body, e) || body.ast.sub_exprs(e).into_iter().any(|x| views(body, x))
+}
+
+/// Whether `e` calls `process` or `render` of a flow that gives events: they are written to a `Span` of the caller, which this unit does not take.
+fn event_output(body: Body, e: ExprId) -> bool {
+    let callee = matches!(body.ast.expr(e).kind, ExprKind::Call { .. }).then(|| body.callee(e).ok()).flatten();
+    callee.and_then(|c| body.view.flow_fn(c.def)).is_some_and(|(kind, flow)| {
+        matches!(kind, FlowFn::Process | FlowFn::Render) && body.view.flow(flow).is_ok_and(|f| f.out_clock.is_event())
+    })
 }
 
 /// Whether `e` calls `process` or `render` of a flow with an event at its border: the events cross it in a `Span`

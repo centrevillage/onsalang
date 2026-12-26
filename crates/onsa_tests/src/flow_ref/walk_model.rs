@@ -75,6 +75,9 @@ pub struct Types {
     pub zeros: Vec<Option<Value>>,
 }
 
+/// The events of a call of a flow with event inputs: `(frame, input name, value)` in the order of the list (§11.6).
+pub type Given = Vec<(usize, String, Value)>;
+
 /// What a call of `process` or `render` was given (`frames` only of a flow with no `sample` input) and gave, a value for
 /// each frame; a call that panicked gave nothing.
 #[derive(Debug)]
@@ -86,6 +89,7 @@ pub struct Run {
     pub params: Named<Value>,
     pub frames: Option<usize>,
     pub inputs: Named<Vec<Value>>,
+    pub events: Given,
     pub outs: Option<Vec<Value>>,
 }
 

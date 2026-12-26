@@ -1,0 +1,88 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U4/t, S-1546: the sides that count for the clock of an arm binding read by a part (§11.5: "選ぶ側のクロックのうち
+// 最も速いもの"; the choosing sides are the scrutinee and the patterns and guards up to the arm, and the same of every
+// enclosing branch). A side of sample makes the binding a value of sample, which the param input refuses; an init input
+// refuses a binding made a value of param by an enclosing side of param. More forms are in e0815_arm_binding_clock.onsa;
+// the passing forms are in arm_binding_in_branch.onsa. One error per flow.
+
+flow add(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  let y = x + prev~(^y)
+  y + F32.from(g)
+}
+
+flow add_init(x: F32 at sample, g: I32 at init) -> F32 at sample {
+  let y = x + prev~(^y)
+  y + F32.from(g)
+}
+
+pub flow the_guard_of_an_earlier_arm(x: F32 at sample, n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match o {
+    None if gate => x * 2.0,
+    Some(v) => add~(x, v), //~ E0815
+    None => x,
+  }
+}
+
+pub flow the_scrutinee_of_an_enclosing_match(x: F32 at sample, n: I32 at param, k: U32 at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match k {
+    0 => match o {
+      Some(v) => add~(x, v), //~ E0815
+      None => x,
+    },
+    _ => x,
+  }
+}
+
+pub flow the_guard_of_an_enclosing_match(x: F32 at sample, n: I32 at param, k: U32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  match k {
+    0 if gate => match o {
+      Some(v) => add~(x, v), //~ E0815
+      None => x,
+    },
+    _ => x,
+  }
+}
+
+pub flow an_enclosing_else_if(x: F32 at sample, n: I32 at param, c: Bool at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  if c {
+    x
+  } else if gate {
+    match o {
+      Some(v) => add~(x, v), //~ E0815
+      None => x,
+    }
+  } else {
+    x
+  }
+}
+
+pub flow in_a_par_under_a_side_of_sample(x: F32 at sample, n: I32 at param, gate: Bool at sample) -> F32 at sample {
+  let o: Option[I32] = if n > 0 { Some(n) } else { None }
+  if gate {
+    match o {
+      Some(v) => (par i in 0 ..< 2 { add~(x, v) })[1], //~ E0815
+      None => x,
+    }
+  } else {
+    x
+  }
+}
+
+pub flow an_init_input_under_a_side_of_param(x: F32 at sample, i: I32 at init, p: Bool at param) -> F32 at sample {
+  let o: Option[I32] = if i > 0 { Some(i) } else { None }
+  if p {
+    match o {
+      Some(v) => add_init~(x, v), //~ E0815
+      None => x,
+    }
+  } else {
+    x
+  }
+}

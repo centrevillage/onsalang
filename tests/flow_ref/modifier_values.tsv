@@ -1,0 +1,30 @@
+# flow_ref 1 source=tests/spec/flow_branch/modifier_values.onsa tests=7 evaluated=7 unavailable=0 skipped=0 waiting=1
+@ when~ in a branch: the branch and the condition both have to run it
+render modifier_values.when_in_branch sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000] c=[true true false true true] d=[true false true true false]
+out=[0x3f800000 0x3f800000 0xbf800000 0x447a4000 0x447a4000]
+@ a reset_if~ in a branch is not read while the branch is not chosen
+render modifier_values.reset_in_branch sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000] c=[true true false true true true] r=[false false true false true false]
+out=[0x3f800000 0x41300000 0xbf800000 0x447cc000 0x461c4000 0x47d6d800]
+render modifier_values.reset_by_not_c_in_branch sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000] c=[true true false true true true]
+out=[0x3f800000 0x41300000 0xbf800000 0x447cc000 0x462c0c00 0x47d8d180]
+@ a reset_if~ around the flow initializes the stopped part too
+render modifier_values.reset_around sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000] c=[true true false false true] r=[false false true false false]
+out=[0x3f800000 0x41300000 0xbf800000 0xbf800000 0x461c4000]
+@ the state of a branch lasts across the calls of process, and reset initializes it
+init 0 modifier_values.by_sign sr=0x41000000
+process 0 frames=3 in x=[0x3f800000 0x41200000 0xbf800000]
+out=[0x3f800000 0x41300000 0xbf800000]
+process 0 frames=1 in x=[0x42c80000]
+out=[0x42de0000]
+reset 0
+process 0 frames=2 in x=[0x447a0000 0x461c4000]
+out=[0x447a0000 0x462be000]
+@ sample_tick() in a branch goes on while the branch is stopped
+render modifier_values.stamped sr=0x41000000 in c=[false true false true true]
+out=[0 101 0 203 304]
+@ the slow grid of a part in a branch is counted in the samples that run
+render modifier_values.half_in_branch sr=0x41000000 in c=[true true false true true true]
+out=[0x3f800000 0x3f800000 0xbf800000 0x40000000 0x40000000 0x40400000]
+@ a block of 2 in a branch is two running samples late
+render modifier_values.block_in_branch sr=0x41000000 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000] c=[true true false false true true true]
+out=[0x00000000 0x00000000 0xbf800000 0xbf800000 0x3f800000 0x40000000 0x40a00000]

@@ -156,6 +156,11 @@ impl<'a> View<'a> {
         }
     }
 
+    /// Is `def` the `Event` of a flow (§11.6)?
+    pub(super) fn is_event(self, def: DefId) -> bool {
+        matches!(&self.analysis.def(def).kind, DefKind::Struct(s) if matches!(s.flow_ty, Some(FlowTy::Event)))
+    }
+
     /// The `test` blocks of the package, in the order they are declared.
     pub fn tests(self) -> Vec<(DefId, String, ExprId)> {
         let a = self.analysis;

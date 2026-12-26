@@ -1,0 +1,13 @@
+# flow_ref 1 source=tests/spec/flow_branch/par_values.onsa tests=3 evaluated=3 unavailable=0 skipped=0 waiting=1
+@ a par in a branch stops as a whole
+render par_values.par_in_branch sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000] c=[true false true true]
+out=[0x40400000 0xbf800000 0x43978000 0x454e7000]
+@ a branch in a par stops the instance of its replica only
+render par_values.branch_in_par sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000] k=[0 1 0 2 1]
+out[0]=[0x3f800000 0xbf800000 0x42ca0000 0xbf800000 0xbf800000]
+out[1]=[0xbf800000 0x41200000 0xbf800000 0xbf800000 0x461c6800]
+out[2]=[0xbf800000 0xbf800000 0xbf800000 0x447a0000 0xbf800000]
+@ both choosing sides have to point to an instance in a par in a branch
+render par_values.par_branch_in_branch sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000] c=[true false true true] k=[0 0 0 1]
+out[0]=[0x3f800000 0xbf800000 0x42ca0000 0x00000000]
+out[1]=[0x00000000 0xbf800000 0x00000000 0x447a0000]
