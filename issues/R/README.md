@@ -6,8 +6,6 @@
 - 一覧は `python3 -B tools/docs.py list R`。宛先の作業の無い R は `list R --no-fix`。
 - 登録するときは、見つけた票を `found_by` に書く。テストにしない再現の入力は、横のディレクトリ `issues/R/R-<番号>/` に置く（scratchpad の経路は書かない）。
 
-- R-655 の再現は内側を 32768 要素に縮め、[`default_frames`](../../crates/onsa_tests/tests/homes/frames.rs) に移した。生成 C のフレームの上限をコンパイル時に検査する。
-
 ## 頭の欄
 
 | キー | 形 | 値 | 要る | 意味 |

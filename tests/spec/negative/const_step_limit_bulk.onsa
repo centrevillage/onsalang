@@ -9,7 +9,7 @@
 // The sum of the iterations, the calls and the leaves that are made is a tenth of the limit or less in every function (the
 // numbers are in the comment of each), and the leaves that the operation handles are more than 1.2 times the limit, so
 // each constant is E0419 at the initializer whatever one iteration of the loop counts besides, and whichever
-// copy of a value the version makes (a copy only adds, §12.5: "どこで値をコピーするかは処理系の版による"). The
+// copy of a value the version makes (a copy only adds, §12.5: "どの呼び出しを行い、どこで値をコピーするかは版による"). The
 // boundary is not written: the rounds are 1000 to 1300, no near miss.
 // The other places that count are in const_step_limit.onsa (calls, iterations), const_step_limit_leaves.onsa (a place that
 // makes a value) and const_step_limit_aggregates.onsa (what `[e; N]` repeats). The same bodies in `onsa test`,

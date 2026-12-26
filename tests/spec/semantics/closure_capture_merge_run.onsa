@@ -69,8 +69,8 @@
 
 // W8-09 U3b/t: closures that capture where they meet, and closures that capture the place they are assigned to (spec §4.7 "関数型の合わせ": the arms of an `if`, a `match` and the tail of a block,
 // closures and named functions together, make one function value and go to a `fn!` parameter (§8.1 rule 4); §5.3: "ビューの位置 … の `if`・`match`・ブロック式は、発散しない末尾ごとに"; §3.5: an assignment
-// evaluates its right side before the destination, so a closure that reads the destination reads the value from before the assignment: §12.7 "構築先が、構築に使う値から読まれうるとき … 一時的な場所に作ってから
-// 構築先へコピーする" (S-1294, S-1311 are the details of which of the forms below needs the copy; the value is the same either way, it is the one of §3.5)). A closure that was made in an arm and captures what
+// evaluates its right side before the destination, so a closure that reads the destination reads the value from before the assignment: §12.7 "構築先が、構築に使う値から読まれる場合 … 一時的な場所に作ってから
+// 構築先へのコピーが起きる" (S-1294, S-1311 are the details of which of the forms below needs the copy; the value is the same either way, it is the one of §3.5)). A closure that was made in an arm and captures what
 // was declared in the arm is called after the arm, in the function that takes it (the array of the arm is read there). An arm that diverges (`return`, `panic`) does not count. Every value is worked out
 // by hand. The closure that merges with a named function and captures nothing is in closure_values_run.onsa and fn_values_merge.onsa.
 

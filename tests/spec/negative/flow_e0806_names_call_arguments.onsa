@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.2", "§5.2", "§18.1"]
 
-// W7-04 U1a/t, R-342, S-125, S-267: an `inout` or `move` argument is a form a flow body cannot contain (E0806, §11.2: "`inout` / `move` の引数").
+// W7-04 U1a/t, R-342, S-125, S-267: an `inout` or `move` argument is a form a flow body cannot contain (E0806, §11.2: "`inout` の仮引数に渡す引数（印の有無によらない）、`move` の印を付けた引数").
 // First the arguments of an instance and a delay (`lp~(inout x)`, `prev~(move x)`, `delay~(move x, 2)`), and the name errors before
 // a call with such an argument, where the name error is reported (the first by position of the names stage, §18.1). The arguments of a call of a
 // function and a method (R-342) are at the end of the file. One error per unit.
