@@ -8,6 +8,7 @@ mod arg_change_tests;
 mod capture_overlap_tests;
 mod fn_bang_tests;
 mod meet_tests;
+mod paren_binding_tests;
 mod path_release_tests;
 
 use std::collections::BTreeSet;

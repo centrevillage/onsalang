@@ -202,7 +202,7 @@ impl Walker<'_> {
             }
         };
         let d = Diagnostic::new(Stage::Modes, Code::E0701, at, format!("{}: {why} (§5.2)", how.verb()))
-            .with_note(local.span, "declared here");
+            .with_note(self.bound_at(l), "declared here");
         let fix = self.var_fix(l);
         self.report(fix.into_iter().fold(d, Diagnostic::with_fix));
     }

@@ -134,6 +134,7 @@ impl Walker<'_> {
             }
             _ => format!("`{n}` is declared here; declare it before {by}"),
         };
-        Diagnostic::new(Stage::Modes, Code::E0716, self.ast.expr(leaf.at).span, message).with_note(local.span, note)
+        Diagnostic::new(Stage::Modes, Code::E0716, self.ast.expr(leaf.at).span, message)
+            .with_note(self.bound_at(ends.local), note)
     }
 }

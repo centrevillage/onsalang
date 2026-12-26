@@ -177,6 +177,12 @@ pub fn path_rest_of_a_whole_binding(move w: W2) -> U32 uses {Alloc} {
   }
 }
 
+pub fn path_rest_of_a_whole_binding_in_parentheses(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    (x) => consume_b(move w.a, x.b.len()),   //~ E0704
+  }
+}
+
 pub fn path_rest_as_the_whole_binding(move w: W2) -> U32 uses {Alloc} {
   match w {
     x => consume_b(move w.a, len2(x)),   //~ E0704

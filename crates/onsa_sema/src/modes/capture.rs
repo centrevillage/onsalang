@@ -121,7 +121,7 @@ impl Walker<'_> {
                 ),
             };
             let d = Diagnostic::new(Stage::Modes, Code::E0712, at, message);
-            return self.report(d.with_note(local.span, note));
+            return self.report(d.with_note(self.bound_at(l), note));
         }
     }
 
@@ -173,7 +173,7 @@ impl Walker<'_> {
             ),
         };
         let d = Diagnostic::new(Stage::Modes, Code::E0701, at, message);
-        self.report(d.with_note(local.span, note));
+        self.report(d.with_note(self.bound_at(l), note));
     }
 }
 

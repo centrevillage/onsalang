@@ -333,6 +333,15 @@ impl<'a> Walker<'a> {
         false
     }
 
+    /// Where the local `l` is bound, for a note: the pattern that binds it,
+    /// with its parentheses (S-1317; the first of a choice, where its name
+    /// is declared), else its name (a parameter).
+    pub(super) fn bound_at(&self, l: LocalId) -> Span {
+        let ast = self.ast;
+        let pats = self.info.pat_locals.iter().filter(|&(_, &m)| m == l).map(|(&p, _)| ast.pat(p).span);
+        pats.min_by_key(|s| s.start).unwrap_or(self.info.locals[l.0 as usize].span)
+    }
+
     /// The note at the binding `l` of the index (§5.4): the places it
     /// derives from directly, as written (a source and the steps of the
     /// pattern; E0704's and E0702's).
@@ -345,7 +354,7 @@ impl<'a> Walker<'a> {
             }
         }
         let local = &self.info.locals[l.0 as usize];
-        (local.span, format!("`{}` is bound here as a borrow of `{}` (§5.4)", local.name, from.join("` or `")))
+        (self.bound_at(l), format!("`{}` is bound here as a borrow of `{}` (§5.4)", local.name, from.join("` or `")))
     }
 
     /// The text of the place `p` in a message: as written at `at`, then

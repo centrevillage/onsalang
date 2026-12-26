@@ -256,3 +256,17 @@ fn the_note_is_at_the_earlier_of_two_changes_in_two_arms() {
     assert_eq!(arms(take, inout), [taken_out("bb", "w.a", "w", "bb", "w.b")]);
     assert_eq!(arms(inout, take), [changed("bb", "w.b", "bb", "w.b")]);
 }
+
+/// R-678 (S-1317): the note where a borrow binding is bound is at the
+/// pattern that binds it, with the parentheses around it.
+#[test]
+fn the_note_of_a_binding_in_parentheses_is_at_the_parentheses() {
+    let said = words("pub fn t(move w: W2) -> U32 uses {Alloc} {\n  match w { (x) => cb(move w.a, x.b.len()) }\n}\n");
+    let message =
+        "`x.b` cannot be used after `w.a` was taken out: that consumes `w` and drops its other fields there (§5.2)";
+    let notes = vec![
+        (Some("w.a".to_string()), "taken out here".to_string()),
+        (Some("(x)".to_string()), "`x` is bound here as a borrow of `w` (§5.4)".to_string()),
+    ];
+    assert_eq!(said, [(Code::E0704, "x.b".to_string(), message.to_string(), notes)]);
+}
