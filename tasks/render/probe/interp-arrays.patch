@@ -1,0 +1,390 @@
+diff --git a/crates/onsa_driver/src/backends/wire.rs b/crates/onsa_driver/src/backends/wire.rs
+index 644c8baad..f2b70c366 100644
+--- a/crates/onsa_driver/src/backends/wire.rs
++++ b/crates/onsa_driver/src/backends/wire.rs
+@@ -11,7 +11,8 @@ fn frames(v: &Value) -> u32 {
+     match v {
+         U32(n) => *n,
+         Span(s) => s.len,
+-        Struct(xs) | Array(ArrayData::Any(xs)) => frames(&xs[0]),
++        Struct(xs) => frames(&xs[0]),
++        Array(ArrayData::Any(xs)) => frames(&xs[0]),
+         _ => unreachable!(),
+     }
+ }
+@@ -141,7 +142,7 @@ pub fn read(m: &Module, ty: CTy, b: &mut &[u8]) -> Value {
+                 for _ in 0..len {
+                     xs.push(read(m, t, b));
+                 }
+-                ArrayData::Any(xs)
++                ArrayData::Any(xs.into())
+             });
+             match m.tys.kind(ty) {
+                 TyKind::Span(_) => Span(SpanRef { root: slot(a), projs: vec![], start: 0, len }),
+diff --git a/crates/onsa_driver/src/testing.rs b/crates/onsa_driver/src/testing.rs
+index 3efb37d1f..b30f7cba1 100644
+--- a/crates/onsa_driver/src/testing.rs
++++ b/crates/onsa_driver/src/testing.rs
+@@ -461,6 +461,14 @@ fn random_seed(name: &str, seed: u64) -> u64 {
+ 
+ fn run_selected(module: &onsa_core::Module, selected: &Selection, opts: &TestOptions, cmp: Comparison) -> TestRun {
+     let cmp = std::cell::RefCell::new(cmp);
++    // PROTOTYPE: run the tests on the storage the compiler chose.
++    let bound;
++    let module = if std::env::var_os("ONSA_HOMES").is_some() {
++        bound = onsa_interp::with_homes(module);
++        &bound
++    } else {
++        module
++    };
+     let observe = |r: onsa_interp::Rendered| cmp.borrow_mut().observe(module, r);
+     let mut interp = onsa_interp::Interp::with_fp(module, opts.fp);
+     if opts.backends.is_some() {
+diff --git a/crates/onsa_driver/src/testing/against.rs b/crates/onsa_driver/src/testing/against.rs
+index a69a79b02..bb7d89ed7 100644
+--- a/crates/onsa_driver/src/testing/against.rs
++++ b/crates/onsa_driver/src/testing/against.rs
+@@ -740,7 +740,7 @@ impl<'m> Pair<'_, 'm> {
+             args.push(side.params.clone());
+         }
+         if !self.flow.fns.constructors.is_empty() {
+-            args.push(span(ArrayData::Any(b.events.clone())));
++            args.push(span(ArrayData::Any(b.events.clone().into())));
+         }
+         args.extend(b.input(it, self.flow));
+         let (joined, out) = super::flows::process_output(m, self.flow, b.frames);
+diff --git a/crates/onsa_driver/src/testing/flows.rs b/crates/onsa_driver/src/testing/flows.rs
+index ec44dca49..7de49eb1d 100644
+--- a/crates/onsa_driver/src/testing/flows.rs
++++ b/crates/onsa_driver/src/testing/flows.rs
+@@ -99,11 +99,16 @@ fn assertion(flow: &FlowMeta, message: String) -> Box<TestFailure> {
+ // Restrict every channel of an In, Out or planar signal to the same frames.
+ fn window(v: &mut Value, start: u32, len: u32) {
+     match v {
+-        Value::Struct(xs) | Value::Array(ArrayData::Any(xs)) => {
++        Value::Struct(xs) => {
+             for x in xs {
+                 window(x, start, len);
+             }
+         }
++        Value::Array(ArrayData::Any(xs)) => {
++            for x in xs.iter_mut() {
++                window(x, start, len);
++            }
++        }
+         Value::Span(s) => {
+             s.start = start;
+             s.len = len;
+@@ -169,7 +174,7 @@ fn check(
+                 }
+             }
+             count = block.len() as u32;
+-            args.push(span(ArrayData::Any(block)));
++            args.push(span(ArrayData::Any(block.into())));
+         }
+         if !flow.sig_inputs.is_empty() {
+             let mut input = source.clone();
+@@ -258,7 +263,7 @@ fn verify(
+             Ok(())
+         };
+         if let (Value::Array(ArrayData::Any(xs)), Value::Array(ArrayData::Any(ys))) = (a, b) {
+-            for (i, (x, y)) in xs.iter().zip(ys).enumerate() {
++            for (i, (x, y)) in xs.iter().zip(ys.iter()).enumerate() {
+                 channel(&format!("{name}[{i}]"), x, y)?;
+             }
+         } else {
+diff --git a/crates/onsa_driver/src/testing/inputs.rs b/crates/onsa_driver/src/testing/inputs.rs
+index 036b165d1..d342fd09d 100644
+--- a/crates/onsa_driver/src/testing/inputs.rs
++++ b/crates/onsa_driver/src/testing/inputs.rs
+@@ -211,7 +211,7 @@ fn events(interp: &Interp, flow: &FlowMeta, reversed: bool) -> Option<Value> {
+             }));
+         }
+     }
+-    Some(span(ArrayData::Any(events)))
++    Some(span(ArrayData::Any(events.into())))
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/onsa_interp/src/consts.rs b/crates/onsa_interp/src/consts.rs
+index 447fc3d07..1d4644d06 100644
+--- a/crates/onsa_interp/src/consts.rs
++++ b/crates/onsa_interp/src/consts.rs
+@@ -263,8 +263,8 @@ pub(super) fn restore(interp: &Interp, root: ValueId, at: onsa_diag::Span) -> Va
+             }
+             Event { pos, input, .. } => Value::Event { pos, input, value: Box::new(values.pop().unwrap()) },
+             Repeat(_, n) => match values.pop().unwrap() {
+-                Value::F32(x) => Value::Array(ArrayData::F32(vec![x; n as usize])),
+-                x => Value::Array(ArrayData::Any(vec![x; n as usize])),
++                Value::F32(x) => Value::Array(ArrayData::F32(vec![x; n as usize].into())),
++                x => Value::Array(ArrayData::Any(vec![x; n as usize].into())),
+             },
+             Parts(ref xs) | Variant(_, ref xs) => {
+                 let Some(start) = start else {
+@@ -277,7 +277,7 @@ pub(super) fn restore(interp: &Interp, root: ValueId, at: onsa_diag::Span) -> Va
+                     (Variant(tag, _), _) => Value::Enum { tag: *tag, fields },
+                     (_, TyKind::Tuple(_)) => Value::Tuple(fields),
+                     (_, TyKind::Struct(_)) => Value::Struct(fields),
+-                    (_, TyKind::Array(..)) => Value::Array(ArrayData::Any(fields)),
++                    (_, TyKind::Array(..)) => Value::Array(ArrayData::Any(fields.into())),
+                     _ => crate::internal(at, "invalid constant aggregate"),
+                 }
+             }
+diff --git a/crates/onsa_interp/src/exec.rs b/crates/onsa_interp/src/exec.rs
+index 6875869b4..af1d61cf7 100644
+--- a/crates/onsa_interp/src/exec.rs
++++ b/crates/onsa_interp/src/exec.rs
+@@ -101,8 +101,8 @@ impl<'m> Interp<'m> {
+     pub(super) fn repeat(&self, elem: &Expr, n: u32, v: Value) -> R<Value> {
+         self.array_steps(elem.ty, n, elem.span)?;
+         Ok(Value::Array(match v {
+-            Value::F32(x) => ArrayData::F32(vec![x; n as usize]),
+-            v => ArrayData::Any(vec![v; n as usize]),
++            Value::F32(x) => ArrayData::F32(vec![x; n as usize].into()),
++            v => ArrayData::Any(vec![v; n as usize].into()),
+         }))
+     }
+ 
+diff --git a/crates/onsa_interp/src/tests.rs b/crates/onsa_interp/src/tests.rs
+index 41787992c..dafaac153 100644
+--- a/crates/onsa_interp/src/tests.rs
++++ b/crates/onsa_interp/src/tests.rs
+@@ -1481,7 +1481,7 @@ fn a_build_runs_its_body_for_each_element_in_order() {
+     let none = eval_with(locals(), vec![], build(u32s0, 0, vec![], boom)).unwrap();
+     assert!(matches!(&none, Value::Array(a) if a.is_empty()), "{none:?}");
+     let f = eval_with(locals(), vec![], build(f32a, 3, vec![], f32_(1.5))).unwrap();
+-    assert!(matches!(&f, Value::Array(crate::value::ArrayData::F32(v)) if v == &[1.5; 3]), "{f:?}");
++    assert!(matches!(&f, Value::Array(crate::value::ArrayData::F32(v)) if **v == [1.5; 3]), "{f:?}");
+     let tuple = Expr::new(pair, sp(), ExprKind::Tuple(vec![u32_local(0), int(IntKind::U32, 7)]));
+     let ps = eval_with(locals(), vec![], build(pairs, 2, vec![], tuple)).unwrap();
+     let Value::Array(crate::value::ArrayData::Any(ps)) = ps else { panic!("{ps:?}") };
+diff --git a/crates/onsa_interp/src/tests/drops.rs b/crates/onsa_interp/src/tests/drops.rs
+index f405f1630..91b2d46d8 100644
+--- a/crates/onsa_interp/src/tests/drops.rs
++++ b/crates/onsa_interp/src/tests/drops.rs
+@@ -60,7 +60,7 @@ fn len(l: u32, field: bool, buf: CTy, of: CTy) -> Expr {
+ }
+ 
+ fn buf(n: usize) -> Value {
+-    Value::Buf(slot(Value::Array(crate::ArrayData::F32(vec![0.0; n]))))
++    Value::Buf(slot(Value::Array(crate::ArrayData::F32(vec![0.0; n].into()))))
+ }
+ 
+ /// The module of `Buf[F32]` and `H { b: Buf[F32], n: U32 }`, its `__drop`
+diff --git a/crates/onsa_interp/src/tests/instructions.rs b/crates/onsa_interp/src/tests/instructions.rs
+index 3a0177209..aa4bca384 100644
+--- a/crates/onsa_interp/src/tests/instructions.rs
++++ b/crates/onsa_interp/src/tests/instructions.rs
+@@ -179,8 +179,8 @@ fn deep_aggregates_and_build_on_one_mib() {
+                         for _ in 0..N {
+                             let mut xs = match (kind, v) {
+                                 (0, Value::Tuple(xs))
+-                                | (1, Value::Struct(xs))
+-                                | (2 | 3, Value::Array(crate::ArrayData::Any(xs))) => xs,
++                                | (1, Value::Struct(xs)) => xs,
++                                (2 | 3, Value::Array(crate::ArrayData::Any(xs))) => xs.into_vec(),
+                                 _ => panic!(),
+                             };
+                             v = xs.pop().unwrap();
+@@ -295,7 +295,7 @@ fn partial_tuples_in_build_release_buffers_once() {
+     m.fns.push(function(&[u32_(), buf], ret.stmts, int(IntKind::U32, 0)));
+     let it = Interp::new(&m);
+     let Value::Array(crate::ArrayData::Any(xs)) = it.call(FnId(0), vec![]).unwrap() else { panic!() };
+-    assert_eq!(xs.into_iter().map(as_i128).collect::<Vec<_>>(), [7; 3]);
++    assert_eq!(xs.iter().cloned().map(as_i128).collect::<Vec<_>>(), [7; 3]);
+     assert_eq!(it.bufs(), 0);
+ }
+ 
+@@ -443,7 +443,7 @@ fn long_field_index_chain_on_256_kib() {
+                 .spawn_scoped(scope, || {
+                     let mut v = Value::U32(42);
+                     for _ in 0..crate::VALUE_DEPTH_LIMIT / 2 {
+-                        v = Value::Tuple(vec![Value::Array(crate::ArrayData::Any(vec![v]))]);
++                        v = Value::Tuple(vec![Value::Array(crate::ArrayData::Any(vec![v].into()))]);
+                     }
+                     let root = crate::value::slot(v);
+                     let p = crate::place::PlaceRef { root: root.clone(), projs: vec![] };
+@@ -791,7 +791,7 @@ fn steps_for_sequence_primitives() {
+         m.fns.push(f);
+         let it = Interp::new(&m);
+         for (n, message) in [(2, "span lengths differ"), (3, "step limit")] {
+-            let slot = |x, len| crate::value::slot(Value::Array(crate::ArrayData::F32(vec![x; len])));
++            let slot = |x, len| crate::value::slot(Value::Array(crate::ArrayData::F32(vec![x; len].into())));
+             let dst = slot(1.0, 3);
+             let args = [dst.clone(), slot(2.0, n)].map(|b| ArgVal::Val(Value::Buf(b))).into();
+             it.steps.set(Some(2));
+@@ -799,7 +799,7 @@ fn steps_for_sequence_primitives() {
+             let p = panic_of(Interp::failure_of(r.unwrap_err(), sp()));
+             assert!(p.message.contains(message), "{p:?}");
+             assert_eq!(it.steps.take(), Some(2));
+-            assert!(matches!(dst.replace(Value::Unit), Value::Array(crate::ArrayData::F32(xs)) if xs == [1.0; 3]));
++            assert!(matches!(dst.replace(Value::Unit), Value::Array(crate::ArrayData::F32(xs)) if *xs == [1.0; 3]));
+         }
+         m.fns.pop();
+     }
+diff --git a/crates/onsa_interp/src/tests/unset.rs b/crates/onsa_interp/src/tests/unset.rs
+index 6fa7e15f4..9d01837ee 100644
+--- a/crates/onsa_interp/src/tests/unset.rs
++++ b/crates/onsa_interp/src/tests/unset.rs
+@@ -237,7 +237,7 @@ fn unset_opens_the_arrays() {
+     let v = zero(&m, st, None);
+     let Some([s, Value::Array(ArrayData::F32(xs))]) = v.struct_fields() else { panic!("zero of St") };
+     assert!(matches!(s.struct_fields(), Some([Value::U32(0)])));
+-    assert_eq!(xs, &[0.0, 0.0]);
++    assert_eq!(**xs, [0.0, 0.0]);
+ }
+ 
+ /// W8-07 U6f: an array of no element written is held by the number of its
+diff --git a/crates/onsa_interp/src/value.rs b/crates/onsa_interp/src/value.rs
+index c1953616b..bd28ea3a5 100644
+--- a/crates/onsa_interp/src/value.rs
++++ b/crates/onsa_interp/src/value.rs
+@@ -41,11 +41,52 @@ pub struct SpanRef {
+     pub len: u32,
+ }
+ 
++/// PROTOTYPE: elements shared by the copies of an array until one of them is written.
++#[derive(Debug)]
++pub struct Shared<T>(Rc<Vec<T>>);
++
++impl<T> Clone for Shared<T> {
++    fn clone(&self) -> Self {
++        Shared(self.0.clone())
++    }
++}
++
++impl<T: Clone> Shared<T> {
++    pub fn into_vec(self) -> Vec<T> {
++        Rc::try_unwrap(self.0).unwrap_or_else(|xs| (*xs).clone())
++    }
++}
++
++impl<T> std::ops::Deref for Shared<T> {
++    type Target = Vec<T>;
++    fn deref(&self) -> &Vec<T> {
++        &self.0
++    }
++}
++
++impl<T: Clone> std::ops::DerefMut for Shared<T> {
++    fn deref_mut(&mut self) -> &mut Vec<T> {
++        Rc::make_mut(&mut self.0)
++    }
++}
++
++impl<T> From<Vec<T>> for Shared<T> {
++    fn from(v: Vec<T>) -> Self {
++        Shared(Rc::new(v))
++    }
++}
++
++impl<T> FromIterator<T> for Shared<T> {
++    fn from_iter<I: IntoIterator<Item = T>>(i: I) -> Self {
++        Vec::from_iter(i).into()
++    }
++}
++
+ /// Array storage; `F32` is the fast path for signal buffers.
+ #[derive(Debug, Clone)]
+ pub enum ArrayData {
+-    F32(Vec<f32>),
+-    Any(Vec<Value>),
++    F32(Shared<f32>),
++    Any(Shared<Value>),
+     /// `n` elements, none written yet ([`unset`]): each a [`Value::Unset`],
+     /// held by their number alone till one is written ([`ArrayData::widen`]).
+     Unset(u32),
+@@ -75,7 +116,7 @@ impl ArrayData {
+     /// Of one with no element written, the same with each element a [`Value::Unset`], to write one.
+     pub fn widen(&mut self) {
+         if let ArrayData::Unset(n) = *self {
+-            *self = ArrayData::Any(vec![Value::Unset; n as usize]);
++            *self = ArrayData::Any(vec![Value::Unset; n as usize].into());
+         }
+     }
+ 
+@@ -98,7 +139,7 @@ impl ArrayData {
+         if elem == Types::float(FloatKind::F32) {
+             ArrayData::F32(vs.iter().map(|v| f32_element(v, at)).collect())
+         } else {
+-            ArrayData::Any(vs)
++            ArrayData::Any(vs.into())
+         }
+     }
+ }
+@@ -220,7 +261,7 @@ impl Value {
+     pub fn f32_samples(&self) -> Option<Vec<f32>> {
+         match self {
+             Value::Array(a) => match a {
+-                ArrayData::F32(v) => Some(v.clone()),
++                ArrayData::F32(v) => Some(v.to_vec()),
+                 ArrayData::Any(v) => v.iter().map(|x| x.as_f32()).collect(),
+                 ArrayData::Unset(n) => (*n == 0).then(Vec::new),
+             },
+@@ -293,7 +334,7 @@ fn build(ty: CTy, open: &mut dyn FnMut(CTy) -> Open) -> Value {
+ }
+ 
+ fn any_array(vs: Vec<Value>) -> Value {
+-    Value::Array(ArrayData::Any(vs))
++    Value::Array(ArrayData::Any(vs.into()))
+ }
+ 
+ /// The zero value of a type (output storage of `render`, of the node at
+@@ -344,7 +385,7 @@ pub fn zero(m: &Module, ty: CTy, at: Option<Span>) -> Value {
+ /// `n` elements of `elem`, each its [`zero`] (of the node at `at`).
+ pub fn zero_array(m: &Module, elem: CTy, n: u32, at: Option<Span>) -> ArrayData {
+     match elem == Types::float(FloatKind::F32) {
+-        true => ArrayData::F32(vec![0.0; n as usize]),
++        true => ArrayData::F32(vec![0.0; n as usize].into()),
+         false => ArrayData::Any((0..n).map(|_| zero(m, elem, at)).collect()),
+     }
+ }
+diff --git a/crates/onsa_tests/src/conformance.rs b/crates/onsa_tests/src/conformance.rs
+index 00574904d..b0bc892e7 100644
+--- a/crates/onsa_tests/src/conformance.rs
++++ b/crates/onsa_tests/src/conformance.rs
+@@ -219,7 +219,7 @@ fn interp_run(
+                 values.push(event.map_err(|err| format!("Event.{}: {err:?}", e.input))?);
+             }
+             len = values.len() as u32;
+-            let root = slot(Value::Array(ArrayData::Any(values)));
++            let root = slot(Value::Array(ArrayData::Any(values.into())));
+             args.push(Value::Span(SpanRef { root, projs: vec![], start: 0, len }));
+         }
+         // An `In` or `Out` of the Core `process` holds its signals (§11.6).
+@@ -234,7 +234,7 @@ fn interp_run(
+                 args.push(Value::U32(block));
+             }
+             let cap = a * block + len;
+-            let root = slot(Value::Array(ArrayData::Any(vec![Value::Unset; cap as usize])));
++            let root = slot(Value::Array(ArrayData::Any(vec![Value::Unset; cap as usize].into())));
+             args.push(Value::Span(SpanRef { root: root.clone(), projs: vec![], start: 0, len: cap }));
+             root
+         });
+diff --git a/crates/onsa_tests/tests/homes/generated.rs b/crates/onsa_tests/tests/homes/generated.rs
+index 1f7806de7..eb70ab6ff 100644
+--- a/crates/onsa_tests/tests/homes/generated.rs
++++ b/crates/onsa_tests/tests/homes/generated.rs
+@@ -206,7 +206,7 @@ pub(super) fn scalar(v: &toml::Value) -> Value {
+ 
+ pub(super) fn span(xs: Vec<Value>) -> Value {
+     let len = xs.len() as u32;
+-    Value::Span(SpanRef { root: new_slot(Value::Array(ArrayData::Any(xs))), projs: vec![], start: 0, len })
++    Value::Span(SpanRef { root: new_slot(Value::Array(ArrayData::Any(xs.into()))), projs: vec![], start: 0, len })
+ }
+ 
+ const HELPERS: &str = r#"
+diff --git a/crates/onsa_tests/tests/interp.rs b/crates/onsa_tests/tests/interp.rs
+index 757186928..6f6dc4995 100644
+--- a/crates/onsa_tests/tests/interp.rs
++++ b/crates/onsa_tests/tests/interp.rs
+@@ -531,7 +531,8 @@ fn an_unset_state_holds_its_rings_by_their_length() {
+     while let Some(v) = todo.pop() {
+         parts += 1;
+         match v {
+-            Value::Struct(vs) | Value::Array(ArrayData::Any(vs)) => todo.extend(vs),
++            Value::Struct(vs) => todo.extend(vs),
++            Value::Array(ArrayData::Any(vs)) => todo.extend(vs.iter()),
+             Value::Array(ArrayData::Unset(n)) if *n >= 500_000 => rings.push(*n),
+             _ => {}
+         }
