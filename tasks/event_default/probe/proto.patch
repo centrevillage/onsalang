@@ -1,0 +1,442 @@
+diff --git a/crates/onsa_core/src/lower/flow/chain.rs b/crates/onsa_core/src/lower/flow/chain.rs
+--- a/crates/onsa_core/src/lower/flow/chain.rs
++++ b/crates/onsa_core/src/lower/flow/chain.rs
+@@ -322,6 +322,11 @@
+             }
+             Op::Run { body, out: Out::Event } => {
+                 let v = run(lw, cx, w, body)?;
++                if FIRST.get() && std::env::var_os("E4").is_some() {
++                    let span = w.span;
++                    out.push(stmt(span, StmtKind::Expr(v)));
++                    continue;
++                }
+                 give(lw, cx, out, w, v)?;
+             }
+             Op::Run { body, out: to } => {
+@@ -390,6 +395,7 @@
+                     out.push(stmt(span, StmtKind::If(on, Block { stmts: body, value: None }, Block::default())));
+                 }
+             }
++            Op::Reset { .. } if FIRST.get() && std::env::var_os("E4").is_some() => {}
+             Op::Reset { at } => {
+                 let on = w.cond(lw, cx, out, at)?;
+                 let mut body = Vec::new();
+diff --git a/crates/onsa_core/src/lower/flow/generated.rs b/crates/onsa_core/src/lower/flow/generated.rs
+--- a/crates/onsa_core/src/lower/flow/generated.rs
++++ b/crates/onsa_core/src/lower/flow/generated.rs
+@@ -470,6 +470,29 @@
+                 }
+                 continue;
+             }
++            if FIRST.get()
++                && let onsa_syntax::ast::ExprKind::Call { callee, args, .. } = &self.cx.ast.expr(l.init).kind
++                && let onsa_syntax::ast::ExprKind::Path(p) = &self.cx.ast.expr(*callee).kind
++                && format!("{p:?}").contains("starts_at")
++            {
++                // EXPERIMENT: `let x init d = e`, written `let x = starts_at(d, e)`.
++                let v = lower_expr(lw, &mut self.cx, args[0].expr)?;
++                bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
++                for &loc in &l.locals {
++                    let v = local_expr(&self.cx, LocalId(loc.0), l.span);
++                    self.store(lw, info, state, loc, l.span, v)?;
++                }
++                continue;
++            }
++            if FIRST.get()
++                && let Some(id) = looped(&self.cx, info, k as u32, stage)
++            {
++                let v = super::nodes::delay_value(lw, &mut self.cx, &mut self.stmts, state, id)?;
++                bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
++                let v = local_expr(&self.cx, LocalId(l.locals[0].0), l.span);
++                self.store(lw, info, state, l.locals[0], l.span, v)?;
++                continue;
++            }
+             let mut v = lower_expr(lw, &mut self.cx, l.init)?;
+             super::nodes::made_in(&mut self.cx, (l.pat, l.init), &mut v);
+             bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
+@@ -489,3 +512,35 @@
+         lw.fill_fn(fid, self.params, ret, rt, self.cx.locals, Some(body));
+     }
+ }
++
++/// EXPERIMENT: the delay whose first argument is `^x` alone, of the one name `x` of the `let` k, that the
++/// `let` k reads within the tick (a loop of feedback).
++fn looped(cx: &FnCx, info: &FlowInfo, k: u32, stage: ClockStage) -> Option<NodeId> {
++    use onsa_sema::flow::Vertex;
++    let l = &info.lets[k as usize];
++    let ([x], Some(_)) = (&l.locals[..], &l.name) else { return None };
++    (0..info.nodes.len() as u32).map(NodeId).find(|&id| {
++        let n = info.node(id);
++        let (PlanKind::Prev { arg, .. } | PlanKind::Delay { arg, .. }) = n.kind else { return false };
++        let caret = matches!(cx.ast.expr(arg).kind, onsa_syntax::ast::ExprKind::Feedback(_));
++        let of = info.edges.iter().any(|e| e.from == Vertex::Local(*x) && e.to == Vertex::Node(id) && e.lookback);
++        if !(caret && of && info.node_stage(id) == Some(stage) && n.owner != onsa_sema::flow::Owner::Output) {
++            return false;
++        }
++        let (mut seen, mut todo) = (Vec::new(), vec![Vertex::Node(id)]);
++        while let Some(v) = todo.pop() {
++            if v == Vertex::Let(k) {
++                return true;
++            }
++            if seen.contains(&v) {
++                continue;
++            }
++            seen.push(v);
++            if let Vertex::Let(j) = v {
++                todo.extend(info.lets[j as usize].locals.iter().map(|&y| Vertex::Local(y)));
++            }
++            todo.extend(info.edges.iter().filter(|e| e.from == v && !e.lookback).map(|e| e.to));
++        }
++        false
++    })
++}
+diff --git a/crates/onsa_core/src/lower/flow/mod.rs b/crates/onsa_core/src/lower/flow/mod.rs
+--- a/crates/onsa_core/src/lower/flow/mod.rs
++++ b/crates/onsa_core/src/lower/flow/mod.rs
+@@ -176,6 +176,8 @@
+     /// made when a caller first lowers one of an instance of the flow
+     /// ([`phases::ensure_reset_kept`]), not an entry.
+     pub reset_kept: Option<FnId>,
++    /// EXPERIMENT: of the stage of each event, the one that writes what is read before the first.
++    pub firsts: Vec<(ClockStage, FnId)>,
+ }
+ 
+ #[derive(Debug, Clone, Copy)]
+@@ -250,6 +252,9 @@
+     /// The function of the stage `s`: `tick` of the `sample` of the body,
+     /// that of a slower tick, or that of a source of events.
+     pub(crate) fn stage_fn(&self, s: ClockStage) -> Option<FnId> {
++        if FIRST.get() {
++            return self.firsts.iter().find(|x| x.0 == s).map(|x| x.1);
++        }
+         if s == ClockStage::SAMPLE {
+             return Some(self.tick);
+         }
+@@ -257,6 +262,10 @@
+     }
+ }
+ 
++thread_local! {
++    pub(crate) static FIRST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
+ /// A `param` input of a flow: its name, its Core type and its input metadata (§11.7).
+ pub type ParamInput = (String, CTy, Option<ParamInputMeta<Params>>);
+ /// A `Sig` input of a flow: its name and its Core type.
+@@ -832,6 +841,13 @@
+     } else {
+         None
+     };
++    let firsts = match std::env::var_os("E2") {
++        Some(_) => (0..)
++            .zip(events.iter().chain(stages.iter().filter(|_| std::env::var_os("E3").is_some())))
++            .map(|(k, e): (u32, _)| (e.0, push_fn(lw, generated_name(base, &format!("first_{k}")), true, span)))
++            .collect(),
++        None => Vec::new(),
++    };
+     Ok(FlowFns {
+         flow: shape.id,
+         state: shape.state_ty,
+@@ -853,6 +869,7 @@
+         render,
+         params_default: None,
+         reset_kept: None,
++        firsts,
+     })
+ }
+ 
+@@ -933,13 +950,19 @@
+     defaults: Option<Vec<(CTy, &ParamInputMeta<Params>)>>,
+ ) -> R<Option<(Option<ProcessView>, ProcessView)>> {
+     hoist::checked(lw, info, |lw| {
+-        gen_init(lw, shape, info, fns)?;
+-        gen_reset(lw, shape, info, fns)?;
+-        gen_ctl(lw, shape, info, fns)?;
+         let events = info.events.iter().map(|p| ClockStage::Event(p.src));
+         for s in [ClockStage::SAMPLE].into_iter().chain(info.stages.iter().copied()).chain(events) {
+             gen_stage(lw, shape, info, fns, s)?;
+         }
++        for f in &fns.firsts {
++            FIRST.set(true);
++            let r = gen_stage(lw, shape, info, fns, f.0);
++            FIRST.set(false);
++            r?;
++        }
++        gen_ctl(lw, shape, info, fns)?;
++        gen_init(lw, shape, info, fns)?;
++        gen_reset(lw, shape, info, fns)?;
+         Ok(())
+     })?;
+     let views = if fns.process.is_some() {
+diff --git a/crates/onsa_core/src/lower/flow/nodes.rs b/crates/onsa_core/src/lower/flow/nodes.rs
+--- a/crates/onsa_core/src/lower/flow/nodes.rs
++++ b/crates/onsa_core/src/lower/flow/nodes.rs
+@@ -131,6 +131,20 @@
+     id: NodeId,
+     early: bool,
+ ) -> R<Option<Expr>> {
++    let v = instance_run(lw, cx, out, id, early)?;
++    if !FIRST.get() {
++        return Ok(v);
++    }
++    v.map(|v| crate::lower::derived::default_value(lw, v.ty, v.span)).transpose()
++}
++
++fn instance_run(
++    lw: &mut Lowerer,
++    cx: &mut FnCx,
++    out: &mut Vec<Stmt>,
++    id: NodeId,
++    early: bool,
++) -> R<Option<Expr>> {
+     let now = &cx.flow.as_ref().expect("flow context").now;
+     if let Some(v) = now.done.get(&id) {
+         return Ok(v.clone());
+diff --git a/crates/onsa_core/src/lower/flow/phases.rs b/crates/onsa_core/src/lower/flow/phases.rs
+--- a/crates/onsa_core/src/lower/flow/phases.rs
++++ b/crates/onsa_core/src/lower/flow/phases.rs
+@@ -56,6 +56,26 @@
+     g.state_overrides(lw, info, &s)?;
+     g.stage_lets(lw, info, &s)?;
+     end(lw, &mut g, info, &s)?;
++    remembered(lw, &mut g.cx, &mut g.stmts, info, &s)?;
++    if std::env::var_os("E4").is_some() {
++        all_fresh(lw, &mut g.stmts, info, &s)?;
++    } else {
++    if std::env::var("E1").is_ok_and(|v| v == "ctl")
++        && (!info.events.is_empty() || (std::env::var_os("E3").is_some() && !info.stages.is_empty())) {
++        let mut args = vec![inout(s.clone())];
++        if let Some(ty) = fns.params {
++            let tys: Vec<CTy> = lw.struct_fields(ty).iter().map(|f| f.1).collect();
++            let mut fields = Vec::new();
++            for (k, t) in (0..).zip(tys) {
++                fields.push((k, crate::lower::derived::default_value(lw, t, span)?));
++            }
++            let t = lw.ty(TyKind::Struct(ty));
++            args.push(borrow(Expr::new(t, span, ExprKind::Struct { ty, fields })));
++        }
++        expr_stmt(&mut g.stmts, call(fns.ctl, Types::UNIT, span, args));
++    }
++    before_first(lw, &mut g.cx, &mut g.stmts, info, fns, &s)?;
++    }
+     let poisoned = sfield(lw, info, &s, FieldOf::Poisoned, span)?;
+     assign(&mut g.stmts, &poisoned, lit(Types::BOOL, span, Lit::Bool(false)))?;
+     // S-27: the last store of `init`; a panic before it leaves the instance uninitialized.
+@@ -234,6 +254,12 @@
+         reset_node(lw, cx, out, id, s, Keep::Hard)
+     };
+     each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, work)?;
++    remembered(lw, &mut g.cx, &mut g.stmts, info, &s)?;
++    if std::env::var_os("E4").is_some() {
++        all_fresh(lw, &mut g.stmts, info, &s)?;
++    } else {
++        before_first(lw, &mut g.cx, &mut g.stmts, info, fns, &s)?;
++    }
+     let poisoned = sfield(lw, info, &s, FieldOf::Poisoned, span)?;
+     assign(&mut g.stmts, &poisoned, lit(Types::BOOL, span, Lit::Bool(false)))?;
+     g.finish(lw, fns.reset, Types::UNIT, true, None);
+@@ -276,6 +302,11 @@
+         reset_node(lw, cx, out, id, s, Keep::Kept)
+     };
+     each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, work)?;
++    remembered(lw, &mut g.cx, &mut g.stmts, info, &s)?;
++    if std::env::var_os("E4").is_some() {
++        all_fresh(lw, &mut g.stmts, info, &s)?;
++    }
++    before_first(lw, &mut g.cx, &mut g.stmts, info, &fns, &s)?;
+     g.finish(lw, f, Types::UNIT, true, None);
+     Ok(f)
+ }
+@@ -353,6 +384,9 @@
+     g.state_overrides(lw, info, &s)?;
+     g.stage_lets(lw, info, &s)?;
+     end(lw, &mut g, info, &s)?;
++    if std::env::var_os("E4").is_some() {
++        before_first(lw, &mut g.cx, &mut g.stmts, info, fns, &s)?;
++    }
+     g.finish(lw, fns.ctl, Types::UNIT, true, None);
+     Ok(())
+ }
+@@ -413,6 +447,13 @@
+     }
+     g.flow().events = fns.events.clone();
+     g.flow().push_scope(s.clone());
++    if let ClockStage::Event(src) = stage
++        && !FIRST.get()
++        && std::env::var_os("E4").is_some()
++    {
++        let f = fresh(lw, &s, src)?;
++        assign(&mut g.stmts, &f, lit(Types::BOOL, span, Lit::Bool(false)))?;
++    }
+     // S-1213: an input at `sample / N` is the argument of its tick,
+     // kept until the next (an argument of a tickless clock too).
+     for i in inputs {
+@@ -458,7 +499,9 @@
+ fn end<'b>(lw: &mut Lowerer<'b>, g: &mut Gen<'b>, info: &'b FlowInfo, s: &Expr) -> R<()> {
+     g.flow().now.saving = true;
+     let nodes: Vec<NodeId> = info.top().collect();
+-    each_node(lw, &mut g.cx, &mut g.stmts, &nodes, s, &mut store_node)?;
++    if !FIRST.get() {
++        each_node(lw, &mut g.cx, &mut g.stmts, &nodes, s, &mut store_node)?;
++    }
+     let heads = std::mem::take(&mut g.flow().now.heads);
+     g.stmts.splice(0..0, heads);
+     Ok(())
+@@ -614,3 +657,87 @@
+     }
+     super::chain::stored(lw, cx, out, id, state)
+ }
++
++/// EXPERIMENT (S-1517 as written): the fields of an event stage start at what the
++/// stage writes of the default event, the states of the delays put back after it.
++fn before_first<'b>(lw: &mut Lowerer<'b>, cx: &mut FnCx<'b>, out: &mut Vec<Stmt>, info: &'b FlowInfo, fns: &FlowFns, s: &Expr) -> R<()> {
++    let slow: &[ClockStage] = if std::env::var_os("E3").is_some() { &info.stages } else { &[] };
++    if std::env::var_os("E1").is_none() || (info.events.is_empty() && slow.is_empty()) {
++        return Ok(());
++    }
++    let span = s.span;
++    for x in info.events.iter().map(|p| ClockStage::Event(p.src)).chain(slow.iter().copied()) {
++        FIRST.set(!fns.firsts.is_empty());
++        let f = fns.stage_fn(x);
++        FIRST.set(false);
++        let f = f.ok_or_else(|| internal(span, "missing event stage"))?;
++        let (ret, tys) = (lw.m.fn_(f).ret, lw.m.fn_(f).params.iter().map(|p| p.ty).collect::<Vec<_>>());
++        let mut args = vec![inout(s.clone())];
++        for &ty in &tys[1..] {
++            args.push(borrow(crate::lower::derived::default_value(lw, ty, span)?));
++        }
++        match (std::env::var_os("E4").is_some(), x) {
++            (true, ClockStage::Event(src)) => {
++                let on = fresh(lw, s, src)?;
++                let mut body = Vec::new();
++                expr_stmt(&mut body, call(f, ret, span, args));
++                out.push(stmt(span, StmtKind::If(on, Block { stmts: body, value: None }, Block::default())));
++            }
++            _ => expr_stmt(out, call(f, ret, span, args)),
++        }
++    }
++    if std::env::var_os("E4").is_some() {
++        return Ok(());
++    }
++    let nodes: Vec<NodeId> = info.top().collect();
++    let work = &mut |lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id, s: &Expr| {
++        reset_node(lw, cx, out, id, s, Keep::Kept)
++    };
++    each_node(lw, cx, out, &nodes, s, work)
++}
++
++/// EXPERIMENT: the flag that no event of the source `src` came since the start.
++fn fresh(lw: &Lowerer, s: &Expr, src: impl std::fmt::Debug) -> R<Expr> {
++    let TyKind::Struct(id) = *lw.m.tys.kind(s.ty) else { return Err(internal(s.span, "no state")) };
++    let name = format!("_fresh_{src:?}");
++    let at = lw.struct_fields(id).iter().position(|f| f.0 == name).ok_or_else(|| internal(s.span, "no flag"))?;
++    field(lw, s.clone(), at as u32)
++}
++
++fn all_fresh(lw: &Lowerer, out: &mut Vec<Stmt>, info: &FlowInfo, s: &Expr) -> R<()> {
++    for p in &info.events {
++        assign(out, &fresh(lw, s, p.src)?, lit(Types::BOOL, s.span, Lit::Bool(true)))?;
++    }
++    Ok(())
++}
++
++/// EXPERIMENT (KU): a name a delay of a slower tick remembers starts at the `init` of the delay.
++fn remembered(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, info: &FlowInfo, s: &Expr) -> R<()> {
++    use onsa_sema::flow::Vertex;
++    if std::env::var_os("KU").is_none() {
++        return Ok(());
++    }
++    let mut done = Vec::new();
++    for id in (0..info.nodes.len() as u32).map(NodeId) {
++        let n = info.node(id);
++        let (PlanKind::Prev { arg, .. } | PlanKind::Delay { arg, .. }) = n.kind else { continue };
++        if !matches!(info.node_stage(id), Some(ClockStage::Event(_))) || !info.top().any(|t| t == id) {
++            continue;
++        }
++        let kind = &cx.ast.expr(arg).kind;
++        if !matches!(kind, onsa_syntax::ast::ExprKind::Feedback(_) | onsa_syntax::ast::ExprKind::Path(_)) {
++            continue;
++        }
++        let froms: Vec<_> = info.edges.iter().filter(|e| e.to == Vertex::Node(id)).filter_map(|e| if let Vertex::Local(x) = e.from { Some((x, e.lookback)) } else { None }).collect();
++        let back = matches!(kind, onsa_syntax::ast::ExprKind::Feedback(_));
++        let Some(&(x, _)) = froms.iter().find(|f| f.1 == back) else { continue };
++        if done.contains(&x) {
++            continue;
++        }
++        done.push(x);
++        let Some(of) = info.kept_field(x) else { continue };
++        let v = super::nodes::delay_value(lw, cx, out, s, id)?;
++        assign(out, &sfield(lw, info, s, of, s.span)?, v)?;
++    }
++    Ok(())
++}
+diff --git a/crates/onsa_core/src/lower/flow/state.rs b/crates/onsa_core/src/lower/flow/state.rs
+--- a/crates/onsa_core/src/lower/flow/state.rs
++++ b/crates/onsa_core/src/lower/flow/state.rs
+@@ -48,6 +48,12 @@
+ ) -> R<Vec<(String, CTy, StateField)>> {
+     let flow = owner.0;
+     let mut fields = planned_fields(lw, owner, decls, info, &info.fields)?;
++    if std::env::var_os("E4").is_some() {
++        for p in &info.events {
++            let f = StateField { fixed: None, bulk: false, below: None, inferred: None, init: FieldInit::Set };
++            fields.push((format!("_fresh_{:?}", p.src), Types::BOOL, f));
++        }
++    }
+     if !lw.probe_flows.contains(&flow) {
+         return Ok(fields);
+     }
+diff --git a/crates/onsa_syntax/src/parser/signatures.rs b/crates/onsa_syntax/src/parser/signatures.rs
+--- a/crates/onsa_syntax/src/parser/signatures.rs
++++ b/crates/onsa_syntax/src/parser/signatures.rs
+@@ -213,6 +213,9 @@
+                 };
+                 if p.eat(TokenKind::Colon).is_some() {
+                     p.parse_type()?;
++                    if inputs {
++                        p.parse_event_default()?;
++                    }
+                 } else if require_types && !is_self {
+                     return Err(p.unexpected("`:` (parameter types are always written, P1)"));
+                 }
+diff --git a/crates/onsa_syntax/src/parser/statements.rs b/crates/onsa_syntax/src/parser/statements.rs
+--- a/crates/onsa_syntax/src/parser/statements.rs
++++ b/crates/onsa_syntax/src/parser/statements.rs
+@@ -323,12 +323,25 @@
+         if self.eat(TokenKind::Colon).is_some() {
+             self.parse_type()?;
+         }
++        self.parse_event_default()?;
+         self.expect(TokenKind::Eq)?;
+         *init = self.recover.then(|| self.snapshot());
+         self.parse_consumed()?;
+         Ok(self.complete(m, kind))
+     }
+ 
++    /// EXPERIMENT (S-1518): `default e` after the name, the type or the clock: the value before the first event.
++    pub(super) fn parse_event_default(&mut self) -> PResult<()> {
++        let t = self.peek();
++        if t.kind == TokenKind::Ident && self.src(t.span) == "default" {
++            let m = self.start(NodeKind::FieldDefault)?;
++            self.bump();
++            self.parse_expr()?;
++            self.complete(m, NodeKind::FieldDefault);
++        }
++        Ok(())
++    }
++
+     /// A clock on the binding side (§11.3, S-378): after the name or the
+     /// pattern of a `let` or `var`, before its type annotation, and after the
+     /// index of `for` and `par~`. It is read as a clock, which is no place
+diff --git a/crates/onsa_tests/src/bulk_tests.rs b/crates/onsa_tests/src/bulk_tests.rs
+--- a/crates/onsa_tests/src/bulk_tests.rs
++++ b/crates/onsa_tests/src/bulk_tests.rs
+@@ -27,7 +27,7 @@
+     let fns = FlowFns {
+         flow: onsa_sema::FlowId::decl(DefId(0)), state: s, config: None, params: None, out: s, init: FnId(0),
+         reset: FnId(1), ctl: FnId(1), tick: FnId(1), stages: vec![], events: vec![], constructors: vec![], ranges: vec![],
+-        process: None, process_body: None, c_output: None, process_inplace: None, render: None, params_default: None, reset_kept: None,
++        process: None, process_body: None, c_output: None, process_inplace: None, render: None, params_default: None, reset_kept: None, firsts: Vec::new(),
+     };
+     let set = StateField { fixed: None, bulk: false, below: None, inferred: None, init: FieldInit::Set };
+     #[rustfmt::skip]

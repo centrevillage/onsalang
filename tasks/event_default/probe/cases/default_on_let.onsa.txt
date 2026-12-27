@@ -1,0 +1,137 @@
+// 案: イベントの値の初期値を `default` で書く。書かなければ、元の値の初期値から計算する。
+// 今の処理系には無い構文。expand.py で書き換えて、試作の処理系で動かす。
+use std.midi
+use std.transport
+use std.math.{exp2, lerp}
+
+rt fn is_volume(m: midi.Message) -> Bool { midi.is_cc(m) && midi.cc_number(m) == 7 }
+
+flow vol(m: midi.Message at event) -> F32 at sample {
+  let old = prev~(^volume)
+  let volume default 127 = if is_volume(m) { midi.cc_value(m) } else { old }
+  let gain = (volume as F32) / 127.0
+  gain
+}
+test "音量は 127 から。gain は書かなくても 1.0 から。関係の無いノートでも変わらない" {
+  let e = [vol.Event.m(1, midi.Message.note_on(0, 60, 100)), vol.Event.m(2, midi.Message.cc(0, 7, 0))]
+  let o = vol.render(e, 3, 48000.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 0.0
+}
+
+flow toggle(e: Bool at event) -> Bool at sample {
+  let last = prev~(^on)
+  let on default true = if e { !last } else { last }
+  on
+}
+test "トグルは入から。最初の操作が見える" {
+  let o = toggle.render([toggle.Event.e(1, true)], 2, 48000.0)
+  assert o.out[0]
+  assert !o.out[1]
+}
+
+flow count(m: midi.Message at event) -> U32 at sample {
+  let n: U32 default 0 = prev~(^n) + (if midi.is_note_on(m) { 1 } else { 0 })
+  n
+}
+test "数えは 0 から。最初のノートが見える" {
+  let o = count.render([count.Event.m(1, midi.Message.note_on(0, 60, 1))], 2, 48000.0)
+  assert o.out[0] == 0
+  assert o.out[1] == 1
+}
+
+const D: U32 = 6000
+rt fn put(words: [U32; 4], i: U32, w: U32) -> [U32; 4] {
+  var out = words
+  out[i] = w
+  out
+}
+flow table(setup: U32 at event, k: U32 at sample) -> U32 at sample {
+  let setups: [U32; 4] default [D; 4] = put(prev~(^setups), setup >> 30, setup & 0xFFFF)
+  setups[k]
+}
+test "表は全部 D から。1 番を書くと 1 番だけ変わる" {
+  let a = table.render([], [0, 1, 2, 3], 48000.0)
+  assert a.out[0] == D && a.out[1] == D && a.out[2] == D && a.out[3] == D
+  let b = table.render([table.Event.setup(0, (1 << 30) | 7)], [0, 1, 2, 3], 48000.0)
+  assert b.out[0] == D && b.out[1] == 7 && b.out[2] == D && b.out[3] == D
+}
+
+flow program(m: midi.Message at event) -> F32 at sample {
+  let last = prev~(^prog)
+  let prog: U32 default 2 = if midi.is_cc(m) && midi.cc_number(m) == 32 { midi.cc_value(m) as U32 } else { last }
+  match prog at sample { 0 => 100.0, 2 => 300.0, _ => 0.0 }
+}
+test "2 番から" { assert program.render([], 1, 48000.0).out[0] == 300.0 }
+
+flow bright(cutoff: F32 at event default 1000.0) -> F32 at sample {
+  let twice = cutoff * 2.0
+  twice + cutoff
+}
+test "入力の初期値。計算した値にも届く" {
+  let o = bright.render([bright.Event.cutoff_in(1, 500.0)], 2, 48000.0)
+  assert o.out[0] == 3000.0
+  assert o.out[1] == 1500.0
+}
+
+flow level(v: F32 at event) -> F32 at sample { v }
+flow outer(m: midi.Message at event) -> F32 at sample {
+  let old = prev~(^volume)
+  let volume default 127 = if is_volume(m) { midi.cc_value(m) } else { old }
+  level~((volume as F32) / 127.0)
+}
+test "部品に渡しても 1.0 から" {
+  let o = outer.render([outer.Event.m(1, midi.Message.cc(0, 7, 0))], 2, 48000.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 0.0
+}
+
+flow stopped(t: transport.Event at event) -> Bool at sample {
+  let playing = transport.is_start(t) || transport.is_continue(t)
+  !playing
+}
+test "止まっているは真から" { assert stopped.render([], 1, 48000.0).out[0] }
+
+struct Hit: Default { vel: F32 }
+flow touch(h: Hit at event, velocity: F32 at param) -> F32 at sample { lerp(1.0, h.vel * h.vel, velocity) }
+test "つまみとの式: 最初のイベントまで、今のつまみで計算する" {
+  var s = touch.init(48000.0)
+  var out: Buf[F32] = Buf.zeroed(1)
+  touch.process(inout s, touch.Params { velocity: 0.5 }, [], inout out)
+  assert out[0] == 0.5
+  touch.process(inout s, touch.Params { velocity: 0.25 }, [], inout out)
+  assert out[0] == 0.75
+}
+
+flow latch(h: Hit at event, amount: F32 at param) -> F32 at sample {
+  let depth default 1.0 = h.vel * amount
+  depth
+}
+test "留める値にも初期値を書ける" {
+  var s = latch.init(48000.0)
+  var out: Buf[F32] = Buf.zeroed(1)
+  latch.process(inout s, latch.Params { amount: 0.5 }, [], inout out)
+  assert out[0] == 1.0
+  latch.process(inout s, latch.Params { amount: 0.5 }, [latch.Event.h(0, Hit { vel: 0.5 })], inout out)
+  assert out[0] == 0.25
+}
+
+flow back(m: midi.Message at event, r: Bool at sample) -> F32 at sample { vol~(m).reset_if~(r) }
+test "初期化の後も、書いた値から" {
+  let o = back.render([back.Event.m(0, midi.Message.cc(0, 7, 0))], [false, true, false], 48000.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 1.0
+}
+
+flow same_note(note: U8 at event) -> Bool at sample {
+  let again = note == prev~(note, 255)
+  again
+}
+test "前の値が無い印は、二つ目の引数のまま" {
+  let o = same_note.render([same_note.Event.note(1, 0), same_note.Event.note(2, 0)], 3, 48000.0)
+  assert !o.out[0]
+  assert !o.out[1]
+  assert o.out[2]
+}
