@@ -475,87 +475,191 @@ const GUARDED: [ClockStage; 2] = [ClockStage::Init, ClockStage::Param];
 /// of a part in a branch of `if` / `match` its stages, [`part_write`]) and
 /// its parts'; the innermost `par` around it, `par`; the expressions in the
 /// branches the walk of `init` and `param` goes through
-/// ([`FlowInfo::see_through`]), of
-/// the choosing sides on the path, `path` (that of the outermost branch and
-/// all of them, joined, [`side`]); and the own stages of each part
-/// ([`FlowInfo::part_at`]). Linear in the body times the stages.
+/// ([`FlowInfo::see_through`]); and the own stages of each part
+/// ([`FlowInfo::part_at`]), of the branches that guard it ([`Guards`]) on the
+/// path the marking takes (`reads`'s `mark_positions` and `mark_arg`).
+/// Linear in the body times the stages.
 fn writes(info: &FlowInfo, ast: &Ast) -> Writes {
-    type Here = (Vec<(ClockStage, bool)>, Vec<ClockStage>);
-    fn under(
-        info: &FlowInfo,
-        ast: &Ast,
-        (e, par): (ExprId, Owner),
-        path: Option<(Cond, Cond)>,
-        out: &mut Writes,
-    ) -> Here {
+    let reads = info.nodes.iter().flat_map(|n| &n.args);
+    let args = reads.filter_map(|r| Some((r.expr, r.stage.or_else(|| super::reads::read_stage(r.at))?)));
+    let args = args.filter(|(_, s)| GUARDED.contains(s)).collect();
+    let mut w = Walk { info, ast, args, path: Vec::new(), out: Writes::default() };
+    for e in info.lets.iter().map(|l| l.init).chain(info.output) {
+        w.under(e, Owner::Output);
+    }
+    w.out
+}
+
+/// The stages of the writes and of the parts in a subtree ([`writes`]).
+type Here = (Vec<(ClockStage, bool)>, Vec<ClockStage>);
+
+/// The walk of [`writes`]: the arguments read at `init` and `param`, and
+/// the guards of each step on the path to the expression walked now.
+struct Walk<'a> {
+    info: &'a FlowInfo,
+    ast: &'a Ast,
+    args: HashMap<ExprId, ClockStage>,
+    path: Vec<Guards>,
+    out: Writes,
+}
+
+impl Walk<'_> {
+    fn under(&mut self, e: ExprId, par: Owner) -> Here {
+        let (info, ast) = (self.info, self.ast);
+        let g = self.path.last().copied().unwrap_or_default();
         let mut here: Vec<_> = write(info, e).into_iter().collect();
-        let mut parts = path.map_or_else(Vec::new, |(top, _)| part_write(info, e, top));
-        out.4.extend(parts.iter().map(|&s| (e, s)));
-        if let Some((_, upto)) = path {
-            out.3.extend(GUARDED.into_iter().filter(|&s| !upto.decided_by(s)).map(|s| (e, s)));
-        }
-        // The branches of a choice with no `~`: all but its first condition or its scrutinee.
-        let first = match &ast.expr(e).kind {
-            ExprKind::If { cond, tilde: None, .. } => Some(*cond),
-            ExprKind::Match { scrutinee, tilde: None, .. } => Some(*scrutinee),
-            _ => None,
-        };
+        let mut parts = if g.top[0].is_some() { part_write(info, e, g) } else { Vec::new() };
+        self.out.4.extend(parts.iter().map(|&s| (e, s)));
+        self.out.3.extend(GUARDED.into_iter().filter(|&s| g.reach(s) < g.len).map(|s| (e, s)));
         if par != Owner::Output {
-            out.2.insert(e, par);
+            self.out.2.insert(e, par);
         }
-        let par = match (&ast.expr(e).kind, info.node_of.get(&e)) {
+        let kind = &ast.expr(e).kind;
+        let par = match (kind, info.node_of.get(&e)) {
             (ExprKind::Par { .. }, Some(&p)) => Owner::Par(p),
             _ => par,
         };
-        for x in ast.sub_exprs(e) {
-            let path = match first {
-                Some(c) if c != x => {
-                    let upto = path
-                        .map_or(Cond::None, |p| p.1)
-                        .join(branch(ast, e, x).map_or(Cond::Late, |b| side(&info.decided, ast, b)));
-                    Some((path.map_or(upto, |p| p.0), upto))
+        // The steps to its parts, as the marking takes them: of a later condition of `if~`, the
+        // ones before false; of a branch of `if`, `&&`, `||`, its condition; of an arm, it.
+        let is_match = matches!(kind, ExprKind::Match { .. });
+        let (start, mut first, mut arm) = (self.path.len(), None, 0);
+        let (mut kids, mut after) = (Vec::new(), Vec::new());
+        for (x, p) in positions(ast, e).of_node() {
+            let step = match p {
+                Pos::Always if first.is_none() => None,
+                Pos::Always => {
+                    after.push(x);
+                    arm += 1;
+                    continue;
                 }
-                _ => path,
+                Pos::Cond | Pos::Choose => {
+                    (is_match && p == Pos::Choose).then_some(FlowStep::Arm { head: e, index: arm, guard: true })
+                }
+                Pos::Branch { .. } if is_match => {
+                    arm += 1;
+                    Some(FlowStep::Arm { head: e, index: arm - 1, guard: false })
+                }
+                Pos::Branch { .. } | Pos::Right | Pos::Link => {
+                    self.path.truncate(start);
+                    let take = match kind {
+                        ExprKind::If { then, .. } => x == *then,
+                        _ => matches!(kind, ExprKind::Binary { op: onsa_syntax::ast::BinOp::And, .. }),
+                    };
+                    first.map(|cond| FlowStep::Test { cond, take })
+                }
             };
-            let (w, p) = under(info, ast, (x, par), path, out);
+            kids.push((x, self.child(x, par, step)));
+            if matches!(p, Pos::Cond | Pos::Choose) {
+                first = first.or(Some(x));
+                if !is_match {
+                    self.push(FlowStep::Test { cond: x, take: false });
+                }
+            }
+        }
+        self.path.truncate(start);
+        for (index, x) in after.into_iter().enumerate() {
+            let step = is_match.then_some(FlowStep::Arm { head: e, index, guard: false });
+            kids.push((x, self.child(x, par, step)));
+        }
+        // The later `if`s of a chain of `if~`, no nodes of the walk: what their parts hold.
+        if matches!(kind, ExprKind::If { tilde: Some(_), .. }) {
+            let chain = super::branching::chain(ast, e);
+            let of: HashMap<ExprId, &Here> = kids.iter().map(|(x, h)| (*x, h)).collect();
+            let mut acc = chain.last.and_then(|x| of.get(&x)).map_or_else(Here::default, |&h| h.clone());
+            for l in chain.links[1..].iter().rev() {
+                for (w, p) in [l.cond, l.then].iter().filter_map(|x| of.get(x)) {
+                    acc.0.extend(w);
+                    acc.1.extend(p);
+                }
+                acc = self.record(l.at, acc);
+                self.out.2.extend((par != Owner::Output).then_some((l.at, par)));
+            }
+        }
+        for (_, (w, p)) in kids {
             here.extend(w);
             parts.extend(p);
         }
+        self.record(e, (here, parts))
+    }
+
+    /// The walk of `x`, a part of the expression walked now, after `step`: of an
+    /// argument read at `init` or `param`, under the branches around that decide
+    /// it alone, as the marking reads it (`reads`'s `mark_arg`).
+    fn child(&mut self, x: ExprId, par: Owner, step: Option<FlowStep>) -> Here {
+        let g = self.path.last().copied().unwrap_or_default();
+        let cut = self.args.get(&x).map(|&s| self.path.split_off(g.reach(s)));
+        let depth = self.path.len();
+        step.into_iter().for_each(|s| self.push(s));
+        let here = self.under(x, par);
+        self.path.truncate(depth);
+        self.path.extend(cut.into_iter().flatten());
+        here
+    }
+
+    fn push(&mut self, step: FlowStep) {
+        let g = self.path.last().copied().unwrap_or_default();
+        self.path.push(g.then(&self.info.decided, self.ast, step));
+    }
+
+    /// The writes and the parts of `e`, with those of the work of its parts.
+    fn record(&mut self, e: ExprId, (mut here, mut parts): Here) -> Here {
         here.extend(parts.iter().map(|&s| (s, false)));
         here.sort_unstable();
         here.dedup();
         parts.sort_unstable();
         parts.dedup();
-        out.0.extend(here.iter().map(|&(s, late)| (e, s, late)));
-        out.1.extend(parts.iter().map(|&s| (e, s)));
+        self.out.0.extend(here.iter().map(|&(s, late)| (e, s, late)));
+        self.out.1.extend(parts.iter().map(|&s| (e, s)));
         (here, parts)
     }
-    let mut out = Writes::default();
-    for e in info.lets.iter().map(|l| l.init).chain(info.output) {
-        under(info, ast, (e, Owner::Output), None, &mut out);
-    }
-    out
 }
 
-/// The step to the branch `x` of the `if` / `match` `e`, none of another.
-fn branch(ast: &Ast, e: ExprId, x: ExprId) -> Option<FlowStep> {
-    match &ast.expr(e).kind {
-        ExprKind::If { cond, then, .. } => Some(FlowStep::Test { cond: *cond, take: x == *then }),
-        ExprKind::Match { arms, .. } => arms
-            .iter()
-            .position(|a| a.body == x || a.guard == Some(x))
-            .map(|index| FlowStep::Arm { head: e, index, guard: arms[index].guard == Some(x) }),
-        _ => None,
+/// The branches that guard the work of `init` and `param` of an expression
+/// (§11.5), of the steps to it, outermost first: from the outermost, those
+/// whose whole choosing sides ([`side`]) the stage decides, to the first it
+/// does not decide, from which the walk of the stage goes through the
+/// branches; an arm of `match~` is none (its body runs whatever is chosen).
+/// The one judgment of the arguments a part reads at `init` and `param`
+/// (`reads`'s `mark_arg`, and so E0815) and of the writes ([`writes`]).
+/// Of each stage of [`GUARDED`]: `reach`, the steps to the first branch it does not
+/// decide; `top`, whether it decides the outermost branch, none of no branch.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Guards {
+    len: usize,
+    reach: [usize; 2],
+    top: [Option<bool>; 2],
+}
+
+impl Guards {
+    /// Of the steps `path`.
+    pub(super) fn of(decided: &HashMap<ExprId, Cond>, ast: &Ast, path: &[FlowStep]) -> Guards {
+        path.iter().fold(Guards::default(), |g, &step| g.then(decided, ast, step))
+    }
+
+    /// Of these steps, then `step`.
+    fn then(mut self, decided: &HashMap<ExprId, Cond>, ast: &Ast, step: FlowStep) -> Guards {
+        let branch = !step.unconditional(ast);
+        for (i, s) in GUARDED.into_iter().enumerate() {
+            let guards = branch.then(|| side(decided, ast, step).decided_by(s));
+            self.reach[i] += usize::from(self.reach[i] == self.len && guards != Some(false));
+            self.top[i] = self.top[i].or(guards);
+        }
+        self.len += 1;
+        self
+    }
+
+    /// The steps from the outermost to the first branch the stage `s`
+    /// (`init` or `param`) does not decide.
+    pub(super) fn reach(self, s: ClockStage) -> usize {
+        self.reach[usize::from(s != ClockStage::Init)]
     }
 }
 
 /// The choosing side of the branch at `step` (§11.5), by the stages its
 /// conditions are decided at (`decided`, [`FlowInfo::decided`]): of an `if`
 /// its condition, of an arm (or its guard) the scrutinee and the guards to
-/// it. One the marking did not reach is `Late`. The one judgment of whether
-/// a branch is decided by a stage, of the writes ([`writes`]) and of the
-/// arguments a part reads at `init` and `param` (`reads`'s `mark_arg`).
-pub(super) fn side(decided: &HashMap<ExprId, Cond>, ast: &Ast, step: FlowStep) -> Cond {
+/// it. One the marking did not reach is `Late`.
+fn side(decided: &HashMap<ExprId, Cond>, ast: &Ast, step: FlowStep) -> Cond {
     let at = |c: ExprId| decided.get(&c).copied().unwrap_or(Cond::Late);
     match step {
         FlowStep::Test { cond, .. } => at(cond),
@@ -569,16 +673,16 @@ pub(super) fn side(decided: &HashMap<ExprId, Cond>, ast: &Ast, step: FlowStep) -
 }
 
 /// The stages of the work of the instance at `e`, in a branch (§11.5) whose
-/// outermost branch around has the choosing side `top`: its entries of
-/// ticks, and `init` and `param` where they decide `top`; none of another
-/// expression.
-fn part_write(info: &FlowInfo, e: ExprId, top: Cond) -> Vec<ClockStage> {
+/// outermost branch around `g` tells of (its `top`): its entries of ticks,
+/// and `init` and `param` where they decide it; none of another expression.
+fn part_write(info: &FlowInfo, e: ExprId, g: Guards) -> Vec<ClockStage> {
     let Some(n) = info.node_of.get(&e).map(|&id| info.node(id)) else { return Vec::new() };
     if !matches!(n.kind, PlanKind::Instance { .. }) {
         return Vec::new();
     }
     let ticks = n.entries.iter().map(|x| x.caller).filter(|s| !GUARDED.contains(s));
-    GUARDED.into_iter().filter(|&s| top.decided_by(s)).chain(ticks).collect()
+    let guarded = GUARDED.into_iter().zip(g.top).filter(|&(_, t)| t == Some(true)).map(|(s, _)| s);
+    guarded.chain(ticks).collect()
 }
 
 /// The write of `e` under its conditions: of a guarded field of no arm

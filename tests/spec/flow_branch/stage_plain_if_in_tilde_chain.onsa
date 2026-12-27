@@ -1,0 +1,107 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U6a: a plain `if` decided by `init` or `param` in a branch of a chain of `if~`, whose later `if`s are no
+// branches (`~` evaluates every branch of the chain), guards at its stage what is under it, an expression that is no
+// part (S-1157) and a part: §11.5 "囲む枝のうち、選ぶ側の全てがその段までに決まる（§11.3）ものが取られないときは動かず".
+// And a plain `if` in an argument a part reads at `param`, in a branch that stage does not decide: the argument is
+// evaluated whatever is chosen, and its own `if` guards its parts.
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow from_init(x: F32 at sample, k: F32 at init) -> F32 at sample {
+  x * k
+}
+
+flow sc(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  x * k
+}
+
+// `init` decides the plain `if`, in the last branch of the chain.
+pub flow under_init(x: F32 at sample, n: U32 at init) -> F32 at sample {
+  if~ x > 4.0 { x } else if x > 2.0 { x * 2.0 } else { if~ x > 0.0 { if n != 0 { x * F32.from(100 / n) } else { x } } else { acc~(x) } }
+}
+
+// `param` decides it.
+pub flow under_param(x: F32 at sample, n: U32 at init, ki: I32 at param) -> F32 at sample {
+  if~ x > 0.0 { acc~(x) } else if x > -2.0 { x } else { if n < 2 { x * F32.from(100 / ki) } else { x } }
+}
+
+// The division the plain `if` guards, then one in a branch of `if~` alone: the second panics.
+pub flow then_bare(x: F32 at sample, n: U32 at init) -> F32 at sample {
+  if~ x > 0.0 { if n != 0 { x * F32.from(100 / n) } else { x } } else if x > -1.0 { acc~(x) } else { x * F32.from(100 / n) }
+}
+
+// A part under the plain `if`: its `init` and the argument it reads there run while the `if` is taken.
+pub flow part_under_init(x: F32 at sample, n: U32 at init) -> F32 at sample {
+  if~ x > 4.0 { x } else if x > 2.0 { x } else { if n != 0 { from_init~(x, F32.from(100 / n)) } else { x } }
+}
+
+// A plain `if` in an argument of `param` of a part in a branch of `sample`.
+pub flow if_in_argument(x: F32 at sample, n: U32 at init, k: F32 at param) -> F32 at sample {
+  if x > 0.0 { sc~(x, if n != 0 { F32.from(100 / n) * k } else { 0.0 }) } else { x }
+}
+
+test "the plain if of init in the chain guards its division at init" {
+  let _ = under_init.init(under_init.Config { n: 0 }, 8.0)
+  assert true
+}
+
+test "the values under the plain if of init in the chain" {
+  // 100 / 4 is 25; acc~ is evaluated on every sample (5, 3, 1, -1, -2), and its output chosen on the last two.
+  let o = under_init.render(under_init.Config { n: 4 }, [5.0, 3.0, 1.0, -1.0, -2.0], 8.0)
+  assert o.out[0] == 5.0
+  assert o.out[1] == 6.0
+  assert o.out[2] == 25.0
+  assert o.out[3] == 8.0
+  assert o.out[4] == 6.0
+}
+
+test "the plain if of param in the chain guards its division at param" {
+  // n is not below 2: 100 / ki is not evaluated.
+  let o = under_param.render(under_param.Config { n: 2 }, under_param.Params { ki: 0 }, [1.0, -1.0, -3.0], 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == -3.0
+}
+
+test "the plain if of param in the chain taken divides at param" {
+  let o = under_param.render(under_param.Config { n: 1 }, under_param.Params { ki: 0 }, [1.0], 8.0) //~ PANIC "the plain if of param in the chain taken divides at param"
+  assert o.out[0] == 1.0
+}
+
+test "the division of the branch of if~ alone panics at init" {
+  let _ = then_bare.init(then_bare.Config { n: 0 }, 8.0) //~ PANIC "the division of the branch of if~ alone panics at init"
+  assert true
+}
+
+test "the part under the plain if of init does not run its init where the if is not taken" {
+  let _ = part_under_init.init(part_under_init.Config { n: 0 }, 8.0)
+  assert true
+}
+
+test "the values of the part under the plain if of init" {
+  // k = 100 / 4 = 25.
+  let o = part_under_init.render(part_under_init.Config { n: 4 }, [5.0, 3.0, 1.0], 8.0)
+  assert o.out[0] == 5.0
+  assert o.out[1] == 3.0
+  assert o.out[2] == 25.0
+}
+
+test "the plain if in the argument guards its division at init" {
+  let o = if_in_argument.render(if_in_argument.Config { n: 0 }, if_in_argument.Params { k: 2.0 }, [1.0, -1.0], 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == -1.0
+}
+
+test "the values of the argument with its plain if" {
+  // k = 100 / 4 * 2 = 50.
+  let o = if_in_argument.render(if_in_argument.Config { n: 4 }, if_in_argument.Params { k: 2.0 }, [1.0, -1.0], 8.0)
+  assert o.out[0] == 50.0
+  assert o.out[1] == -1.0
+}

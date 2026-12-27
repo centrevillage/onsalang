@@ -139,7 +139,7 @@ enum Why {
 /// The stage a read at the clock `c` is at: a constant at `init`, the first
 /// stage; none of a clock
 /// in error, which comes with a diagnostic of the callee and is not lowered.
-fn read_stage(c: Clock) -> Option<ClockStage> {
+pub(super) fn read_stage(c: Clock) -> Option<ClockStage> {
     match c {
         Clock::Const => Some(ClockStage::Init),
         c => c.stage(),
@@ -729,18 +729,14 @@ impl Marker<'_> {
     /// The argument `x` of a part read at `s` under `g` (§11.5): at `init`
     /// and `param`, under the conditions of the branches on its path from
     /// the outermost to the first whose choosing side is not decided by `s`
-    /// ([`super::hoist::side`], that of the writes), with its path to there, its
+    /// ([`super::hoist::Guards`], that of the writes), with its path to there, its
     /// constant parts by [`Self::konst_cond`]; else under `g`. Linear in the
     /// conditions and the arms on the path.
     fn mark_arg(&mut self, x: ExprId, s: ClockStage, g: Cond) {
         if !matches!(s, ClockStage::Init | ClockStage::Param) {
             return self.mark(x, s, g);
         }
-        // An arm of `match~` is no branch: its body runs whatever is chosen.
-        let side = |&step: &FlowStep| {
-            step.unconditional(self.ast) || super::hoist::side(&self.out.decided, self.ast, step).decided_by(s)
-        };
-        let depth = self.path.iter().position(|step| !side(step)).unwrap_or(self.path.len());
+        let depth = super::hoist::Guards::of(&self.out.decided, self.ast, &self.path).reach(s);
         // The conditions of a branch are entered before the step to it.
         let k = self.conds.iter().position(|c| c.depth >= depth).unwrap_or(self.conds.len());
         let inner = self.conds[..k].iter().fold(Cond::None, |acc, c| acc.join(c.own));

@@ -637,3 +637,43 @@ pub flow f(x: F32 at sample, d: I32 at param, e: F32 at param, a: F32 at init) -
         ]
     );
 }
+
+/// The later `if`s of a chain of `if~` and the arms of `match~` are no branches (§11.5: `~` evaluates every branch
+/// and arm body): a plain `if` in them that a stage decides guards the work of that stage under it, of a part and of an
+/// expression that is no part; and an `if` in an argument a part reads at `init`, in a branch of `sample`, guards its own.
+#[test]
+fn a_chain_of_if_tilde_and_an_arm_of_match_tilde_are_no_branches() {
+    let text = "flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+flow sc(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  x * k
+}
+pub flow f(x: F32 at sample, n: U32 at init, d: I32 at param, k: F32 at param) -> F32 at sample {
+  let p = if~ x > 0.0 { acc~(x) } else if x > 1.0 { x } else { if n != 0 { acc~(x * F32.from(100 / n)) } else { x } }
+  let q = match~ d { 0 => acc~(x), _ => if d > 1 { acc~(x * 3.0) } else { x } }
+  let r = if x > 0.0 { sc~(x, if n != 0 { F32.from(100 / n) * k } else { 0.0 }) } else { x }
+  p + q + r
+}";
+    let p = crate::tests::pkg(&[("main", text)]);
+    let a = crate::tests::analyze(&p);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let mine = crate::tests::own_plans(&a).find(|(id, f)| f.complete && a.def(id.flow).name == "f");
+    let (f, ast) = (mine.expect("the flow").1, &p.modules[0].parsed.ast);
+    let at = |t: &str| {
+        let start = text.find(t).expect("the text") as u32;
+        let x = (0..ast.exprs.len() as u32).map(ExprId).find(|&x| {
+            let s = ast.expr(x).span;
+            (s.start, s.end) == (start, start + t.len() as u32)
+        });
+        x.expect("an expression of the text")
+    };
+    let under = |t: &str| [I, B].map(|s| f.part_under(ast, at(t), s));
+    let seen = |t: &str| [I, B].map(|s| f.see_through(ast, at(t), s));
+    assert_eq!((under("acc~(x * F32.from(100 / n))"), seen("x * F32.from(100 / n)")), ([true, true], [false, false]));
+    assert_eq!((under("acc~(x * 3.0)"), seen("{ acc~(x * 3.0) }")), ([false, true], [true, false]));
+    assert_eq!((under("acc~(x)"), seen("acc~(x)")), ([false, false], [false, false]));
+    assert_eq!(seen("F32.from(100 / n) * k"), [false, false]);
+    assert_eq!(seen("sc~(x, if n != 0 { F32.from(100 / n) * k } else { 0.0 })"), [true, true]);
+}

@@ -1,0 +1,26 @@
+# flow_ref 1 source=tests/spec/flow_branch/stage_plain_if_in_tilde_chain.onsa tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
+@ the plain if of init in the chain guards its division at init
+init 0 stage_plain_if_in_tilde_chain.under_init sr=0x41000000 cfg n=0
+@ the values under the plain if of init in the chain
+render stage_plain_if_in_tilde_chain.under_init sr=0x41000000 cfg n=4 in x=[0x40a00000 0x40400000 0x3f800000 0xbf800000 0xc0000000]
+out=[0x40a00000 0x40c00000 0x41c80000 0x41000000 0x40c00000]
+@ the plain if of param in the chain guards its division at param
+render stage_plain_if_in_tilde_chain.under_param sr=0x41000000 cfg n=2 params ki=0 in x=[0x3f800000 0xbf800000 0xc0400000]
+out=[0x3f800000 0xbf800000 0xc0400000]
+@ the plain if of param in the chain taken divides at param
+render stage_plain_if_in_tilde_chain.under_param sr=0x41000000 cfg n=1 params ki=0 in x=[0x3f800000]
+panic param
+@ the division of the branch of if~ alone panics at init
+init 0 stage_plain_if_in_tilde_chain.then_bare sr=0x41000000 cfg n=0
+panic init
+@ the part under the plain if of init does not run its init where the if is not taken
+init 0 stage_plain_if_in_tilde_chain.part_under_init sr=0x41000000 cfg n=0
+@ the values of the part under the plain if of init
+render stage_plain_if_in_tilde_chain.part_under_init sr=0x41000000 cfg n=4 in x=[0x40a00000 0x40400000 0x3f800000]
+out=[0x40a00000 0x40400000 0x41c80000]
+@ the plain if in the argument guards its division at init
+render stage_plain_if_in_tilde_chain.if_in_argument sr=0x41000000 cfg n=0 params k=0x40000000 in x=[0x3f800000 0xbf800000]
+out=[0x00000000 0xbf800000]
+@ the values of the argument with its plain if
+render stage_plain_if_in_tilde_chain.if_in_argument sr=0x41000000 cfg n=4 params k=0x40000000 in x=[0x3f800000 0xbf800000]
+out=[0x42480000 0xbf800000]

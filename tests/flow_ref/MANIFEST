@@ -280,6 +280,7 @@ file stage_init.tsv rows=19 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=
 file stage_order_values.tsv rows=32 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file stage_outer_param.tsv rows=67 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file stage_param.tsv rows=41 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
+file stage_plain_if_in_tilde_chain.tsv rows=26 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file stage_undecided_inside.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file state_field_bounds_panic.tsv rows=135 tests=31 evaluated=31 unavailable=0 skipped=0 waiting=0
 file state_field_bounds_values.tsv rows=203 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
@@ -301,4 +302,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=302 rows=13167 tests=2510 evaluated=2425 unavailable=5 skipped=80 waiting=12
+total files=303 rows=13193 tests=2519 evaluated=2434 unavailable=5 skipped=80 waiting=12
