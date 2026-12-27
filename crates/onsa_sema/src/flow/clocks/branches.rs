@@ -58,25 +58,19 @@ pub(super) type Raised = (ExprId, Clock, LocalId);
 impl Walk<'_> {
     /// At `Check`, the part or the `par` at `e` in a branch (§11.5): the
     /// E0200 of this version if a branch around is chosen at an event or in a
-    /// clash, or where its choice folds a constant (S-1555, S-1564) unless it
-    /// and those around it are chosen by constants alone; else of a part its
-    /// head, kept for [`Self::branch_line`] (a `par` is of the parts in it).
-    /// Linear in the places around.
+    /// clash; else of a part its head, kept for [`Self::branch_line`] (a
+    /// `par` is of the parts in it). Linear in the places around.
     pub(super) fn branch_site(&mut self, e: ExprId) {
         let branches = || {
             self.sites.iter().filter_map(|s| match *s {
-                Site::Branch { sel, leaf, .. } => Some((sel, leaf)),
+                Site::Branch { sel, .. } => Some(sel),
                 Site::Choose | Site::Right => None,
             })
         };
         let event = |sel: Sel| sel.0.is_err() || sel.clock().is_some_and(Clock::is_event);
-        let first = branches().next().and_then(|(sel, _)| sel.clock());
-        let mut constant = true;
+        let first = branches().next().and_then(|sel| sel.clock());
         let fits = matches!(first, Some(Clock::Const | Clock::Init | Clock::Param | Clock::Tick(_)))
-            && branches().all(|(sel, leaf)| {
-                constant &= sel.clock() == Some(Clock::Const);
-                !event(sel) && (!leaf || constant)
-            });
+            && branches().all(|sel| !event(sel));
         match fits {
             true => self.lowered.extend(self.calls.contains_key(&e).then_some(e)),
             false => self.unlowered(e),
@@ -121,51 +115,6 @@ impl Walk<'_> {
         }
         let d = Feature::BranchParts.diagnostic(Stage::Flow, span, &[]);
         self.branch_part = Some(d.with_found(self.src(span)));
-    }
-
-    /// Whether the parts of the selecting expression `x` the fold of a choice
-    /// reads (its `&&`, `||`, `!` and `at`, and the value of a `let` a
-    /// name of it reads, S-1561, S-1564) hold an expression of the constant
-    /// clock (§11.3), at `Check`: a choice this version does not fold
-    /// (S-1555). A `^name` and a binding are not folded. Linear in `x`, each
-    /// `let` walked once, in their order ([`Self::let_leaf`]).
-    pub(super) fn folds_leaf(&mut self, x: ExprId) -> bool {
-        use onsa_syntax::ast::{BinOp, UnOp};
-        let mut todo = vec![x];
-        while let Some(x) = todo.pop() {
-            if self.out.exprs.get(&x) == Some(&Clock::Const) {
-                return true;
-            }
-            match &self.ast.expr(x).kind {
-                ExprKind::Binary { op: BinOp::And | BinOp::Or, lhs, rhs, .. } => todo.extend([*lhs, *rhs]),
-                ExprKind::Unary { op: UnOp::Not, expr } | ExprKind::At { expr, .. } => todo.push(*expr),
-                ExprKind::Path(_) => {
-                    if self.let_named(x).is_some_and(|k| self.let_leaf(k)) {
-                        return true;
-                    }
-                }
-                _ => {}
-            }
-        }
-        false
-    }
-
-    /// The `let` of one name the name `x` reads.
-    fn let_named(&self, x: ExprId) -> Option<usize> {
-        let Some(&Target::Local(id)) = self.body.targets.get(&x) else { return None };
-        let bind = |p: PatId| matches!(self.ast.pat(p).kind, onsa_syntax::ast::PatKind::Bind(_));
-        self.cx.pending.iter().position(|p| p.locals == [id] && bind(p.pat))
-    }
-
-    /// [`Self::folds_leaf`] of the value of the `let` `k`, of each `let` to
-    /// it once in their order: a `let` reads the ones before it alone.
-    fn let_leaf(&mut self, k: usize) -> bool {
-        while self.leaves.len() <= k {
-            let init = self.cx.pending[self.leaves.len()].init;
-            let leaf = self.folds_leaf(init);
-            self.leaves.push(leaf);
-        }
-        self.leaves[k]
     }
 
     /// Whether a branch of `if` / `match` is around.

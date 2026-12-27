@@ -72,7 +72,8 @@ impl FlowInfo {
     /// conditions on its path or by arms ([`Hoist::written`]); `_ran`,
     /// which the entry of each tick writes first, and `_latency`; the state of
     /// an instance whose `init` runs under the conditions of a branch (§11.5,
-    /// [`FlowInfo::part_at`], in the body `ast`). That of a write position
+    /// [`FlowInfo::part_at`], in the body `ast`) or in one a fold may rule
+    /// out ([`FlowInfo::never_of`], S-1555). That of a write position
     /// of a delay ([`Part::W`]) is `Set`.
     pub fn init_by(&self, ast: &Ast, of: FieldOf) -> FieldInit {
         let param =
@@ -84,12 +85,17 @@ impl FlowInfo {
                 _ => unreachable!("distance field of a node without one"),
             },
             FieldOf::Hoist(h) => match (self.hoist(h).stage, self.hoist(h).written()) {
-                (ClockStage::Init, Written::Always) => FieldInit::Set,
-                (ClockStage::Init, Written::Guarded | Written::Arm) | (ClockStage::Param, _) => FieldInit::Later,
+                (ClockStage::Init, Written::Always) if self.never_of(self.hoist(h).expr).is_none() => FieldInit::Set,
+                (ClockStage::Init, _) | (ClockStage::Param, _) => FieldInit::Later,
                 (ClockStage::Event(_) | ClockStage::Tick(_), _) => FieldInit::Set,
             },
             FieldOf::Latency | FieldOf::Node(_, Part::Ran) => FieldInit::Later,
-            FieldOf::Node(id, Part::Own) if self.part_at(ast, self.node(id).expr, ClockStage::Init) => FieldInit::Later,
+            FieldOf::Node(id, Part::Own)
+                if self.part_at(ast, self.node(id).expr, ClockStage::Init)
+                    || self.never_of(self.node(id).expr).is_some() =>
+            {
+                FieldInit::Later
+            }
             FieldOf::Node(_, Part::Own | Part::Init | Part::Buf | Part::W | Part::Gather { .. } | Part::Deal(_)) => {
                 FieldInit::Set
             }

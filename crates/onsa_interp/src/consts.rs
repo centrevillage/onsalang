@@ -1,7 +1,9 @@
 //! Compile-time evaluation of the verified Core (§6.6).
 
 use onsa_core::values::{ScalarBits, ValueId, ValueNode, Values};
-use onsa_core::{CTy, ConstDef, ConstId, ConstKind, FloatKind, IntKind, Module, Outcome, TyKind, Types};
+use onsa_core::{
+    CTy, ConstDef, ConstId, ConstInit, ConstKind, FloatKind, FoldNode, IntKind, Module, Outcome, TyKind, Types,
+};
 use onsa_diag::{Code, Diagnostic, Stage, unsupported::Feature};
 
 use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports, std_fns::unsupported_at};
@@ -43,7 +45,19 @@ pub fn evaluate(
             *interp.consts[i].borrow_mut() = ConstState::Failed;
             continue;
         }
-        let result = if let Some(&v) = module.given.get(&id) {
+        let result = if let Some(ConstInit::Fold(nodes)) = c.init() {
+            // S-1564: a leaf of no value (failed, skipped, deferred) is unknown.
+            let leaf = |k: ConstId| match &*interp.consts[k.0 as usize].borrow() {
+                ConstState::Done(s) => match *s.borrow() {
+                    Value::Bool(b) => Some(b),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let slot = crate::slot(Value::Bool(fold(nodes, leaf) == Some(true)));
+            *interp.consts[i].borrow_mut() = ConstState::Done(slot.clone());
+            Ok(slot)
+        } else if let Some(&v) = module.given.get(&id) {
             let slot = crate::slot(Value::U32(v));
             *interp.consts[i].borrow_mut() = ConstState::Done(slot.clone());
             Ok(slot)
@@ -92,6 +106,32 @@ pub fn evaluate(
         module.settle(ConstId(i), outcome);
     }
     (failed, diagnostics, limits)
+}
+
+/// The value of the fold `nodes` in three values, of the value of each leaf
+/// (`None` unknown): one pass, each node of the nodes before it.
+fn fold(nodes: &[FoldNode], leaf: impl Fn(ConstId) -> Option<bool>) -> Option<bool> {
+    let mut v: Vec<Option<bool>> = Vec::with_capacity(nodes.len());
+    for n in nodes {
+        let at = |i: &u32| v[*i as usize];
+        let x = match n {
+            FoldNode::Leaf(c) => leaf(*c),
+            FoldNode::Not(a) => at(a).map(|a| !a),
+            FoldNode::And(a, b) => match (at(a), at(b)) {
+                (Some(false), _) | (_, Some(false)) => Some(false),
+                (Some(true), Some(true)) => Some(true),
+                _ => None,
+            },
+            FoldNode::Or(a, b) => match (at(a), at(b)) {
+                (Some(true), _) | (_, Some(true)) => Some(true),
+                (Some(false), Some(false)) => Some(false),
+                _ => None,
+            },
+            FoldNode::Unknown => None,
+        };
+        v.push(x);
+    }
+    v.last().copied().flatten()
 }
 
 /// Keep the initializer as the primary position (§6.6), even for a panic

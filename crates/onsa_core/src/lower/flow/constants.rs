@@ -91,6 +91,12 @@ fn require(lw: &mut Lowerer, test: Expr, take: bool, miss: Option<bool>) -> Stmt
 
 fn conditional(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowConst, open: Option<Open>) -> R<Block> {
     let mut stmts = Vec::new();
+    // Of a part whose branch is never taken, none (§11.5, S-1555); an open entry is shared.
+    if open.is_none()
+        && let Some(never) = super::never::read(lw, cx.def, info, k.expr, cx.ast.expr(k.expr).span)?
+    {
+        stmts.push(require(lw, never, false, None));
+    }
     for (depth, step) in k.conditions(cx.ast) {
         let (head, index, guard) = match step {
             FlowStep::Test { cond, take } => {
@@ -142,7 +148,7 @@ fn conditional(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowConst, 
     Ok(Block { stmts, value: body.value })
 }
 
-fn clock_init(lw: &mut Lowerer, key: (DefId, ExprId, usize), name: &str, span: Span) -> FnId {
+pub(super) fn clock_init(lw: &mut Lowerer, key: (DefId, ExprId, usize), name: &str, span: Span) -> FnId {
     if let Some(&g) = lw.clock_inits.get(&key) {
         return g;
     }
@@ -151,12 +157,13 @@ fn clock_init(lw: &mut Lowerer, key: (DefId, ExprId, usize), name: &str, span: S
     g
 }
 
-fn context<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, ty: CTy) -> R<FnCx<'a>> {
+pub(super) fn context<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, ty: CTy) -> R<FnCx<'a>> {
     FnCx::new(lw, flow, Vec::new(), &info.body, Ret::Clock(ty))
 }
 
 pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, base: &str) -> R<()> {
     if info.konsts.is_empty()
+        && info.folds.of.is_empty()
         && !info.nodes.iter().any(|n| matches!(n.kind, PlanKind::Vdelay { split: VdelaySplit::Const, .. }))
     {
         return Ok(());
@@ -192,9 +199,14 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
             Some(o) => generated_name(base, &format!("k{n}_open{}_{}", o.depth, o.index)),
             None => generated_name(base, &format!("k{n}")),
         };
+        let never = info.never_of(e).filter(|_| open.is_none() && k.choice.is_none());
+        if let Some(r) = never {
+            super::never::constant(lw, &mut cx, (flow, info, base), r, span)?;
+        }
         cx.ret = ty;
         cx.placeholder = false;
-        let trial = if k.choice.is_none() && k.cond == Cond::None { lw.try_initializer(&mut cx, e)? } else { None };
+        let plain = k.choice.is_none() && k.cond == Cond::None && never.is_none();
+        let trial = if plain { lw.try_initializer(&mut cx, e)? } else { None };
         let init = match trial {
             Some(v) => ConstInit::Expr(v),
             None => {
@@ -205,7 +217,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
                     |lw| context(lw, flow, info, ty),
                     |lw, cx| {
                         let Some((m, upto, ref reads)) = k.choice else {
-                            if k.cond != Cond::None {
+                            if !plain {
                                 return conditional(lw, cx, info, k, open);
                             }
                             return super::super::body::lower_fn_body(lw, cx, e);
@@ -251,6 +263,13 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
             super::super::body::bind_clock(lw, &mut cx, info.lets[i].pat, value)?;
         }
         lw.clock_consts.insert(key, id);
+    }
+    // Of the parts, after the constants their leaves are.
+    let mut roots: Vec<(u32, ExprId)> = info.folds.of.iter().map(|(&e, &r)| (r, e)).collect();
+    roots.sort_unstable();
+    for (r, e) in roots {
+        let span = cx.ast.expr(e).span;
+        super::never::constant(lw, &mut cx, (flow, info, base), r, span)?;
     }
     lower_distances(lw, flow, info, base)
 }

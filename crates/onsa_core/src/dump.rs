@@ -306,6 +306,20 @@ impl<'a> Dumper<'a> {
                 self.fn_name(*g);
                 self.out.push_str("()");
             }
+            Some(ConstInit::Fold(nodes)) => {
+                self.out.push_str("fold(");
+                for (i, n) in nodes.iter().enumerate() {
+                    self.out.push_str(if i == 0 { "" } else { ", " });
+                    let _ = match *n {
+                        FoldNode::Leaf(k) => write!(self.out, "{}", self.m.const_(k).name),
+                        FoldNode::Not(a) => write!(self.out, "!{a}"),
+                        FoldNode::And(a, b) => write!(self.out, "{a} && {b}"),
+                        FoldNode::Or(a, b) => write!(self.out, "{a} || {b}"),
+                        FoldNode::Unknown => write!(self.out, "?"),
+                    };
+                }
+                self.out.push(')');
+            }
             None => match *c.outcome().unwrap() {
                 Outcome::Failed => self.out.push_str("<failed>"),
                 Outcome::Skipped => self.out.push_str("<skipped>"),

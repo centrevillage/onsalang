@@ -1,0 +1,128 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§9.2"]
+
+// M11-10 U6b1/t, S-1555, S-1561, S-1564: the fold of the choosing side rules a branch out even when a condition around or
+// beside the constant one is not constant (§11.5: "選ぶ側の定数の部分だけでその枝を取らないと決まるときは、その枝の中の部品は
+// どの段も動かず、その引数と修飾子の条件をコンパイル時にも評価しない（選ぶ側は書いたとおりに評価する）"). Every part here
+// would panic in a stage of its own or in an argument (`100 / g` at `param` with g = 0, `100 / n` at `init` with n = 0), and
+// none runs, so the output is the value of the other branch, `x * 10` or `x * 100`.
+
+const NEVER: Bool = false
+
+// Its own `param` stage panics where g is 0.
+flow own_param(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + 100 / g
+}
+
+// Its own `init` stage panics where n is 0.
+flow own_init(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  let y = x + prev~(^y, 100 / n)
+  y
+}
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+// `d + 100 / n` is an argument of the part's `param` stage; its `init` part is not evaluated either.
+pub flow argument_beside_a_gate(x: I32 at sample, gate: Bool at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
+  if gate && NEVER { add~(x, d + 100 / n) } else { x * 10 }
+}
+
+pub flow part_beside_a_gate(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if gate && NEVER { own_param~(x, d) } else { x * 10 }
+}
+
+// The argument holds an `if` chosen at `param`, which would divide by d = 0 where k is true.
+pub flow argument_with_an_if(x: I32 at sample, gate: Bool at sample, k: Bool at param, d: I32 at param) -> I32 at sample {
+  if gate && NEVER { add~(x, if k { 100 / d } else { 1 }) } else { x * 10 }
+}
+
+pub flow never_under_a_param(x: I32 at sample, k: Bool at param, d: I32 at param) -> I32 at sample {
+  if k { if NEVER { own_param~(x, d) } else { x * 10 } } else { x * 100 }
+}
+
+pub flow param_under_never(x: I32 at sample, k: Bool at param, d: I32 at param) -> I32 at sample {
+  if NEVER { if k { own_param~(x, d) } else { x * 10 } } else { x * 100 }
+}
+
+pub flow never_under_a_param_at_init(x: I32 at sample, k: Bool at param, n: I32 at init) -> I32 at sample {
+  if k { if NEVER { own_init~(x, n) } else { x * 10 } } else { x * 100 }
+}
+
+pub flow param_under_never_at_init(x: I32 at sample, k: Bool at param, n: I32 at init) -> I32 at sample {
+  if NEVER { if k { own_init~(x, n) } else { x * 10 } } else { x * 100 }
+}
+
+test "a gate and a constant false rule the part and its argument out in every stage" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, true, false]
+  // x * 10.
+  let a = argument_beside_a_gate.render(
+    argument_beside_a_gate.Config { n: 0 },
+    argument_beside_a_gate.Params { d: 0 },
+    argument_beside_a_gate.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert a.out[0] == 10
+  assert a.out[1] == 20
+  assert a.out[2] == 30
+  let b = part_beside_a_gate.render(
+    part_beside_a_gate.Params { d: 0 },
+    part_beside_a_gate.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert b.out[0] == 10
+  assert b.out[2] == 30
+  let c = argument_with_an_if.render(
+    argument_with_an_if.Params { k: true, d: 0 },
+    argument_with_an_if.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert c.out[0] == 10
+  assert c.out[2] == 30
+}
+
+test "a constant false inside a branch of param rules the part out" {
+  let xs: [I32; 3] = [1, 2, 3]
+  // k = true takes the outer branch and the inner else: x * 10. k = false: x * 100.
+  let a = never_under_a_param.render(never_under_a_param.Params { k: true, d: 0 }, xs, 8.0)
+  assert a.out[0] == 10
+  assert a.out[2] == 30
+  let b = never_under_a_param.render(never_under_a_param.Params { k: false, d: 0 }, xs, 8.0)
+  assert b.out[0] == 100
+  assert b.out[2] == 300
+}
+
+test "a branch of param inside a constant false is ruled out too" {
+  let xs: [I32; 3] = [1, 2, 3]
+  // The else of the outer branch: x * 100.
+  let a = param_under_never.render(param_under_never.Params { k: true, d: 0 }, xs, 8.0)
+  assert a.out[0] == 100
+  assert a.out[2] == 300
+  let b = param_under_never.render(param_under_never.Params { k: false, d: 0 }, xs, 8.0)
+  assert b.out[0] == 100
+  assert b.out[2] == 300
+}
+
+test "the init stage of a part ruled out by a constant false does not run" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = never_under_a_param_at_init.render(
+    never_under_a_param_at_init.Config { n: 0 },
+    never_under_a_param_at_init.Params { k: true },
+    xs,
+    8.0,
+  )
+  assert a.out[0] == 10
+  assert a.out[2] == 30
+  let b = param_under_never_at_init.render(
+    param_under_never_at_init.Config { n: 0 },
+    param_under_never_at_init.Params { k: true },
+    xs,
+    8.0,
+  )
+  assert b.out[0] == 100
+  assert b.out[2] == 300
+}

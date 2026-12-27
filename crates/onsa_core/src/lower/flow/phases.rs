@@ -316,13 +316,17 @@ pub(super) fn reset_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
                 Keep::Kept => ensure_reset_kept(lw, *callee, span)?,
                 Keep::Hard => lw.ensure_flow(*callee)?.reset,
             };
-            let mut reset = Vec::new();
+            let (mut reset, mut done) = (Vec::new(), Vec::new());
             expr_stmt(&mut reset, call(f, Types::UNIT, span, vec![inout(st)]));
             match initialized(lw, cx, id, s)? {
                 // Of the state an `init` under the conditions of a branch made (§11.5).
-                Some(i) => out.push(stmt(span, StmtKind::If(i, Block { stmts: reset, value: None }, Block::default()))),
-                None => out.append(&mut reset),
+                Some(i) => {
+                    done.push(stmt(span, StmtKind::If(i, Block { stmts: reset, value: None }, Block::default())))
+                }
+                None => done.append(&mut reset),
             }
+            // Of a part whose branch is never taken, none (S-1555): its `init` never ran.
+            super::never::wrap(lw, cx, n.expr, done, out)?;
         }
         PlanKind::Par { .. } => {}
     }

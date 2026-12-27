@@ -1002,10 +1002,8 @@ fn an_e0815_of_a_branch_in_a_loop_is_no_internal_error() {
 
 /// The parts in a branch this version lowers (§11.5, M11-10 U5, U6a): the
 /// outermost branch around chosen at a periodic tick, a constant, `init` or
-/// `param`, none at an event, and none where its choice folds a constant
-/// (S-1555, S-1561, S-1564: through `&&`, `!`, a name of a `let`, a guard;
-/// not under a comparison) unless it and those around are chosen by
-/// constants alone, and a part
+/// `param`, none at an event (a choice that folds a constant too, S-1555,
+/// U6b1: through `&&`, `!`, a name of a `let`, a guard), and a part
 /// whose work is at `init`, `param` and its tick alone. Else E0200, at
 /// the part (of a chain, the whole).
 #[test]
@@ -1027,19 +1025,19 @@ fn the_parts_in_a_branch_this_version_lowers() {
         ("match k { true => lp~(x), false if c => x, _ => lp~(x * 2.0) }", None),
         ("if NEVER { lp~(x) } else { lp~(x * 2.0) }", None),
         ("if NEVER { if k { lp~(x) } else { x } } else { x }", None),
-        ("if k { if NEVER { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
-        ("let g = k && NEVER\n  if g { lp~(x) } else { x }", Some("lp~(x)")),
+        ("if k { if NEVER { lp~(x) } else { x } } else { x }", None),
+        ("let g = k && NEVER\n  if g { lp~(x) } else { x }", None),
         ("let v = if m > 0.0 { lp~(x) } else { x }\n  v at sample", Some("lp~(x)")),
-        ("if c && NEVER { lp~(x) } else { x }", Some("lp~(x)")),
-        ("if c { if !NEVER { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
-        ("let g = c && NEVER\n  let h = g || k\n  if h { lp~(x) } else { x }", Some("lp~(x)")),
-        ("match n { 1 if NEVER => lp~(x), _ => x }", Some("lp~(x)")),
+        ("if c && NEVER { lp~(x) } else { x }", None),
+        ("if c { if !NEVER { lp~(x) } else { x } } else { x }", None),
+        ("let g = c && NEVER\n  let h = g || k\n  if h { lp~(x) } else { x }", None),
+        ("match n { 1 if NEVER => lp~(x), _ => x }", None),
         ("let v = if c { det~(x) } else { 0.0 }\n  v at sample", Some("det~(x)")),
         ("if c { lp~(x).up~(2).down~(2) } else { x }", Some("lp~(x).up~(2).down~(2)")),
         ("if c { lp~(x).reset_if~(r) } else { x }", Some("lp~(x).reset_if~(r)")),
         ("let t = m > 0.0\n  if c { lp~(x).when~(t) } else { x }", Some("lp~(x).when~(t)")),
         ("let t = m > 0.0\n  if c { if t { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
-        ("if (NEVER at sample) && x > 0.0 { lp~(x) } else { x }", Some("lp~(x)")),
+        ("if (NEVER at sample) && x > 0.0 { lp~(x) } else { x }", None),
         ("if c { cnt~(det~(x)) } else { x }", Some("cnt~(det~(x))")),
     ];
     for (body, want) in flows {

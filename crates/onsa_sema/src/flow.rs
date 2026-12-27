@@ -124,6 +124,7 @@ mod consts;
 mod hoist;
 mod lift;
 mod loops;
+mod never;
 mod nodes;
 mod plan;
 mod reads;
@@ -136,6 +137,7 @@ mod tests;
 
 pub use branching::{Chain, Link, Pos, Positions, chain, positions};
 pub use hoist::{Choosing, Cond, Hoist, HoistId, Written};
+pub use never::{Folds, Never};
 pub use plan::{
     CondRead, Edge, Entry, EventFrom, EventPlan, Feed, Field, FieldOf, Kept, NodeId, NodeShape, Op, Out, Owner, Part,
     PlanBound, PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, VdelaySplit, Vertex,
@@ -398,6 +400,8 @@ pub struct FlowInfo {
     pub(crate) decided: HashMap<ExprId, Cond>,
     /// The constant `let`s and largest computed constant parts outside them.
     pub konsts: Vec<FlowConst>,
+    /// Whether the branches around the parts are never taken (§11.5, [`never`]).
+    pub folds: Folds,
     /// Of each expression, the stages of the guarded fields and the checks
     /// in it, by whether they are of `late` ([`FlowInfo::writes_under`]),
     /// the work of the parts in a branch counted; and the stages of that work

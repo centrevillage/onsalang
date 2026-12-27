@@ -235,10 +235,8 @@ pub(super) struct Walked {
 enum Site {
     /// A branch `body` of `if` / `match` with no `~`; `past`: one a `^name`
     /// chooses (§11.2, [`BodyNames::past_chosen`]); `head` the `if` of its
-    /// link or the `match`; `sel` what chooses it there (§11.5); `leaf`:
-    /// that reads a constant where the choice folds (S-1555,
-    /// [`Walk::folds_leaf`]).
-    Branch { past: bool, head: ExprId, body: ExprId, sel: Sel, leaf: bool },
+    /// link or the `match`; `sel` what chooses it there (§11.5).
+    Branch { past: bool, head: ExprId, body: ExprId, sel: Sel },
     /// A guard of a `match` or a condition of a chain after the first, which
     /// chooses (E0811, S-1094, S-394: no `~` makes it evaluated every sample).
     Choose,
@@ -334,11 +332,8 @@ pub(super) struct Walk<'a> {
     outside: HashMap<ExprId, Outside>,
     branch_hit: HashSet<ExprId>,
     /// At `Check`: the heads of the parts in a branch of the forms this
-    /// version lowers by what chooses them ([`Walk::branch_site`]), and
-    /// whether each `let` read where a choice folds reads a constant there,
-    /// in their order ([`Walk::folds_leaf`]).
+    /// version lowers by what chooses them ([`Walk::branch_site`]).
     lowered: Vec<ExprId>,
-    leaves: Vec<bool>,
     branch_parts: Vec<(ExprId, Span)>,
 }
 
@@ -429,7 +424,6 @@ pub(super) fn walk(
         outside: HashMap::default(),
         branch_hit: HashSet::default(),
         lowered: Vec::new(),
-        leaves: Vec::new(),
         branch_parts: Vec::new(),
     };
     for (l, input) in cx.inputs.iter().zip(&decl.inputs) {
@@ -809,18 +803,17 @@ impl Walk<'_> {
         let names = self.names;
         let past = |k: usize| chain.links.iter().take(k + 1).any(|l| names.past_chosen.contains(&l.at));
         // What chooses the branch of link k: the conditions to it (§11.5); the last `else`, all.
-        let (mut sel, mut leaf, mut ops) = (Sel::NONE, false, Vec::new());
+        let (mut sel, mut ops) = (Sel::NONE, Vec::new());
         for (i, (x, p)) in super::positions(self.ast, e).filter(|&(_, p)| p != Pos::Link).enumerate() {
             let c = match p {
                 Pos::Branch { .. } => {
                     let head = chain.links[(i / 2).min(chain.links.len() - 1)].at;
-                    self.at(Site::Branch { past: past(i / 2), head, body: x, sel, leaf }, |w| w.expr(x))
+                    self.at(Site::Branch { past: past(i / 2), head, body: x, sel }, |w| w.expr(x))
                 }
                 _ => self.placed(x, p),
             };
             if matches!(p, Pos::Cond | Pos::Choose) {
                 sel = sel.join(x, c);
-                leaf = leaf || self.checking() && self.folds_leaf(x);
             }
             ops.push((Some(x), c));
         }
@@ -863,10 +856,7 @@ impl Walk<'_> {
         // What chooses an arm of a `match`: the scrutinee and the guards to it,
         // joined with no report (§11.5, R-679).
         let mut sel = Sel::NONE.join(scrutinee, s);
-        // Of a scrutinee that does not fold, the guard of the arm alone (S-1564).
-        let scrutinee_leaf = self.checking() && self.folds_leaf(scrutinee);
         for arm in arms {
-            let mut leaf = scrutinee_leaf;
             self.bind_pat(arm.pat, s);
             for (x, p) in parts.by_ref() {
                 if p == Pos::Always {
@@ -877,7 +867,7 @@ impl Walk<'_> {
                     Pos::Branch { head } => {
                         self.bind_fast(arm.pat, sel);
                         let past = self.names.past_chosen.contains(&head);
-                        self.at(Site::Branch { past, head, body: x, sel, leaf }, |w| w.expr(x))
+                        self.at(Site::Branch { past, head, body: x, sel }, |w| w.expr(x))
                     }
                     _ => self.placed(x, p),
                 };
@@ -889,7 +879,6 @@ impl Walk<'_> {
                     chosen = self.join(e, &[(Some(scrutinee), chosen), (Some(x), c)]);
                 }
                 sel = sel.join(x, c);
-                leaf = leaf || self.checking() && self.folds_leaf(x);
             }
         }
         if record {

@@ -1,0 +1,108 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U6b1-fix1 and U6b2, S-1561, S-1564, S-1568: the fold of what chooses a branch (§11.5: "葉は §11.3 の定数のクロックの式、
+// つなぎは `&&`・`||`・`!`・括弧・`at` で、`let` の名前は値の式を畳んだ結果を引き継ぐ", "`match` の腕を取らないと決まるのは、対象が
+// 畳んで値が決まり、パターンとガードを上から当てて（束縛はその値を引き継ぐ）その腕が選ばれないと決まるときと、その腕のガードが畳んで
+// 偽と決まるときだけである"). A part that no run takes would panic at `param` (`100 / d` with d = 0) and does not; a guard is no branch
+// of its own, an outer fold holds the inner ones, and `at` joins a leaf. The last flows read a binding of an arm of a constant
+// object in the body of the arm, whose values are the same whether the binding is folded there or not.
+
+const NEVER: Bool = false
+const ALWAYS: Bool = true
+const ONE: I32 = 1
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+flow lp(x: I32 at sample) -> I32 at sample {
+  prev~(x)
+}
+
+// The guard of the inner `match` folds to false, so its arm is not taken; the part is under `gate` alone.
+pub flow guard_in_an_argument(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if gate { add~(x, match d { y if (ONE > 2) && y > 0 => 1, _ => 2 + d }) } else { x * 10 }
+}
+
+pub flow inner_under_never(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if gate && NEVER { if gate && ALWAYS { add~(x, 100 / d) } else { x } } else { x * 10 }
+}
+
+pub flow leaf_at_sample(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if (NEVER at sample) && gate { add~(x, 100 / d) } else { x * 10 }
+}
+
+// The object is a constant: the guard folds to false, and an arm after one surely taken is not taken.
+pub flow guard_of_a_constant_object(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 if gate && NEVER => add~(x, 100 / d), _ => x * 10 }
+}
+
+pub flow arm_after_one_taken(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => x * 10, _ if gate => add~(x, 100 / d), _ => x }
+}
+
+pub flow binding_in_the_body(x: I32 at sample) -> I32 at sample {
+  match ALWAYS { b => if b { lp~(x) } else { x } }
+}
+
+pub flow binding_beside_a_gate(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match NEVER { b => if b && gate { add~(x, d) } else { x * 10 } }
+}
+
+pub flow binding_in_an_inner_guard(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match NEVER { b => match x { 1 if b => add~(x, d), _ => x * 10 } }
+}
+
+test "a guard, a fold around and at" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = guard_in_an_argument.render(guard_in_an_argument.Params { d: 0 }, guard_in_an_argument.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 3
+  assert a.out[1] == 20
+  assert a.out[2] == 5
+  let b = inner_under_never.render(inner_under_never.Params { d: 0 }, inner_under_never.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 10
+  assert b.out[1] == 20
+  assert b.out[2] == 30
+  let c = leaf_at_sample.render(leaf_at_sample.Params { d: 0 }, leaf_at_sample.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 10
+  assert c.out[1] == 20
+  assert c.out[2] == 30
+}
+
+test "the arms of a constant object" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = guard_of_a_constant_object.render(
+    guard_of_a_constant_object.Params { d: 0 },
+    guard_of_a_constant_object.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert a.out[0] == 10
+  assert a.out[1] == 20
+  assert a.out[2] == 30
+  let b = arm_after_one_taken.render(arm_after_one_taken.Params { d: 0 }, arm_after_one_taken.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 10
+  assert b.out[1] == 20
+  assert b.out[2] == 30
+}
+
+test "a binding of an arm read in its body" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = binding_in_the_body.render(xs, 8.0)
+  assert a.out[0] == 0
+  assert a.out[1] == 1
+  assert a.out[2] == 2
+  let b = binding_beside_a_gate.render(binding_beside_a_gate.Params { d: 1 }, binding_beside_a_gate.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 10
+  assert b.out[1] == 20
+  assert b.out[2] == 30
+  let c = binding_in_an_inner_guard.render(binding_in_an_inner_guard.Params { d: 1 }, xs, 8.0)
+  assert c.out[0] == 10
+  assert c.out[1] == 20
+  assert c.out[2] == 30
+}

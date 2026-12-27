@@ -179,6 +179,18 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
                 }
                 f.ret
             }
+            Some(ConstInit::Fold(nodes)) => {
+                let fits = |i: usize, n: &FoldNode| match *n {
+                    FoldNode::Leaf(k) => (k.0 as usize) < m.consts.len(),
+                    FoldNode::Not(a) => (a as usize) < i,
+                    FoldNode::And(a, b) | FoldNode::Or(a, b) => (a.max(b) as usize) < i,
+                    FoldNode::Unknown => true,
+                };
+                if !nodes.iter().enumerate().all(|(i, n)| fits(i, n)) {
+                    return Err(v.err(Rule::V01, "a node of a fold of no node before it"));
+                }
+                Types::BOOL
+            }
             None => match *c.outcome().unwrap() {
                 Outcome::Value(root) => m.values.ty(root),
                 Outcome::Failed => return Err(v.err(Rule::V01, "failed constant")),

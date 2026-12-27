@@ -484,6 +484,7 @@ pub(super) fn build(
     if info.complete {
         plan::build(info, ast, m.hoisted);
         (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);
+        info.folds = super::never::folds(info, ast);
     }
     m.diag
 }

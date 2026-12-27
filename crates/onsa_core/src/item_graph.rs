@@ -83,6 +83,12 @@ impl ItemGraph {
             match c.init() {
                 Some(ConstInit::Expr(e)) => item.expr(e),
                 Some(ConstInit::Fn(g)) => item.function(*g, Kind::Calls, c.span),
+                Some(ConstInit::Fold(nodes)) => {
+                    for &n in nodes {
+                        let crate::FoldNode::Leaf(k) = n else { continue };
+                        item.out.push(Edge { to: self.const_node[k.0 as usize], kind: Kind::Reads, span: c.span });
+                    }
+                }
                 None => {}
             }
             let (out, uses) = item.finish();

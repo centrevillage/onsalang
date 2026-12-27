@@ -1391,6 +1391,7 @@ mod const_chain;
 mod drops;
 mod exits;
 mod fn_values;
+mod fold;
 mod instructions;
 mod pick;
 mod unset;

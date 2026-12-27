@@ -1,0 +1,46 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U6b1/t, S-1569 (1): a leaf of the fold of the choosing side is the maximal constant expression, its `&&` and `||`
+// included (§11.5: "葉は §11.3 の定数のクロックの式", "評価が panic する葉は不明とし、畳みは誤りを出さない"). `(1 / ZERO > 0) && NEVER`
+// is one leaf; it panics, so it is unknown and the branch stays possible. Then the constant argument of the part is evaluated
+// at compile time (§11.5: "その中の定数のクロックの式は、§11.3 の本則のとおりコンパイル時に評価する"). The condition itself is at a
+// condition position (the right side of `&&`, a guard, or the condition of an inner `if`), so it gives no error (§11.3).
+
+const NEVER: Bool = false
+
+const ZERO: I32 = 0
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+pub flow on_the_right_of_and(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  if k && ((1 / ZERO > 0) && NEVER) {
+    add~(x, 1 / ZERO) //~ E0419
+  } else {
+    x
+  }
+}
+
+pub flow in_a_guard(x: I32 at sample) -> I32 at sample {
+  match x {
+    1 if (1 / ZERO > 0) && NEVER => {
+      add~(x, 1 / ZERO) //~ E0419
+    },
+    _ => x,
+  }
+}
+
+pub flow in_an_inner_condition(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  if k {
+    if (1 / ZERO > 0) && NEVER {
+      add~(x, 1 / ZERO) //~ E0419
+    } else {
+      x
+    }
+  } else {
+    x
+  }
+}

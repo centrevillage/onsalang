@@ -1,0 +1,23 @@
+# flow_ref 1 source=tests/spec/flow_branch/never_outer_conditions.onsa tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+@ a gate and a constant false rule the part and its argument out in every stage
+render never_outer_conditions.argument_beside_a_gate sr=0x41000000 cfg n=0 params d=0 in x=[1 2 3] gate=[true true false]
+out=[10 20 30]
+render never_outer_conditions.part_beside_a_gate sr=0x41000000 params d=0 in x=[1 2 3] gate=[true true false]
+out=[10 20 30]
+render never_outer_conditions.argument_with_an_if sr=0x41000000 params k=true d=0 in x=[1 2 3] gate=[true true false]
+out=[10 20 30]
+@ a constant false inside a branch of param rules the part out
+render never_outer_conditions.never_under_a_param sr=0x41000000 params k=true d=0 in x=[1 2 3]
+out=[10 20 30]
+render never_outer_conditions.never_under_a_param sr=0x41000000 params k=false d=0 in x=[1 2 3]
+out=[100 200 300]
+@ a branch of param inside a constant false is ruled out too
+render never_outer_conditions.param_under_never sr=0x41000000 params k=true d=0 in x=[1 2 3]
+out=[100 200 300]
+render never_outer_conditions.param_under_never sr=0x41000000 params k=false d=0 in x=[1 2 3]
+out=[100 200 300]
+@ the init stage of a part ruled out by a constant false does not run
+render never_outer_conditions.never_under_a_param_at_init sr=0x41000000 cfg n=0 params k=true in x=[1 2 3]
+out=[10 20 30]
+render never_outer_conditions.param_under_never_at_init sr=0x41000000 cfg n=0 params k=true in x=[1 2 3]
+out=[100 200 300]

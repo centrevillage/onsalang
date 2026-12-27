@@ -318,6 +318,21 @@ enum ConstBody {
 pub enum ConstInit {
     Expr(Expr),
     Fn(FnId),
+    /// That a branch is never taken (§11.5, S-1555): `true` where its fold,
+    /// read of the outcomes of its leaves alone, is `true`; a leaf with no
+    /// value is unknown (S-1564). Of [`FoldNode`]s, each of those before it,
+    /// the last the root. Evaluation reads it and runs nothing.
+    Fold(Vec<FoldNode>),
+}
+
+/// A node of a [`ConstInit::Fold`]: a `Bool` constant, or of the nodes before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoldNode {
+    Leaf(ConstId),
+    Not(u32),
+    And(u32, u32),
+    Or(u32, u32),
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -779,7 +794,7 @@ impl Module {
             .iter()
             .filter_map(|c| match c.init()? {
                 ConstInit::Fn(g) => Some(*g),
-                ConstInit::Expr(_) => None,
+                ConstInit::Expr(_) | ConstInit::Fold(_) => None,
             })
             .collect()
     }

@@ -84,6 +84,8 @@ impl<'m> Interp<'m> {
         let result = match c.init() {
             Some(ConstInit::Expr(e)) => self.execute_expr(e),
             Some(ConstInit::Fn(g)) => self.execute_body(*g, Vec::new()),
+            // Of the outcomes of its leaves, before any reader (`consts::evaluate`).
+            Some(ConstInit::Fold(_)) => internal(c.span, "a fold read before its evaluation"),
             None => match *c.outcome().unwrap() {
                 Outcome::Value(v) => Ok(crate::consts::restore(self, v, c.span)),
                 Outcome::Deferred(d) => return crate::panic_from(d.origin, d.at, &self.m.messages[d.msg.0 as usize]),

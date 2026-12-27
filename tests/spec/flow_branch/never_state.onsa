@@ -1,0 +1,133 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.10", "§11.6", "§9.2"]
+
+// M11-10 U6b1/t, S-1555: the state of a part that no run takes. §11.5: "選ぶ側の定数の部分だけでその枝を取らないと決まるときは、
+// その枝の中の部品はどの段も動かず、その引数と修飾子の条件をコンパイル時にも評価しない", "`init` の段が動かない部品の状態は、
+// 初期化せず、読まない", "外の部品に付けた `reset_if~` と生成する `reset` は、止まっている部品の状態も戻す". `100 / d` with d = 0 and
+// `1 / ZERO` in a condition of `reset_if~`, `100 / n` with n = 0 in an `init` stage and `100 / i` with i = 0 are never evaluated.
+
+const NEVER: Bool = false
+
+const ZERO: I32 = 0
+
+flow acc(x: I32 at sample) -> I32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// Its own `init` stage panics where n is 0.
+flow own_init(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  let y = x + prev~(^y, 100 / n)
+  y
+}
+
+flow from_replica(x: I32 at sample, n: U32 at init) -> I32 at sample {
+  let y = x + prev~(^y, if n == 100 { 1 } else { 2 })
+  y
+}
+
+flow guarded(x: I32 at sample, gate: Bool at sample, n: I32 at init) -> I32 at sample {
+  let s = x + prev~(^s)
+  let y = if gate && NEVER { own_init~(x, n) } else { x * 10 }
+  s + y
+}
+
+pub flow reset_on_the_part(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if gate && NEVER { acc~(x).reset_if~(100 / d == 100) } else { x * 10 }
+}
+
+pub flow constant_reset_on_the_part(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  if gate && NEVER { acc~(x).reset_if~(1 / ZERO == 1) } else { x * 10 }
+}
+
+// The `reset_if~` is on the part of the branch that is never taken: the part of the other branch is its own.
+pub flow reset_beside_the_part(x: I32 at sample, gate: Bool at sample, k: Bool at param) -> I32 at sample {
+  if gate && NEVER { acc~(x).reset_if~(k) } else { acc~(x) }
+}
+
+// The outer `reset_if~` holds the part that has no state and a delay that has one.
+pub flow reset_around(x: I32 at sample, gate: Bool at sample, r: Bool at sample, n: I32 at init) -> I32 at sample {
+  guarded~(x, gate, n).reset_if~(r)
+}
+
+pub flow in_a_par(x: I32 at sample, gate: Bool at sample) -> [I32; 3] at sample {
+  par i in 0 ..< 3 { if gate && NEVER { from_replica~(x, 100 / i) } else if i == 1 { acc~(x) } else { x * 10 } }
+}
+
+test "the condition of a modifier on a part that is never taken is not read" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, true, true]
+  let a = reset_on_the_part.render(reset_on_the_part.Params { d: 0 }, reset_on_the_part.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 10
+  assert a.out[2] == 30
+  let b = constant_reset_on_the_part.render(constant_reset_on_the_part.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 10
+  assert b.out[2] == 30
+}
+
+test "a reset_if on a part that is never taken leaves the other parts" {
+  // The part of the else branch sums 1, 2, 3: 1, 3, 6, whatever k is.
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, true, true]
+  let a = reset_beside_the_part.render(
+    reset_beside_the_part.Params { k: true },
+    reset_beside_the_part.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert a.out[0] == 1
+  assert a.out[1] == 3
+  assert a.out[2] == 6
+}
+
+test "an outer reset_if resets the state around a part that has none" {
+  // s is the running sum of x: 1, 3, then reset before the third sample: 3, then 7. y is x * 10. r is true on the third
+  // sample. 1 + 10, 3 + 20, 3 + 30, 7 + 40.
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [true, true, true, true]
+  let rs: [Bool; 4] = [false, false, true, false]
+  let o = reset_around.render(reset_around.Config { n: 0 }, reset_around.In { x: xs, gate: gs, r: rs }, 8.0)
+  assert o.out[0] == 11
+  assert o.out[1] == 23
+  assert o.out[2] == 33
+  assert o.out[3] == 47
+}
+
+test "the generated reset leaves a part that has no state" {
+  // The same values as the reset_if at the third sample.
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [true, true, true, true]
+  let rs: [Bool; 4] = [false, false, false, false]
+  var out: [I32; 4] = [0; 4]
+  var st = reset_around.init(reset_around.Config { n: 0 }, 8.0)
+  reset_around.process(
+    inout st,
+    reset_around.In { x: xs.slice(0, 2), gate: gs.slice(0, 2), r: rs.slice(0, 2) },
+    inout out.slice(0, 2),
+  )
+  reset_around.reset(inout st)
+  reset_around.process(
+    inout st,
+    reset_around.In { x: xs.slice(2, 4), gate: gs.slice(2, 4), r: rs.slice(2, 4) },
+    inout out.slice(2, 4),
+  )
+  assert out[0] == 11
+  assert out[1] == 23
+  assert out[2] == 33
+  assert out[3] == 47
+}
+
+test "a replica with a part that is never taken evaluates no argument for it" {
+  // Replica 1 is the running sum 1, 3, 6; the others are x * 10. `100 / i` of replica 0 is not evaluated.
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, true, true]
+  let o = in_a_par.render(in_a_par.In { x: xs, gate: gs }, 8.0)
+  assert o.out[0][0] == 10
+  assert o.out[0][2] == 30
+  assert o.out[1][0] == 1
+  assert o.out[1][1] == 3
+  assert o.out[1][2] == 6
+  assert o.out[2][0] == 10
+  assert o.out[2][2] == 30
+}

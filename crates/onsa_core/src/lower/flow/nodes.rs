@@ -139,7 +139,13 @@ pub(super) fn instance(
     let (n, span) = (info.node(id), cx.ast.expr(info.node(id).expr).span);
     let (stage, state) = super::branches::here(cx, span)?;
     let value = match stage {
-        ClockStage::Init | ClockStage::Param => super::phases::own_stage(lw, cx, out, id, &state).map(|()| None)?,
+        // Of a part whose branch is never taken, none (§11.5, S-1555): its arguments neither.
+        ClockStage::Init | ClockStage::Param => {
+            let mut own = Vec::new();
+            super::phases::own_stage(lw, cx, &mut own, id, &state)?;
+            super::never::wrap(lw, cx, n.expr, own, out)?;
+            None
+        }
         ClockStage::Event(_) | ClockStage::Tick(_) => {
             let made = super::chain::entry(lw, cx, out, id, &state)?;
             let source = cx.flow.as_ref().expect("flow context").now.source.clone();

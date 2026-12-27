@@ -197,8 +197,11 @@ file modifier_names_not_reserved_values.tsv rows=11 tests=2 evaluated=2 unavaila
 file modifier_values.tsv rows=30 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=1
 file module_pkg.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file nan_and_inf.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
-file never_modules_pkg.tsv rows=8 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=1
-file never_names_and_guards.tsv rows=40 tests=8 evaluated=7 unavailable=1 skipped=0 waiting=1
+file never_guards_and_bindings.tsv rows=20 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
+file never_modules_pkg.tsv rows=8 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
+file never_names_and_guards.tsv rows=42 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
+file never_outer_conditions.tsv rows=23 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file never_state.tsv rows=24 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file order_aggregates_flow.tsv rows=39 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file par_branch.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file par_closed_continuation.tsv rows=11 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
@@ -308,4 +311,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=309 rows=13298 tests=2540 evaluated=2455 unavailable=5 skipped=80 waiting=12
+total files=312 rows=13367 tests=2552 evaluated=2468 unavailable=4 skipped=80 waiting=10

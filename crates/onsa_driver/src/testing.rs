@@ -903,4 +903,30 @@ test "multiline" { assert multiline.render(multiline.Params { d: 7 }, [1], 8.0).
             assert_eq!(got, note, "{name}: {text}");
         }
     }
+
+    /// M11-10 U6b1, S-1555, S-1570: of a part a fold rules out and one that runs whatever is chosen, in the order of
+    /// the text, the `param` stage of the first does not run, so the panic and its note are of the second.
+    #[test]
+    fn a_panic_beside_a_part_never_taken_notes_the_part_that_runs() {
+        let src = r#"const NEVER: Bool = false
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + 1000 / (g - 7)
+}
+pub flow beside(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  let a = if gate && NEVER { add~(x, d) } else { x }
+  let b = if x > 1 { add~(x, d) } else { x }
+  a + b
+}
+test "beside" { assert beside.render(beside.Params { d: 7 }, beside.In { x: [1], gate: [true] }, 8.0).out[0] == 2 }
+"#;
+        let (sources, m) = lower(&[("dsp.onsa", src)]);
+        let TestRun::Ran(r) = run_tests(&sources, &m, &TestOptions::default()).unwrap() else { panic!() };
+        let text = r.render_text(&sources);
+        assert_eq!(r.failed(), 1, "{text}");
+        let line = src.lines().position(|l| l.contains("if x > 1 { add~")).unwrap() + 1;
+        let note = format!(
+            "note: the `param` stage of the part at dsp.onsa:{line}, with the arguments it reads there, runs whatever `if x > 1` and the branches inside it choose, which is not decided by `param` (§11.5)"
+        );
+        assert!(text.lines().any(|l| l.trim_start() == note), "{text}");
+    }
 }
