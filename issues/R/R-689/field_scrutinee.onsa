@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.11"]
+
+// R-689 (the form of R-687 that is checked): onsa test stops with an internal error.
+
+
+struct Pd {
+  v: I32,
+}
+
+impl Default for Pd {
+  rt fn default() -> Pd {
+    Pd { v: 0 }
+  }
+}
+
+flow src(y: I32 at sample) -> Pd at event {
+  if y > 0 { Some(Pd { v: y }) } else { None }
+}
+
+flow lp(x: I32 at sample) -> I32 at sample {
+  prev~(x)
+}
+
+flow g(v: Pd at event, x: I32 at sample) -> I32 at sample {
+  if x > 0 { match~ v { b0 => lp~(x) + (match b0 { q => q.v + x }) } } else { x }
+}
+
+pub flow f(x: I32 at sample) -> I32 at sample {
+  g~(src~(x), x)
+}
+
+test "values" {
+  let a = f.render([3, -1, 2, 5], 8.0)
+  assert a.out.len() == 4
+}
