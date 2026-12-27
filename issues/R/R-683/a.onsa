@@ -1,0 +1,9 @@
+pub flow sum(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = prev~(if~ c { sum~(^y) } else { x })
+  y
+}
