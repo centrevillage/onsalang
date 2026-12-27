@@ -166,7 +166,7 @@ import pending  # noqa: E402
 import repo  # noqa: E402
 
 ROOT = repo.ROOT
-DEV = "dev"  # the branch a worktree starts from and is taken against
+DEV = repo.base_branch()  # the branch a worktree starts from and is taken against
 WORKTREES = Path(".claude") / "worktrees"  # of the main tree; Claude Code's own are there too
 BRANCH_PREFIX = "worktree-"  # Claude Code's own form, so that the cleaning up treats both alike
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # a slug of WorktreeCreate (`bold-oak-a3f2`, `agent-<ID>`)

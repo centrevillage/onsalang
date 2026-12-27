@@ -44,7 +44,7 @@ from pathlib import Path
 
 import repo
 
-DEV = "dev"
+DEV = repo.base_branch()
 CODE_CAP = 200
 SHORT = 7  # a fixed length, not `git rev-parse --short` (its length grows with the repository)
 GROUP_PARTS = 3  # the group of the sample's minimum: the first parts of the directory
