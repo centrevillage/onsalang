@@ -1,0 +1,119 @@
+diff --git a/crates/onsa_core/src/lower/flow/state.rs b/crates/onsa_core/src/lower/flow/state.rs
+index a47a98cff..c937fec4d 100644
+--- a/crates/onsa_core/src/lower/flow/state.rs
++++ b/crates/onsa_core/src/lower/flow/state.rs
+@@ -126,7 +126,15 @@ fn planned_fields(
+             }
+             _ => None,
+         };
+-        let bulk = matches!(f.of, FieldOf::Node(id, Part::Buf) if info.node(id).bulk);
++        // §12.4: what a marked `let` keeps, but for scalars and child flows.
++        let bulk = lw.m.tys.is_aggregate(ty)
++            && match f.of {
++                FieldOf::Node(id, part) => {
++                    info.node(id).bulk && matches!(part, Part::Own | Part::Buf | Part::Init | Part::Held(_))
++                }
++                FieldOf::Let(l) => info.lets.iter().any(|x| x.bulk && x.locals.contains(&l)),
++                _ => false,
++            };
+         let fixed = f.of.fixed().filter(|f| {
+             matches!(f, crate::FixedField::Latency | crate::FixedField::Poisoned | crate::FixedField::Initialized)
+         });
+diff --git a/crates/onsa_core/src/verify/init.rs b/crates/onsa_core/src/verify/init.rs
+index 95f3a8243..9a6a79183 100644
+--- a/crates/onsa_core/src/verify/init.rs
++++ b/crates/onsa_core/src/verify/init.rs
+@@ -81,7 +81,8 @@ impl<'a> V<'a> {
+                 return Err(bad());
+             }
+             let expected = b.slots.iter().filter_map(|slot| match slot {
+-                Slot::Moved(_, name, ty) => Some((name, *ty, true, FieldInit::Set)),
++                // A value of the `param` stage is written there (`Later`).
++                Slot::Moved(k, name, ty) => Some((name, *ty, true, marks.get(*k as usize)?.init)),
+                 Slot::Fast(i) => {
+                     let (name, ty) = &fs[*i as usize];
+                     let (child, n) = crate::bulk::child(self.m, *ty)?;
+diff --git a/crates/onsa_sema/src/flow.rs b/crates/onsa_sema/src/flow.rs
+index 14d0392f7..17bdfe279 100644
+--- a/crates/onsa_sema/src/flow.rs
++++ b/crates/onsa_sema/src/flow.rs
+@@ -258,6 +258,9 @@ pub struct FlowLet {
+     /// A local of it is read at a stage that is not its own: its locals
+     /// become state fields ([`FlowInfo::stored`], S-05).
+     pub state: bool,
++    /// Marked `@mem(bulk)` (§12.4): the aggregates of its kept locals and of
++    /// the built-in delays of its value are in the bulk region.
++    pub bulk: bool,
+ }
+ 
+ impl FlowLet {
+diff --git a/crates/onsa_sema/src/flow/clocks.rs b/crates/onsa_sema/src/flow/clocks.rs
+index 03d0ab446..5480ea08c 100644
+--- a/crates/onsa_sema/src/flow/clocks.rs
++++ b/crates/onsa_sema/src/flow/clocks.rs
+@@ -111,6 +111,7 @@ pub(crate) fn finish_flow(
+         init: p.init,
+         span: p.span,
+         state: false,
++        bulk: matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()),
+     });
+     info.lets = lets.collect();
+     #[cfg(test)]
+@@ -136,11 +137,35 @@ pub(crate) fn finish_flow(
+     if info.complete {
+         info.edges = Arc::new(w.edges);
+         info.store_bindings = w.store;
+-        // The only attribute of a checked `let` is `@mem(bulk)` (§12.4).
+-        for p in &fcx.pending {
+-            if matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()) {
+-                let id = info.node_of[&p.init];
+-                Arc::make_mut(&mut info.nodes[id.0 as usize].shape).bulk = true;
++        // The only attribute of a checked `let` is `@mem(bulk)` (§12.4): it
++        // places what the `let` keeps in the state, its value and that of the
++        // built-in delays written in it, but for scalars and child flows.
++        let aggregate = |a: &Analysis, t| {
++            use crate::ty::Ty;
++            matches!(a.types.get(t), Ty::Array(..) | Ty::Tuple(..) | Ty::Named(..))
++        };
++        for (k, p) in fcx.pending.iter().enumerate() {
++            if !info.lets[k].bulk {
++                continue;
++            }
++            let mut any = info.lets[k].locals.iter().any(|&l| {
++                info.stored(crate::flow::Kept::Local(l)) && aggregate(a, info.body.locals[l.0 as usize].ty)
++            });
++            for (i, o) in info.outer().into_iter().enumerate() {
++                let kind = &info.nodes[i].kind;
++                if o == k && kind.delay().is_some() {
++                    any |= match *kind {
++                        PlanKind::Prev { ty, .. } => aggregate(a, ty),
++                        _ => true,
++                    };
++                    Arc::make_mut(&mut info.nodes[i].shape).bulk = true;
++                }
++            }
++            if !any && let StmtKind::Let { attrs, .. } = &ast.stmt(p.stmt).kind {
++                let message = "this `let` keeps no array, struct, tuple or enum in the state, so `@mem(bulk)` has \
++                               nothing to place (§12.4)";
++                let d = Diagnostic::new(onsa_diag::Stage::Flow, onsa_diag::Code::E0818, attrs[0].span, message);
++                a.diagnostics.push(d.with_found(attrs[0].span.text_in(text)));
+             }
+         }
+         let unused = super::reads::unused(a, id, ast, &info, &fcx);
+diff --git a/crates/onsa_sema/src/flow/clocks/checks.rs b/crates/onsa_sema/src/flow/clocks/checks.rs
+index 621f9e743..d52f3c2e1 100644
+--- a/crates/onsa_sema/src/flow/clocks/checks.rs
++++ b/crates/onsa_sema/src/flow/clocks/checks.rs
+@@ -148,10 +148,8 @@ impl Walk<'_> {
+         {
+             // S-1143: parentheses share the expression id. Neither `at`
+             // nor a modifier is the delay call itself.
+-            let delay_line = self
+-                .calls
+-                .get(&p.init)
+-                .is_some_and(|&i| matches!(self.cx.calls[i].kind, NodeKind::Delay(Delay::Fixed | Delay::Variable, _)));
++            // What it keeps is known when the plan is made ([`finish_flow`]).
++            let delay_line = true;
+             if let Some(d) = (MemSite::FlowLet { delay_line }).error(attr, self.text) {
+                 self.report(d);
+             }

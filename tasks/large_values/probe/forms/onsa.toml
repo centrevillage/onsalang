@@ -1,0 +1,21 @@
+[package]
+name = "forms"
+edition = "2026"
+
+[export]
+prefix = "fm_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+platform = "host"
+
+[targets.mcu]
+kind = "source"
+lang = "c"
+platform = "thumbv7em-none-eabihf"
+[targets.mcu.memory]
+bulk = true
+
+[targets.web]
+kind = "wasm-worklet"

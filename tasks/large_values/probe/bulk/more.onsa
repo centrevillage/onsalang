@@ -1,0 +1,98 @@
+//! 試作の `@mem(bulk)` を、ほかの段と修飾子で確かめる形。
+use std.midi
+
+pub struct Line: Default { buf: [F32; 300], w: U32 }
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.w = (l.w + 1) % 300
+  n.buf[n.w] = x
+  n
+}
+rt fn tap(l: Line, k: U32) -> F32 { l.buf[(l.w + 300 - (k % 300)) % 300] }
+fn table(rate: F32) -> [F32; 64] { par i in 0..<64 { F32.from(i) / rate } }
+rt fn smear(t: [F32; 64], x: F32) -> [F32; 64] { par i in 0..<64 { 0.9 * t[i] + x * F32.from(i) } }
+
+pub enum Cell { Empty, Held([F32; 16], U32) }
+rt fn step(c: Cell, x: F32) -> Cell {
+  match c {
+    Cell.Empty => Cell.Held([x; 16], 0),
+    Cell.Held(a, k) => {
+      var b = a
+      b[k % 16] = x
+      Cell.Held(b, k + 1)
+    },
+  }
+}
+rt fn sum(c: Cell) -> F32 {
+  match c {
+    Cell.Empty => 0.0,
+    Cell.Held(a, _) => {
+      var s = 0.0
+      for v in a { s = s + v }
+      s
+    },
+  }
+}
+
+// 初期値が表の prev~（初期値も状態に残る）
+@export
+pub flow with_init(x: F32 at sample) -> F32 at sample {
+  let t = table(sample_rate())
+  @mem(bulk) let c: [F32; 64] = prev~(^d, t)
+  let d = smear(c, x)
+  c[U32.trunc(x) % 64]
+}
+
+// 遅い段の表を sample で読む
+flow slow() -> [F32; 64] at sample {
+  let n = prev~(^n) + 1.0
+  @mem(bulk) let t = smear(prev~(^t), n)
+  t
+}
+
+@export
+pub flow slow_table(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let t = slow~().down~(16)
+  (t at sample)[U32.trunc(x) % 64]
+}
+
+@export
+pub flow count_table(x: F32 at sample) -> F32 at sample {
+  let n = count~().down~(8)
+  @mem(bulk) let t = curve(n)
+  (t at sample)[U32.trunc(x) % 64]
+}
+flow count() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+rt fn curve(k: F32) -> [F32; 64] { par i in 0..<64 { F32.from(i) * k } }
+
+// 列挙子の状態
+@export
+pub flow cells(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let c: Cell = step(prev~(^c, Cell.Empty), x)
+  sum(c)
+}
+
+// reset_if~ と、枝で選ぶ子の flow
+flow line_of(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let l: Line = push(prev~(^l), x)
+  tap(l, 40)
+}
+
+@export
+pub flow resets(x: F32 at sample, on: Bool at sample) -> F32 at sample {
+  let a = line_of~(x).reset_if~(x > 199.0)
+  let b = line_of~(x * 0.5).when~(on)
+  @mem(bulk) let c = delay~([x, 2.0 * x], 33, [1.0, 2.0]).reset_if~(x > 198.0)
+  a + b + c[0] + c[1]
+}
+
+// 直接と par の中で複製、入れ子
+@export
+pub flow nested(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let g = par i in 0..<2 { par j in 0..<3 { delay~(x * F32.from(i + j + 1), 20 ) } }
+  let r = par i in 0..<2 { line_of~(x + F32.from(i)) }
+  g[0][0] + g[1][2] + r[0] - r[1]
+}

@@ -1,0 +1,30 @@
+[package]
+name = "bulk"
+edition = "2026"
+
+[export]
+prefix = "bk_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+platform = "host"
+
+[targets.mcu]
+kind = "source"
+lang = "c"
+platform = "thumbv7em-none-eabihf"
+[targets.mcu.memory]
+bulk = true
+
+[targets.hb]
+kind = "source"
+lang = "c"
+platform = "host"
+[targets.hb.memory]
+bulk = true
+
+[targets.web]
+kind = "wasm-worklet"
+[targets.web.memory]
+bulk = true
