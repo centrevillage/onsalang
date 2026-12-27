@@ -46,11 +46,13 @@ CASES_CMD = ("cargo", "run", "-q", *CASES_BIN, "--")
 CODE = re.compile(r"(?<![A-Za-z0-9_])E\d{4}(?![0-9])")
 
 
-def base_branch():
-    """The branch the work starts from and is taken against: `git config onsa.base` (shared by the worktrees),
-    else `dev`. A long move whose units leave the old forms broken for a while runs on its own branch (M11-10 on
-    `m1110`, 2026-12-27, the user), so that `dev` gets none of it until it is whole."""
-    r = subprocess.run(["git", "config", "--get", "onsa.base"], cwd=ROOT, capture_output=True, text=True)
+def base_branch(root=ROOT):
+    """The branch the work of the repository of `root` starts from and is taken against: its `git config
+    onsa.base` (shared by the worktrees), else `dev`. A long move whose units leave the old forms broken for a
+    while runs on its own branch (M11-10 on `m1110`, 2026-12-27, the user), so that `dev` gets none of it until
+    it is whole. Read for each root, so that the self-tests' repositories have their own."""
+    cwd = root if Path(root).is_dir() else ROOT
+    r = subprocess.run(["git", "config", "--get", "onsa.base"], cwd=cwd, capture_output=True, text=True)
     return r.stdout.strip() or "dev"
 
 
