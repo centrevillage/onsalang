@@ -483,7 +483,7 @@ pub(super) fn build(
     info.lets.iter_mut().zip(state).for_each(|(l, s)| l.state = s);
     if info.complete {
         plan::build(info, ast, m.hoisted);
-        (info.checks, info.konsts) = (m.checks, m.konsts);
+        (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);
     }
     m.diag
 }

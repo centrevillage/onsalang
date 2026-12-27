@@ -123,9 +123,17 @@ fn work_of(
         (Some(&receiver), _) => return work(lw, cx, info, receiver, s, state, out),
         (None, Some(&id)) if info.node(id).kind.stored().is_some() => return super::nodes::delay_work(lw, cx, out, id),
         (None, Some(&id)) if matches!(info.node(id).kind, PlanKind::Instance { .. }) => {
-            // A part in a branch: its work of a tick under the conditions alone (§11.5).
-            let guarded = guards == Some(false) && info.part_under(cx.ast, e, s);
-            return if saving || guarded { Ok(()) } else { super::nodes::instance(lw, cx, out, id, true).map(drop) };
+            // A part in a branch: its work of a stage under the conditions alone, or
+            // after them where the walk goes through the branch, as in no branch (§11.3, §11.5).
+            let (under, seen) = (info.part_under(cx.ast, e, s), info.see_through(cx.ast, e, s));
+            if saving || guards == Some(false) && (under || seen) {
+                return Ok(());
+            }
+            let now = &mut cx.flow.as_mut().expect("flow context").now;
+            now.guards = if seen && !under { None } else { guards };
+            let done = super::nodes::instance(lw, cx, out, id, true).map(drop);
+            cx.flow.as_mut().expect("flow context").now.guards = guards;
+            return done;
         }
         _ => {}
     }
@@ -151,6 +159,10 @@ fn work_of(
             let chosen: Vec<ExprId> = parts.of_node().map(|(x, _)| x).collect();
             placed(lw, cx, false, chosen.iter().copied(), at, out)?;
             work(lw, cx, info, cond, s, state, out)?;
+            // Of a choice `s` does not decide, the work of its branches whatever is chosen (§11.5).
+            if chosen.iter().any(|&x| info.see_through(ast, x, s)) {
+                return placed(lw, cx, true, chosen.iter().copied(), at, out);
+            }
             let blocks = chosen.iter().map(|&x| under(lw, cx, x)).collect::<R<Vec<Block>>>()?;
             if blocks.iter().any(|b| !b.stmts.is_empty()) {
                 let mut c = cond_value(lw, cx, info, cond, s, state)?;
@@ -170,41 +182,47 @@ fn work_of(
             placed(lw, cx, false, places.iter().copied(), at, out)?;
             work(lw, cx, info, *scrutinee, s, state, out)?;
             arm_writes(lw, cx, info, e, at, out)?;
-            if !places.iter().any(|&x| info.writes_under(ast, x, s, saving)) {
-                return Ok(());
-            }
+            // The bodies from the first arm `s` does not decide: their work whatever is chosen,
+            // after (§11.5); of that arm, the work of its guard alone, which the arms before decide.
+            let upto = arms.iter().position(|a| info.see_through(ast, a.body, s)).unwrap_or(arms.len());
+            let seen = arms[upto..].iter().map(|a| a.body);
+            // Of the arms up to the last that writes, a guard is the condition of an `if`:
+            // its work, and its value where a write comes after it (else it may be decided
+            // after `s`, and no arm past it writes).
+            let writes = |x: ExprId| info.writes_under(ast, x, s, saving);
+            let wrote = |i: usize| arms[i].guard.is_some_and(writes) || i < upto && writes(arms[i].body);
+            let Some(last) = (0..arms.len().min(upto + 1)).rev().find(|&i| wrote(i)) else {
+                return placed(lw, cx, true, seen, at, out);
+            };
             let mut v = cond_value(lw, cx, info, *scrutinee, s, state)?;
             let parts = places.iter().any(|&x| info.part_under(ast, x, s));
             if parts {
                 v = super::nodes::chosen_once(lw, cx, out, *scrutinee, v)?;
             }
-            // Of the arms up to the last that writes, a guard is the condition of an `if`:
-            // its work, and its value where a write comes after it (else it may be decided
-            // after `s`, and no arm past it writes).
-            let writes = |x: ExprId| info.writes_under(ast, x, s, saving);
-            let last = arms.iter().rposition(|a| a.guard.is_some_and(writes) || writes(a.body)).unwrap_or_default();
             let guard = &mut |lw: &mut Lowerer, cx: &mut FnCx, i: usize| {
                 let mut b = match arms[i].guard.filter(|_| i <= last) {
                     Some(g) => under(lw, cx, g)?,
                     None => Block::default(),
                 };
-                b.value =
-                    Some(Box::new(match arms[i].guard.filter(|_| i < last || i == last && writes(arms[i].body)) {
+                b.value = Some(Box::new(
+                    match arms[i].guard.filter(|_| i < upto && (i < last || i == last && writes(arms[i].body))) {
                         Some(g) if parts => {
                             let v = cond_value(lw, cx, info, g, s, state)?;
                             super::nodes::chosen_once(lw, cx, &mut b.stmts, g, v)?
                         }
                         Some(g) => cond_value(lw, cx, info, g, s, state)?,
                         None => crate::lower::build::bool_lit(span, false),
-                    }));
+                    },
+                ));
                 Ok(b)
             };
-            let arm = &mut |lw: &mut Lowerer, cx: &mut FnCx, i: usize| match i <= last {
+            let arm = &mut |lw: &mut Lowerer, cx: &mut FnCx, i: usize| match i <= last && i < upto {
                 true => under(lw, cx, arms[i].body),
                 false => Ok(Block::default()),
             };
             let m = lower_match_with(lw, cx, e, (v, None), arms, Types::UNIT, (arm, guard))?;
             push_expr_stmt(m, out);
+            placed(lw, cx, true, seen, at, out)?;
         }
         AK::If { tilde: Some(_), .. } => tilde_if_work(lw, cx, info, e, s, state, out)?,
         AK::Match { tilde: Some(_), .. } => tilde_match_work(lw, cx, info, e, s, state, out)?,

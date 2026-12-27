@@ -123,15 +123,20 @@ pub flow bare(v: V at event, x: F32 at sample) -> F32 at sample {
     V.A => x,
   }
 }
+pub flow nest(x: F32 at sample, a: Bool at init) -> F32 at sample {
+  acc~(if a { acc~(x) } else { x })
+}
 ";
     let a = check(src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let ast = &crate::tests::module(src).parsed.ast;
     let later = |flow: &str| {
         let f = a.plan(crate::FlowId::decl(crate::tests::def(&a, flow))).unwrap();
         let reps =
             f.nodes.iter().filter_map(|n| if let PlanKind::Par { fields, .. } = &n.kind { Some(fields) } else { None });
         let all = f.fields.iter().chain(reps.flatten());
-        let mut out: Vec<(&str, bool)> = all.map(|x| (x.name.as_str(), f.init_by(x.of) == FieldInit::Later)).collect();
+        let mut out: Vec<(&str, bool)> =
+            all.map(|x| (x.name.as_str(), f.init_by(ast, x.of) == FieldInit::Later)).collect();
         out.sort();
         out
     };
@@ -157,4 +162,6 @@ pub flow bare(v: V at event, x: F32 at sample) -> F32 at sample {
     assert_eq!(later("fa"), want(&[&["n", "_out.acc_0"][..], &fixed].concat(), &["_out._hoist_0"]));
     assert_eq!(later("arm"), want(&[&["o"][..], &fixed].concat(), &["_out._hoist_0"]));
     assert_eq!(later("bare"), want(&[&["v", "_out._hoist_0"][..], &fixed].concat(), &[]));
+    // The state of a part whose `init` runs under a condition, not of one around it (§11.5).
+    assert_eq!(later("nest"), want(&[&["a", "_out.acc_0"][..], &fixed].concat(), &["_out.acc_1"]));
 }

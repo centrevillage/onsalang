@@ -1098,6 +1098,51 @@ fn a_part_in_a_branch_ticks_in_its_block_and_its_param_stage_runs_always() {
     assert!(!ctl.contains("if "), "{ctl}");
 }
 
+/// §11.5 (M11-10 U6a): the `init` and `param` stages of a part run under the
+/// branches from the outermost that they decide, through a branch of
+/// `sample` inside with no condition of it; a part whose `init` runs under a
+/// condition is not initialized before it (S-27), and `reset` resets its
+/// state only where it is. A part in no such branch keeps its `reset`.
+#[test]
+fn the_stages_of_a_part_run_under_the_branches_they_decide() {
+    let src = format!(
+        "{PARTS}pub flow g(x: F32 at sample, d: I32 at param, gate: Bool at sample) -> F32 at sample {{\n  if d != 0 {{ if gate {{ add~(x, 100 / d) }} else {{ x }} }} else {{ x }}\n}}\n\
+         pub flow i(x: F32 at sample, a: Bool at init) -> F32 at sample {{\n  if a {{ lp~(x) }} else {{ lp~(x * 2.0) }}\n}}\n\
+         pub flow o(x: F32 at sample, a: Bool at init) -> F32 at sample {{\n  lp~(if a {{ lp~(x) }} else {{ x }})\n}}\n\
+         pub flow h(x: F32 at sample, d: I32 at param, e: I32 at param) -> F32 at sample {{\n  if x > F32.from(100 / d) {{ add~(x, 100 / e) }} else {{ x }}\n}}\n\
+         pub flow j(x: F32 at sample, d: I32 at param) -> F32 at sample {{\n  match d {{ 5 => add~(x, 1), _ if x > 0.0 => add~(x, 2), _ => x }}\n}}\n\
+         flow dv(x: F32 at sample, k: I32 at param) -> F32 at sample {{\n  x * F32.from(100 / (k - 7))\n}}\n\
+         pub flow q(x: F32 at sample, n: I32 at init, d: I32 at param, e: I32 at param) -> F32 at sample {{\n  if x > 1.0 {{ dv~(x, if n > 0 {{ d }} else {{ e }}) }} else {{ x }}\n}}\n"
+    );
+    let m = crate::tests::core(&src);
+    let ctl = crate::dump::dump_item(&m, "t.g.__ctl");
+    assert!(at(&ctl, "if __early.__chosen {") < at(&ctl, "t.add.__ctl(inout s.0"), "{ctl}");
+    assert_eq!((ctl.matches("if ").count(), ctl.matches("gate").count()), (1, 0), "{ctl}");
+    let init = crate::dump::dump_item(&m, "t.i.init");
+    let (off, cond, made) =
+        (at(&init, "s.2.2 = false"), at(&init, "if __early.__chosen {"), at(&init, "s.1 = t.lp.init("));
+    assert!(off < cond && cond < made && made < at(&init, "} else {\n    s.2 = t.lp.init("), "{init}");
+    let reset = crate::dump::dump_item(&m, "t.i.reset");
+    assert!(at(&reset, "if s.1.2 {\n    t.lp.reset(inout s.1)") < at(&reset, "if s.2.2 {"), "{reset}");
+    let reset = crate::dump::dump_item(&m, "t.g.reset");
+    assert!(reset.contains("t.add.reset(inout s.0)") && !reset.contains("if "), "{reset}");
+    // Of the part around one in a branch, none (`FlowInfo::part_at`).
+    let (init, reset) = (crate::dump::dump_item(&m, "t.o.init"), crate::dump::dump_item(&m, "t.o.reset"));
+    assert!(init.contains("s.2.2 = false") && !init.contains("s.1.2 = false"), "{init}");
+    assert!(reset.contains("{\n  t.lp.reset(inout s.1)\n  if s.2.2 {"), "{reset}");
+    // Of a branch `param` does not decide, the work of its part after the choosing side (§11.3).
+    let ctl = crate::dump::dump_item(&m, "t.h.__ctl");
+    assert!(at(&ctl, "(100:I32 / p.0)") < at(&ctl, "(100:I32 / p.1)"), "{ctl}");
+    // Its argument, as in no branch: the field of `param` it reads is written.
+    let ctl = crate::dump::dump_item(&m, "t.q.__ctl");
+    assert!(ctl.contains("t.dv"), "{ctl}");
+    let ctl = crate::dump::dump_item(&m, "t.j.__ctl");
+    assert!(
+        at(&ctl, "exits {") < at(&ctl, "(inout s.1)") && at(&ctl, "  }\n  t.add") < at(&ctl, "(inout s.2)"),
+        "{ctl}"
+    );
+}
+
 /// §11.3, §11.5: a branch in the first argument of a delay chooses once where
 /// it is written. Its part ticks under the condition, which is evaluated
 /// once, in a local of the head that the store at the end of the tick reads

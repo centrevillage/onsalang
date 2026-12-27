@@ -49,7 +49,15 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
     }
     restart(lw, &mut g.cx, &mut g.stmts, &s)?;
     let nodes: Vec<NodeId> = info.top().collect();
-    each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, &mut node_flags)?;
+    let flags = &mut |lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id, s: &Expr| {
+        node_flags(lw, cx, out, id, s)?;
+        // Not initialized before an `init` under the conditions of a branch, which `reset` reads.
+        match initialized(lw, cx, id, s)? {
+            Some(f) => assign(out, &f, lit(Types::BOOL, f.span, Lit::Bool(false))),
+            None => Ok(()),
+        }
+    };
+    each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, flags)?;
     if let [cfg] = cfg {
         g.inputs_from(lw, shape, info, cfg, &s)?;
     }
@@ -308,7 +316,13 @@ pub(super) fn reset_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
                 Keep::Kept => ensure_reset_kept(lw, *callee, span)?,
                 Keep::Hard => lw.ensure_flow(*callee)?.reset,
             };
-            expr_stmt(out, call(f, Types::UNIT, span, vec![inout(st)]));
+            let mut reset = Vec::new();
+            expr_stmt(&mut reset, call(f, Types::UNIT, span, vec![inout(st)]));
+            match initialized(lw, cx, id, s)? {
+                // Of the state an `init` under the conditions of a branch made (§11.5).
+                Some(i) => out.push(stmt(span, StmtKind::If(i, Block { stmts: reset, value: None }, Block::default()))),
+                None => out.append(&mut reset),
+            }
         }
         PlanKind::Par { .. } => {}
     }
@@ -338,6 +352,24 @@ fn node_flags(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, 
         assign(out, &sfield(lw, info, s, at(part), span)?, lit(Types::BOOL, span, Lit::Bool(false)))?;
     }
     Ok(())
+}
+
+/// The `_initialized` of the state of the instance `id` in `s` (S-27), of
+/// one whose `init` runs under the conditions of a branch (§11.5,
+/// `FlowInfo::part_at`): written `false` at `init` before it, and read
+/// by `reset` and `reset_if~`. None of another node.
+fn initialized(lw: &mut Lowerer, cx: &mut FnCx, id: NodeId, s: &Expr) -> R<Option<Expr>> {
+    let info = plan(cx);
+    let n = info.node(id);
+    let PlanKind::Instance { callee, .. } = n.kind else { return Ok(None) };
+    if !info.part_at(cx.ast, n.expr, ClockStage::Init) {
+        return Ok(None);
+    }
+    let span = cx.ast.expr(n.expr).span;
+    lw.ensure_flow(callee)?;
+    let sub = lw.a.plan(callee).ok_or_else(|| internal(span, "an instance of no checked flow"))?;
+    let st = sfield(lw, info, s, FieldOf::Node(id, Part::Own), span)?;
+    sfield(lw, sub, &st, FieldOf::Initialized, span).map(Some)
 }
 
 /// `ctl(inout s, [p: Params])`.

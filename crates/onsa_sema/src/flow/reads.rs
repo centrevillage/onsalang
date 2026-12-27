@@ -44,6 +44,8 @@ pub(super) struct Marked {
     /// `FlowInfo::checks` and `FlowInfo::konsts`.
     pub(super) checks: HashMap<ExprId, ClockStage>,
     pub(super) konsts: Vec<FlowConst>,
+    /// `FlowInfo::decided`.
+    pub(super) decided: HashMap<ExprId, Cond>,
 }
 
 struct Marker<'a> {
@@ -95,6 +97,9 @@ struct Marker<'a> {
     /// The arguments of a part under a condition (in a branch, §11.5) are
     /// marked now, of the flow `def` ([`Marker::refuse`]).
     branch_arg: bool,
+    /// An argument a part reads at `init` or `param` is marked now, under
+    /// the conditions to this one ([`Marker::konst_cond`]).
+    arg_base: Option<usize>,
     def: DefId,
     out: Marked,
 }
@@ -105,6 +110,8 @@ struct Condition {
     outer: Cond,
     depth: usize,
     guard: Option<(ExprId, usize)>,
+    /// The stage it is decided at, of itself (`FlowInfo::decided`).
+    own: Cond,
 }
 
 /// The arm `arm` of the `match~` `m` marked at `at` under `g`, with `depth`
@@ -190,6 +197,7 @@ pub(super) fn mark_all(
         guard: None,
         arm_of: HashMap::default(),
         branch_arg: false,
+        arg_base: None,
         def: id,
         out: Marked {
             read_at: HashMap::default(),
@@ -204,6 +212,7 @@ pub(super) fn mark_all(
             hoisted: Vec::new(),
             checks: HashMap::default(),
             konsts: Vec::new(),
+            decided: HashMap::default(),
         },
     };
     // The `let`s and the output are evaluated at their stages whether and
@@ -321,7 +330,13 @@ impl Marker<'_> {
     /// there too. Record a computed constant once. Keep its parts marked
     /// at runtime stages for state layout and the flow graph.
     fn mark(&mut self, e: ExprId, at: ClockStage, g: Cond) {
-        let place = if self.konst { Place::Here } else { self.place(e, at, g) };
+        let (place, g) = match self.konst {
+            true => (Place::Here, g),
+            false => match self.place(e, at, g) {
+                Place::Check(_) | Place::Const => (self.place(e, at, self.konst_cond(g)), self.konst_cond(g)),
+                place => (place, g),
+            },
+        };
         let at = match place {
             Place::Hoist(s) | Place::Field(s) | Place::Arm(s) => {
                 // A part of a condition read again (`read_conds`) is in the
@@ -712,28 +727,52 @@ impl Marker<'_> {
     }
 
     /// The argument `x` of a part read at `s` under `g` (§11.5): at `init`
-    /// and `param`, under the conditions on its path from the outermost to
-    /// the first not decided by `s` alone, with its path to there; else, or
-    /// with all decided, under `g`. Linear in the conditions.
+    /// and `param`, under the conditions of the branches on its path from
+    /// the outermost to the first whose choosing side is not decided by `s`
+    /// ([`super::hoist::side`], that of the writes), with its path to there, its
+    /// constant parts by [`Self::konst_cond`]; else under `g`. Linear in the
+    /// conditions and the arms on the path.
     fn mark_arg(&mut self, x: ExprId, s: ClockStage, g: Cond) {
-        let decided = |c: Cond| c == Cond::Const || c.stage().is_some_and(|d| d <= s);
-        let at = |c: &Condition| self.choose.cond_stage(c.expr, s);
-        let k = self.conds.iter().position(|c| !decided(at(c)));
-        let Some(k) = k.filter(|_| matches!(s, ClockStage::Init | ClockStage::Param)) else {
+        if !matches!(s, ClockStage::Init | ClockStage::Param) {
             return self.mark(x, s, g);
+        }
+        // An arm of `match~` is no branch: its body runs whatever is chosen.
+        let side = |&step: &FlowStep| {
+            step.unconditional(self.ast) || super::hoist::side(&self.out.decided, self.ast, step).decided_by(s)
         };
-        let inner = self.conds[..k].iter().fold(Cond::None, |acc, c| acc.join(at(c)));
-        let depth = self.conds[k].depth;
+        let depth = self.path.iter().position(|step| !side(step)).unwrap_or(self.path.len());
+        // The conditions of a branch are entered before the step to it.
+        let k = self.conds.iter().position(|c| c.depth >= depth).unwrap_or(self.conds.len());
+        let inner = self.conds[..k].iter().fold(Cond::None, |acc, c| acc.join(c.own));
         let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
+        let base = self.arg_base.replace(k);
         self.mark(x, s, inner);
+        self.arg_base = base;
         self.conds.extend(conds);
         self.path.extend(path);
+    }
+
+    /// The conditions a constant part under `g` is evaluated under: in an
+    /// argument of [`Self::mark_arg`] under no condition in it but of
+    /// constants, those of constants alone (§11.5: the argument is not of a
+    /// conditional position of the branches around), else `g`. One marked
+    /// outside the argument (a condition of a branch read again) has fewer
+    /// conditions on its path than the argument.
+    fn konst_cond(&self, g: Cond) -> Cond {
+        let Some(base) = self.arg_base.filter(|&b| b <= self.conds.len()) else { return g };
+        if !self.conds[base..].iter().all(|c| c.own == Cond::Const) {
+            return g;
+        }
+        if self.conds.iter().any(|c| c.own == Cond::Const) { Cond::Const } else { Cond::None }
     }
 
     /// The condition `c` read at `at` under `g`, entered: the conditions
     /// under it, of the stage it is decided at ([`Choose::cond_stage`]).
     fn enter(&mut self, c: ExprId, at: ClockStage, g: Cond, guard: Option<(ExprId, usize)>) -> Cond {
-        let condition = Condition { expr: c, outer: g, depth: self.path.len(), guard };
+        let stage = self.choose.cond_stage(c, at);
+        // Of the stage it is first read at (the walk of its root), once (D-15).
+        let own = *self.out.decided.entry(c).or_insert(stage);
+        let condition = Condition { expr: c, outer: g, depth: self.path.len(), guard, own };
         // Bind the pattern on entry (S-1131). A later read at another
         // stage reuses the path but keeps its own binding context.
         let outer = self.guard;
@@ -741,7 +780,7 @@ impl Marker<'_> {
         self.mark_condition(condition, at);
         self.guard = outer;
         self.conds.push(condition);
-        g.join(self.choose.cond_stage(c, at))
+        g.join(stage)
     }
 
     /// The conditions on the path, read at `s` (once each) by the guards of
@@ -808,10 +847,29 @@ impl Marker<'_> {
                     c.shown(span)
                 );
                 let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg);
-                if self.branch_arg && self.liftable(e) { d.with_rule(TWO_FIXES) } else { d }
+                let two = self.branch_arg && self.names_alone(e) && self.liftable(e);
+                if two { d.with_rule(TWO_FIXES) } else { d }
             }
         };
         Diagnostic::keep_first(&mut self.out.diag, d.with_found(span.text_in(self.text)), self.ast.bare());
+    }
+
+    /// Whether the values of a tick `e` reads are of names alone, which `at`
+    /// on them keeps in a branch (R-681): of no output of a call (an instance,
+    /// a delay, `sample_tick()`) and no `at`.
+    fn names_alone(&self, e: ExprId) -> bool {
+        let mut todo = vec![e];
+        while let Some(x) = todo.pop() {
+            if self.choose.of_name(x).is_some() {
+                continue;
+            }
+            let at = matches!(self.ast.expr(x).kind, ExprKind::At { .. });
+            if at || self.choose.nodes.contains_key(&x) || self.choose.sample_tick.contains(&x) {
+                return false;
+            }
+            todo.extend(self.ast.sub_exprs(x));
+        }
+        true
     }
 
     /// Whether `e` reads nothing a `let` before its statement does not see

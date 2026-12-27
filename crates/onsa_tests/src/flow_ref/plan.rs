@@ -50,11 +50,51 @@ impl Node {
     /// the event or before, or `sample_tick()` alone (§11.5 the E0815 of an event from outside is per branch: "`sample_tick()` は読める"). A step a stage does not read is no reason for the part not to run.
     pub(super) fn read_by(&self, here: Clock) -> bool {
         match here {
-            Clock::Init | Clock::Param => self.guard <= here,
+            Clock::Init | Clock::Param => decided_by(self.guard, here),
             Clock::Event(_) => event_reads(self.cc, here),
             _ => true,
         }
     }
+}
+
+/// Is a choosing side whose guard (with the sides around it) is `guard` decided by the stage `at` (`init` or `param`, §11.5)?
+pub(super) fn decided_by(guard: Clock, at: Clock) -> bool {
+    guard <= at
+}
+
+/// The arguments and conditions of the call `e` that the part reads at `init`, `param` or an event (after `reread::stages_of`), each with that stage (§11.5): empty when `e` is no call of a flow.
+pub(super) fn early_reads(
+    asked: &mut Asked,
+    body: &Body,
+    known: &Known,
+    root: ExprId,
+    e: ExprId,
+) -> Result<Vec<(ExprId, Clock)>, Fault> {
+    let chain = chain_of(body, e)?;
+    let (head, bounds) = chain.as_ref().map_or((e, &[][..]), |c| (c.head, &c.bounds[..]));
+    if !matches!(body.ast.expr(head).kind, ExprKind::Call { kind: CallKind::Flow, .. }) {
+        return Ok(Vec::new());
+    }
+    let Called::Flow(def) = body.called(head)? else { return Ok(Vec::new()) };
+    let decl = body.view.flow(def)?;
+    let stages = stages_of(body, known, root, (decl, head, bounds))?;
+    let mut read = Vec::new();
+    for (n, arg) in args_of(body, head).into_iter().enumerate() {
+        let at = match (stages.get(n).copied().flatten(), input_clock(decl, n)?) {
+            (Some(stage), _) => stage,
+            (None, Clock::Event(_)) => stage_in(asked, body, known, root, arg)?,
+            (None, declared) => declared,
+        };
+        read.push((arg, at));
+    }
+    for c in chain.iter().flat_map(Chain::conds) {
+        let cc = cond_clock_in(asked, body, known, root, c)?;
+        if matches!(cc, Clock::Event(_)) {
+            read.push((c, cc));
+        }
+    }
+    read.retain(|(_, at)| matches!(at, Clock::Init | Clock::Param | Clock::Event(_)));
+    Ok(read)
 }
 
 /// Is a choosing side of the clock `cc` one that the event stage `here` reads (§11.5: the tickless values, the values of its event, "`sample_tick()` は読める")?
@@ -370,29 +410,10 @@ impl Reg<'_> {
     /// sides that are later than that stage.
     fn read_guards(&mut self, known: &Known, e: ExprId, path: Path) -> Result<Vec<(ExprId, Clock)>, Fault> {
         let (body, root) = (self.body, self.root);
-        let chain = chain_of(&body, e)?;
-        let (head, bounds) = chain.as_ref().map_or((e, &[][..]), |c| (c.head, &c.bounds[..]));
-        if path.is_none() || !matches!(body.ast.expr(head).kind, ExprKind::Call { kind: CallKind::Flow, .. }) {
+        if path.is_none() {
             return Ok(Vec::new());
         }
-        let Called::Flow(def) = body.called(head)? else { return Ok(Vec::new()) };
-        let decl = body.view.flow(def)?;
-        let stages = stages_of(&body, known, root, (decl, head, bounds))?;
-        let mut read = Vec::new();
-        for (n, arg) in args_of(&body, head).into_iter().enumerate() {
-            let at = match (stages.get(n).copied().flatten(), input_clock(decl, n)?) {
-                (Some(stage), _) => stage,
-                (None, Clock::Event(_)) => stage_in(&mut self.asked, &body, known, root, arg)?,
-                (None, declared) => declared,
-            };
-            read.push((arg, at));
-        }
-        for c in chain.iter().flat_map(Chain::conds) {
-            let cc = cond_clock_in(&mut self.asked, &body, known, root, c)?;
-            if matches!(cc, Clock::Event(_)) {
-                read.push((c, cc));
-            }
-        }
+        let read = early_reads(&mut self.asked, &body, known, root, e)?;
         let below = |(x, at): (ExprId, Clock)| {
             let steps = std::iter::successors(path, |i| self.ways[*i].up).map(|i| &self.ways[i]);
             let guard = steps
@@ -401,8 +422,7 @@ impl Reg<'_> {
                 .max();
             (x, guard.unwrap_or(Clock::Const))
         };
-        let early = read.into_iter().filter(|(_, at)| matches!(at, Clock::Init | Clock::Param | Clock::Event(_)));
-        Ok(early.map(below).collect())
+        Ok(read.into_iter().map(below).collect())
     }
 
     /// The reads of the arms' bindings (`arm_reads`) are made at an event, for an object made at it, once the object is decided.

@@ -349,6 +349,36 @@ fn a_panic_of_an_earlier_call_than_the_evaluators_is_a_failure_at_that_call() {
     assert!(c.failures[0].starts_with("zz.onsa: \"an earlier call\": #0 render zz.quot (line "), "{:?}", c.failures);
 }
 
+/// §11.5: a part in a branch reads its arguments of `init` and `param` in its stage, under the choosing sides decided by then.
+const CHOSEN_ARGUMENTS: &str = r#"
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+flow from(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  x + k
+}
+flow by_sample(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  if x > 0 { add~(x, 100 / d) } else { x }
+}
+flow by_param(x: I32 at sample, k: Bool at param, n: I32 at init) -> I32 at sample {
+  if k { from~(x, 100 / n) } else { x }
+}
+test "a param argument" {
+  let xs: [I32; 2] = [-1, -2]
+  let _ = by_sample.render(by_sample.Params { d: 0 }, xs, 8.0)   //~ PANIC "a param argument"
+}
+test "an init argument" {
+  let xs: [I32; 2] = [1, 2]
+  let _ = by_param.render(by_param.Config { n: 0 }, by_param.Params { k: false }, xs, 8.0)   //~ PANIC "an init argument"
+}
+"#;
+
+#[test]
+fn a_panic_of_an_early_argument_of_a_part_in_a_branch_is_at_the_stage_of_the_argument() {
+    let c = compared_in(PackageInput::single_file("zz.onsa", CHOSEN_ARGUMENTS), |_| {});
+    assert_eq!((c.ran, c.panicked, c.failures), (2, 2, Vec::<String>::new()));
+}
+
 /// A package of files (the module of each is its stem), with a manifest.
 fn package(files: &[(&str, &str)]) -> PackageInput {
     let text = "[package]\nname = \"zz\"\nedition = \"2026\"\n".to_string();

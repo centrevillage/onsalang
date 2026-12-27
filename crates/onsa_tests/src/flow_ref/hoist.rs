@@ -27,12 +27,13 @@ use super::arm_reads;
 use super::events::{chosen_bindings, reads_late};
 use super::expr::{Frame, LOW_STACK, Stop};
 use super::flow::{Asked, Clock, Inst, Known};
-use super::plan::{Item, Node, Path, Site, StagePlan, event_reads, stage_plan};
+use super::plan::{Item, Node, Path, Site, StagePlan, decided_by, early_reads, event_reads, stage_plan};
 use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
 use super::stage::{
-    Kid, Way, chain_exprs, cond_clock_in, has_state, kept, kids, operands, stage_of, tilde_chain, with_index,
+    Kid, Way, arm_clocks, chain_exprs, cond_clock_in, has_state, kept, kids, operands, stage_of, tilde_chain,
+    with_index,
 };
 use super::state::NodeKey;
 use super::value::Value;
@@ -53,13 +54,16 @@ pub(super) fn caret(body: &Body, e: ExprId) -> bool {
 
 /// The clock of the part of `root` (a `let` of the body; `known` as in [`pre`]) that holds `at` and that the stage of its clock
 /// makes, as [`pre`] chooses it: the innermost, as a part of `init` in a part of `param` is made at `init`, and a part under a condition of
-/// `param` is made at `param` whatever its own clock is. `None` when no part of `init` or `param` holds `at` (it is made with its `let`).
+/// `param` is made at `param` whatever its own clock is. An argument of `init` or `param` of a call in a branch is under the sides decided by its stage alone (`plan::early_reads`, §11.5).
+/// `None` when no part of `init` or `param` holds `at` (it is made with its `let`).
 pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> Result<Option<Clock>, Fault> {
     let holds = |x: ExprId| {
         let s = body.ast.expr(x).span;
         s.file == at.file && s.start <= at.start && at.end <= s.end
     };
     let (mut e, mut known, mut guard, mut found) = (root, known.clone(), Clock::Const, None);
+    // The choosing sides on the way, each with those around it.
+    let mut sides = Vec::new();
     loop {
         let clock = stage_of(body, &known, root, e)?;
         if clock == Clock::Const && guard == Clock::Const {
@@ -69,10 +73,24 @@ pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> 
         if matches!(made, Clock::Init | Clock::Param) && kept(body, &known, e)? {
             found = Some(made);
         }
-        match kids(body, &known, root, e, guard)?.into_iter().find(|kid| holds(kid.expr)) {
-            Some(Kid { expr: x, known: k, guard: g, .. }) if g < Clock::Sample => (e, known, guard) = (x, k, g),
-            _ => return Ok(found),
+        let mut reads = Vec::new();
+        if !sides.is_empty() && matches!(body.ast.expr(e).kind, ExprKind::Call { .. }) {
+            known = arm_clocks(&mut Asked::default(), body, &known, root, e)?;
+            reads = early_reads(&mut Asked::default(), body, &known, root, e)?;
         }
+        let Some(Kid { expr: x, known: k, guard: g, way }) =
+            kids(body, &known, root, e, guard)?.into_iter().find(|kid| holds(kid.expr))
+        else {
+            return Ok(found);
+        };
+        if way.is_some() {
+            sides.push(g);
+        }
+        // An argument of an event needs no change: `stage_at` reads its clock as `sample` whatever the sides are.
+        let early = reads.iter().find(|(y, at)| *y == x && matches!(at, Clock::Init | Clock::Param));
+        let g = early
+            .map_or(g, |(_, at)| sides.iter().copied().filter(|s| decided_by(*s, *at)).max().unwrap_or(Clock::Const));
+        (e, known, guard) = (x, k, g);
     }
 }
 

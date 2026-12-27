@@ -1,0 +1,58 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U6a: the `param` stage of a part under an outer branch of `param` and, inside it, a branch or an arm whose
+// choosing side is not decided by `param`. §11.5: "部品の `init`・`param` の段と、その段で読む引数は、囲む枝のうち、
+// 選ぶ側の全てがその段までに決まる（§11.3）ものが取られないときは動かず、ほかは、…選びによらず動く". The outer side
+// `d > 0` guards the stage; past the side of `sample` inside, a side of `param` (`e > 0`) or an arm with a guard of
+// `sample` guards nothing.
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  let y = x + prev~(^y)
+  y + 1000 / (g - 7)
+}
+
+// A branch of `param` inside one of `sample` inside one of `param`.
+pub flow f1(x: I32 at sample, d: I32 at param, e: I32 at param) -> I32 at sample {
+  if d > 0 { if x > 1 { if e > 0 { add~(x, 100 / e) } else { x } } else { x } } else { x }
+}
+
+// An arm with a guard of `sample` inside a branch of `param`.
+pub flow f2(x: I32 at sample, d: I32 at param, e: I32 at param) -> I32 at sample {
+  if d > 0 { match e { 0 => x, _ if x > 1 => add~(x, e), _ => x + 1 } } else { x }
+}
+
+// The guard reads a part of `param`.
+pub flow f3(x: I32 at sample, d: I32 at param, e: I32 at param) -> I32 at sample {
+  if d > 0 { match e { 0 => x, _ if x > 100 / d => add~(x, e), _ => x + 1 } } else { x }
+}
+
+test "a side of param past a side of sample does not guard the argument" {
+  let o = f1.render(f1.Params { d: 1, e: 0 }, [1, 1], 8.0) //~ PANIC "a side of param past a side of sample does not guard the argument"
+  assert o.out[0] == 1
+}
+
+test "an arm with a guard of sample does not guard the param stage" {
+  let o = f2.render(f2.Params { d: 1, e: 7 }, [1, 1], 8.0) //~ PANIC "an arm with a guard of sample does not guard the param stage"
+  assert o.out[0] == 2
+}
+
+test "the part in the arm ticks while its arm is chosen" {
+  // 1000 / (3 - 7) is -250; the part ticks first at the second sample.
+  let o = f2.render(f2.Params { d: 1, e: 3 }, [1, 2, 3, 4], 8.0)
+  assert o.out[0] == 2
+  assert o.out[1] == -248
+}
+
+test "a guard that reads a part of param" {
+  let o = f3.render(f3.Params { d: 100, e: 3 }, [1, 2, 3, 4], 8.0)
+  assert o.out[0] == 2
+  assert o.out[1] == -248
+}
+
+test "the outer side of param not taken guards the param stage" {
+  let o = f1.render(f1.Params { d: 0, e: 0 }, [1, 2], 8.0)
+  assert o.out[1] == 2
+}

@@ -391,6 +391,11 @@ pub struct FlowInfo {
     /// the stage of their conditions evaluates for their panic (S-888
     /// (c′), [`FlowInfo::check_of`]).
     pub(crate) checks: HashMap<ExprId, ClockStage>,
+    /// Of each condition of a choice of the body (an `if`, a scrutinee, a
+    /// guard, the left of `&&` / `||`), the stage it is decided at, of
+    /// itself (§11.3, §11.5): of the stage it is first read at by the
+    /// marking, which the arguments of the parts under it read too (D-15).
+    pub(crate) decided: HashMap<ExprId, Cond>,
     /// The constant `let`s and largest computed constant parts outside them.
     pub konsts: Vec<FlowConst>,
     /// Of each expression, the stages of the guarded fields and the checks

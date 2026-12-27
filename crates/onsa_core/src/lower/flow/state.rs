@@ -115,6 +115,8 @@ fn planned_fields(
     info: &FlowInfo,
     fs: &[Field],
 ) -> R<Vec<(String, CTy, StateField)>> {
+    let (a, def) = (lw.a, lw.a.def(flow.flow));
+    let ast = &a.ast(lw.pkg, def.module).ok_or_else(|| internal(def.span, "module source not found"))?.parsed.ast;
     let mut one = |f: &Field| {
         let ty = field_ty(lw, (flow, &mut *states), decls, info, f.of)?;
         // The write position of a delay is below the length of its ring (V-26).
@@ -128,7 +130,7 @@ fn planned_fields(
         let fixed = f.of.fixed().filter(|f| {
             matches!(f, crate::FixedField::Latency | crate::FixedField::Poisoned | crate::FixedField::Initialized)
         });
-        Ok((f.name.clone(), ty, StateField { fixed, bulk, below, inferred: None, init: info.init_by(f.of) }))
+        Ok((f.name.clone(), ty, StateField { fixed, bulk, below, inferred: None, init: info.init_by(ast, f.of) }))
     };
     fs.iter().map(&mut one).collect()
 }

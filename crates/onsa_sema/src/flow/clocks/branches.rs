@@ -57,12 +57,11 @@ pub(super) type Raised = (ExprId, Clock, LocalId);
 
 impl Walk<'_> {
     /// At `Check`, the part or the `par` at `e` in a branch (§11.5): the
-    /// E0200 of this version unless the outermost branch around is chosen at
-    /// a periodic tick and none at an event, in a clash or where its choice
-    /// folds a constant (S-1555, S-1564: their parts' `init` and `param`
-    /// run whatever is chosen); else of a part its head, kept for
-    /// [`Self::branch_line`] (a `par` is of the parts in it). Linear in the
-    /// places around.
+    /// E0200 of this version if a branch around is chosen at an event or in a
+    /// clash, or where its choice folds a constant (S-1555, S-1564) unless it
+    /// and those around it are chosen by constants alone; else of a part its
+    /// head, kept for [`Self::branch_line`] (a `par` is of the parts in it).
+    /// Linear in the places around.
     pub(super) fn branch_site(&mut self, e: ExprId) {
         let branches = || {
             self.sites.iter().filter_map(|s| match *s {
@@ -71,8 +70,13 @@ impl Walk<'_> {
             })
         };
         let event = |sel: Sel| sel.0.is_err() || sel.clock().is_some_and(Clock::is_event);
-        let fits = matches!(branches().next().and_then(|(sel, _)| sel.clock()), Some(Clock::Tick(_)))
-            && branches().all(|(sel, leaf)| !leaf && !event(sel));
+        let first = branches().next().and_then(|(sel, _)| sel.clock());
+        let mut constant = true;
+        let fits = matches!(first, Some(Clock::Const | Clock::Init | Clock::Param | Clock::Tick(_)))
+            && branches().all(|(sel, leaf)| {
+                constant &= sel.clock() == Some(Clock::Const);
+                !event(sel) && (!leaf || constant)
+            });
         match fits {
             true => self.lowered.extend(self.calls.contains_key(&e).then_some(e)),
             false => self.unlowered(e),

@@ -1,0 +1,70 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U6a: the arguments a part reads at `init` and `param` in an arm of a `match` whose scrutinee is of `param` and
+// whose guard is of `sample`. §11.5: the choosing side of an arm is "対象とその腕までのパターンとガード", and "部品の
+// `init`・`param` の段と、その段で読む引数は、囲む枝のうち、選ぶ側の全てがその段までに決まる（§11.3）ものが取られないときは
+// 動かず、ほかは、…選びによらず動く". The guard of `sample` leaves the side of the arm not decided by `param`, so its
+// scrutinee guards nothing: the argument is no conditional position, and its part of `init` is evaluated at `init`
+// (§11.3), as in a branch of `sample` or out of any branch.
+
+flow two(x: I32 at sample, g: I32 at param, k: I32 at init) -> I32 at sample {
+  x + g + k
+}
+
+flow ini(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  x + k
+}
+
+fn mk(k: I32) -> I32 {
+  100 / k
+}
+
+// A condition of `init` in an argument of `param`.
+pub flow cond_in_arg(x: I32 at sample, d: I32 at param, e: I32 at param, n: I32 at init) -> I32 at sample {
+  match d { _ if x > 0 => two~(x, if 100 / n > 0 { e } else { d }, 1), _ => x }
+}
+
+// The same, and a part after it whose argument of `init` panics too: the first panics.
+pub flow then_part(x: I32 at sample, d: I32 at param, e: I32 at param, n: I32 at init) -> I32 at sample {
+  let a = match d { _ if x > 0 => two~(x, if 100 / n > 0 { e } else { d }, n), _ => x }
+  a + ini~(x, 100 / n)
+}
+
+// A call that is not `rt` in an argument of `param`: no conditional position, so no E0815 (§11.5).
+pub flow not_rt(x: I32 at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
+  match d { _ if x > 0 => two~(x, mk(n), 1), _ => x }
+}
+
+test "the part of init of an argument of param in the arm runs at init" {
+  let _ = cond_in_arg.init(cond_in_arg.Config { n: 0 }, 8.0) //~ PANIC "the part of init of an argument of param in the arm runs at init"
+  assert true
+}
+
+test "the argument in the arm panics before the part after it" {
+  let o = then_part.render(then_part.Config { n: 0 }, then_part.Params { d: 0, e: 0 }, [1, -2, 3], 8.0) //~ PANIC "the argument in the arm panics before the part after it"
+  assert o.out[0] == 0
+}
+
+test "the part in the arm ticks while its guard holds" {
+  // 100 / 1 > 0, so the argument is e = 5: x + 5 + 1 where x > 0.
+  let o = cond_in_arg.render(cond_in_arg.Config { n: 1 }, cond_in_arg.Params { d: 0, e: 5 }, [1, -2, 3], 8.0)
+  assert o.out[0] == 7
+  assert o.out[1] == -2
+  assert o.out[2] == 9
+}
+
+test "a call that is not rt in the argument runs at init" {
+  let _ = not_rt.init(not_rt.Config { n: 0 }, 8.0) //~ PANIC "a call that is not rt in the argument runs at init"
+  assert true
+}
+
+test "the value of a call that is not rt in the argument" {
+  // mk(4) is 25: x + 25 + 1 where x > 0.
+  let o = not_rt.render(not_rt.Config { n: 4 }, not_rt.Params { d: 0 }, [1, -2, 3], 8.0)
+  assert o.out[0] == 27
+  assert o.out[1] == -2
+  assert o.out[2] == 29
+}

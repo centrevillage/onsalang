@@ -623,8 +623,9 @@ fn a_port_of_a_derived_clock_in_error_is_quiet_to_its_callers() {
 /// of a delay, the E0805 and the non-`rt` E0815 of a call, a delay in a
 /// branch), so `^b` of a `let` in error is in error and reports nothing
 /// (§18.1), and the error reported is the one of `b`. An instance in a
-/// branch is no error of the walk in either stage (§11.5): of one chosen at
-/// `param`, the flow waits for its lowering (E0200), its `let`s at their clocks. A tickless clock in
+/// branch is no error of the walk in either stage (§11.5): of one this
+/// version does not lower (`.up~` / `.down~`), the flow waits for its
+/// lowering (E0200), its `let`s at their clocks. A tickless clock in
 /// the first argument of a delay that reads a ⊥ of the loop being solved is
 /// ⊥ there, not an error: the loop is the `sample` of the body (S-567 P3).
 #[test]
@@ -651,7 +652,7 @@ fn stage_one_knows_a_let_in_error() {
     assert!(f.complete, "{:?}", f.walked.diag);
     assert_eq!(f.let_("y"), S);
     let src = format!(
-        "{head}pub flow f(x: F32 at sample, c: Bool at param) -> F32 at sample {{\n  let a = prev~(^b)\n  let b = if c {{ lp~(x) }} else {{ x }}\n  a + x\n}}\n"
+        "{head}pub flow f(x: F32 at sample, c: Bool at param) -> F32 at sample {{\n  let a = prev~(^b)\n  let b = if c {{ lp~(x).up~(2).down~(2) }} else {{ x }}\n  a + x\n}}\n"
     );
     let f = walk_of(&src, "f");
     assert_eq!(f.code(), None, "{:?}", f.walked.diag);
@@ -662,9 +663,8 @@ fn stage_one_knows_a_let_in_error() {
 }
 
 /// What may hold state in a branch (§11.5, §11.2, S-1546), one flow per form:
-/// an instance and a `par` with no delay in it are no error of the walk, and
-/// of a branch chosen at `param` the flow waits for its lowering (E0200, at
-/// the first); a built-in delay
+/// an instance and a `par` with no delay in it are no error of the walk (of
+/// a branch chosen at `param`, lowered); a built-in delay
 /// is an error in a branch, in the arguments of an instance and in a `par`
 /// too, at the outermost; any thing with state is one in a branch a `^name`
 /// chooses, by the condition of an `if` or any guard of a `match`, in a
@@ -673,28 +673,29 @@ fn stage_one_knows_a_let_in_error() {
 /// as they are (S-1563).
 #[test]
 fn what_holds_state_in_a_branch() {
-    use onsa_diag::Code::{E0200, E0806, E0811};
+    use onsa_diag::Code::{E0806, E0811};
     let head = "flow lp(x: F32 at sample) -> F32 at sample {\n  prev~(x) + x\n}\n";
     let flows = [
-        ("if k { lp~(x) } else { lp~(x * 2.0) }", (E0200, "lp~(x)")),
-        ("if k { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }", (E0200, "(par i in 0 ..< 2 { lp~(x) })")),
-        ("if c { lp~(prev~(x)) } else { x }", (E0811, "prev~(x)")),
-        ("if c { (par i in 0 ..< 2 { prev~(x) })[0] } else { x }", (E0811, "(par i in 0 ..< 2 { prev~(x) })")),
-        ("let y: F32 = prev~(if ^y > 0.0 { lp~(x) } else { x })\n  y", (E0811, "lp~(x)")),
-        ("let y: F32 = prev~(match c { true if ^y > 0.0 => x, _ => lp~(x) })\n  y", (E0811, "lp~(x)")),
+        ("if k { lp~(x) } else { lp~(x * 2.0) }", None),
+        ("if k { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }", None),
+        ("if c { lp~(prev~(x)) } else { x }", Some((E0811, "prev~(x)"))),
+        ("if c { (par i in 0 ..< 2 { prev~(x) })[0] } else { x }", Some((E0811, "(par i in 0 ..< 2 { prev~(x) })"))),
+        ("let y: F32 = prev~(if ^y > 0.0 { lp~(x) } else { x })\n  y", Some((E0811, "lp~(x)"))),
+        ("let y: F32 = prev~(match c { true if ^y > 0.0 => x, _ => lp~(x) })\n  y", Some((E0811, "lp~(x)"))),
         (
             "let y: F32 = prev~(if c { lp~(x) } else if ^y > 0.0 { lp~(x * 2.0) } else { x })\n  y",
-            (E0811, "lp~(x * 2.0)"),
+            Some((E0811, "lp~(x * 2.0)")),
         ),
-        ("match c { true if (if c { lp~(x) } else { x }) > 0.0 => x, _ => 0.0 }", (E0811, "lp~(x)")),
-        ("if c && (if c { lp~(x) } else { x }) > 0.0 { x } else { 0.0 }", (E0806, "lp~(x)")),
+        ("match c { true if (if c { lp~(x) } else { x }) > 0.0 => x, _ => 0.0 }", Some((E0811, "lp~(x)"))),
+        ("if c && (if c { lp~(x) } else { x }) > 0.0 { x } else { 0.0 }", Some((E0806, "lp~(x)"))),
     ];
     for (body, want) in flows {
         let src = format!(
             "{head}pub flow f(x: F32 at sample, c: Bool at sample, k: Bool at param) -> F32 at sample {{\n  {body}\n}}\n"
         );
         let got = reported(&src);
-        assert_eq!(got.iter().map(|(c, t)| (*c, t.as_str())).collect::<Vec<_>>(), [want], "{body}");
+        let want: Vec<_> = want.into_iter().collect();
+        assert_eq!(got.iter().map(|(c, t)| (*c, t.as_str())).collect::<Vec<_>>(), want, "{body}");
     }
 }
 
@@ -918,8 +919,7 @@ fn a_part_reads_a_binding_of_its_arm_at_the_fastest_clock_of_its_choice() {
     assert_eq!((d.code, d.span.text_in(&src)), (onsa_diag::Code::E0815, "v"));
     let notes: Vec<&str> = d.notes.iter().filter_map(|n| Some(n.span?.text_in(&src))).collect();
     assert_eq!(notes, ["gate"]);
-    let e0200 = (onsa_diag::Code::E0200, "add~(x, v)".to_string());
-    assert_eq!(reported(&flow("match o { Some(v) => if gate { add~(x, v) } else { x }, None => x }")), [e0200]);
+    assert!(reported(&flow("match o { Some(v) => if gate { add~(x, v) } else { x }, None => x }")).is_empty());
     assert!(reported(&flow("add~(x, match o { Some(v) => v, None => 0 })")).is_empty());
     let f = walk_of(&flow("if gate { match o { Some(v) => count~().when~(v != 0), None => 0 } } else { 0 }"), "f");
     assert_eq!((f.expr("v"), f.local("v")), (S, Clock::Param));
@@ -961,6 +961,14 @@ fn the_rule_of_two_fixes_is_of_a_part_in_a_branch() {
         ("match k { 0 => 0, n => if gate { sm~(m + n) } else { 0 } }", Some("m + n"), false),
         ("if k != 0 { det~(x) at sample } else { 0 }", None, false),
         ("let v = if~ k != 0 { det~(x) } else { 0 }\n  v at sample", None, false),
+        // R-681: of the output of a call, or of no name to write `at` on, none; the fix by `at` holds where it is given.
+        ("if gate { sm~(det~(x) + 1) } else { 0 }", Some("det~(x) + 1"), false),
+        ("if gate { count~().when~(det~(x) != 0) } else { 0 }", Some("det~(x) != 0"), false),
+        ("if gate { sm~(sample_tick() at (sample / 4)) } else { 0 }", Some("sample_tick()"), false),
+        ("let e = det~(x)\n  if gate { sm~(e + 1) } else { 0 }", Some("e + 1"), true),
+        ("let e = det~(x)\n  if gate { sm~((e at sample) + 1) } else { 0 }", None, false),
+        ("let e = det~(x)\n  if gate { sm~(e + (k at param)) } else { 0 }", Some("e + (k at param)"), false),
+        ("if gate { count~().when~((m at sample) != 0) } else { 999 }", None, false),
     ];
     for (body, at, rule) in flows {
         let src = format!(
@@ -992,10 +1000,12 @@ fn an_e0815_of_a_branch_in_a_loop_is_no_internal_error() {
     }
 }
 
-/// The parts in a branch this version lowers (§11.5, M11-10 U5): the
-/// outermost branch around chosen at a periodic tick, none at an event or
-/// where its choice folds a constant (S-1555, S-1561, S-1564: through `&&`,
-/// `!`, a name of a `let`, a guard; not under a comparison), and a part
+/// The parts in a branch this version lowers (§11.5, M11-10 U5, U6a): the
+/// outermost branch around chosen at a periodic tick, a constant, `init` or
+/// `param`, none at an event, and none where its choice folds a constant
+/// (S-1555, S-1561, S-1564: through `&&`, `!`, a name of a `let`, a guard;
+/// not under a comparison) unless it and those around are chosen by
+/// constants alone, and a part
 /// whose work is at `init`, `param` and its tick alone. Else E0200, at
 /// the part (of a chain, the whole).
 #[test]
@@ -1013,7 +1023,12 @@ fn the_parts_in_a_branch_this_version_lowers() {
         ("if c && x > 0.5 { lp~(x) } else { x }", None),
         ("if c { lp~(x).when~(k).reset_if~(c) } else { x }", None),
         ("if c { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }", None),
-        ("if k { if c { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
+        ("if k { if c { lp~(x) } else { x } } else { x }", None),
+        ("match k { true => lp~(x), false if c => x, _ => lp~(x * 2.0) }", None),
+        ("if NEVER { lp~(x) } else { lp~(x * 2.0) }", None),
+        ("if NEVER { if k { lp~(x) } else { x } } else { x }", None),
+        ("if k { if NEVER { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
+        ("let g = k && NEVER\n  if g { lp~(x) } else { x }", Some("lp~(x)")),
         ("let v = if m > 0.0 { lp~(x) } else { x }\n  v at sample", Some("lp~(x)")),
         ("if c && NEVER { lp~(x) } else { x }", Some("lp~(x)")),
         ("if c { if !NEVER { lp~(x) } else { x } } else { x }", Some("lp~(x)")),

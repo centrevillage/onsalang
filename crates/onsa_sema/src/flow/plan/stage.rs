@@ -3,6 +3,7 @@
 //! not judge them itself (R-91 (1)).
 
 use super::*;
+use onsa_syntax::ast::Ast;
 
 impl FlowInfo {
     /// Whether the tables of the plan are made, the entries and the fields
@@ -69,9 +70,11 @@ impl FlowInfo {
     /// at `init` under conditions: of `param` an input, a `let` and a
     /// hoisted field; a field hoisted to `init` and written under the
     /// conditions on its path or by arms ([`Hoist::written`]); `_ran`,
-    /// which the entry of each tick writes first, and `_latency`. That of a write position
+    /// which the entry of each tick writes first, and `_latency`; the state of
+    /// an instance whose `init` runs under the conditions of a branch (§11.5,
+    /// [`FlowInfo::part_at`], in the body `ast`). That of a write position
     /// of a delay ([`Part::W`]) is `Set`.
-    pub fn init_by(&self, of: FieldOf) -> FieldInit {
+    pub fn init_by(&self, ast: &Ast, of: FieldOf) -> FieldInit {
         let param =
             |s: Option<ClockStage>| if s == Some(ClockStage::Param) { FieldInit::Later } else { FieldInit::Set };
         match of {
@@ -86,6 +89,7 @@ impl FlowInfo {
                 (ClockStage::Event(_) | ClockStage::Tick(_), _) => FieldInit::Set,
             },
             FieldOf::Latency | FieldOf::Node(_, Part::Ran) => FieldInit::Later,
+            FieldOf::Node(id, Part::Own) if self.part_at(ast, self.node(id).expr, ClockStage::Init) => FieldInit::Later,
             FieldOf::Node(_, Part::Own | Part::Init | Part::Buf | Part::W | Part::Gather { .. } | Part::Deal(_)) => {
                 FieldInit::Set
             }

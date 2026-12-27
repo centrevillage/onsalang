@@ -762,6 +762,40 @@ pub flow f(@param(min: 0, max: 100, default: 2 + 2) x: I32 at param) -> I32 at s
         }
     }
 
+    /// §11.5 (M11-10 U6a): a constant part of an argument a part in a branch
+    /// reads at `init` or `param` is evaluated at compile time whatever the
+    /// branches around (E0419 of its panic), a branch of `init` too (no check
+    /// at `init`); one under a condition in the argument is of that condition,
+    /// as outside a branch, and one under a false constant around is not
+    /// evaluated.
+    #[test]
+    fn a_constant_in_an_argument_of_a_part_in_a_branch_is_of_compile_time() {
+        let head = "const ZERO: I32 = 0
+const NEVER: Bool = false
+flow add_param(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  x + F32.from(g)
+}
+";
+        let flows = [
+            ("if k { add_param~(x, 1 / ZERO) } else { x }", true),
+            ("if a { add_param~(x, 1 / ZERO) } else { x }", true),
+            ("if k { add_param~(x, if d != 0 { 100 / ZERO } else { 0 }) } else { x }", false),
+            ("if c { add_param~(x, if d != 0 { 100 / ZERO } else { 0 }) } else { x }", false),
+            ("add_param~(x, if a { 1 / ZERO } else { 0 })", false),
+            ("if NEVER { add_param~(x, 1 / ZERO) } else { x }", false),
+            ("if NEVER { if k { add_param~(x, 1 / ZERO) } else { x } } else { x }", false),
+        ];
+        for (body, e0419) in flows {
+            let src = format!(
+                "{head}pub flow f(x: F32 at sample, k: Bool at param, a: Bool at init, d: I32 at param, c: Bool at sample) -> F32 at sample {{\n  {body}\n}}\n"
+            );
+            let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
+            let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+            let want = if e0419 { vec![onsa_diag::Code::E0419] } else { Vec::new() };
+            assert_eq!(ds.iter().map(|d| d.code).collect::<Vec<_>>(), want, "{body}: {ds:?}");
+        }
+    }
+
     #[test]
     fn clock_choice_reports_one_panic_at_the_failing_subject_or_guard() {
         for (subject, guard, at) in

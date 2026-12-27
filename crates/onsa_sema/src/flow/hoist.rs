@@ -68,6 +68,12 @@ impl Cond {
         }
     }
 
+    /// Whether the conditions are decided by the stage `s` (§11.3, §11.5):
+    /// constants, or decided at `s` or before it.
+    pub(super) fn decided_by(self, s: ClockStage) -> bool {
+        self == Cond::Const || self.stage().is_some_and(|d| d <= s)
+    }
+
     /// The stage the conditions are decided at, of an expression read at
     /// `at`: of those decided where it is reached, `at`.
     pub(super) fn decided(self, at: ClockStage) -> ClockStage {
@@ -419,10 +425,28 @@ impl FlowInfo {
 
     /// Whether `e` holds the work of the stage `s` of a part in a branch of
     /// `if` / `match` (§11.5), which runs while its branch is chosen: a write
-    /// under the conditions on its path, at a tick (its `init` and `param`
-    /// run whatever is chosen in this version), never of [`FlowInfo::late`].
+    /// under the conditions on its path, at a tick, and at `init` and
+    /// `param` where they decide the outermost branch around it
+    /// ([`part_write`]), never of [`FlowInfo::late`].
     pub fn part_under(&self, ast: &Ast, e: ExprId, s: ClockStage) -> bool {
         self.writes.get_or_init(|| writes(self, ast)).1.contains(&(e, s))
+    }
+
+    /// Whether the walk of the work of `init` or `param` (`s`) goes through
+    /// a branch of an `if` / `match` with no condition (§11.5) that is `x` or
+    /// holds it: one whose choosing side, with those of the branches around, is
+    /// not decided by `s` ([`writes`]). The parts in it run there whatever is
+    /// chosen, after the choosing side (§11.3), under the branches around that
+    /// `s` decides.
+    pub fn see_through(&self, ast: &Ast, x: ExprId, s: ClockStage) -> bool {
+        self.writes.get_or_init(|| writes(self, ast)).3.contains(&(x, s))
+    }
+
+    /// Whether the instance at `e` runs its own work of the stage `s` under
+    /// the conditions of a branch ([`part_write`]): of [`FlowInfo::part_under`]
+    /// not those of the parts in its arguments.
+    pub fn part_at(&self, ast: &Ast, e: ExprId, s: ClockStage) -> bool {
+        self.writes.get_or_init(|| writes(self, ast)).4.contains(&(e, s))
     }
 
     /// The innermost `par` around `e`, none of one in no `par`
@@ -434,18 +458,42 @@ impl FlowInfo {
 }
 
 /// [`FlowInfo::writes`].
-pub(crate) type Writes = (HashSet<(ExprId, ClockStage, bool)>, HashSet<(ExprId, ClockStage)>, HashMap<ExprId, Owner>);
+pub(crate) type Writes = (
+    HashSet<(ExprId, ClockStage, bool)>,
+    HashSet<(ExprId, ClockStage)>,
+    HashMap<ExprId, Owner>,
+    HashSet<(ExprId, ClockStage)>,
+    HashSet<(ExprId, ClockStage)>,
+);
+
+/// The stages whose work in a branch runs whatever is chosen where they do
+/// not decide it (§11.5).
+const GUARDED: [ClockStage; 2] = [ClockStage::Init, ClockStage::Param];
 
 /// [`FlowInfo::writes`]: from the `let`s and the output, after the
 /// expression, the stages of the writes in its subtree, its own ([`write`],
-/// of a part in a branch of `if` / `match` its ticks, [`part_write`]) and
-/// its parts'; and the innermost `par` around it, `par`. Linear in the body
-/// times the stages.
+/// of a part in a branch of `if` / `match` its stages, [`part_write`]) and
+/// its parts'; the innermost `par` around it, `par`; the expressions in the
+/// branches the walk of `init` and `param` goes through
+/// ([`FlowInfo::see_through`]), of
+/// the choosing sides on the path, `path` (that of the outermost branch and
+/// all of them, joined, [`side`]); and the own stages of each part
+/// ([`FlowInfo::part_at`]). Linear in the body times the stages.
 fn writes(info: &FlowInfo, ast: &Ast) -> Writes {
     type Here = (Vec<(ClockStage, bool)>, Vec<ClockStage>);
-    fn under(info: &FlowInfo, ast: &Ast, (e, par): (ExprId, Owner), branch: bool, out: &mut Writes) -> Here {
+    fn under(
+        info: &FlowInfo,
+        ast: &Ast,
+        (e, par): (ExprId, Owner),
+        path: Option<(Cond, Cond)>,
+        out: &mut Writes,
+    ) -> Here {
         let mut here: Vec<_> = write(info, e).into_iter().collect();
-        let mut parts = if branch { part_write(info, e) } else { Vec::new() };
+        let mut parts = path.map_or_else(Vec::new, |(top, _)| part_write(info, e, top));
+        out.4.extend(parts.iter().map(|&s| (e, s)));
+        if let Some((_, upto)) = path {
+            out.3.extend(GUARDED.into_iter().filter(|&s| !upto.decided_by(s)).map(|s| (e, s)));
+        }
         // The branches of a choice with no `~`: all but its first condition or its scrutinee.
         let first = match &ast.expr(e).kind {
             ExprKind::If { cond, tilde: None, .. } => Some(*cond),
@@ -460,7 +508,16 @@ fn writes(info: &FlowInfo, ast: &Ast) -> Writes {
             _ => par,
         };
         for x in ast.sub_exprs(e) {
-            let (w, p) = under(info, ast, (x, par), branch || first.is_some_and(|c| c != x), out);
+            let path = match first {
+                Some(c) if c != x => {
+                    let upto = path
+                        .map_or(Cond::None, |p| p.1)
+                        .join(branch(ast, e, x).map_or(Cond::Late, |b| side(&info.decided, ast, b)));
+                    Some((path.map_or(upto, |p| p.0), upto))
+                }
+                _ => path,
+            };
+            let (w, p) = under(info, ast, (x, par), path, out);
             here.extend(w);
             parts.extend(p);
         }
@@ -475,20 +532,53 @@ fn writes(info: &FlowInfo, ast: &Ast) -> Writes {
     }
     let mut out = Writes::default();
     for e in info.lets.iter().map(|l| l.init).chain(info.output) {
-        under(info, ast, (e, Owner::Output), false, &mut out);
+        under(info, ast, (e, Owner::Output), None, &mut out);
     }
     out
 }
 
-/// The ticks of the work of the instance at `e`, in a branch (§11.5): its
-/// entries but `init` and `param`; none of another expression.
-fn part_write(info: &FlowInfo, e: ExprId) -> Vec<ClockStage> {
+/// The step to the branch `x` of the `if` / `match` `e`, none of another.
+fn branch(ast: &Ast, e: ExprId, x: ExprId) -> Option<FlowStep> {
+    match &ast.expr(e).kind {
+        ExprKind::If { cond, then, .. } => Some(FlowStep::Test { cond: *cond, take: x == *then }),
+        ExprKind::Match { arms, .. } => arms
+            .iter()
+            .position(|a| a.body == x || a.guard == Some(x))
+            .map(|index| FlowStep::Arm { head: e, index, guard: arms[index].guard == Some(x) }),
+        _ => None,
+    }
+}
+
+/// The choosing side of the branch at `step` (§11.5), by the stages its
+/// conditions are decided at (`decided`, [`FlowInfo::decided`]): of an `if`
+/// its condition, of an arm (or its guard) the scrutinee and the guards to
+/// it. One the marking did not reach is `Late`. The one judgment of whether
+/// a branch is decided by a stage, of the writes ([`writes`]) and of the
+/// arguments a part reads at `init` and `param` (`reads`'s `mark_arg`).
+pub(super) fn side(decided: &HashMap<ExprId, Cond>, ast: &Ast, step: FlowStep) -> Cond {
+    let at = |c: ExprId| decided.get(&c).copied().unwrap_or(Cond::Late);
+    match step {
+        FlowStep::Test { cond, .. } => at(cond),
+        FlowStep::Arm { head, index, .. } => match &ast.expr(head).kind {
+            ExprKind::Match { scrutinee, arms, .. } => {
+                arms[..=index].iter().filter_map(|a| a.guard).fold(at(*scrutinee), |c, g| c.join(at(g)))
+            }
+            _ => Cond::Late,
+        },
+    }
+}
+
+/// The stages of the work of the instance at `e`, in a branch (§11.5) whose
+/// outermost branch around has the choosing side `top`: its entries of
+/// ticks, and `init` and `param` where they decide `top`; none of another
+/// expression.
+fn part_write(info: &FlowInfo, e: ExprId, top: Cond) -> Vec<ClockStage> {
     let Some(n) = info.node_of.get(&e).map(|&id| info.node(id)) else { return Vec::new() };
     if !matches!(n.kind, PlanKind::Instance { .. }) {
         return Vec::new();
     }
-    let ticks = n.entries.iter().map(|x| x.caller);
-    ticks.filter(|s| !matches!(s, ClockStage::Init | ClockStage::Param)).collect()
+    let ticks = n.entries.iter().map(|x| x.caller).filter(|s| !GUARDED.contains(s));
+    GUARDED.into_iter().filter(|&s| top.decided_by(s)).chain(ticks).collect()
 }
 
 /// The write of `e` under its conditions: of a guarded field of no arm

@@ -558,3 +558,82 @@ fn a_part_with_a_late_write_and_an_early_one_of_one_stage_has_both() {
     let (ast, q) = (&p.modules[0].parsed.ast, f.lets[0].init);
     assert!(f.writes_under(ast, q, B, true) && f.writes_under(ast, q, B, false));
 }
+
+/// The stages of a part in a branch (§11.5, M11-10 U6a): its `init` and
+/// `param` under the branches from the outermost that the stage decides,
+/// arm by arm (the scrutinee and the guards to it), and the branches the walk
+/// of a stage goes through, from the first it does not decide; a scrutinee
+/// that is not Copy is decided per sample, where it is read (§11.3), whatever
+/// its clock, as the marking enters it (`FlowInfo::decided`).
+#[test]
+fn the_stages_of_a_part_in_a_branch_are_under_the_branches_they_decide() {
+    let text = "flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+pub flow f(x: F32 at sample, n: I32 at init, d: I32 at param, gate: Bool at sample, a: F32 at init) -> F32 at sample {
+  let p = if n != 0 { if gate { acc~(x) } else { x } } else { x }
+  let q = match d { 0 => acc~(x * 2.0), _ if gate => acc~(x * 3.0), _ => acc~(x * 4.0) }
+  let r = if gate { if d != 0 { acc~(x * 5.0) } else { x } } else { x }
+  let s = match (if a > 0.0 { Some(\"on\") } else { None }) { Some(_) => acc~(x * 6.0), None => x }
+  p + q + r + s
+}";
+    let p = crate::tests::pkg(&[("main", text)]);
+    let a = crate::tests::analyze(&p);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let mine = crate::tests::own_plans(&a).find(|(id, f)| f.complete && a.def(id.flow).name == "f");
+    let (f, ast) = (mine.expect("the flow").1, &p.modules[0].parsed.ast);
+    let at = |t: &str| {
+        let start = text.find(t).expect("the text") as u32;
+        let x = (0..ast.exprs.len() as u32).map(ExprId).find(|&x| {
+            let s = ast.expr(x).span;
+            (s.start, s.end) == (start, start + t.len() as u32)
+        });
+        x.expect("an expression of the text")
+    };
+    let under = |t: &str| [I, B].map(|s| f.part_under(ast, at(t), s));
+    assert_eq!(under("acc~(x)"), [true, true]);
+    assert_eq!(under("acc~(x * 2.0)"), [false, true]);
+    assert_eq!(under("acc~(x * 3.0)"), [false, false]);
+    assert_eq!(under("acc~(x * 4.0)"), [false, false]);
+    assert_eq!(under("acc~(x * 5.0)"), [false, false]);
+    assert_eq!(under("acc~(x * 6.0)"), [false, false]);
+    let seen = |t: &str| [I, B].map(|s| f.see_through(ast, at(t), s));
+    assert_eq!(seen("{ if gate { acc~(x) } else { x } }"), [false, false]);
+    assert_eq!(seen("{ acc~(x) }"), [true, true]);
+    // An expression in such a branch, of which a part runs after the choosing side (§11.3).
+    assert_eq!(seen("acc~(x)"), [true, true]);
+    assert_eq!(seen("x * 5.0"), [true, true]);
+    assert_eq!(seen("acc~(x * 2.0)"), [true, false]);
+    assert_eq!(seen("acc~(x * 3.0)"), [true, true]);
+    assert_eq!(seen("acc~(x * 4.0)"), [true, true]);
+    assert_eq!(seen("acc~(x * 6.0)"), [true, true]);
+}
+
+/// The arguments a part in an arm reads at `init` and `param` (§11.5): under
+/// the branches the stage decides, of an arm its whole choosing side, the
+/// scrutinee and the guards to it ([`super::side`], as the writes). A guard
+/// of `sample` leaves the arm undecided, so its scrutinee of `param` guards
+/// none of the argument: its part of `init` is at `init`, and a call that is
+/// not `rt` there is computed at `init` (no E0815), unlike in an arm that
+/// `param` decides.
+#[test]
+fn the_arguments_of_a_part_in_an_arm_are_under_its_whole_choosing_side() {
+    let src = "flow two(x: F32 at sample, g: F32 at param, k: F32 at init) -> F32 at sample {
+  x + g + k
+}
+pub flow f(x: F32 at sample, d: I32 at param, e: F32 at param, a: F32 at init) -> F32 at sample {
+  let p = match d { _ if x > 0.0 => two~(x, if a * 2.0 > 0.0 { e } else { make(a) }, a), _ => x }
+  let q = match d { 0 => x, _ if e > 0.0 => two~(x, if a * 3.0 > 0.0 { e } else { e * 3.0 }, a), _ => x }
+  p + q
+}";
+    assert_eq!(
+        guarded(src),
+        [
+            g("p._hoist_0", I, false, "a * 2.0 > 0.0"),
+            g("p._hoist_1", I, true, "make(a)"),
+            // Of an arm `param` decides, the argument is evaluated at `param` under it, its part of `init` where it is.
+            g("q._hoist_0", B, true, "e > 0.0"),
+        ]
+    );
+}
