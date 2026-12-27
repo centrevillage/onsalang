@@ -1,0 +1,23 @@
+struct Pd {
+  v: I32,
+}
+impl Default for Pd {
+  rt fn default() -> Pd {
+    Pd { v: 0 }
+  }
+}
+rt fn mk(d: I32) -> Pd {
+  Pd { v: d }
+}
+flow src(y: I32 at sample) -> I32 at event {
+  if y > 0 { Some(y) } else { None }
+}
+flow lp(x: I32 at sample) -> I32 at sample {
+  prev~(x)
+}
+flow g(v: I32 at event, x: I32 at sample) -> I32 at sample {
+  if x > 0 { match~ v { 9 => lp~(x), 0 => x, b0 => match mk(b0) { q => q.v + x } } } else { x }
+}
+pub flow f(x: I32 at sample) -> I32 at sample {
+  g~(src~(x), x)
+}

@@ -1,0 +1,10 @@
+flow two(x: I32 at sample, g: I32 at param, k: I32 at init) -> I32 at sample {
+  x + g + k
+}
+pub flow f(x: I32 at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
+  match~ n { 0 => x, b => match b { 1 => x, _ => two~(x, d, n) } }
+}
+test "t" {
+  let a = f.render(f.Config { n: 4 }, f.Params { d: 3 }, [1, -1, 2], 8.0)
+  assert a.out[0] == 8
+}
