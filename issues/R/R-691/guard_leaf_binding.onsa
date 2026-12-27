@@ -1,0 +1,13 @@
+const ONE: I32 = 1
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+pub flow f(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { n if n > 2 && gate => add~(x, 100 / d), _ => x * 10 }
+}
+test "t" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let o = f.render(f.Params { d: 0 }, f.In { x: xs, gate: gs }, 8.0)
+  assert o.out[0] == 10
+}
