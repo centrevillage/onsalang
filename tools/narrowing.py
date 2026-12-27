@@ -44,7 +44,6 @@ from pathlib import Path
 
 import repo
 
-DEV = repo.base_branch()
 CODE_CAP = 200
 SHORT = 7  # a fixed length, not `git rev-parse --short` (its length grows with the repository)
 GROUP_PARTS = 3  # the group of the sample's minimum: the first parts of the directory
@@ -112,7 +111,7 @@ def git(root, *args):
 
 
 def merge_base(root):
-    return git(root, "merge-base", "HEAD", DEV).strip()
+    return git(root, "merge-base", "HEAD", repo.base_branch(root)).strip()
 
 
 def _untracked(root):
@@ -232,7 +231,7 @@ def resolve_base(root, spec, narrowed=False):
     try:
         full = merge_base(root)
     except NarrowError as e:
-        return f"no merge base of HEAD and {DEV} ({e})"
+        return f"no merge base of HEAD and {repo.base_branch(root)} ({e})"
     main = repo.main_tree(root)
     if main is None:
         return f"{root} is not the top of a git work tree"
@@ -295,7 +294,7 @@ def _base_in(d, commit, before_head=False):
 def add_arguments(ap, base=False):
     g = ap.add_argument_group("narrowing (X-1)")
     g.add_argument("--changed-since", metavar="REV|auto",
-                   help=f"the seeds the diff touches and the seeds of its codes (auto: git merge-base HEAD {DEV})")
+                   help=f"the seeds the diff touches and the seeds of its codes (auto: git merge-base HEAD and the base branch, git config onsa.base or dev)")
     g.add_argument("--code-cap", type=int, help=f"at most this many seeds of the codes (default {CODE_CAP})")
     g.add_argument("--sample", type=float, metavar="F", help="also a sample of this fraction of the seeds")
     g.add_argument("--salt", help="the salt of the sample (the ID of the work)")

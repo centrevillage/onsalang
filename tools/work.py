@@ -166,7 +166,7 @@ import pending  # noqa: E402
 import repo  # noqa: E402
 
 ROOT = repo.ROOT
-DEV = repo.base_branch()  # the branch a worktree starts from and is taken against
+# DEV, the branch a worktree starts from and is taken against, is `repo.base_branch` of the tree a function reads.
 WORKTREES = Path(".claude") / "worktrees"  # of the main tree; Claude Code's own are there too
 BRANCH_PREFIX = "worktree-"  # Claude Code's own form, so that the cleaning up treats both alike
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # a slug of WorktreeCreate (`bold-oak-a3f2`, `agent-<ID>`)
@@ -578,6 +578,7 @@ def new(name, where):
     main = repo.main_tree(where)
     if main is None:
         raise Failed(f"{where} is not the top of a git tree")
+    DEV = repo.base_branch(main)
     if not NAME.fullmatch(name) or ".." in name or name.endswith(".lock"):
         raise Failed(f"{name!r} is not the name of a worktree (letters, digits, `.`, `_` and `-`)")
     path, branch = main / WORKTREES / name, branch_of(name)
@@ -660,7 +661,7 @@ def worktree_of(main, worktree):
 
 def base_of(tree):
     """The base of the work of a worktree: `git merge-base DEV HEAD` (`take`, `lines`)."""
-    return git(tree, "merge-base", DEV, "HEAD").stdout.decode().strip()
+    return git(tree, "merge-base", repo.base_branch(tree), "HEAD").stdout.decode().strip()
 
 
 def take(args):
@@ -801,7 +802,7 @@ def state(main, e):
 
 def from_base(main, head, tree):
     """(the base `git merge-base DEV <head>`, the patch from it to `tree`, untracked files and binaries too)."""
-    base = git(main, "merge-base", DEV, head).stdout.decode().strip()
+    base = git(main, "merge-base", repo.base_branch(main), head).stdout.decode().strip()
     return base, git(main, "diff", "--binary", base, tree).stdout
 
 
@@ -824,6 +825,7 @@ def judge(main, e, session):
         return Verdict("live", f"the agent is running ({', '.join(live)})", None, named)
     try:
         now = head, tree, ignored = state(main, e)
+        DEV = repo.base_branch(main)
         ahead = int(git(main, "rev-list", "--count", f"{DEV}..{head}").stdout)
         patch = next((p for (w, b, t), p in taken_trees(main).items()
                       if (w == str(e.path) if e.path else b == e.branch) and t == tree), None)  # fmt: skip
@@ -882,6 +884,7 @@ def let_go(main, e, v, force):
     """Remove the worktree of `e` and then its branch when BRANCH_PREFIX (never DEV nor `main`), its tip printed.
     Before anything goes: a branch of `-d` is checked to be in DEV, the fuzzing inputs copied (a failure stops it),
     and `state` read again (changed after the verdict: it stays); then the lock is taken off."""
+    DEV = repo.base_branch(main)
     branch = e.branch if e.branch and e.branch.startswith(BRANCH_PREFIX) and e.branch not in (DEV, "main") else None
     if branch and v.flag == "-d" and git(main, "merge-base", "--is-ancestor", f"refs/heads/{branch}", DEV,
                                          ok=(0, 1)).returncode:  # fmt: skip
@@ -1039,6 +1042,7 @@ def hand_in(tree, patch_file, subject):
 
 def merge_dev(tree, subject):
     """Steps 2 to 4 of `sync`; the exit."""
+    DEV = repo.base_branch(tree)
     if count(tree, f"HEAD..{DEV}") == 0:
         print(f"sync: {DEV} is in HEAD already; nothing to take in")
         return 0
@@ -1072,6 +1076,7 @@ def sync(args):
         if kind == "main" and args.apply:
             print(f"sync: {MAIN_APPLY}")
         return 1
+    DEV = repo.base_branch(tree)
     behind = count(tree, f"HEAD..{DEV}")
     try:
         code = merge_dev(tree, args.m)
@@ -1096,7 +1101,7 @@ def lines(args):
     main = kind == "main"
     base = args.base or (git(tree, "rev-parse", "HEAD").stdout.decode().strip() if main else base_of(tree))
     stats, new, inner = working_diff(tree, base)
-    how = "HEAD of the main tree" if main else f"git merge-base {DEV} HEAD"
+    how = "HEAD of the main tree" if main else f"git merge-base {repo.base_branch(tree)} HEAD"
     print(f"lines: {tree} from {args.base or f'{base[:9]} ({how})'}, uncommitted changes and untracked files too")
     code = summary(stats, new, inner)
     if args.estimate:
@@ -1489,7 +1494,7 @@ def to_args(p):
 
 def run_new(args):
     path = new(args.name, args.main)
-    print(f"made {path} on the branch {branch_of(args.name)} from {DEV}", path, sep="\n")
+    print(f"made {path} on the branch {branch_of(args.name)} from {repo.base_branch(path)}", path, sep="\n")
     return 0
 
 
