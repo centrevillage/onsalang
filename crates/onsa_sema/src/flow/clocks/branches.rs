@@ -30,6 +30,11 @@ impl Sel {
         })
     }
 
+    /// Its clock, none of a clash.
+    fn clock(self) -> Option<Clock> {
+        self.0.ok().and_then(|(c, _)| c)
+    }
+
     /// Whether it is read at the stage of the event `src` (§11.11).
     fn read_at(self, src: EventSrc) -> bool {
         self.0.is_ok_and(|(c, _)| c.is_none_or(|c| readable_at(c, Clock::Event(src)).is_ok()))
@@ -51,6 +56,114 @@ pub(super) struct Outside {
 pub(super) type Raised = (ExprId, Clock, LocalId);
 
 impl Walk<'_> {
+    /// At `Check`, the part or the `par` at `e` in a branch (§11.5): the
+    /// E0200 of this version unless the outermost branch around is chosen at
+    /// a periodic tick and none at an event, in a clash or where its choice
+    /// folds a constant (S-1555, S-1564: their parts' `init` and `param`
+    /// run whatever is chosen); else of a part its head, kept for
+    /// [`Self::branch_line`] (a `par` is of the parts in it). Linear in the
+    /// places around.
+    pub(super) fn branch_site(&mut self, e: ExprId) {
+        let branches = || {
+            self.sites.iter().filter_map(|s| match *s {
+                Site::Branch { sel, leaf, .. } => Some((sel, leaf)),
+                Site::Choose | Site::Right => None,
+            })
+        };
+        let event = |sel: Sel| sel.0.is_err() || sel.clock().is_some_and(Clock::is_event);
+        let fits = matches!(branches().next().and_then(|(sel, _)| sel.clock()), Some(Clock::Tick(_)))
+            && branches().all(|(sel, leaf)| !leaf && !event(sel));
+        match fits {
+            true => self.lowered.extend(self.calls.contains_key(&e).then_some(e)),
+            false => self.unlowered(e),
+        }
+    }
+
+    /// After the walk at `Check`: the E0200 of the first part
+    /// [`Self::branch_site`] kept whose chain does not run at `init`, `param`
+    /// and the tick of its call alone, the stages this version runs in a
+    /// branch: with `.up~` / `.down~`, a condition at an event, or a
+    /// `.reset_if~` at another stage; the others, head and part, kept for the
+    /// check of their callees ([`FlowInfo::branch_parts`]). Linear in the
+    /// parts and their chains.
+    pub(super) fn branch_line(&mut self) {
+        for e in std::mem::take(&mut self.lowered) {
+            let whole = self.cx.chains.get(&e).and_then(|x| x.mods.last()).map_or(e, |m| m.call);
+            match self.chain_at_its_tick(e) {
+                true => self.branch_parts.push((e, self.ast.expr(whole).span)),
+                false => self.unlowered(whole),
+            }
+        }
+    }
+
+    fn chain_at_its_tick(&self, e: ExprId) -> bool {
+        if !matches!(self.calls.get(&e).map(|&i| &self.cx.calls[i].kind), Some(NodeKind::Instance(_))) {
+            return true;
+        }
+        let event = |c: Option<ExprId>| c.and_then(|c| self.out.exprs.get(&c)).is_some_and(|k| k.is_event());
+        let mods = self.cx.chains.get(&e).map_or(&[][..], |c| c.mods.as_slice());
+        let resets = self.node_of.get(&e).map_or(&[][..], |&k| self.node_clocks[k].resets.as_slice());
+        mods.iter().all(|m| m.plan.ratio.is_none() && !event(m.plan.cond))
+            && resets.iter().all(|&(_, s)| matches!(s, ClockStage::Init | ClockStage::Param) || s == ClockStage::SAMPLE)
+    }
+
+    /// The E0200 of a part at `e` in a branch, of a form this version does
+    /// not lower ([`Walked::branch_part`]), the first in the file kept.
+    fn unlowered(&mut self, e: ExprId) {
+        let span = self.ast.expr(e).span;
+        // Of a chain, the whole first (its modifiers before its head).
+        if self.branch_part.as_ref().is_some_and(|d| d.span.start <= span.start) {
+            return;
+        }
+        let d = Feature::BranchParts.diagnostic(Stage::Flow, span, &[]);
+        self.branch_part = Some(d.with_found(self.src(span)));
+    }
+
+    /// Whether the parts of the selecting expression `x` the fold of a choice
+    /// reads (its `&&`, `||`, `!` and `at`, and the value of a `let` a
+    /// name of it reads, S-1561, S-1564) hold an expression of the constant
+    /// clock (§11.3), at `Check`: a choice this version does not fold
+    /// (S-1555). A `^name` and a binding are not folded. Linear in `x`, each
+    /// `let` walked once, in their order ([`Self::let_leaf`]).
+    pub(super) fn folds_leaf(&mut self, x: ExprId) -> bool {
+        use onsa_syntax::ast::{BinOp, UnOp};
+        let mut todo = vec![x];
+        while let Some(x) = todo.pop() {
+            if self.out.exprs.get(&x) == Some(&Clock::Const) {
+                return true;
+            }
+            match &self.ast.expr(x).kind {
+                ExprKind::Binary { op: BinOp::And | BinOp::Or, lhs, rhs, .. } => todo.extend([*lhs, *rhs]),
+                ExprKind::Unary { op: UnOp::Not, expr } | ExprKind::At { expr, .. } => todo.push(*expr),
+                ExprKind::Path(_) => {
+                    if self.let_named(x).is_some_and(|k| self.let_leaf(k)) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// The `let` of one name the name `x` reads.
+    fn let_named(&self, x: ExprId) -> Option<usize> {
+        let Some(&Target::Local(id)) = self.body.targets.get(&x) else { return None };
+        let bind = |p: PatId| matches!(self.ast.pat(p).kind, onsa_syntax::ast::PatKind::Bind(_));
+        self.cx.pending.iter().position(|p| p.locals == [id] && bind(p.pat))
+    }
+
+    /// [`Self::folds_leaf`] of the value of the `let` `k`, of each `let` to
+    /// it once in their order: a `let` reads the ones before it alone.
+    fn let_leaf(&mut self, k: usize) -> bool {
+        while self.leaves.len() <= k {
+            let init = self.cx.pending[self.leaves.len()].init;
+            let leaf = self.folds_leaf(init);
+            self.leaves.push(leaf);
+        }
+        self.leaves[k]
+    }
+
     /// Whether a branch of `if` / `match` is around.
     fn in_branch(&self) -> bool {
         self.sites.iter().any(|s| matches!(s, Site::Branch { .. }))

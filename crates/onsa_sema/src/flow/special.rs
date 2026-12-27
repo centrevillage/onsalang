@@ -384,6 +384,10 @@ pub(crate) fn walk_entries(pkg: &Package, a: &mut Analysis) {
     let expanded = (enabled() != Specialization::Off).then(|| expand(pkg, a, &roots));
     // §11.9, S-1424: check the complete declaration paths, including
     // ticks that disappear several calls below the offending boundary.
+    // A flow the walk finds in error (E0815, S-1237; the E0200 of a part in a
+    // branch) keeps its table of the declaration.
+    let planned = |a: &Analysis| roots.iter().filter(|id| a.flows.plans[&id.flow].planned()).count();
+    let before = planned(a);
     plan::entries::walk(pkg, a, &roots, true);
     let flows = match expanded {
         // A request in this turn may reuse a number from the base.
@@ -391,7 +395,7 @@ pub(crate) fn walk_entries(pkg: &Package, a: &mut Analysis) {
         Some(Err(d)) => return a.diagnostics.push(*d),
         _ => return,
     };
-    if roots.iter().any(|id| a.flows.plans[&id.flow].unticked) {
+    if planned(a) < before {
         return;
     }
     a.flows.plans.extend(flows.plans);

@@ -214,13 +214,6 @@ note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md)
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow_branch/delay_argument_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow_branch/e0419_argument_in_a_branch.onsa"
 reasons = ["S-1546"]
 until = "M11-10"
@@ -305,27 +298,6 @@ note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md)
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow_branch/module_pkg"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/par_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/select_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow_branch/stage_init.onsa"
 reasons = ["S-1546"]
 until = "M11-10"
@@ -334,13 +306,6 @@ note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md)
 [[pending]]
 kind = "test-case"
 target = "tests/spec/flow_branch/stage_param.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/unchosen_values.onsa"
 reasons = ["S-1546"]
 until = "M11-10"
 note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
@@ -359,30 +324,3 @@ reasons = ["S-1557"]
 until = "M11-10"
 note = "M11-10 U2: the last value before the branch stopped, written from the texts; an E0200 until the lowering of branches (U5 to U8)"
 
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/e0811_missing_tilde.onsa:26:34 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: a candidate of `if~` / `match~` or of the old `let` on a form of the new meaning; U3 changes these candidates"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/flow_branch/e0811_delay_in_branch.onsa:57:15 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U3: the lift leaves a flow call in a branch, which is an E0200 until the lowering of branches (U5 to U8)"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/fixes/e0811_lift_branch_forms.onsa:44:15 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U3: the lift leaves a flow call in a branch, which is an E0200 until the lowering of branches (U5 to U8)"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_option_match_state_arm.onsa:20:18 E0811 fix1"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U3: the lift leaves a flow call in a branch, which is an E0200 until the lowering of branches (U5 to U8)"

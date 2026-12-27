@@ -59,7 +59,7 @@ impl Cond {
         }
     }
 
-    fn stage(self) -> Option<ClockStage> {
+    pub(super) fn stage(self) -> Option<ClockStage> {
         match self {
             Cond::Init => Some(ClockStage::Init),
             Cond::Param => Some(ClockStage::Param),
@@ -414,33 +414,81 @@ impl FlowInfo {
     /// writes under a conditional position the lowering puts under its
     /// conditions ([`writes`], made of the body in `ast` when first asked).
     pub fn writes_under(&self, ast: &Ast, e: ExprId, s: ClockStage, late: bool) -> bool {
-        self.writes.get_or_init(|| writes(self, ast)).contains(&(e, s, late))
+        self.writes.get_or_init(|| writes(self, ast)).0.contains(&(e, s, late))
+    }
+
+    /// Whether `e` holds the work of the stage `s` of a part in a branch of
+    /// `if` / `match` (§11.5), which runs while its branch is chosen: a write
+    /// under the conditions on its path, at a tick (its `init` and `param`
+    /// run whatever is chosen in this version), never of [`FlowInfo::late`].
+    pub fn part_under(&self, ast: &Ast, e: ExprId, s: ClockStage) -> bool {
+        self.writes.get_or_init(|| writes(self, ast)).1.contains(&(e, s))
+    }
+
+    /// The innermost `par` around `e`, none of one in no `par`
+    /// (`Owner::Output`).
+    pub fn par_around(&self, ast: &Ast, e: ExprId) -> Owner {
+        let at = self.writes.get_or_init(|| writes(self, ast)).2.get(&e);
+        at.copied().unwrap_or(Owner::Output)
     }
 }
 
+/// [`FlowInfo::writes`].
+pub(crate) type Writes = (HashSet<(ExprId, ClockStage, bool)>, HashSet<(ExprId, ClockStage)>, HashMap<ExprId, Owner>);
+
 /// [`FlowInfo::writes`]: from the `let`s and the output, after the
-/// expression, the stages of the writes in its subtree, its own ([`write`])
-/// and its parts'; none of a body with no write. Linear in the body times
-/// the stages.
-fn writes(info: &FlowInfo, ast: &Ast) -> HashSet<(ExprId, ClockStage, bool)> {
-    type Writes = HashSet<(ExprId, ClockStage, bool)>;
-    fn under(info: &FlowInfo, ast: &Ast, e: ExprId, out: &mut Writes) -> Vec<(ClockStage, bool)> {
+/// expression, the stages of the writes in its subtree, its own ([`write`],
+/// of a part in a branch of `if` / `match` its ticks, [`part_write`]) and
+/// its parts'; and the innermost `par` around it, `par`. Linear in the body
+/// times the stages.
+fn writes(info: &FlowInfo, ast: &Ast) -> Writes {
+    type Here = (Vec<(ClockStage, bool)>, Vec<ClockStage>);
+    fn under(info: &FlowInfo, ast: &Ast, (e, par): (ExprId, Owner), branch: bool, out: &mut Writes) -> Here {
         let mut here: Vec<_> = write(info, e).into_iter().collect();
-        for x in ast.sub_exprs(e) {
-            here.extend(under(info, ast, x, out));
+        let mut parts = if branch { part_write(info, e) } else { Vec::new() };
+        // The branches of a choice with no `~`: all but its first condition or its scrutinee.
+        let first = match &ast.expr(e).kind {
+            ExprKind::If { cond, tilde: None, .. } => Some(*cond),
+            ExprKind::Match { scrutinee, tilde: None, .. } => Some(*scrutinee),
+            _ => None,
+        };
+        if par != Owner::Output {
+            out.2.insert(e, par);
         }
+        let par = match (&ast.expr(e).kind, info.node_of.get(&e)) {
+            (ExprKind::Par { .. }, Some(&p)) => Owner::Par(p),
+            _ => par,
+        };
+        for x in ast.sub_exprs(e) {
+            let (w, p) = under(info, ast, (x, par), branch || first.is_some_and(|c| c != x), out);
+            here.extend(w);
+            parts.extend(p);
+        }
+        here.extend(parts.iter().map(|&s| (s, false)));
         here.sort_unstable();
         here.dedup();
-        out.extend(here.iter().map(|&(s, late)| (e, s, late)));
-        here
+        parts.sort_unstable();
+        parts.dedup();
+        out.0.extend(here.iter().map(|&(s, late)| (e, s, late)));
+        out.1.extend(parts.iter().map(|&s| (e, s)));
+        (here, parts)
     }
-    let mut out = HashSet::default();
-    if info.hoists.iter().map(|h| h.expr).chain(info.checks.keys().copied()).any(|e| write(info, e).is_some()) {
-        for e in info.lets.iter().map(|l| l.init).chain(info.output) {
-            under(info, ast, e, &mut out);
-        }
+    let mut out = Writes::default();
+    for e in info.lets.iter().map(|l| l.init).chain(info.output) {
+        under(info, ast, (e, Owner::Output), false, &mut out);
     }
     out
+}
+
+/// The ticks of the work of the instance at `e`, in a branch (§11.5): its
+/// entries but `init` and `param`; none of another expression.
+fn part_write(info: &FlowInfo, e: ExprId) -> Vec<ClockStage> {
+    let Some(n) = info.node_of.get(&e).map(|&id| info.node(id)) else { return Vec::new() };
+    if !matches!(n.kind, PlanKind::Instance { .. }) {
+        return Vec::new();
+    }
+    let ticks = n.entries.iter().map(|x| x.caller);
+    ticks.filter(|s| !matches!(s, ClockStage::Init | ClockStage::Param)).collect()
 }
 
 /// The write of `e` under its conditions: of a guarded field of no arm

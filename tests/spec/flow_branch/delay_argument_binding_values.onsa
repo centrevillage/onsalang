@@ -1,0 +1,86 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U5/t, S-1546: parts in the arms of a `match` inside the first argument of a delay that read the bindings of the
+// arms (a part runs only while its arm is chosen, §11.5; the clock of such a binding is that of the choosing sides of its
+// arm, here sample), with guards on the bindings, and in the body of a `par`. A delay gives at sample n what its first
+// argument was at sample n - 1, and 0 at the first one (§11.4).
+
+pub flow sum(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// The part adds v + 100: a part that ran on a default binding (0) would add 100 at the None samples too.
+pub flow arm_binding_in_the_argument(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  prev~(match o {
+    Some(v) => sum~(v + 100.0),
+    None => x,
+  })
+}
+
+// Two arms of the same pattern, chosen by a guard on the binding: two instances.
+pub flow guarded_arms_in_the_argument(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  prev~(match o {
+    Some(v) if v > 5.0 => sum~(v),
+    Some(v) => sum~(v),
+    None => x,
+  })
+}
+
+// Each replica has a choosing side of its own: replica 0 is chosen where c, replica 1 where not c.
+pub flow choice_in_a_par_of_delays(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
+  par i in 0 ..< 2 { prev~(if (i == 0) == c { sum~(x) } else { x }) }
+}
+
+test "a part that reads the binding of its arm runs only where the arm is chosen" {
+  // x = 1 -1 2 -1 4 8 -1. The Some arm saves the sum of v + 100: 101, 203, 307, 415 at the samples 0, 2, 4, 5.
+  let xs: [F32; 7] = [1.0, -1.0, 2.0, -1.0, 4.0, 8.0, -1.0]
+  let o = arm_binding_in_the_argument.render(xs, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 101.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 203.0
+  assert o.out[4] == -1.0
+  assert o.out[5] == 307.0
+  assert o.out[6] == 415.0
+}
+
+test "a guard on the binding chooses the arm and its instance" {
+  // x = 1 10 -1 2 1000 3 10000 -1. Arm 1 (v > 5): samples 1, 4, 6 (10, 1010, 11010). Arm 2: samples 0, 3, 5 (1, 3, 6).
+  // None: samples 2, 7 (x = -1).
+  let xs: [F32; 8] = [1.0, 10.0, -1.0, 2.0, 1000.0, 3.0, 10000.0, -1.0]
+  let o = guarded_arms_in_the_argument.render(xs, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 10.0
+  assert o.out[3] == -1.0
+  assert o.out[4] == 3.0
+  assert o.out[5] == 1010.0
+  assert o.out[6] == 6.0
+  assert o.out[7] == 11010.0
+}
+
+test "each replica of a par chooses for its own delay argument" {
+  // x = 1 2 4 8 16 32, c = T F T F T F. Replica 0 saves 1, 2, 5, 8, 21, 32 (sum of x at the samples 0, 2, 4; x where
+  // not chosen). Replica 1 saves 1, 2, 4, 10, 16, 42 (sum of x at the samples 1, 3, 5).
+  let xs: [F32; 6] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
+  let cs: [Bool; 6] = [true, false, true, false, true, false]
+  let o = choice_in_a_par_of_delays.render(choice_in_a_par_of_delays.In { x: xs, c: cs }, 8.0)
+  assert o.out[0][0] == 0.0
+  assert o.out[0][1] == 1.0
+  assert o.out[0][2] == 2.0
+  assert o.out[0][3] == 5.0
+  assert o.out[0][4] == 8.0
+  assert o.out[0][5] == 21.0
+  assert o.out[1][0] == 0.0
+  assert o.out[1][1] == 1.0
+  assert o.out[1][2] == 2.0
+  assert o.out[1][3] == 4.0
+  assert o.out[1][4] == 10.0
+  assert o.out[1][5] == 16.0
+}

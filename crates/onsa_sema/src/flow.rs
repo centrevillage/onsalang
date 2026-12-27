@@ -394,10 +394,13 @@ pub struct FlowInfo {
     /// The constant `let`s and largest computed constant parts outside them.
     pub konsts: Vec<FlowConst>,
     /// Of each expression, the stages of the guarded fields and the checks
-    /// in it, by whether they are of `late` ([`FlowInfo::writes_under`]):
-    /// made when first asked, by the lowering of a `match` alone.
+    /// in it, by whether they are of `late` ([`FlowInfo::writes_under`]),
+    /// the work of the parts in a branch counted; and the stages of that work
+    /// alone ([`FlowInfo::part_under`]); and the innermost `par` around each
+    /// expression in one ([`FlowInfo::par_around`]): made when first asked, by
+    /// the lowering of a choice in the work of a stage alone.
     #[serde(skip)]
-    pub(crate) writes: std::sync::OnceLock<HashSet<(ExprId, ClockStage, bool)>>,
+    pub(crate) writes: std::sync::OnceLock<hoist::Writes>,
     pub fields: Vec<Field>,
     /// The place of each field in the struct that holds it, made once with
     /// the fields ([`FlowInfo::field_at`]).
@@ -482,6 +485,11 @@ pub struct FlowInfo {
     /// The tables are not made: of calls that nothing outside them ticks, an
     /// E0815 (§11.11, S-1237; `plan`'s `events`). [`FlowInfo::planned`].
     pub(crate) unticked: bool,
+    /// Of the parts in a branch of `if` / `match` whose chains this version
+    /// lowers (§11.5, [`clocks::Walk::branch_line`]), the head and the span of
+    /// the part, for the check of their callees in the walk of the tables.
+    #[serde(skip)]
+    pub(crate) branch_parts: Vec<(ExprId, Span)>,
     pub complete: bool,
 }
 

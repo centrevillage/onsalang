@@ -1,0 +1,4 @@
+# flow_ref 1 source=tests/spec/flow_branch/else_if_back_reference_values.onsa tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
+@ the part of the first branch runs only where the first condition is true
+render else_if_back_reference_values.count_down sr=0x41000000 in x=[0x41200000 0x3f800000 0x3f800000 0x3f800000 0x41a00000 0x3f800000 0x3f800000] c=[true false false false true false false]
+out=[0x00000000 0x41200000 0x40c00000 0x40000000 0x40400000 0x41f00000 0x41d00000]

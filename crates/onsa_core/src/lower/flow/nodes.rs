@@ -272,12 +272,31 @@ fn saved_read(
 
 /// `v`, made in the scope of `owner` for `name`, as a value the end of the
 /// stage reads: a `let` ([`super::chain::hold`]); in a `par`, whose loop ends
+/// before, or under the conditions of a branch (§11.5), whose block ends
 /// before, the element of the replica of a local of the function.
 fn keep(cx: &mut FnCx, out: &mut Vec<Stmt>, (name, owner): (&str, Owner), v: Expr, tys: &mut Types) -> R<Expr> {
-    let pars = cx.flow.as_ref().expect("flow context").info.around(owner);
-    if pars.is_empty() {
+    let f = cx.flow.as_ref().expect("flow context");
+    if f.info.around(owner).is_empty() && f.now.guards != Some(true) {
         return Ok(super::chain::hold(cx, out, v, name));
     }
+    headed(cx, out, (name, owner), v, tys)
+}
+
+/// The value `v` of the condition, the scrutinee or the guard `c` of a
+/// choice that holds the work of a part (§11.5) in the work of a stage, which
+/// its lowering at the end of the stage reads, not evaluated again (§11.3:
+/// the choice is made once where it is written): a local of the head of the
+/// function, of each replica of the `par`s around `c`.
+pub(super) fn chosen_once(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, c: ExprId, v: Expr) -> R<Expr> {
+    let owner = cx.flow.as_ref().expect("flow context").info.par_around(cx.ast, c);
+    let v = headed(cx, out, ("__chosen", owner), v, &mut lw.m.tys)?;
+    cx.flow.as_mut().expect("flow context").now.expr_override.insert(c, v.clone());
+    Ok(v)
+}
+
+/// [`keep`] in a local of the head of the function.
+fn headed(cx: &mut FnCx, out: &mut Vec<Stmt>, (name, owner): (&str, Owner), v: Expr, tys: &mut Types) -> R<Expr> {
+    let pars = cx.flow.as_ref().expect("flow context").info.around(owner);
     let mut head = Vec::new();
     let place = replicas_place(cx, &mut head, (&format!("__early.{name}"), v.ty), &pars, v.span, tys)?;
     cx.flow.as_mut().unwrap().now.heads.append(&mut head);

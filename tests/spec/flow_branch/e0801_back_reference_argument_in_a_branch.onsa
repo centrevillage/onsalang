@@ -1,0 +1,28 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.5"]
+
+// M11-10 U5/t: a part in a branch inside the first argument of a delay cannot take the back reference itself (§11.2:
+// "`^名前` を書けるのは…遅延の組込み…の第 1 引数の式の中だけで、その中の利用者の flow の引数と修飾子の引数…には書けない（E0801）"),
+// in an arm of an `if` or of a `match`, alone or in arithmetic.
+
+pub flow sum(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow in_a_then_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = prev~(if c { sum~(^y) } else { x }) //~ E0801
+  y
+}
+
+pub flow in_arithmetic(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = prev~(if c { x } else { sum~(x + ^y) }) //~ E0801
+  y
+}
+
+pub flow in_an_arm(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  let y: F32 = prev~(match o { Some(v) => sum~(v + ^y), None => x }) //~ E0801
+  y
+}

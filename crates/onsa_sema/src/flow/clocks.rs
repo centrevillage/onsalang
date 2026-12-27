@@ -119,6 +119,7 @@ pub(crate) fn finish_flow(
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
     info.tilde_matches = std::mem::take(&mut w.tilde);
+    info.branch_parts = std::mem::take(&mut w.branch_parts);
     info.complete =
         w.diag.is_none() && w.inout_call.is_none() && w.branch_part.is_none() && fcx.held.is_none() && !fcx.unread;
     super::plan::record(&mut info, std::mem::take(&mut w.recorded), &mut w);
@@ -205,10 +206,14 @@ pub(super) struct Walked {
     /// Stage 2: the first call of an `inout self` method (E0713, §5.2),
     /// reported when the flow checks find no error.
     pub(super) inout_call: Option<Diagnostic>,
-    /// Stage 2: the E0200 of the first part in a branch (§11.5), which this
-    /// version does not lower, reported when the flow checks and E0713 find
+    /// Stage 2: the E0200 of the first part in a branch (§11.5) of a form
+    /// this version does not lower ([`Walk::branch_site`],
+    /// [`Walk::branch_line`]), reported when the flow checks and E0713 find
     /// no error.
     pub(super) branch_part: Option<Diagnostic>,
+    /// Stage 2: the parts in a branch [`Walk::branch_line`] keeps for the
+    /// check of their callees ([`FlowInfo::branch_parts`]).
+    pub(super) branch_parts: Vec<(ExprId, Span)>,
     /// Stage 2: non-`rt` calls with a nonconstant value at `init` (§11.5).
     /// The marking checks whether a later condition selects them (E0815).
     pub(super) non_rt: HashSet<ExprId>,
@@ -230,8 +235,10 @@ pub(super) struct Walked {
 enum Site {
     /// A branch `body` of `if` / `match` with no `~`; `past`: one a `^name`
     /// chooses (§11.2, [`BodyNames::past_chosen`]); `head` the `if` of its
-    /// link or the `match`; `sel` what chooses it there (§11.5).
-    Branch { past: bool, head: ExprId, body: ExprId, sel: Sel },
+    /// link or the `match`; `sel` what chooses it there (§11.5); `leaf`:
+    /// that reads a constant where the choice folds (S-1555,
+    /// [`Walk::folds_leaf`]).
+    Branch { past: bool, head: ExprId, body: ExprId, sel: Sel, leaf: bool },
     /// A guard of a `match` or a condition of a chain after the first, which
     /// chooses (E0811, S-1094, S-394: no `~` makes it evaluated every sample).
     Choose,
@@ -326,6 +333,13 @@ pub(super) struct Walk<'a> {
     /// per call (§11.5, [`Walk::branch_call`]).
     outside: HashMap<ExprId, Outside>,
     branch_hit: HashSet<ExprId>,
+    /// At `Check`: the heads of the parts in a branch of the forms this
+    /// version lowers by what chooses them ([`Walk::branch_site`]), and
+    /// whether each `let` read where a choice folds reads a constant there,
+    /// in their order ([`Walk::folds_leaf`]).
+    lowered: Vec<ExprId>,
+    leaves: Vec<bool>,
+    branch_parts: Vec<(ExprId, Span)>,
 }
 
 /// An operand of a join: its expression (none for an implicit operand)
@@ -414,6 +428,9 @@ pub(super) fn walk(
         raised: None,
         outside: HashMap::default(),
         branch_hit: HashSet::default(),
+        lowered: Vec::new(),
+        leaves: Vec::new(),
+        branch_parts: Vec::new(),
     };
     for (l, input) in cx.inputs.iter().zip(&decl.inputs) {
         Arc::make_mut(&mut w.out.locals).insert(*l, input.body_clock());
@@ -426,6 +443,7 @@ pub(super) fn walk(
         }
     }
     w.check();
+    w.branch_line();
     w.stmt = None;
     mix::check(&mut w);
     let solved = |c: Option<Clock>| c.unwrap_or_else(|| onsa_diag::internal::bug(span, "a `let` left unsolved"));
@@ -439,6 +457,7 @@ pub(super) fn walk(
         diag: w.diag,
         inout_call: w.inout_call,
         branch_part: w.branch_part,
+        branch_parts: w.branch_parts,
         non_rt: w.non_rt,
         nodes: w.node_clocks,
         node_of: w.node_of,
@@ -786,21 +805,22 @@ impl Walk<'_> {
         // A branch is in the `else` of every link before it (§11.3, §11.5): a
         // `^name` chooses it when a condition of the links to it reads one
         // (§11.2), the last `else` of every link.
-        // SPEC-GAP(S-1563): a `^name` in a later condition leaves the branches before it free (a nested chain).
+        // S-1563: a `^name` in a later condition leaves the branches before it free (a nested chain).
         let names = self.names;
         let past = |k: usize| chain.links.iter().take(k + 1).any(|l| names.past_chosen.contains(&l.at));
         // What chooses the branch of link k: the conditions to it (§11.5); the last `else`, all.
-        let (mut sel, mut ops) = (Sel::NONE, Vec::new());
+        let (mut sel, mut leaf, mut ops) = (Sel::NONE, false, Vec::new());
         for (i, (x, p)) in super::positions(self.ast, e).filter(|&(_, p)| p != Pos::Link).enumerate() {
             let c = match p {
                 Pos::Branch { .. } => {
                     let head = chain.links[(i / 2).min(chain.links.len() - 1)].at;
-                    self.at(Site::Branch { past: past(i / 2), head, body: x, sel }, |w| w.expr(x))
+                    self.at(Site::Branch { past: past(i / 2), head, body: x, sel, leaf }, |w| w.expr(x))
                 }
                 _ => self.placed(x, p),
             };
             if matches!(p, Pos::Cond | Pos::Choose) {
                 sel = sel.join(x, c);
+                leaf = leaf || self.checking() && self.folds_leaf(x);
             }
             ops.push((Some(x), c));
         }
@@ -843,7 +863,10 @@ impl Walk<'_> {
         // What chooses an arm of a `match`: the scrutinee and the guards to it,
         // joined with no report (§11.5, R-679).
         let mut sel = Sel::NONE.join(scrutinee, s);
+        // Of a scrutinee that does not fold, the guard of the arm alone (S-1564).
+        let scrutinee_leaf = self.checking() && self.folds_leaf(scrutinee);
         for arm in arms {
+            let mut leaf = scrutinee_leaf;
             self.bind_pat(arm.pat, s);
             for (x, p) in parts.by_ref() {
                 if p == Pos::Always {
@@ -854,7 +877,7 @@ impl Walk<'_> {
                     Pos::Branch { head } => {
                         self.bind_fast(arm.pat, sel);
                         let past = self.names.past_chosen.contains(&head);
-                        self.at(Site::Branch { past, head, body: x, sel }, |w| w.expr(x))
+                        self.at(Site::Branch { past, head, body: x, sel, leaf }, |w| w.expr(x))
                     }
                     _ => self.placed(x, p),
                 };
@@ -866,6 +889,7 @@ impl Walk<'_> {
                     chosen = self.join(e, &[(Some(scrutinee), chosen), (Some(x), c)]);
                 }
                 sel = sel.join(x, c);
+                leaf = leaf || self.checking() && self.folds_leaf(x);
             }
         }
         if record {

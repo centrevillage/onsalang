@@ -363,7 +363,7 @@ fn a_form_outside_the_list_is_unknown() {
     keeps_the_part("if x > 0 && (if k { NEVER } else { false }) { add~(x, 100 / d) } else { x }");
     keeps_the_part("if x > 0 && k != k { add~(x, 100 / d) } else { x }");
     keeps_the_part("if x > 0 && (k, NEVER).1 { add~(x, 100 / d) } else { x }");
-    keeps_the_part("let (a, b) = (k, NEVER)\n if x > 0 && b { add~(x, 100 / d) } else { x }");
+    keeps_the_part("let (_, b) = (k, NEVER)\n if x > 0 && b { add~(x, 100 / d) } else { x }");
 }
 
 /// `n` numbers in `0 ..< below`, in no order (a fixed seed: the same at each run).

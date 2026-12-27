@@ -425,7 +425,7 @@ impl Marker<'_> {
                             self.out.late.insert(r.expr);
                         }
                         if let Some(s) = r.stage.or_else(|| read_stage(r.at)) {
-                            self.mark(r.expr, s, g);
+                            self.mark_arg(r.expr, s, g);
                         }
                     }
                     self.branch_arg = outer;
@@ -709,6 +709,25 @@ impl Marker<'_> {
         if back || self.conds.iter().any(|c| self.back(c.expr)) {
             self.out.late.insert(e);
         }
+    }
+
+    /// The argument `x` of a part read at `s` under `g` (§11.5): at `init`
+    /// and `param`, under the conditions on its path from the outermost to
+    /// the first not decided by `s` alone, with its path to there; else, or
+    /// with all decided, under `g`. Linear in the conditions.
+    fn mark_arg(&mut self, x: ExprId, s: ClockStage, g: Cond) {
+        let decided = |c: Cond| c == Cond::Const || c.stage().is_some_and(|d| d <= s);
+        let at = |c: &Condition| self.choose.cond_stage(c.expr, s);
+        let k = self.conds.iter().position(|c| !decided(at(c)));
+        let Some(k) = k.filter(|_| matches!(s, ClockStage::Init | ClockStage::Param)) else {
+            return self.mark(x, s, g);
+        };
+        let inner = self.conds[..k].iter().fold(Cond::None, |acc, c| acc.join(at(c)));
+        let depth = self.conds[k].depth;
+        let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
+        self.mark(x, s, inner);
+        self.conds.extend(conds);
+        self.path.extend(path);
     }
 
     /// The condition `c` read at `at` under `g`, entered: the conditions

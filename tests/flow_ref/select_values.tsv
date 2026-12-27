@@ -1,4 +1,4 @@
-# flow_ref 1 source=tests/spec/flow_branch/select_values.onsa tests=7 evaluated=6 unavailable=1 skipped=0 waiting=1
+# flow_ref 1 source=tests/spec/flow_branch/select_values.onsa tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 @ a branch stops while it is not chosen and goes on where it was
 render select_values.one_if sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000 0x49742400] c=[false true false true true false true]
 out=[0xbf800000 0x41200000 0xbf800000 0x447c8000 0x462c0800 0xbf800000 0x4976d420]
@@ -19,4 +19,8 @@ out=[0x3f800000 0x41200000 0x42c80000 0x447a4000 0x461dd000 0x47c35500]
 @ a flow call in the condition of a nested if in else runs on the samples of the else
 render select_values.condition_in_else sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] c=[false true true false false]
 out=[0x00000000 0xbf800000 0xbf800000 0x00000000 0x3f800000]
-? a branch that gives a type without Default, and a generic value around a call	unavailable a case with no Core
+@ a branch that gives a type without Default, and a generic value around a call
+render select_values.output_without_default sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000] c=[true false false true]
+out.v=[0x3f800000 0xbf800000 0xbf800000 0x447a4000]
+render select_values.generic_around sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000] c=[true false false true]
+out=[0x3f800000 0xbf800000 0xbf800000 0x447a4000]

@@ -1,0 +1,51 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.7", "§11.9", "§11.11", "§18.1"]
+
+// M11-10 U5/t, R-680: a flow that holds a part in a branch chosen at sample still reports the errors of the flow that
+// come after the walk of its clocks: the call that is ticked only by its own output (§11.11: "呼び出しの出力を刻むもの…をたどって、
+// その呼び出し自身に戻る形は…E0815"), the product of the N of a path (§11.9: "経路にある `.down~`・`.up~` の N を、向きによらず
+// 全て掛けた積は 2^24 以内"), and a value of `@param` outside its range (§11.7: "値の制約（違反は E0809）"). One error for a
+// flow (§18.1).
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow acc_u32(x: U32 at sample) -> U32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow fwd(m: U32 at event) -> U32 at event { Some(m) }
+
+flow own_output(x: U32 at sample, c: Bool at sample) -> U32 at sample {
+  let zz = if c { acc_u32~(x) } else { 0 }
+  let a: U32 = fwd~(prev~(^a)) //~ E0815
+  (a at sample) + zz
+}
+
+// The product over the path passes 2^24 only across the flows: `wide` alone is 2^24 (allowed), and the chain around its
+// call makes it 2^26 (§11.9: "flow をまたいで数える"; the error is at the wrapping flow).
+flow wide(x: F32 at sample) -> F32 at sample {
+  acc~(x).up~(4096).down~(4096)
+}
+
+flow rate_product_across_flows(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let zz = if c { acc~(x) } else { 0.0 }
+  zz + wide~(x).up~(2).down~(2) //~ E0808
+}
+
+// The chain is on the part in the branch.
+flow rate_product_in_the_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { acc~(x).up~(65536).down~(65536) } else { 0.0 } //~ E0808
+}
+
+flow param_outside_its_range(
+  @param(min: 0.0, max: 1.0, default: 1.5) g: F32 at param, //~ E0809
+  x: F32 at sample,
+  c: Bool at sample,
+) -> F32 at sample {
+  if c { acc~(x) } else { g }
+}

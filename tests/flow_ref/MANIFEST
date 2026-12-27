@@ -29,7 +29,9 @@ file default_init_module.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 
 file default_init_numbers.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file default_init_reset.tsv rows=30 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file default_init_values.tsv rows=54 tests=19 evaluated=17 unavailable=1 skipped=1 waiting=0
-file delay_argument_values.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=1
+file delay_argument_binding_values.tsv rows=11 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
+file delay_argument_state_values.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file delay_argument_values.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file delay_receiver_corner_values.tsv rows=58 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file delay_receiver_twins.tsv rows=114 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file delay_receiver_values.tsv rows=124 tests=15 evaluated=15 unavailable=0 skipped=0 waiting=0
@@ -40,6 +42,7 @@ file down_gather_deal_values.tsv rows=290 tests=23 evaluated=22 unavailable=0 sk
 file down_gather_inline_args.tsv rows=46 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file down_gathered_into_named_slow_input_values.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file down_two_boundaries_values.tsv rows=315 tests=18 evaluated=17 unavailable=0 skipped=1 waiting=0
+file else_if_back_reference_values.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file enum_construct.tsv rows=21 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file enum_construct_match.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file eval_order_flow_args.tsv rows=17 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
@@ -190,7 +193,7 @@ file modifier_block_twins.tsv rows=76 tests=4 evaluated=4 unavailable=0 skipped=
 file modifier_head_in_parentheses.tsv rows=29 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file modifier_names_not_reserved_values.tsv rows=11 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file modifier_values.tsv rows=30 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=1
-file module_pkg.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=1
+file module_pkg.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file nan_and_inf.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file order_aggregates_flow.tsv rows=39 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file par_branch.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
@@ -206,7 +209,7 @@ file par_lookback_forms.tsv rows=36 tests=10 evaluated=10 unavailable=0 skipped=
 file par_replication.tsv rows=21 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file par_sum.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_tilde_closed_range.tsv rows=20 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
-file par_values.tsv rows=13 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=1
+file par_values.tsv rows=13 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file param_range_ok.tsv rows=28 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file param_value_typed.tsv rows=30 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file passing_today.tsv rows=21 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
@@ -252,7 +255,7 @@ file sample_tick_with_a_parameter_at_a_tick_values.tsv rows=69 tests=14 evaluate
 file scalar_assoc_const_flows.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file scalar_assoc_const_param.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file scalar_bits_delay_length.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
-file select_values.tsv rows=22 tests=7 evaluated=6 unavailable=1 skipped=0 waiting=1
+file select_values.tsv rows=26 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file slow_child_branches.tsv rows=37 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file slow_child_host_blocks.tsv rows=27 tests=8 evaluated=2 unavailable=0 skipped=6 waiting=0
 file slow_child_module.tsv rows=25 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
@@ -277,7 +280,7 @@ file state_field_bounds_panic.tsv rows=135 tests=31 evaluated=31 unavailable=0 s
 file state_field_bounds_values.tsv rows=203 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file struct_pattern_rest_let.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file struct_pattern_rest_match.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
-file unchosen_values.tsv rows=12 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=1
+file unchosen_values.tsv rows=12 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file up_chain_values.tsv rows=242 tests=16 evaluated=15 unavailable=0 skipped=1 waiting=0
 file up_event_from_outside_values.tsv rows=15 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file vdelay_edges.tsv rows=64 tests=15 evaluated=14 unavailable=0 skipped=1 waiting=0
@@ -293,4 +296,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=294 rows=12988 tests=2472 evaluated=2387 unavailable=5 skipped=80 waiting=17
+total files=297 rows=13020 tests=2480 evaluated=2396 unavailable=4 skipped=80 waiting=12

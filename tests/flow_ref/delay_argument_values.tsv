@@ -1,4 +1,4 @@
-# flow_ref 1 source=tests/spec/flow_branch/delay_argument_values.onsa tests=2 evaluated=2 unavailable=0 skipped=0 waiting=1
+# flow_ref 1 source=tests/spec/flow_branch/delay_argument_values.onsa tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 @ a branch in the argument of prev~ runs its call only on the samples it is chosen
 render delay_argument_values.in_the_argument sr=0x41000000 in x=[0x3f800000 0x40000000 0x40400000 0x40800000] c=[true false true true]
 out=[0x00000000 0x3f800000 0x40000000 0x40800000]

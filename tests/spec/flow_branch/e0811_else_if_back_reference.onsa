@@ -1,0 +1,27 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.3", "§11.5", "§18.1"]
+
+// M11-10 U5/t, S-1563: where only a later condition of an `else if` chain reads the back reference, the branches of
+// that later `if` are chosen by it and hold nothing with state (E0811). The same choice written as a `match` is one
+// branch whose guards count for every arm (§11.2: "どの腕のものでも"), so its first arm holds no part either.
+
+pub flow sum(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow in_the_later_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = prev~(if c { sum~(x) } else if ^y > 0.0 { sum~(x) } else { 0.0 }) //~ E0811
+  y
+}
+
+pub flow in_the_last_else(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = prev~(if c { sum~(x) } else if ^y > 0.0 { 1.0 } else { sum~(x) }) //~ E0811
+  y
+}
+
+pub flow in_the_first_arm_of_a_match(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = prev~(match c { true => sum~(x), false if ^y > 4.0 => ^y - 4.0, false => ^y + 1.0 }) //~ E0811
+  y
+}

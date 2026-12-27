@@ -1,0 +1,33 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.5"]
+
+// M11-10 U5/t, S-1563: an `else if` chain is read as nested branches (§11.3: "`else if` の条件は `else` の枝の中"; §11.5:
+// "`else if` は `else { if … }` と同じに数える"). Only a later condition reads the back reference, so the first branch is not
+// a branch chosen by it and may hold a part; the branches of the later `if` hold none.
+
+pub flow sum(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow count_down(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = prev~(if c { sum~(x) } else if ^y > 4.0 { ^y - 4.0 } else { ^y + 1.0 })
+  y
+}
+
+test "the part of the first branch runs only where the first condition is true" {
+  // c = T F F F T F F. y[n] is the value saved at n - 1 (y[0] = 0). n = 0: chosen, sum = 10. n = 1: y = 10 > 4: 6.
+  // n = 2: y = 6 > 4: 2. n = 3: y = 2: 3. n = 4: chosen, sum adds 20: 30. n = 5: y = 30 > 4: 26.
+  let xs: [F32; 7] = [10.0, 1.0, 1.0, 1.0, 20.0, 1.0, 1.0]
+  let cs: [Bool; 7] = [true, false, false, false, true, false, false]
+  let o = count_down.render(count_down.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 10.0
+  assert o.out[2] == 6.0
+  assert o.out[3] == 2.0
+  assert o.out[4] == 3.0
+  assert o.out[5] == 30.0
+  assert o.out[6] == 26.0
+}

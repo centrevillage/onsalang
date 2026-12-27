@@ -1070,3 +1070,74 @@ fn clock_path_replaces_a_deferred_assert_at_its_site() {
     }
     assert_eq!(seen, 1);
 }
+
+const PARTS: &str = "flow lp(x: F32 at sample) -> F32 at sample {
+  prev~(x) + x
+}
+flow add(x: F32 at sample, k: I32 at param) -> F32 at sample {
+  let y = x + prev~(^y)
+  y + F32.from(k)
+}
+";
+
+/// §11.5: a part in a branch chosen at `sample` ticks in the block of its
+/// branch, on the samples it is chosen alone; its `param` stage runs
+/// whatever the choice, its argument of `param` under no condition of a
+/// `sample` (`100 / d` panics where `d` is 0 even when `gate` is false).
+#[test]
+fn a_part_in_a_branch_ticks_in_its_block_and_its_param_stage_runs_always() {
+    let src = format!(
+        "{PARTS}pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  if c {{ lp~(x) }} else {{ x }}\n}}\n\
+         pub flow g(x: F32 at sample, d: I32 at param, gate: Bool at sample) -> F32 at sample {{\n  if gate {{ if d != 0 {{ add~(x, 100 / d) }} else {{ x }} }} else {{ x }}\n}}\n"
+    );
+    let t = tick(&src, "f");
+    assert!(at(&t, "if c {") < at(&t, "t.lp.__tick(inout s.0, x)"), "{t}");
+    assert!(at(&t, "} else {") > at(&t, "t.lp.__tick("), "{t}");
+    let ctl = crate::dump::dump_item(&crate::tests::core(&src), "t.g.__ctl");
+    at(&ctl, "(100:I32 / p.0)");
+    assert!(!ctl.contains("if "), "{ctl}");
+}
+
+/// §11.3, §11.5: a branch in the first argument of a delay chooses once where
+/// it is written. Its part ticks under the condition, which is evaluated
+/// once, in a local of the head that the store at the end of the tick reads
+/// (a part in it too ticks once); the value of the part is in a local of
+/// the head, which the store reads.
+#[test]
+fn a_branch_in_the_argument_of_a_delay_chooses_once() {
+    let src = format!(
+        "{PARTS}pub flow f(x: F32 at sample) -> F32 at sample {{\n  prev~(if lp~(x) > 0.0 {{ lp~(x * 2.0) }} else {{ x }})\n}}\n\
+         pub flow m(x: F32 at sample, n: I32 at sample) -> F32 at sample {{\n  prev~(match n {{ 0 => lp~(x), k if k > 2 => 1.0, _ => x }})\n}}\n"
+    );
+    let t = tick(&src, "f");
+    let (cond, guarded, store) = (
+        at(&t, "__early.__chosen = (_out.lp_0 > 0.0:F32)"),
+        at(&t, "__early._out.lp_1 = t.lp.__tick(inout s.2, (x * 2.0:F32))"),
+        at(&t, "s.0 = if __early.__chosen {"),
+    );
+    assert!(at(&t, "t.lp.__tick(inout s.1, x)") < cond && cond < guarded && guarded < store, "{t}");
+    assert!(at(&t, "if __early.__chosen {\n    __early._out.lp_1 =") < guarded, "{t}");
+    assert_eq!(t.matches("> 0.0:F32").count(), 1, "{t}");
+    let t = tick(&src, "m");
+    assert_eq!(t.matches("t.lp.__tick(").count(), 1, "{t}");
+    assert_eq!(t.matches("> 2:I32").count(), 1, "{t}");
+}
+
+/// §11.3, §11.5: a `match` in the first argument of a delay chooses once
+/// where it is written: its scrutinee and the guard of an arm with a part are
+/// evaluated once, in locals of the head that the store at the end of the
+/// tick reads.
+#[test]
+fn a_match_in_the_argument_of_a_delay_chooses_once() {
+    let src = format!(
+        "{PARTS}pub flow m(x: F32 at sample, n: I32 at sample) -> F32 at sample {{\n  prev~(match n + 1 {{ 0 => lp~(x), _ => x }})\n}}\n\
+         pub flow q(x: F32 at sample, n: I32 at sample) -> F32 at sample {{\n  prev~(match n {{ k if k > 2 => lp~(x), _ => x }})\n}}\n"
+    );
+    let t = tick(&src, "m");
+    at(&t, "__early.__chosen = (n + 1:I32)");
+    assert_eq!(t.matches("+ 1:I32").count(), 1, "{t}");
+    assert_eq!(t.matches("if (__early.__chosen == 0:I32) {").count(), 2, "{t}");
+    let t = tick(&src, "q");
+    assert_eq!(t.matches("> 2:I32").count(), 1, "{t}");
+    assert_eq!(t.matches("if __early.__chosen@6 {").count(), 2, "{t}");
+}

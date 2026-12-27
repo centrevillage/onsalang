@@ -1,0 +1,13 @@
+# flow_ref 1 source=tests/spec/flow_branch/delay_argument_state_values.onsa tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+@ a stateful call in the condition runs at every sample, the call in the branch only where it is chosen
+render delay_argument_state_values.stateful_condition sr=0x41000000 in x=[0x3f800000 0xc0800000 0x40000000 0x41000000 0xc1800000 0x42000000 0x42800000 0x43000000]
+out=[0x00000000 0x3f800000 0xc0800000 0x40000000 0x41100000 0xc1800000 0x42240000 0x42d20000]
+@ a part beside the back reference adds only where it is chosen
+render delay_argument_state_values.back_reference_beside_the_part sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] c=[true false true true false true false]
+out=[0x00000000 0x3f800000 0x3f800000 0x40400000 0x40c00000 0x40c00000 0x41200000]
+@ a part whose argument reads a past output takes it at the samples it is chosen
+render delay_argument_state_values.part_reads_a_past_output sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] c=[true true false true true true false]
+out=[0x00000000 0x3f800000 0x40000000 0x3f800000 0x40a00000 0x40e00000 0x41500000]
+@ a part in a branch in a branch in the argument runs where both choose it
+render delay_argument_state_values.nested_choices sr=0x41000000 in x=[0x3f800000 0x41200000 0x42c80000 0x447a0000 0x461c4000 0x47c35000 0x49742400 0x40a00000] c=[true true false true true false true false] d=[true false true true false false true false]
+out=[0x00000000 0x3f800000 0x41200000 0x42c80000 0x447a4000 0x461c6800 0x47c35000 0x49746290]

@@ -623,8 +623,8 @@ fn a_port_of_a_derived_clock_in_error_is_quiet_to_its_callers() {
 /// of a delay, the E0805 and the non-`rt` E0815 of a call, a delay in a
 /// branch), so `^b` of a `let` in error is in error and reports nothing
 /// (§18.1), and the error reported is the one of `b`. An instance in a
-/// branch is no error of the walk in either stage (§11.5): the flow waits for
-/// its lowering (E0200), its `let`s at their clocks. A tickless clock in
+/// branch is no error of the walk in either stage (§11.5): of one chosen at
+/// `param`, the flow waits for its lowering (E0200), its `let`s at their clocks. A tickless clock in
 /// the first argument of a delay that reads a ⊥ of the loop being solved is
 /// ⊥ there, not an error: the loop is the `sample` of the body (S-567 P3).
 #[test]
@@ -651,7 +651,7 @@ fn stage_one_knows_a_let_in_error() {
     assert!(f.complete, "{:?}", f.walked.diag);
     assert_eq!(f.let_("y"), S);
     let src = format!(
-        "{head}pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  let a = prev~(^b)\n  let b = if c {{ lp~(x) }} else {{ x }}\n  a + x\n}}\n"
+        "{head}pub flow f(x: F32 at sample, c: Bool at param) -> F32 at sample {{\n  let a = prev~(^b)\n  let b = if c {{ lp~(x) }} else {{ x }}\n  a + x\n}}\n"
     );
     let f = walk_of(&src, "f");
     assert_eq!(f.code(), None, "{:?}", f.walked.diag);
@@ -663,7 +663,8 @@ fn stage_one_knows_a_let_in_error() {
 
 /// What may hold state in a branch (§11.5, §11.2, S-1546), one flow per form:
 /// an instance and a `par` with no delay in it are no error of the walk, and
-/// the flow waits for its lowering (E0200, at the first); a built-in delay
+/// of a branch chosen at `param` the flow waits for its lowering (E0200, at
+/// the first); a built-in delay
 /// is an error in a branch, in the arguments of an instance and in a `par`
 /// too, at the outermost; any thing with state is one in a branch a `^name`
 /// chooses, by the condition of an `if` or any guard of a `match`, in a
@@ -675,8 +676,8 @@ fn what_holds_state_in_a_branch() {
     use onsa_diag::Code::{E0200, E0806, E0811};
     let head = "flow lp(x: F32 at sample) -> F32 at sample {\n  prev~(x) + x\n}\n";
     let flows = [
-        ("if c { lp~(x) } else { lp~(x * 2.0) }", (E0200, "lp~(x)")),
-        ("if c { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }", (E0200, "(par i in 0 ..< 2 { lp~(x) })")),
+        ("if k { lp~(x) } else { lp~(x * 2.0) }", (E0200, "lp~(x)")),
+        ("if k { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }", (E0200, "(par i in 0 ..< 2 { lp~(x) })")),
         ("if c { lp~(prev~(x)) } else { x }", (E0811, "prev~(x)")),
         ("if c { (par i in 0 ..< 2 { prev~(x) })[0] } else { x }", (E0811, "(par i in 0 ..< 2 { prev~(x) })")),
         ("let y: F32 = prev~(if ^y > 0.0 { lp~(x) } else { x })\n  y", (E0811, "lp~(x)")),
@@ -689,7 +690,9 @@ fn what_holds_state_in_a_branch() {
         ("if c && (if c { lp~(x) } else { x }) > 0.0 { x } else { 0.0 }", (E0806, "lp~(x)")),
     ];
     for (body, want) in flows {
-        let src = format!("{head}pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  {body}\n}}\n");
+        let src = format!(
+            "{head}pub flow f(x: F32 at sample, c: Bool at sample, k: Bool at param) -> F32 at sample {{\n  {body}\n}}\n"
+        );
         let got = reported(&src);
         assert_eq!(got.iter().map(|(c, t)| (*c, t.as_str())).collect::<Vec<_>>(), [want], "{body}");
     }
@@ -735,7 +738,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
   let y = x + prev~(^y)
   y
 }
-pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+pub flow f(x: F32 at sample, c: Bool at param) -> F32 at sample {
   let a = if c { acc~(x) } else { 0.0 }
   let p = Pt { x: 1.0 }
   let k = p.bump(x)
@@ -986,5 +989,126 @@ fn an_e0815_of_a_branch_in_a_loop_is_no_internal_error() {
             "{head}pub flow f(x: U32 at sample, gate: Bool at sample, k: Bool at param, m: U32 at event) -> U32 at sample {{\n  {body}\n}}\n"
         );
         assert_eq!(reported(&src), [(onsa_diag::Code::E0815, at.to_string())], "{body}");
+    }
+}
+
+/// The parts in a branch this version lowers (§11.5, M11-10 U5): the
+/// outermost branch around chosen at a periodic tick, none at an event or
+/// where its choice folds a constant (S-1555, S-1561, S-1564: through `&&`,
+/// `!`, a name of a `let`, a guard; not under a comparison), and a part
+/// whose work is at `init`, `param` and its tick alone. Else E0200, at
+/// the part (of a chain, the whole).
+#[test]
+fn the_parts_in_a_branch_this_version_lowers() {
+    use onsa_diag::Code::E0200;
+    let head = "const NEVER: Bool = false\n\
+                flow lp(x: F32 at sample) -> F32 at sample {\n  prev~(x) + x\n}\n\
+                flow det(x: F32 at sample) -> F32 at event {\n  if x > 0.0 { Some(x) } else { None }\n}\n\
+                flow cnt(e: F32 at event) -> F32 at sample {\n  let c: F32 = prev~(^c) + e\n  c\n}\n";
+    let flows = [
+        ("if c { lp~(x) } else { x }", None),
+        ("match n { 0 => lp~(x), 1 if c => lp~(x * 2.0), _ => x }", None),
+        ("if c { if k { lp~(x) } else { x } } else { x }", None),
+        ("let g = c && k\n  if g { lp~(x) } else { x }", None),
+        ("if c && x > 0.5 { lp~(x) } else { x }", None),
+        ("if c { lp~(x).when~(k).reset_if~(c) } else { x }", None),
+        ("if c { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }", None),
+        ("if k { if c { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
+        ("let v = if m > 0.0 { lp~(x) } else { x }\n  v at sample", Some("lp~(x)")),
+        ("if c && NEVER { lp~(x) } else { x }", Some("lp~(x)")),
+        ("if c { if !NEVER { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
+        ("let g = c && NEVER\n  let h = g || k\n  if h { lp~(x) } else { x }", Some("lp~(x)")),
+        ("match n { 1 if NEVER => lp~(x), _ => x }", Some("lp~(x)")),
+        ("let v = if c { det~(x) } else { 0.0 }\n  v at sample", Some("det~(x)")),
+        ("if c { lp~(x).up~(2).down~(2) } else { x }", Some("lp~(x).up~(2).down~(2)")),
+        ("if c { lp~(x).reset_if~(r) } else { x }", Some("lp~(x).reset_if~(r)")),
+        ("let t = m > 0.0\n  if c { lp~(x).when~(t) } else { x }", Some("lp~(x).when~(t)")),
+        ("let t = m > 0.0\n  if c { if t { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
+        ("if (NEVER at sample) && x > 0.0 { lp~(x) } else { x }", Some("lp~(x)")),
+        ("if c { cnt~(det~(x)) } else { x }", Some("cnt~(det~(x))")),
+    ];
+    for (body, want) in flows {
+        let src = format!(
+            "{head}pub flow f(x: F32 at sample, c: Bool at sample, k: Bool at param, n: I32 at sample, m: F32 at event, r: Bool at (sample / 4)) -> F32 at sample {{\n  {body}\n}}\n"
+        );
+        let got = reported(&src);
+        let want: Vec<_> = want.map(|t| (E0200, t.to_string())).into_iter().collect();
+        assert_eq!(got, want, "{body}");
+    }
+}
+
+/// The callee of a part in a branch (§11.5, M11-10 U5) runs at `init`,
+/// `param` and the tick of the call alone, through its callees and their
+/// chains, a slow `.reset_if~` too, and in a `par`, whatever the order of
+/// the flows in the file: else E0200, at the part. An event it makes and
+/// reads inside, itself or in a callee, is of the work of its tick.
+#[test]
+fn a_part_in_a_branch_sees_through_its_callees_in_either_order() {
+    let base = "flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n\
+                flow sl(x: F32 at sample) -> F32 at sample {\n  let k = prev~(^k at (sample / 4)) + 1.0\n  x + (k at sample)\n}\n\
+                flow det(x: F32 at sample) -> U32 at event {\n  if x > 1.0 { Some(1) } else { None }\n}\n\
+                flow cnt(e: U32 at event) -> U32 at sample {\n  let c: U32 = prev~(^c) + e\n  c\n}\n\
+                flow ev(x: F32 at sample) -> F32 at sample {\n  x + F32.from(cnt~(det~(x)))\n}\n";
+    let callees = [
+        ("acc~(x)", None),
+        ("sl~(x)", Some("ud~(x)")),
+        ("acc~(x).up~(2).down~(2)", Some("ud~(x)")),
+        ("let k: F32 = prev~(^k at (sample / 4)) + 1.0\n  acc~(x).reset_if~(k > 2.0)", Some("ud~(x)")),
+        ("let e = det~(x)\n  x + F32.from(cnt~(e))", None),
+        ("ev~(x)", None),
+        ("let ys = par i in 0 ..< 2 { sl~(x) }\n  ys[0]", Some("ud~(x)")),
+    ];
+    let g = "pub flow g(x: F32 at sample, a: Bool at sample) -> F32 at sample {\n  if a { ud~(x) } else { x }\n}\n";
+    for (body, want) in callees {
+        let ud = format!("flow ud(x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n");
+        let want: Vec<_> = want.map(|t| (onsa_diag::Code::E0200, t.to_string())).into_iter().collect();
+        for src in [format!("{base}{ud}{g}"), format!("{g}{ud}{base}")] {
+            assert_eq!(reported(&src), want, "{src}");
+        }
+    }
+}
+
+/// A flow the walk of the tables finds in error, of the E0200 of a part in a
+/// branch whose callee has a slow stage, keeps the tables of its
+/// declaration, as one of an E0815 does: a call ring and a constant `param`
+/// argument beside it are not specialized (§11.9, S-1424).
+#[test]
+fn a_flow_in_error_of_a_callee_in_a_branch_is_not_specialized() {
+    let src = "flow fwd(m: U32 at event) -> U32 at event { Some(m) }\n\
+               flow sl(x: U32 at sample) -> U32 at sample {\n  let k = prev~(^k at (sample / 4)) + 1\n  x + (k at sample)\n}\n\
+               flow add(x: U32 at sample, k: U32 at param) -> U32 at sample {\n  let y = x + k + prev~(^y)\n  y\n}\n\
+               pub flow top(x: U32 at sample, c: Bool at sample) -> U32 at sample {\n  let a: U32 = fwd~(prev~(^a, 5))\n  let b = add~(x, 1)\n  let p = if c { sl~(x) } else { 0 }\n  (a at sample) + b + p\n}\n";
+    assert_eq!(reported(src), [(onsa_diag::Code::E0200, "sl~(x)".to_string())]);
+}
+
+/// An argument a part in a branch chosen at `sample` reads at `init` or
+/// `param` is under no condition of the branch (§11.5): its constant parts
+/// are evaluated at compile time (the E0419 of `1 / ZERO`), of no condition;
+/// a condition in the argument is kept, as one decided by then around the
+/// branch would be (S-1546).
+#[test]
+fn an_argument_of_a_part_at_param_is_under_the_conditions_decided_by_then() {
+    use crate::flow::Cond;
+    let head = "const ZERO: I32 = 0\n\
+                flow add(x: F32 at sample, g: I32 at param) -> F32 at sample {\n  let y = x + prev~(^y)\n  y + F32.from(g)\n}\n";
+    let flows = [
+        ("if c { add~(x, 1 / ZERO) } else { x }", Cond::None),
+        ("if c { add~(x, if k { 1 / ZERO } else { 0 }) } else { x }", Cond::Param),
+        ("if c { if k { add~(x, 1 / ZERO) } else { x } } else { x }", Cond::None),
+        ("let y = if c { 1 / ZERO } else { 0 }\n  x + F32.from(y)", Cond::Late),
+    ];
+    for (body, want) in flows {
+        let src = format!(
+            "{head}pub flow f(x: F32 at sample, c: Bool at sample, k: Bool at param) -> F32 at sample {{\n  {body}\n}}\n"
+        );
+        let f = walk_of(&src, "f");
+        assert!(f.complete, "{body}: {:?}", f.walked.diag);
+        let konsts = &f.a.plan(crate::FlowId::decl(f.flow)).unwrap().konsts;
+        let text = |e: onsa_syntax::ast::ExprId| {
+            let s = f.ast.expr(e).span;
+            &src[s.start as usize..s.end as usize]
+        };
+        let got: Vec<Cond> = konsts.iter().filter(|k| text(k.expr) == "1 / ZERO").map(|k| k.cond).collect();
+        assert_eq!(got, [want], "{body}");
     }
 }

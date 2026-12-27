@@ -468,8 +468,8 @@ impl Walk<'_> {
     /// (§11.6), in the frame `frame` (§11.9; none of a delay), may be here
     /// (§11.5), in every mode (R-496): a built-in delay in no place that is not
     /// evaluated on every sample, another thing in a branch of `if` / `match`
-    /// that no `^name` chooses only (§11.2). At `Check`, a thing in a branch
-    /// is kept for the E0200 of this version ([`Walked::branch_part`]). Else,
+    /// that no `^name` chooses only (§11.2). At `Check`, a part in a branch
+    /// is checked against the forms this version lowers ([`Walk::branch_site`]). Else,
     /// at `Check`, the error of the innermost place that forbids it, at `e`
     /// (S-392): the E0806 of the right of `&&` / `||`, the E0811 of a guard or
     /// a later condition of a chain or of a branch, a delay in a branch by the
@@ -490,9 +490,8 @@ impl Walk<'_> {
         };
         let (span, bare) = (self.ast.expr(e).span, self.ast.bare());
         let Some(&site) = self.sites.iter().rev().find(forbids(delay)) else {
-            if self.checking() && !self.sites.is_empty() && self.branch_part.is_none() {
-                let d = Feature::BranchParts.diagnostic(Stage::Flow, span, &[]);
-                self.branch_part = Some(d.with_found(self.src(span)));
+            if self.checking() && !self.sites.is_empty() {
+                self.branch_site(e);
             }
             return true;
         };

@@ -1,0 +1,103 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.2", "§11.4"]
+
+// M11-10 U5/t, S-1546: parts in a branch inside the first argument of a delay, chosen at sample. The choice is made where
+// it is written (§11.3: "遅延の第 1 引数の中の分岐でも、選びは書いた位置で一度決める"); a part stops while its branch is not chosen
+// (§11.5), and what is outside the branches, the condition too, is computed at every sample. A delay gives at sample n
+// what its first argument was at sample n - 1, and 0 at the first one (§11.4).
+
+// det and acc are two instances of the same running sum of the inputs that reach them.
+pub flow sum(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// The condition holds a call with state. It is the first condition of an `if`, so it is outside the branch and runs at
+// every sample; the call in the branch runs only where the condition is true.
+pub flow stateful_condition(x: F32 at sample) -> F32 at sample {
+  prev~(if sum~(x) > 0.0 { sum~(x) } else { x })
+}
+
+// The branch holds a part and reads the back reference beside it; the other branch reads the back reference only. A name
+// of the back reference in a branch is the value of `y` at this sample (§11.3), so `else` keeps it.
+pub flow back_reference_beside_the_part(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y: F32 = prev~(if c { sum~(x) + ^y } else { ^y })
+  y
+}
+
+// The argument of the part is a past value of the output being computed (a part cannot take `^y` itself, E0801).
+pub flow part_reads_a_past_output(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let z: F32 = prev~(^y)
+  let y: F32 = prev~(if c { sum~(z + x) } else { x })
+  y
+}
+
+pub flow nested_choices(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
+  prev~(if c { if d { sum~(x) } else { sum~(x) } } else { x })
+}
+
+test "a stateful call in the condition runs at every sample, the call in the branch only where it is chosen" {
+  // det = the sum of all x: 1, -3, -1, 7, -9, 23, 87, 215, so the condition is T F F T F T T T.
+  // acc adds x at the samples 0, 3, 5, 6, 7: 1, 9, 41, 105, 233. The values saved: 1, -4, 2, 9, -16, 41, 105, 233.
+  let xs: [F32; 8] = [1.0, -4.0, 2.0, 8.0, -16.0, 32.0, 64.0, 128.0]
+  let o = stateful_condition.render(xs, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == -4.0
+  assert o.out[3] == 2.0
+  assert o.out[4] == 9.0
+  assert o.out[5] == -16.0
+  assert o.out[6] == 41.0
+  assert o.out[7] == 105.0
+}
+
+test "a part beside the back reference adds only where it is chosen" {
+  // x = 1, c = T F T T F T F. The part counts the chosen samples (1, 2, 3, 4), and the value saved is count + y where
+  // chosen, y where not: 1, 1, 3, 6, 6, 10, 10. The output is that one sample late.
+  let xs: [F32; 7] = [1.0; 7]
+  let cs: [Bool; 7] = [true, false, true, true, false, true, false]
+  let o = back_reference_beside_the_part.render(back_reference_beside_the_part.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 1.0
+  assert o.out[3] == 3.0
+  assert o.out[4] == 6.0
+  assert o.out[5] == 6.0
+  assert o.out[6] == 10.0
+}
+
+test "a part whose argument reads a past output takes it at the samples it is chosen" {
+  // x = 1, c = T T F T T T F. y[n] is the value saved at n - 1 (y[0] = 0), z[n] = y[n - 1] (z[0] = 0).
+  // n = 0: z = 0, sum(1) = 1. n = 1: z = 0, sum adds 1: 2. n = 2: not chosen, x = 1. n = 3: z = y[2] = 2, sum adds 3: 5.
+  // n = 4: z = y[3] = 1, sum adds 2: 7. n = 5: z = y[4] = 5, sum adds 6: 13. n = 6: not chosen, x = 1.
+  // y = 0, 1, 2, 1, 5, 7, 13.
+  let xs: [F32; 7] = [1.0; 7]
+  let cs: [Bool; 7] = [true, true, false, true, true, true, false]
+  let o = part_reads_a_past_output.render(part_reads_a_past_output.In { x: xs, c: cs }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 2.0
+  assert o.out[3] == 1.0
+  assert o.out[4] == 5.0
+  assert o.out[5] == 7.0
+  assert o.out[6] == 13.0
+}
+
+test "a part in a branch in a branch in the argument runs where both choose it" {
+  // c = T T F T T F T F, d = T F T T F F T F. c and d: samples 0, 3, 6 (1, 1001, 1001001). c and not d: samples 1, 4
+  // (10, 10010). not c: x at the samples 2, 5, 7.
+  let xs: [F32; 8] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 5.0]
+  let cs: [Bool; 8] = [true, true, false, true, true, false, true, false]
+  let ds: [Bool; 8] = [true, false, true, true, false, false, true, false]
+  let o = nested_choices.render(nested_choices.In { x: xs, c: cs, d: ds }, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 10.0
+  assert o.out[3] == 100.0
+  assert o.out[4] == 1001.0
+  assert o.out[5] == 10010.0
+  assert o.out[6] == 100000.0
+  assert o.out[7] == 1001001.0
+}

@@ -123,7 +123,9 @@ fn work_of(
         (Some(&receiver), _) => return work(lw, cx, info, receiver, s, state, out),
         (None, Some(&id)) if info.node(id).kind.stored().is_some() => return super::nodes::delay_work(lw, cx, out, id),
         (None, Some(&id)) if matches!(info.node(id).kind, PlanKind::Instance { .. }) => {
-            return if saving { Ok(()) } else { super::nodes::instance(lw, cx, out, id, true).map(drop) };
+            // A part in a branch: its work of a tick under the conditions alone (§11.5).
+            let guarded = guards == Some(false) && info.part_under(cx.ast, e, s);
+            return if saving || guarded { Ok(()) } else { super::nodes::instance(lw, cx, out, id, true).map(drop) };
         }
         _ => {}
     }
@@ -152,6 +154,9 @@ fn work_of(
             let blocks = chosen.iter().map(|&x| under(lw, cx, x)).collect::<R<Vec<Block>>>()?;
             if blocks.iter().any(|b| !b.stmts.is_empty()) {
                 let mut c = cond_value(lw, cx, info, cond, s, state)?;
+                if chosen.iter().any(|&x| info.part_under(ast, x, s)) {
+                    c = super::nodes::chosen_once(lw, cx, out, cond, c)?;
+                }
                 if matches!(ast.expr(e).kind, AK::Binary { op: BinOp::Or, .. }) {
                     c = Expr::new(Types::BOOL, span, ExprKind::Unary(UnOp::Not, Box::new(c)));
                 }
@@ -168,7 +173,11 @@ fn work_of(
             if !places.iter().any(|&x| info.writes_under(ast, x, s, saving)) {
                 return Ok(());
             }
-            let v = cond_value(lw, cx, info, *scrutinee, s, state)?;
+            let mut v = cond_value(lw, cx, info, *scrutinee, s, state)?;
+            let parts = places.iter().any(|&x| info.part_under(ast, x, s));
+            if parts {
+                v = super::nodes::chosen_once(lw, cx, out, *scrutinee, v)?;
+            }
             // Of the arms up to the last that writes, a guard is the condition of an `if`:
             // its work, and its value where a write comes after it (else it may be decided
             // after `s`, and no arm past it writes).
@@ -181,6 +190,10 @@ fn work_of(
                 };
                 b.value =
                     Some(Box::new(match arms[i].guard.filter(|_| i < last || i == last && writes(arms[i].body)) {
+                        Some(g) if parts => {
+                            let v = cond_value(lw, cx, info, g, s, state)?;
+                            super::nodes::chosen_once(lw, cx, &mut b.stmts, g, v)?
+                        }
                         Some(g) => cond_value(lw, cx, info, g, s, state)?,
                         None => crate::lower::build::bool_lit(span, false),
                     }));
