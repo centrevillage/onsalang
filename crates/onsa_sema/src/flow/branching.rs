@@ -8,6 +8,8 @@
 
 use onsa_syntax::ast::{Ast, BinOp, ExprId, ExprKind, MatchArm};
 
+use super::FlowStep;
+
 #[cfg(test)]
 mod tests;
 
@@ -138,6 +140,74 @@ pub fn positions(ast: &Ast, e: ExprId) -> Positions<'_> {
         | ExprKind::Range(_) => ps.always = ast.sub_exprs(e).into_iter(),
     }
     ps
+}
+
+/// A part of an expression on the walk of the nodes ([`steps`]), and the steps
+/// of the path to it ([`FlowStep`]).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Step {
+    pub x: ExprId,
+    /// It is a condition ([`Pos::Cond`], [`Pos::Choose`]): it chooses the parts
+    /// after it.
+    pub cond: bool,
+    /// The step to it: of a branch of `if` and the right of `&&` / `||`, the test
+    /// of the first condition; of a guard or a body of an arm, the arm.
+    pub to: Option<FlowStep>,
+    /// The steps kept of the parts before it are left first.
+    pub fresh: bool,
+    /// The step kept for the parts after it, of a condition of no `match`: that
+    /// it is false.
+    pub keep: Option<FlowStep>,
+    /// A branch of `if~` / `match~` (S-1094): after the conditions, under none
+    /// of them, walked after the other parts.
+    pub after: bool,
+}
+
+/// The parts of `e` on the walk of the nodes ([`Positions::of_node`]) with
+/// the steps to them: the one judgment of the steps of the paths (the test
+/// of an `if`, the arm of a guard, the count of the arms, D-15) that the
+/// marking (`reads`'s `mark_positions`) and the walk of the writes
+/// (`hoist`'s `Walk::under`) take.
+pub(super) fn steps(ast: &Ast, e: ExprId) -> impl Iterator<Item = Step> + '_ {
+    let kind = &ast.expr(e).kind;
+    let is_match = matches!(kind, ExprKind::Match { .. });
+    let and = matches!(kind, ExprKind::Binary { op: BinOp::And, .. });
+    let (mut ps, mut first, mut arm, mut after, mut done) = (positions(ast, e).of_node(), None, 0, Vec::new(), 0);
+    std::iter::from_fn(move || {
+        for (x, p) in ps.by_ref() {
+            let mut s = Step { x, cond: false, to: None, fresh: false, keep: None, after: false };
+            match p {
+                Pos::Always if first.is_none() => {}
+                Pos::Always => {
+                    let to = is_match.then_some(FlowStep::Arm { head: e, index: arm, guard: false });
+                    after.push(Step { to, fresh: true, after: true, ..s });
+                    arm += 1;
+                    continue;
+                }
+                Pos::Cond | Pos::Choose => {
+                    s.cond = true;
+                    s.to = (is_match && p == Pos::Choose).then_some(FlowStep::Arm { head: e, index: arm, guard: true });
+                    s.keep = (!is_match).then_some(FlowStep::Test { cond: x, take: false });
+                    first = first.or(Some(x));
+                }
+                Pos::Branch { .. } if is_match => {
+                    s.to = Some(FlowStep::Arm { head: e, index: arm, guard: false });
+                    arm += 1;
+                }
+                Pos::Branch { .. } | Pos::Right | Pos::Link => {
+                    let take = match kind {
+                        ExprKind::If { then, .. } => x == *then,
+                        _ => and,
+                    };
+                    s.fresh = true;
+                    s.to = first.map(|cond| FlowStep::Test { cond, take });
+                }
+            }
+            return Some(s);
+        }
+        done += 1;
+        after.get(done - 1).copied()
+    })
 }
 
 /// The iterator of [`positions`], which makes no list but of the parts of

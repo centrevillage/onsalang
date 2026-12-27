@@ -135,7 +135,7 @@ pub use special::{FlowBody, FlowId, Flows};
 mod tests;
 
 pub use branching::{Chain, Link, Pos, Positions, chain, positions};
-pub use hoist::{Cond, Hoist, HoistId, Written};
+pub use hoist::{Choosing, Cond, Hoist, HoistId, Written};
 pub use plan::{
     CondRead, Edge, Entry, EventFrom, EventPlan, Feed, Field, FieldOf, Kept, NodeId, NodeShape, Op, Out, Owner, Part,
     PlanBound, PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, VdelaySplit, Vertex,

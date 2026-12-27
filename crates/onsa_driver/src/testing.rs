@@ -13,6 +13,7 @@
 use onsa_core::{FnId, Module, TestMark, TyKind};
 use onsa_diag::{Diagnostic, SourceMap, Span};
 use onsa_sema::clock::ClockStage;
+use onsa_sema::flow::Choosing;
 use serde::Serialize;
 
 use crate::backends::{self, Comparison, Difference};
@@ -566,11 +567,17 @@ fn free_part(module: &onsa_core::Module, p: &onsa_interp::Panic) -> Option<onsa_
 fn note_line(sources: &SourceMap, x: onsa_core::FreeStage) -> String {
     let file = sources.file(x.call.file);
     let line = file.line_col(x.call.start).line;
-    let head = x.head.text_in(sources.file(x.head.file).text()).lines().next().unwrap_or_default();
+    // An expression of several lines on one: its runs of white space folded to one space.
+    let text = |s: Span| s.text_in(sources.file(s.file).text()).split_whitespace().collect::<Vec<_>>().join(" ");
+    let head = text(x.head);
     let stage = x.stage.shown(x.call);
-    let kind = if x.is_match { "match" } else { "if" };
+    let branch = match x.kind {
+        Choosing::If => format!("`if {head}`"),
+        Choosing::Match => format!("`match {head}`"),
+        Choosing::Guard(g) => format!("the guard `{}` of `match {head}`", text(g)),
+    };
     format!(
-        "note: the `{stage}` stage of the part at {}:{line}, with the arguments it reads there, runs whatever `{kind} {head}` and the branches inside it choose, which is not decided by `{stage}` (§11.5)",
+        "note: the `{stage}` stage of the part at {}:{line}, with the arguments it reads there, runs whatever {branch} and the branches inside it choose, which is not decided by `{stage}` (§11.5)",
         file.name()
     )
 }
@@ -837,6 +844,16 @@ pub flow outside(x: I32 at sample, d: I32 at param) -> I32 at sample {
 pub flow tilde(x: I32 at sample, d: I32 at param) -> I32 at sample {
   match~ x { 0 => x, _ => add~(x, d) }
 }
+pub flow plain(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  (if x > 1 { add~(x, d) } else { x }) + 1000 / (d - 8)
+}
+pub flow guard(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match d { 0 => x, _ if x > 0 => add~(x, d), _ => x }
+}
+pub flow multiline(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  if x > 1 &&
+    x < 100 { add~(x, d) } else { x }
+}
 test "arg" { assert arg.render(arg.Params { d: 0 }, [1], 8.0).out[0] == 1 }
 test "inner" { assert inner.render(inner.Params { d: 7 }, [1], 8.0).out[0] == 1 }
 test "arm" { assert arm.render(arm.Config { n: 7 }, [1], 8.0).out[0] == 1 }
@@ -847,6 +864,9 @@ test "param_param" { assert param_param.render(param_param.Params { d: 7 }, [1],
 test "chosen" { assert chosen.render(chosen.Params { d: 1 }, [7], 8.0).out[0] == 1 }
 test "outside" { assert outside.render(outside.Params { d: 7 }, [1], 8.0).out[0] == 1 }
 test "tilde" { assert tilde.render(tilde.Params { d: 7 }, [1], 8.0).out[0] == 1 }
+test "plain" { assert plain.render(plain.Params { d: 8 }, [1], 8.0).out[0] == 1 }
+test "guard" { assert guard.render(guard.Params { d: 7 }, [1], 8.0).out[0] == 1 }
+test "multiline" { assert multiline.render(multiline.Params { d: 7 }, [1], 8.0).out[0] == 1 }
 "#;
         let (sources, m) = lower(&[("dsp.onsa", src)]);
         let TestRun::Ran(r) = run_tests(&sources, &m, &TestOptions::default()).unwrap() else { panic!() };
@@ -854,21 +874,25 @@ test "tilde" { assert tilde.render(tilde.Params { d: 7 }, [1], 8.0).out[0] == 1 
         let line = |t: &str| src.lines().position(|l| l.contains(t)).unwrap() + 1;
         let note = |stage: &str, part: &str, branch: &str| {
             format!(
-                "note: the `{stage}` stage of the part at dsp.onsa:{}, with the arguments it reads there, runs whatever `{branch}` and the branches inside it choose, which is not decided by `{stage}` (§11.5)",
+                "note: the `{stage}` stage of the part at dsp.onsa:{}, with the arguments it reads there, runs whatever {branch} and the branches inside it choose, which is not decided by `{stage}` (§11.5)",
                 line(part)
             )
         };
         let want = [
-            ("arg", Some(note("param", "add~(x, 100 / d)", "if x > 1"))),
-            ("inner", Some(note("param", "add~(x, d) } else", "if x > 1"))),
-            ("arm", Some(note("init", "ini~(x, n), false", "match x > 1"))),
-            ("by_param", Some(note("init", "if d > 0 { ini~", "if d > 0"))),
-            ("in_par", Some(note("param", "par i in", "if x > 1"))),
-            ("nested", Some(note("init", "    ini~(x, n), d)", "if x > 1"))),
+            ("arg", Some(note("param", "add~(x, 100 / d)", "`if x > 1`"))),
+            ("inner", Some(note("param", "add~(x, d) } else", "`if x > 1`"))),
+            ("arm", Some(note("init", "ini~(x, n), false", "`match x > 1`"))),
+            ("by_param", Some(note("init", "if d > 0 { ini~", "`if d > 0`"))),
+            ("in_par", Some(note("param", "par i in", "`if x > 1`"))),
+            ("nested", Some(note("init", "    ini~(x, n), d)", "`if x > 1`"))),
             ("param_param", None),
             ("chosen", None),
             ("outside", None),
             ("tilde", None),
+            // A panic of the plain expression beside a part in a branch, not of the part (`free_part`'s `contains`).
+            ("plain", None),
+            ("guard", Some(note("param", "_ if x > 0 => add~", "the guard `x > 0` of `match d`"))),
+            ("multiline", Some(note("param", "x < 100 { add~", "`if x > 1 && x < 100`"))),
         ];
         assert_eq!(r.failed(), want.len(), "{text}");
         for (name, note) in want {

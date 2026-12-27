@@ -314,13 +314,14 @@ pub struct FlowMeta {
 
 /// A part of [`FlowMeta::free`]: its call, the stage, and the choosing
 /// expression of the outermost branch that stage does not decide, the
-/// condition of an `if` or the scrutinee of a `match` (`is_match`).
+/// condition of an `if` or the scrutinee of a `match`, with what of it the
+/// stage does not decide (`FlowInfo::free_parts`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FreeStage {
     pub call: Span,
     pub stage: ClockStage,
     pub head: Span,
-    pub is_match: bool,
+    pub kind: onsa_sema::flow::Choosing<Span>,
 }
 
 /// What is known of a field of a type of the state of a flow.
@@ -731,8 +732,16 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     let ast = &a.ast(lw.pkg, def.module).ok_or_else(|| internal(def.span, "module source not found"))?.parsed.ast;
     let at = |e| ast.expr(e).span;
     let free = info.free_parts(ast).into_iter();
-    let free =
-        free.map(|(e, stage, head, is_match)| FreeStage { call: at(e), stage, head: at(head), is_match }).collect();
+    let free = free.map(|(e, stage, head, kind)| {
+        use onsa_sema::flow::Choosing::{Guard, If, Match};
+        let kind = match kind {
+            If => If,
+            Match => Match,
+            Guard(g) => Guard(at(g)),
+        };
+        FreeStage { call: at(e), stage, head: at(head), kind }
+    });
+    let free = free.collect();
     lw.m.flows.push(FlowMeta {
         fp_relaxed: fd.fp_relaxed,
         name: base,

@@ -1,0 +1,52 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.11"]
+
+// A part in a branch of a plain `if` decided at `init`, whose argument is a `match` over an event value: the
+// `match` is of the clock of the event, computed at its ticks under the condition (§11.3), and the part reads its
+// last value at each sample that takes the branch (§11.5); the event of a sample arrives before the receiver runs
+// its sample (§11.11).
+
+struct Pd {
+  v: I32,
+}
+
+impl Default for Pd {
+  rt fn default() -> Pd {
+    Pd { v: 0 }
+  }
+}
+
+flow src(y: I32 at sample) -> Pd at event {
+  if y > 0 { Some(Pd { v: y }) } else { None }
+}
+
+flow lp(x: I32 at sample) -> I32 at sample {
+  prev~(x)
+}
+
+flow gg(v: Pd at event, x: I32 at sample, n: I32 at init) -> I32 at sample {
+  if n > 0 { lp~((match v { b3 => b3.v })) } else { x }
+}
+
+pub flow f(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  gg~(src~(x), x, n)
+}
+
+test "the branch is taken" {
+  // The argument: 3, 3 (no event at -1), 2, 5; lp~ gives the one before, from prev~'s 0.
+  let a = f.render(f.Config { n: 3 }, [3, -1, 2, 5], 8.0)
+  assert a.out[0] == 0
+  assert a.out[1] == 3
+  assert a.out[2] == 3
+  assert a.out[3] == 2
+}
+
+test "the branch is not taken" {
+  let a = f.render(f.Config { n: 0 }, [3, -1, 2, 5], 8.0)
+  assert a.out[0] == 3
+  assert a.out[1] == -1
+  assert a.out[2] == 2
+  assert a.out[3] == 5
+}

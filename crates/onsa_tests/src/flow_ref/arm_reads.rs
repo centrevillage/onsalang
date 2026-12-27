@@ -2,7 +2,8 @@
 //! 外の条件によらず、その腕のパターンが合う刻みに読む）". A read of a field of a binding of an arm of a `match` (the binding of an arm of a `match~` read in a guard, too) is a field of the type of the read, like the read of a field of a name
 //! (S-1197, `hoist::free`), and it is written at the ticks of the object at which the pattern of its arm matches, whatever stands round the `match` (a condition, an arm before, a guard), and read where it is reached. A `match` whose
 //! object is a binding (or a field of one) of an arm goes on from the pattern of that arm: the chain of patterns from the outside. Before the first tick and after a `reset_if~` it holds the default of the type of the read, not
-//! the field of the default of the object (`events::event_part`: such a read is no part under a guard, so it has its default). The binding of an arm of a `match~` read in its body is not here (it has a place of its own, S-1131, and `walk` reads it).
+//! the field of the default of the object (`events::event_part`: such a read is no part under a guard, so it has its default). The binding of an arm of a `match~` read in its body is not here (it has a place of its own, S-1131, and `walk` reads it);
+//! a `match` in that body whose object is that binding is (R-689: its own arms' reads go on from the object where the pattern of the arm of the `match~` matches it; the value it has where it is not is read by no one).
 
 use onsa_sema::{LocalId, Target};
 use onsa_syntax::ast::{ExprId, ExprKind};
@@ -91,6 +92,8 @@ pub(super) fn arm_reads(
         return Ok(());
     }
     let ty = body.ty(*scrutinee).map_err(stop)?;
+    // A binding of an arm of a `match~` has the clock of the object and the guards up to its arm: a body of one that is not of this tick is read where it is written.
+    let mut bound = sc.stage;
     for arm in arms {
         let own = body.pat_locals(arm.pat).map_err(stop)?;
         if own.is_empty() || !f.arm(arm.pat, v, ty, None, span)? {
@@ -101,8 +104,36 @@ pub(super) fn arm_reads(
         for x in arm.guard.into_iter().chain(tilde.is_none().then_some(arm.body)) {
             scan(f, &inner, root, x, &own, here)?;
         }
+        if let Some(g) = arm.guard {
+            bound = bound.max(stage_of(&body, &inner, root, g).map_err(stop)?);
+        }
+        if tilde.is_some() && bound == here {
+            matches_of(f, &inner, root, arm.body, &own, here)?;
+        }
     }
     Ok(())
+}
+
+/// The arms' reads of each `match` in `e`, the body of an arm of a `match~`, whose object is one of its bindings (`roots`).
+fn matches_of(
+    f: &mut Frame,
+    known: &Known,
+    root: ExprId,
+    e: ExprId,
+    roots: &[LocalId],
+    here: Clock,
+) -> Result<(), Stop> {
+    let body = f.body;
+    if f.low_stack() {
+        return Err(Stop { fault: LOW_STACK, at: body.ast.expr(e).span });
+    }
+    if let ExprKind::Match { scrutinee, .. } = &body.ast.expr(e).kind {
+        if chain_root(&body, *scrutinee).is_some_and(|l| roots.contains(&l)) {
+            let v = f.eval(*scrutinee)?;
+            arm_reads(f, known, root, e, &v, here)?;
+        }
+    }
+    body.ast.sub_exprs(e).into_iter().try_for_each(|x| matches_of(f, known, root, x, roots, here))
 }
 
 /// The reads in `e` of a field of one of `roots` (the bindings of an arm that is bound now): each is made and kept, and a `match` in it whose object is one of them goes on from its own arms.

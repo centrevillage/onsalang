@@ -706,24 +706,97 @@ pub flow f(x: F32 at sample, d: I32 at param, k: F32 at param, y: I32 at sample,
     let mine = crate::tests::own_plans(&a).find(|(id, f)| f.complete && a.def(id.flow).name == "f");
     let (f, ast) = (mine.expect("the flow").1, &p.modules[0].parsed.ast);
     let shown = |e: ExprId| ast.expr(e).span.text_in(text).to_string();
-    let mut free: Vec<_> = f.free_parts(ast).into_iter().map(|(e, s, h, m)| (shown(e), s, shown(h), m)).collect();
+    use crate::flow::Choosing::{Guard, If, Match};
+    let kind = |k| match k {
+        If => If,
+        Match => Match,
+        Guard(g) => Guard(shown(g)),
+    };
+    let mut free: Vec<_> = f.free_parts(ast).into_iter().map(|(e, s, h, k)| (shown(e), s, shown(h), kind(k))).collect();
     free.sort();
     let one = |e: &str, s, h: &str, m| (e.to_string(), s, h.to_string(), m);
     assert_eq!(
         free,
         [
-            one("sc~(x * 2.0, k)", I, "d > 1", false),
-            one("sc~(x * 3.0, k)", I, "x > 1.0", true),
-            one("sc~(x * 3.0, k)", B, "x > 1.0", true),
-            one("sc~(x, k)", I, "x > 0.0", false),
-            one("sc~(x, k)", B, "x > 0.0", false),
-            one("two~(y, b0 * 2, n)", I, "y > 0", false),
-            one("two~(y, b0 * 2, n)", B, "y > 0", false),
-            one("two~(y, d, b0)", I, "y > 0", false),
-            one("two~(y, d, b0)", B, "y > 0", false),
+            one("sc~(x * 2.0, k)", I, "d > 1", If),
+            one("sc~(x * 3.0, k)", I, "x > 1.0", Match),
+            one("sc~(x * 3.0, k)", B, "x > 1.0", Match),
+            one("sc~(x, k)", I, "x > 0.0", If),
+            one("sc~(x, k)", B, "x > 0.0", If),
+            one("two~(y, b0 * 2, n)", I, "y > 0", If),
+            one("two~(y, b0 * 2, n)", B, "y > 0", If),
+            one("two~(y, d, b0)", I, "y > 0", If),
+            one("two~(y, d, b0)", B, "y > 0", If),
         ]
     );
     // Made of what the base keeps (`decided`, the nodes), not kept itself: a flow of std read back from it has them too.
     let back: FlowInfo = postcard::from_bytes(&postcard::to_stdvec(f).unwrap()).unwrap();
     assert_eq!(back.free_parts(ast), f.free_parts(ast));
+}
+
+/// The guards of parts by their modules and expressions.
+type Seen = Vec<((usize, ExprId), super::Guards)>;
+
+thread_local! {
+    /// The guards of the parts on the path of the marking ([`marked`]) and on that
+    /// of the walk of the writes ([`walked`]), by the module and the part.
+    static GUARDS: std::cell::RefCell<[Seen; 2]> = Default::default();
+}
+
+/// Keeps the guards of the part `e` of the module `ast` on the path the marking takes.
+pub(in crate::flow) fn marked(ast: &onsa_syntax::ast::Ast, e: ExprId, g: super::Guards) {
+    GUARDS.with(|r| r.borrow_mut()[0].push(((std::ptr::from_ref(ast) as usize, e), g)));
+}
+
+/// Keeps the guards of `e`, of a part, on the path the walk of the writes takes.
+pub(super) fn walked(f: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, g: super::Guards) {
+    if f.node_of.get(&e).is_some_and(|&n| matches!(f.node(n).kind, crate::flow::PlanKind::Instance { .. })) {
+        GUARDS.with(|r| r.borrow_mut()[1].push(((std::ptr::from_ref(ast) as usize, e), g)));
+    }
+}
+
+/// The steps of the paths to the parts are one judgment (`branching::steps`): the guards of each part on the
+/// path the marking takes, of the arguments it reads and the conditions it reads at `init` and `param` (R-686), are
+/// those of the walk of the writes, at each stage; of an `if`, an `else if`, a chain of `if~`, a `match` and a
+/// `match~` with guards, `&&` and `||`, branches in branches, and a part in an argument of a part.
+#[test]
+fn the_marking_and_the_walk_of_the_writes_take_one_path_to_a_part() {
+    let text = "flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+flow sc(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  x * k
+}
+flow two(x: F32 at sample, k: F32 at init) -> F32 at sample {
+  x + k
+}
+pub flow f(x: F32 at sample, n: I32 at init, d: I32 at param, k: F32 at param, gate: Bool at sample) -> F32 at sample {
+  let a = if d > 0 { sc~(x, k) } else { x }
+  let b = if gate { x } else if d > 1 { sc~(x * 2.0, k) } else if n > 0 { acc~(x) } else { x }
+  let c = if~ d > 2 { sc~(x * 3.0, k) } else if n > 1 { acc~(x * 3.0) } else { two~(x, 3.0) }
+  let e = match d { 0 => x, v if v > n => sc~(x * 4.0, k), _ if gate => acc~(x * 4.0), _ => two~(x, 4.0) }
+  let g = match~ n { 0 => sc~(x * 5.0, k), w if w > 1 => acc~(x * 5.0), _ => two~(x, 5.0) }
+  let h = if gate && d > 3 { sc~(x * 6.0, k) } else if d > 2 || n > 2 { acc~(x * 6.0) } else { x }
+  let i = if n > 3 { if gate { if d > 4 { sc~(x * 7.0, k) } else { x } } else { two~(x, 7.0) } } else { x }
+  let j = if d > 5 { sc~(if n > 4 { acc~(x * 8.0) } else { x }, k) } else { two~(x, if n > 5 { 8.0 } else { 9.0 }) }
+  a + b + c + e + g + h + i + j
+}";
+    GUARDS.with(|r| r.take());
+    let p = crate::tests::pkg(&[("main", text)]);
+    let a = crate::tests::analyze(&p);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let mine = crate::tests::own_plans(&a).find(|(id, f)| f.complete && a.def(id.flow).name == "f");
+    let (f, ast) = (mine.expect("the flow").1, &p.modules[0].parsed.ast);
+    assert!(!f.part_at(ast, f.output.expect("the output"), I));
+    let [marked, walked] = GUARDS.with(|r| r.take());
+    let of = |g: super::Guards| (g.len, g.reach, g.cut, g.top);
+    let mut parts = 0;
+    for &((m, e), g) in walked.iter().filter(|((m, _), _)| *m == std::ptr::from_ref(ast) as usize) {
+        let here: Vec<_> = marked.iter().filter(|(k, _)| *k == (m, e)).map(|&(_, h)| of(h)).collect();
+        let shown = ast.expr(e).span.text_in(text);
+        assert!(!here.is_empty() && here.iter().all(|&h| h == of(g)), "{shown}: {here:?} {:?}", of(g));
+        parts += 1;
+    }
+    assert_eq!(parts, 19);
 }

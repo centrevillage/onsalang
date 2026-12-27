@@ -1,0 +1,46 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.11"]
+
+// R-687: the binding of an arm of `match~` in a branch of `sample`, the scrutinee of a `match` whose binding is read
+// by a field (a read at the ticks its pattern matches, whatever the conditions around, §11.3). The value of the event
+// is the last one, and the part in the branch runs on the samples that choose it (§11.5).
+
+struct Pd {
+  v: I32,
+}
+
+impl Default for Pd {
+  rt fn default() -> Pd {
+    Pd { v: 0 }
+  }
+}
+
+flow src(y: I32 at sample) -> Pd at event {
+  if y > 0 { Some(Pd { v: y }) } else { None }
+}
+
+flow lp(x: I32 at sample) -> I32 at sample {
+  prev~(x)
+}
+
+flow g(v: Pd at event, x: I32 at sample) -> I32 at sample {
+  if x > 0 { match~ v { b0 => lp~(x) + (match b0 { q => q.v + x }) } } else { x }
+}
+
+pub flow f(x: I32 at sample) -> I32 at sample {
+  g~(src~(x), x)
+}
+
+test "values" {
+  let a = f.render([3, -1, 2, 5], 8.0)
+  // x = 3: lp~ starts at prev~'s 0, the event of the sample (before the sample, §11.11) gives v = 3: 0 + 3 + 3.
+  assert a.out[0] == 6
+  // x = -1: the branch is not taken, and lp~ keeps the 3 (§11.5).
+  assert a.out[1] == -1
+  // x = 2: lp~ gives 3, v = 2: 3 + 2 + 2.
+  assert a.out[2] == 7
+  // x = 5: lp~ gives 2, v = 5: 2 + 5 + 5.
+  assert a.out[3] == 12
+}

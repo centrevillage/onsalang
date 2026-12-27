@@ -16,7 +16,7 @@ use super::*;
 use crate::flow_names::{HOIST, OUTPUT_SCOPE};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// The conditions on the path from a root (a `let`, the output, an
 /// argument of a node) to an expression (§11.3, S-1157): the stage at which
@@ -126,6 +126,16 @@ pub struct Hoist {
     /// Of a part of a tick of [`FlowInfo::late`], what it reads of events
     /// where it is written (`plan`'s `events::saved`, S-1249).
     pub saved: Vec<ExprId>,
+}
+
+/// What chooses the branch of a part of [`FlowInfo::free_parts`] that the
+/// stage does not decide: the condition of an `if`, the scrutinee of a
+/// `match`, or a guard of it, at `P`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Choosing<P> {
+    If,
+    Match,
+    Guard(P),
 }
 
 /// How a hoisted field is written at its stage ([`Hoist::written`]).
@@ -443,23 +453,26 @@ impl FlowInfo {
     }
 
     /// The instances whose own work of `init` or `param` runs whatever a branch
-    /// around them chooses ([`FlowInfo::see_through`]): each with the stage and the
+    /// around them chooses ([`FlowInfo::see_through`]): each with the stage, the
     /// choosing expression of the outermost such branch, the condition of an `if` or
-    /// the scrutinee of a `match` (whether it is one), of which `onsa test` notes a
-    /// panic there (§11.5, S-1570).
-    pub fn free_parts(&self, ast: &Ast) -> Vec<(ExprId, ClockStage, ExprId, bool)> {
+    /// the scrutinee of a `match`, and the first part of its choosing side the stage
+    /// does not decide ([`undecided`]), of which `onsa test` notes a panic there
+    /// (§11.5, S-1570).
+    pub fn free_parts(&self, ast: &Ast) -> Vec<(ExprId, ClockStage, ExprId, Choosing<ExprId>)> {
         let seen = &self.writes.get_or_init(|| writes(self, ast)).3;
         let parts = self.nodes.iter().filter(|n| matches!(n.kind, PlanKind::Instance { .. }));
         let at =
             parts.flat_map(|n| GUARDED.into_iter().filter_map(move |s| Some((n.expr, s, *seen.get(&(n.expr, s))?))));
-        at.map(|(e, s, step)| match step {
-            FlowStep::Test { cond, .. } => (e, s, cond, false),
-            FlowStep::Arm { head, .. } => match &ast.expr(head).kind {
-                ExprKind::Match { scrutinee, .. } => (e, s, *scrutinee, true),
-                _ => (e, s, head, true),
-            },
-        })
-        .collect()
+        let free = at.filter_map(|(e, s, step)| {
+            let ((head, _), (x, guard)) = (side_parts(ast, step).next()?, undecided(&self.decided, ast, step, s)?);
+            let kind = match (step, guard) {
+                (_, Some(_)) => Choosing::Guard(x),
+                (FlowStep::Test { .. }, None) => Choosing::If,
+                (FlowStep::Arm { .. }, None) => Choosing::Match,
+            };
+            Some((e, s, head, kind))
+        });
+        free.collect()
     }
 
     /// Whether the instance at `e` runs its own work of the stage `s` under
@@ -488,7 +501,7 @@ pub(crate) type Writes = (
 
 /// The stages whose work in a branch runs whatever is chosen where they do
 /// not decide it (§11.5).
-const GUARDED: [ClockStage; 2] = [ClockStage::Init, ClockStage::Param];
+pub(super) const GUARDED: [ClockStage; 2] = [ClockStage::Init, ClockStage::Param];
 
 /// [`FlowInfo::writes`]: from the `let`s and the output, after the
 /// expression, the stages of the writes in its subtree, its own ([`write`],
@@ -528,6 +541,8 @@ impl Walk<'_> {
         let (info, ast) = (self.info, self.ast);
         let g = self.path.last().copied().unwrap_or_default();
         let mut here: Vec<_> = write(info, e).into_iter().collect();
+        #[cfg(test)]
+        tests::walked(info, ast, e, g);
         let mut parts = if g.top[0].is_some() { part_write(info, e, g) } else { Vec::new() };
         self.out.4.extend(parts.iter().map(|&s| (e, s)));
         self.out.3.extend(GUARDED.into_iter().filter_map(|s| Some(((e, s), g.cut(s)?))));
@@ -539,48 +554,16 @@ impl Walk<'_> {
             (ExprKind::Par { .. }, Some(&p)) => Owner::Par(p),
             _ => par,
         };
-        // The steps to its parts, as the marking takes them: of a later condition of `if~`, the
-        // ones before false; of a branch of `if`, `&&`, `||`, its condition; of an arm, it.
-        let is_match = matches!(kind, ExprKind::Match { .. });
-        let (start, mut first, mut arm) = (self.path.len(), None, 0);
-        let (mut kids, mut after) = (Vec::new(), Vec::new());
-        for (x, p) in positions(ast, e).of_node() {
-            let step = match p {
-                Pos::Always if first.is_none() => None,
-                Pos::Always => {
-                    after.push(x);
-                    arm += 1;
-                    continue;
-                }
-                Pos::Cond | Pos::Choose => {
-                    (is_match && p == Pos::Choose).then_some(FlowStep::Arm { head: e, index: arm, guard: true })
-                }
-                Pos::Branch { .. } if is_match => {
-                    arm += 1;
-                    Some(FlowStep::Arm { head: e, index: arm - 1, guard: false })
-                }
-                Pos::Branch { .. } | Pos::Right | Pos::Link => {
-                    self.path.truncate(start);
-                    let take = match kind {
-                        ExprKind::If { then, .. } => x == *then,
-                        _ => matches!(kind, ExprKind::Binary { op: onsa_syntax::ast::BinOp::And, .. }),
-                    };
-                    first.map(|cond| FlowStep::Test { cond, take })
-                }
-            };
-            kids.push((x, self.child(x, par, step)));
-            if matches!(p, Pos::Cond | Pos::Choose) {
-                first = first.or(Some(x));
-                if !is_match {
-                    self.push(FlowStep::Test { cond: x, take: false });
-                }
+        // The steps to its parts, as the marking takes them ([`super::branching::steps`]).
+        let (start, mut kids) = (self.path.len(), Vec::new());
+        for s in super::branching::steps(ast, e) {
+            if s.fresh {
+                self.path.truncate(start);
             }
+            kids.push((s.x, self.child(s.x, par, s.to)));
+            s.keep.into_iter().for_each(|k| self.push(k));
         }
         self.path.truncate(start);
-        for (index, x) in after.into_iter().enumerate() {
-            let step = is_match.then_some(FlowStep::Arm { head: e, index, guard: false });
-            kids.push((x, self.child(x, par, step)));
-        }
         // The later `if`s of a chain of `if~`, no nodes of the walk: what their parts hold.
         if matches!(kind, ExprKind::If { tilde: Some(_), .. }) {
             let chain = super::branching::chain(ast, e);
@@ -684,23 +667,49 @@ impl Guards {
     fn cut(self, s: ClockStage) -> Option<FlowStep> {
         self.cut[usize::from(s != ClockStage::Init)]
     }
+
+    /// Whether the stage `s` decides the outermost branch, none of no branch.
+    pub(super) fn top(self, s: ClockStage) -> Option<bool> {
+        self.top[usize::from(s != ClockStage::Init)]
+    }
 }
 
-/// The choosing side of the branch at `step` (§11.5), by the stages its
-/// conditions are decided at (`decided`, [`FlowInfo::decided`]): of an `if`
-/// its condition, of an arm (or its guard) the scrutinee and the guards to
-/// it. One the marking did not reach is `Late`.
+/// The parts of the choosing side of the branch at `step` (§11.5), each guard
+/// with its arm: of an `if` its condition, of an arm the scrutinee and the
+/// guards to it ([`super::branching::selection`]); of a guard, those before
+/// it, which its own value does not choose (as the marking reads it under them).
+fn side_parts(ast: &Ast, step: FlowStep) -> impl Iterator<Item = (ExprId, Option<usize>)> + '_ {
+    let (test, arm, own) = match step {
+        FlowStep::Test { cond, .. } => (Some((cond, None)), None, None),
+        FlowStep::Arm { head, index, guard } => {
+            (None, super::branching::selection(ast, head, index), guard.then_some(index))
+        }
+    };
+    test.into_iter().chain(arm.into_iter().flatten()).filter(move |&(_, a)| own.is_none() || a != own)
+}
+
+/// The stage a part of a choosing side is decided at (`decided`,
+/// [`FlowInfo::decided`]): of one the marking did not reach, `Late`.
+fn decided_at(decided: &HashMap<ExprId, Cond>, c: ExprId) -> Cond {
+    decided.get(&c).copied().unwrap_or(Cond::Late)
+}
+
+/// The choosing side of the branch at `step` (§11.5), by the stages its parts
+/// ([`side_parts`]) are decided at, joined; of no part, `Late`.
 fn side(decided: &HashMap<ExprId, Cond>, ast: &Ast, step: FlowStep) -> Cond {
-    let at = |c: ExprId| decided.get(&c).copied().unwrap_or(Cond::Late);
-    match step {
-        FlowStep::Test { cond, .. } => at(cond),
-        FlowStep::Arm { head, index, .. } => match &ast.expr(head).kind {
-            ExprKind::Match { scrutinee, arms, .. } => {
-                arms[..=index].iter().filter_map(|a| a.guard).fold(at(*scrutinee), |c, g| c.join(at(g)))
-            }
-            _ => Cond::Late,
-        },
-    }
+    side_parts(ast, step).map(|(c, _)| decided_at(decided, c)).reduce(Cond::join).unwrap_or(Cond::Late)
+}
+
+/// The first part of the choosing side of the branch at `step` that the stage
+/// `s` does not decide, with its arm of a guard: there is one where [`side`]
+/// is not decided by `s`.
+fn undecided(
+    decided: &HashMap<ExprId, Cond>,
+    ast: &Ast,
+    step: FlowStep,
+    s: ClockStage,
+) -> Option<(ExprId, Option<usize>)> {
+    side_parts(ast, step).find(|&(c, _)| !decided_at(decided, c).decided_by(s))
 }
 
 /// The stages of the work of the instance at `e`, in a branch (§11.5) whose

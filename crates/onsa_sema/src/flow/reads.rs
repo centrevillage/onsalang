@@ -91,6 +91,9 @@ struct Marker<'a> {
     binding_of: HashMap<LocalId, Bound>,
     selected: HashSet<(ExprId, usize, ClockStage)>,
     guard: Option<ExprId>,
+    /// The path of each `match~` marked (`Bound::frame`): the conditions on it
+    /// are those entered before its steps.
+    frames: Vec<Vec<FlowStep>>,
     /// The `match` / `match~` and the arm that bind each binding of an arm
     /// marked ([`Marker::chain`]).
     arm_of: HashMap<LocalId, (ExprId, u32)>,
@@ -98,9 +101,9 @@ struct Marker<'a> {
     /// marked now, of the flow `def` ([`Marker::refuse`]).
     branch_arg: bool,
     /// The arguments a part reads at `init` or `param` marked now, outermost
-    /// first: of each, the conditions and the steps kept on its path, which
-    /// [`Marker::mark_arg`] cuts there ([`Marker::konst_cond`], [`Marker::read_select`]).
-    args: Vec<(usize, usize)>,
+    /// first: of each, the conditions kept on its path, which
+    /// [`Marker::mark_arg`] cuts there ([`Marker::konst_cond`]).
+    args: Vec<usize>,
     def: DefId,
     out: Marked,
 }
@@ -110,21 +113,21 @@ struct Condition {
     expr: ExprId,
     outer: Cond,
     depth: usize,
-    guard: Option<(ExprId, usize)>,
+    /// The step to the guard it is, of its arm.
+    guard: Option<FlowStep>,
     /// The stage it is decided at, of itself (`FlowInfo::decided`).
     own: Cond,
 }
 
-/// The arm `arm` of the `match~` `m` marked at `at` under `g`, with `depth`
-/// conditions and steps on its path, in `args` arguments of [`Marker::args`].
+/// The arm `arm` of the `match~` `m` marked at `at` under `g`, with the steps
+/// on its path in [`Marker::frames`] (`frame`).
 #[derive(Debug, Clone, Copy)]
 struct Bound {
     m: ExprId,
     arm: usize,
     at: ClockStage,
     g: Cond,
-    depth: (usize, usize),
-    args: usize,
+    frame: usize,
 }
 
 /// The rule of an E0815 of a part of a tick refused in an argument of a part
@@ -197,6 +200,7 @@ pub(super) fn mark_all(
         binding_of: HashMap::default(),
         selected: HashSet::default(),
         guard: None,
+        frames: Vec::new(),
         arm_of: HashMap::default(),
         branch_arg: false,
         args: Vec::new(),
@@ -357,7 +361,7 @@ impl Marker<'_> {
                 self.out.work.insert((self.consumer as u32, s));
                 self.mark_late(e);
                 if guarded {
-                    self.read_conds(s);
+                    self.read_conds(s, usize::MAX);
                 }
                 if s.stored_slower_than(at) {
                     self.no_default(e, s, SlowField::Part);
@@ -381,7 +385,7 @@ impl Marker<'_> {
                     self.out.checks.insert(e, s);
                     self.out.work.insert((self.consumer as u32, s));
                     self.mark_late(e);
-                    self.read_conds(s);
+                    self.read_conds(s, usize::MAX);
                     self.konst_parts(e, s, g);
                 }
                 return self.konst_parts(e, at, g);
@@ -424,6 +428,9 @@ impl Marker<'_> {
                     let args = match (info.node_of.get(&e), self.missing) {
                         (Some(&id), _) => {
                             let node = info.node(id);
+                            if matches!(node.kind, PlanKind::Instance { .. }) {
+                                self.read_guards(e);
+                            }
                             if let PlanKind::Vdelay { d, split: VdelaySplit::Keep(s), .. } = node.kind {
                                 self.out.work.insert((self.consumer as u32, s));
                                 self.mark_late(d);
@@ -486,9 +493,10 @@ impl Marker<'_> {
                 if arms_of.is_some_and(|t| t.arms.iter().flatten().any(|b| self.past.contains(b))) {
                     self.out.late.insert(e);
                 }
-                let depth = (self.conds.len(), self.path.len());
+                let frame = self.frames.len();
+                self.frames.extend(arms_of.map(|_| self.path.clone()));
                 for (arm, bound) in arms_of.into_iter().flat_map(|t| t.arms.iter().enumerate()) {
-                    let b = Bound { m: e, arm, at, g, depth, args: self.args.len() };
+                    let b = Bound { m: e, arm, at, g, frame };
                     self.binding_of.extend(bound.iter().map(|&l| (l, b)));
                 }
                 for (i, a) in arms.iter().enumerate() {
@@ -502,60 +510,32 @@ impl Marker<'_> {
         }
     }
 
-    /// The parts of `e`, read at `at` under `g`, in their positions
-    /// ([`super::positions`], §11.3): a condition marked under the ones
-    /// before it (a guard of the `match` `e` by [`Self::mark_condition`]), and
-    /// entered; a branch and the right of `&&` / `||` under the conditions
-    /// entered; after the conditions, a branch of `if~` / `match~` (S-1094)
-    /// under no more than `g`, once they are marked. A walk of the nodes:
-    /// the later `if` of a chain is a branch of the one before it.
+    /// The parts of `e`, read at `at` under `g`, by their steps
+    /// ([`super::branching::steps`], §11.3): a condition marked under the ones
+    /// before it, and entered; a branch and the right of `&&` / `||` under the
+    /// conditions entered; after the conditions, a branch of `if~` / `match~`
+    /// (S-1094) under no more than `g`. A walk of the nodes: the later `if` of
+    /// a chain is a branch of the one before it.
     fn mark_positions(&mut self, e: ExprId, at: ClockStage, g: Cond) {
-        let (depth, mut inner, mut after) = (self.conds.len(), g, Vec::new());
-        let start = self.path.len();
-        let mut arm = 0;
-        let kind = &self.ast.expr(e).kind;
-        let is_match = matches!(kind, ExprKind::Match { .. });
-        for (x, p) in super::positions(self.ast, e).of_node() {
-            match p {
-                Pos::Always if self.conds.len() == depth => self.mark(x, at, g),
-                Pos::Always => {
-                    after.push(x);
-                    arm += 1;
-                }
-                Pos::Cond | Pos::Choose => {
-                    let guard = (is_match && p == Pos::Choose).then_some((e, arm));
-                    inner = self.enter(x, at, inner, guard);
-                    if !is_match {
-                        // A later condition of if~ needs all earlier ones false.
-                        self.path.push(FlowStep::Test { cond: x, take: false });
-                    }
-                }
-                Pos::Branch { .. } if is_match => {
-                    self.path.push(FlowStep::Arm { head: e, index: arm, guard: false });
-                    self.mark(x, at, inner);
-                    self.path.pop();
-                    arm += 1;
-                }
-                Pos::Branch { .. } | Pos::Right | Pos::Link => {
-                    let take = match kind {
-                        ExprKind::If { then, .. } => x == *then,
-                        ExprKind::Binary { op, .. } => *op == onsa_syntax::ast::BinOp::And,
-                        _ => unreachable!(),
-                    };
-                    self.path[start] = FlowStep::Test { cond: self.conds[depth].expr, take };
-                    self.mark(x, at, inner);
-                }
+        let (depth, start, mut inner) = (self.conds.len(), self.path.len(), g);
+        for s in branching::steps(self.ast, e) {
+            if s.after {
+                self.conds.truncate(depth);
             }
+            if s.fresh {
+                self.path.truncate(start);
+            }
+            if s.cond {
+                inner = self.enter(s.x, at, inner, s.to);
+            } else {
+                self.path.extend(s.to);
+                self.mark(s.x, at, if s.after { g } else { inner });
+                self.path.truncate(self.path.len() - usize::from(s.to.is_some()));
+            }
+            self.path.extend(s.keep);
         }
         self.conds.truncate(depth);
         self.path.truncate(start);
-        for (index, x) in after.into_iter().enumerate() {
-            if is_match {
-                self.path.push(FlowStep::Arm { head: e, index, guard: false });
-            }
-            self.mark(x, at, g);
-            self.path.truncate(start);
-        }
     }
 
     /// [`Choose::place`], but a field read of a binding with a value only
@@ -571,6 +551,8 @@ impl Marker<'_> {
 
     // Keep the joined condition on the entry, but close its initializer
     // over just the tests and patterns decidable without runtime inputs.
+    // The one step made here and not by `branching::steps`: a runtime
+    // scrutinee's arm stands as the test of its constant guard.
     fn constant_step(&self, step: FlowStep, at: ClockStage) -> Option<FlowStep> {
         let constant = |e| self.choose.cond_stage(e, at).compile_time();
         match step {
@@ -743,11 +725,23 @@ impl Marker<'_> {
         let k = self.conds.iter().position(|c| c.depth >= depth).unwrap_or(self.conds.len());
         let inner = self.joined(k);
         let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
-        self.args.push((k, depth));
+        self.args.push(k);
         self.mark(x, s, inner);
         self.args.pop();
         self.conds.extend(conds);
         self.path.extend(path);
+    }
+
+    /// The conditions of the branches that guard the work of `init` and `param`
+    /// of the part at `e` ([`super::hoist::Guards`], that of the writes),
+    /// read at that stage, where the lowering reads them (R-686).
+    fn read_guards(&mut self, #[cfg_attr(not(test), allow(unused_variables))] e: ExprId) {
+        let guards = super::hoist::Guards::of(&self.out.decided, self.ast, &self.path);
+        #[cfg(test)]
+        super::hoist::tests::marked(self.ast, e, guards);
+        for s in super::hoist::GUARDED.into_iter().filter(|&s| guards.top(s) == Some(true)) {
+            self.read_conds(s, guards.reach(s));
+        }
     }
 
     /// The first `k` conditions on the path, joined.
@@ -762,7 +756,7 @@ impl Marker<'_> {
     /// outside the argument (a condition of a branch read again) has fewer
     /// conditions on its path than the argument.
     fn konst_cond(&self, g: Cond) -> Cond {
-        let Some(base) = self.args.last().map(|a| a.0).filter(|&b| b <= self.conds.len()) else { return g };
+        let Some(base) = self.args.last().copied().filter(|&b| b <= self.conds.len()) else { return g };
         if !self.conds[base..].iter().all(|c| c.own == Cond::Const) {
             return g;
         }
@@ -771,7 +765,7 @@ impl Marker<'_> {
 
     /// The condition `c` read at `at` under `g`, entered: the conditions
     /// under it, of the stage it is decided at ([`Choose::cond_stage`]).
-    fn enter(&mut self, c: ExprId, at: ClockStage, g: Cond, guard: Option<(ExprId, usize)>) -> Cond {
+    fn enter(&mut self, c: ExprId, at: ClockStage, g: Cond, guard: Option<FlowStep>) -> Cond {
         let stage = self.choose.cond_stage(c, at);
         // Of the stage it is first read at (the walk of its root), once (D-15).
         let own = *self.out.decided.entry(c).or_insert(stage);
@@ -779,19 +773,22 @@ impl Marker<'_> {
         // Bind the pattern on entry (S-1131). A later read at another
         // stage reuses the path but keeps its own binding context.
         let outer = self.guard;
-        self.guard = guard.map(|(m, _)| m).or(outer);
+        if let Some(FlowStep::Arm { head, .. }) = guard {
+            self.guard = Some(head);
+        }
         self.mark_condition(condition, at);
         self.guard = outer;
         self.conds.push(condition);
         g.join(stage)
     }
 
-    /// The conditions on the path, read at `s` (once each) by the guards of
-    /// a guarded part there: each under the conditions before it.
-    fn read_conds(&mut self, s: ClockStage) {
+    /// The conditions on the path entered before the step `upto`, read at `s`
+    /// (once each) by the guards of a guarded part there: each under the
+    /// conditions before it.
+    fn read_conds(&mut self, s: ClockStage, upto: usize) {
         for k in 0..self.conds.len() {
             let c = self.conds[k];
-            if self.cond_read.insert((c.expr, s)) {
+            if c.depth < upto && self.cond_read.insert((c.expr, s)) {
                 let rest = self.conds.split_off(k);
                 let path = self.path.split_off(c.depth);
                 self.mark_condition(c, s);
@@ -803,10 +800,9 @@ impl Marker<'_> {
 
     /// A guard belongs to its own arm, before the test of the guard.
     fn mark_condition(&mut self, c: Condition, at: ClockStage) {
-        let Some((head, index)) = c.guard else { return self.mark(c.expr, at, c.outer) };
-        self.path.push(FlowStep::Arm { head, index, guard: true });
+        self.path.extend(c.guard);
         self.mark(c.expr, at, c.outer);
-        self.path.pop();
+        self.path.truncate(c.depth);
     }
 
     /// The binding `b` of an arm of `match~` read at `s` (S-1131): in its
@@ -816,7 +812,7 @@ impl Marker<'_> {
     /// once each, and not at the stage of the `match~`, which reads them.
     /// Of a binding slower than `s`, nothing: the walk reports it (E0815).
     fn read_select(&mut self, b: LocalId, s: ClockStage) {
-        let Some(&Bound { m, arm, at, g, depth: whole, args }) = self.binding_of.get(&b) else { return };
+        let Some(&Bound { m, arm, at, g, frame }) = self.binding_of.get(&b) else { return };
         if self.guard == Some(m) {
             return;
         }
@@ -826,14 +822,18 @@ impl Marker<'_> {
             return;
         }
         let Some(parts) = branching::selection(self.ast, m, arm) else { return };
-        // Read in an argument cut in the path of the `match~` (R-685): under the conditions kept.
-        let cut = self.args[args..].iter().fold(whole, |(d, p), &(k, q)| (d.min(k), p.min(q)));
-        let (depth, path_depth) = cut;
+        // Under the guards the path now keeps of that of the `match~` (R-685, R-687: an argument
+        // and a scrutinee of a field read cut it): the steps the two share from the outermost, and
+        // the conditions entered before the last of them, as `mark_arg` cuts; all of them, its `g`.
+        let whole = &self.frames[frame];
+        let (p, all) = (whole.iter().zip(&self.path).take_while(|(a, b)| a == b).count(), whole.len());
+        let depth = self.conds.iter().position(|c| c.depth >= p).unwrap_or(self.conds.len());
         let rest = self.conds.split_off(depth);
-        let path = self.path.split_off(path_depth);
-        let mut inner = if cut == whole { g } else { self.joined(depth) };
+        let path = self.path.split_off(p);
+        let mut inner = if p == all { g } else { self.joined(depth) };
+        // The one step not of [`branching::steps`]: that to a guard of the selection read here.
         for (x, guard) in parts {
-            inner = self.enter(x, s, inner, guard.map(|i| (m, i)));
+            inner = self.enter(x, s, inner, guard.map(|index| FlowStep::Arm { head: m, index, guard: true }));
         }
         self.path.extend(path);
         self.conds.truncate(depth);

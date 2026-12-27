@@ -125,12 +125,15 @@ fn work_of(
         (None, Some(&id)) if matches!(info.node(id).kind, PlanKind::Instance { .. }) => {
             // A part in a branch: its work of a stage under the conditions alone, or
             // after them where the walk goes through the branch, as in no branch (§11.3, §11.5).
+            // One of no work of its own there whose arguments hold writes under the
+            // conditions: under them, all of its work, lowered once.
             let (under, seen) = (info.part_under(cx.ast, e, s), info.see_through(cx.ast, e, s));
-            if saving || guards == Some(false) && (under || seen) {
+            let held = guards.is_some() && !under && info.writes_under(cx.ast, e, s, saving);
+            if saving || guards == Some(false) && (under || seen || held) {
                 return Ok(());
             }
             let now = &mut cx.flow.as_mut().expect("flow context").now;
-            now.guards = if seen && !under { None } else { guards };
+            now.guards = if !under && (seen || held) { None } else { guards };
             let done = super::nodes::instance(lw, cx, out, id, true).map(drop);
             cx.flow.as_mut().expect("flow context").now.guards = guards;
             return done;
@@ -145,7 +148,7 @@ fn work_of(
     let ast = cx.ast;
     let span = ast.expr(e).span;
     match &ast.expr(e).kind {
-        k if guards == Some(false) && !matches!(k, AK::Par { .. }) => {
+        k if guards == Some(false) && !matches!(k, AK::Par { .. } | AK::Match { tilde: Some(_), .. }) => {
             ast.sub_exprs(e).into_iter().try_for_each(|x| work(lw, cx, info, x, s, state, out))?;
             return if matches!(k, AK::Match { .. }) { arm_writes(lw, cx, info, e, at, out) } else { Ok(()) };
         }
@@ -311,7 +314,10 @@ fn tilde_if_work(
 /// under no more condition (R-14), after the places of the bindings of `s`
 /// ([`choose`], its arms to the last whose binding has one, or to the last
 /// guard with a field). One of `FlowInfo::late` is chosen at the end of the
-/// stage alone, and its bindings read there (E0801, S-1245).
+/// stage alone, and its bindings read there (E0801, S-1245). In the walk of
+/// the writes before the conditions ([`placed`]), those of its guards, and
+/// the places of the bindings its bodies read there, chosen with no write
+/// (R-689).
 fn tilde_match_work(
     lw: &mut Lowerer,
     cx: &mut FnCx,
@@ -325,25 +331,30 @@ fn tilde_match_work(
     let (AK::Match { scrutinee, arms, .. }, Some(t)) = (&ast.expr(e).kind, info.tilde_matches.get(&e)) else {
         return Err(internal(span, "a `match~` the plan did not record"));
     };
-    let saving = cx.flow.as_ref().unwrap().now.saving;
+    let now = &cx.flow.as_ref().unwrap().now;
+    let (saving, free) = (now.saving, now.guards == Some(false));
     let parts: Vec<(ExprId, Pos)> = positions(ast, e).collect();
     let of = |q: Pos| parts.iter().filter(move |&&(_, p)| p == q).map(|&(x, _)| x);
-    placed(lw, cx, false, of(Pos::Choose), (s, state), out)?;
+    match free {
+        true => of(Pos::Choose).try_for_each(|x| work(lw, cx, info, x, s, state, out))?,
+        false => placed(lw, cx, false, of(Pos::Choose), (s, state), out)?,
+    }
     let mut bodies = Vec::new();
     for x in of(Pos::Always) {
         work(lw, cx, info, x, s, state, &mut bodies)?;
     }
     let guards = arms.iter().rposition(|a| a.guard.is_some_and(|g| info.writes_under(ast, g, s, saving)));
-    let guards = guards.map_or(0, |w| w + 1);
+    let guards = guards.filter(|_| !free).map_or(0, |w| w + 1);
     let bound = t.arms.iter().rposition(|arm| arm.iter().any(|b| super::branches::has_slot(lw, cx, b)));
     let bound = bound.map_or(0, |b| b + 1);
     // The stores after it read the bindings of one chosen at the end (of a slower delay in an arm).
     let read = if info.late.contains(&e) { saving } else { !bodies.is_empty() };
     let bound = if read { bound } else { 0 };
-    if guards == 0 && bound == 0 {
+    if free || guards == 0 && bound == 0 {
         work(lw, cx, info, *scrutinee, s, state, out)?;
-    } else {
-        let pick = Pick { upto: guards.max(bound), eval: guards.saturating_sub(1).max(bound), write: true };
+    }
+    if guards > 0 || bound > 0 {
+        let pick = Pick { upto: guards.max(bound), eval: guards.saturating_sub(1).max(bound), write: !free };
         choose(lw, cx, e, pick, super::branches::At::Stage(s, state), out)?;
     }
     arm_writes(lw, cx, info, e, (s, state), out)?;

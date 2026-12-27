@@ -1,0 +1,88 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.11"]
+
+// R-689: a part in a branch of a plain `if`, beside a read of a field of the binding of an arm of `match~` of an event
+// value. The part advances only in the samples that take its branch (§11.5); the binding has the clock of the event
+// (§11.5), its field is read at the events whatever the outer condition is (§11.3), and the event of a sample arrives
+// before the receiver runs its sample (§11.11).
+
+struct Pd {
+  v: I32,
+}
+
+impl Default for Pd {
+  rt fn default() -> Pd {
+    Pd { v: 0 }
+  }
+}
+
+flow src(y: I32 at sample) -> Pd at event {
+  if y > 0 { Some(Pd { v: y }) } else { None }
+}
+
+flow lp(x: I32 at sample) -> I32 at sample {
+  prev~(x)
+}
+
+flow g(v: Pd at event, x: I32 at sample) -> I32 at sample {
+  if x > 0 { match~ v { b0 => lp~(x) + (match b0 { q => q.v + x }) } } else { x }
+}
+
+pub flow f(x: I32 at sample) -> I32 at sample {
+  g~(src~(x), x)
+}
+
+// The same with the condition inside the arm of `match~`.
+flow inside(v: Pd at event, x: I32 at sample) -> I32 at sample {
+  match~ v { b0 => if x > 0 { lp~(x) + (match b0 { q => q.v + x }) } else { x } }
+}
+
+pub flow f_inside(x: I32 at sample) -> I32 at sample {
+  inside~(src~(x), x)
+}
+
+// A `match~` whose binding is the object of another `match~`, and an arm of the outer one whose pattern does not
+// match every value: every arm is evaluated (§11.5), and the part of the second arm runs whichever is chosen.
+flow nested(v: Pd at event, x: I32 at sample) -> I32 at sample {
+  if x > 0 {
+    match~ v { Pd { v: 2 } => x, b0 => match~ b0 { b1 => lp~(x) + (match b1 { q => q.v + x }) } }
+  } else {
+    x
+  }
+}
+
+pub flow f_nested(x: I32 at sample) -> I32 at sample {
+  nested~(src~(x), x)
+}
+
+test "values" {
+  let a = f.render([3, -1, 2, 5], 8.0)
+  // x = 3: lp~ starts at prev~'s 0, the event of the sample gives v = 3: 0 + 3 + 3.
+  assert a.out[0] == 6
+  // x = -1: the branch `x > 0` is not taken, lp~ does not run and keeps the 3.
+  assert a.out[1] == -1
+  // x = 2: lp~ gives the 3 of the first sample (not -1), v = 2: 3 + 2 + 2.
+  assert a.out[2] == 7
+  // x = 5: lp~ gives 2, v = 5: 2 + 5 + 5.
+  assert a.out[3] == 12
+}
+
+test "the condition inside the arm of match~" {
+  // As above: the part runs in the samples where x > 0.
+  let a = f_inside.render([3, -1, 2, 5], 8.0)
+  assert a.out[0] == 6
+  assert a.out[1] == -1
+  assert a.out[2] == 7
+  assert a.out[3] == 12
+}
+
+test "a match~ over the binding of a match~" {
+  // As above, but the arm `Pd { v: 2 }` is chosen at the third sample (the value x = 2).
+  let a = f_nested.render([3, -1, 2, 5], 8.0)
+  assert a.out[0] == 6
+  assert a.out[1] == -1
+  assert a.out[2] == 2
+  assert a.out[3] == 12
+}
