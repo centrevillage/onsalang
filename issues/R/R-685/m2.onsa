@@ -1,0 +1,6 @@
+flow two(x: I32 at sample, g: I32 at param, k: I32 at init) -> I32 at sample {
+  x + g + k
+}
+pub flow f(x: I32 at sample, d: I32 at param, e: I32 at param, n: I32 at init) -> I32 at sample {
+  if x > 0 { match~ d { 0 => x, b0 => two~(x, b0 * 2, n) } } else { x }
+}
