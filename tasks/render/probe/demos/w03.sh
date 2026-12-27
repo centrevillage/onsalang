@@ -1,0 +1,2 @@
+# tasks/usability/flows/W03 で
+onsa render synth.fm4 --set algorithm=6 --set feedback=0.0 --set spread=0.0 --set volume=-6.0 --set op2_level=0.4 --set op3_level=0.0 --set op4_level=0.0 --set op1_level=1.0 --set op1_velocity=0.0 --set op1_attack=0.01 --set op1_decay=0.1 --set op1_sustain=0.5 --set op1_release=0.1 --set op2_ratio=2.0 --set op2_sustain=0.5 --score ../../../render/probe/demos/w03.txt --seconds 4.5 -o /tmp/w03.wav

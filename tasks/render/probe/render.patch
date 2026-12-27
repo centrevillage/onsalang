@@ -1,0 +1,783 @@
+From c0c0e3c5abe311552e1c1678148d811b21ef2250 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Sun, 27 Dec 2026 08:29:14 +0000
+Subject: [PATCH] prototype: onsa render
+
+---
+ crates/onsa_cli/src/lib.rs              |   4 +
+ crates/onsa_cli/src/probe.rs            |   8 +-
+ crates/onsa_cli/src/render.rs           | 376 ++++++++++++++++++++++++
+ crates/onsa_cli/src/sources.rs          |  47 ++-
+ crates/onsa_driver/src/audition.rs      |   8 +
+ crates/onsa_driver/src/audition/host.rs | 172 ++++++++++-
+ crates/onsa_driver/src/lib.rs           |   2 +-
+ 7 files changed, 602 insertions(+), 15 deletions(-)
+ create mode 100644 crates/onsa_cli/src/render.rs
+
+diff --git a/crates/onsa_cli/src/lib.rs b/crates/onsa_cli/src/lib.rs
+index 080a011d6..54683533d 100644
+--- a/crates/onsa_cli/src/lib.rs
++++ b/crates/onsa_cli/src/lib.rs
+@@ -16,6 +16,7 @@ use onsa_driver::{Outcome, Purpose, VERSION};
+ #[expect(clippy::mutable_key_type, reason = "lsp_types::Uri orders and compares only its immutable string")]
+ mod lsp;
+ mod probe;
++mod render;
+ mod sources;
+ 
+ #[derive(Parser)]
+@@ -134,6 +135,8 @@ pub enum Command {
+     },
+     /// Inspect a signal without playing audio (spec §18.2)
+     Probe(probe::Args),
++    /// Write the sound of a flow to a WAV file (prototype)
++    Render(render::Args),
+     /// Build a target of the manifest: C sources, headers, and a static library on the host (spec §15.3)
+     Build {
+         /// Target name from `[targets.<name>]`
+@@ -312,6 +315,7 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
+         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
+         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
+         Command::Probe(args) => probe::run(io, args),
++        Command::Render(args) => render::run(io, args),
+         Command::Build { target, out, harness, html, tuned, paths } => {
+             let harness = harness.then_some(onsa_driver::Harness { tuned });
+             build(io, onsa_driver::BuildOptions { target, out, harness, html }, &paths)
+diff --git a/crates/onsa_cli/src/probe.rs b/crates/onsa_cli/src/probe.rs
+index 0eeadac24..e93456843 100644
+--- a/crates/onsa_cli/src/probe.rs
++++ b/crates/onsa_cli/src/probe.rs
+@@ -22,7 +22,7 @@ pub struct Args {
+     output: Option<PathBuf>,
+ }
+ 
+-fn assignment(s: &str) -> Result<(String, String), &'static str> {
++pub(super) fn assignment(s: &str) -> Result<(String, String), &'static str> {
+     match s.split_once('=') {
+         Some((k, v)) if !k.is_empty() && !v.is_empty() => Ok((k.into(), v.into())),
+         _ => Err("expected name=value"),
+@@ -30,12 +30,12 @@ fn assignment(s: &str) -> Result<(String, String), &'static str> {
+ }
+ 
+ #[derive(Clone)]
+-struct Seconds {
++pub(super) struct Seconds {
+     digits: String,
+     point: i64,
+ }
+ 
+-fn seconds(s: &str) -> Result<Seconds, &'static str> {
++pub(super) fn seconds(s: &str) -> Result<Seconds, &'static str> {
+     let invalid = "--seconds must be finite and positive";
+     let s = s.strip_prefix('+').unwrap_or(s);
+     let (mantissa, exp) = match s.split_once(['e', 'E']) {
+@@ -51,7 +51,7 @@ fn seconds(s: &str) -> Result<Seconds, &'static str> {
+ }
+ 
+ impl Seconds {
+-    fn frames(&self, rate: u32) -> Option<u64> {
++    pub(super) fn frames(&self, rate: u32) -> Option<u64> {
+         let rate = u64::from(rate);
+         let at = self.point.clamp(0, self.digits.len() as i64) as usize;
+         let (whole, fraction) = self.digits.split_at(at);
+diff --git a/crates/onsa_cli/src/render.rs b/crates/onsa_cli/src/render.rs
+new file mode 100644
+index 000000000..58e78c100
+--- /dev/null
++++ b/crates/onsa_cli/src/render.rs
+@@ -0,0 +1,376 @@
++//! PROTOTYPE of `onsa render` (S-1521): the sound of a flow, run as C, into a WAV file.
++use super::*;
++use onsa_core::params::ParamInputMeta;
++use onsa_core::{FloatKind, ParamKey, ParamNumber, StdEvent, TyKind, Types, export::event_inputs, size_align};
++use sources::{Source, number, put};
++use std::io::BufWriter;
++
++#[derive(clap::Args)]
++pub struct Args {
++    flow: String,
++    #[command(flatten)]
++    path: PackagePath,
++    #[arg(long, value_name = "NAME=VALUE", value_parser = super::probe::assignment)]
++    set: Vec<(String, String)>,
++    #[arg(long = "in", value_name = "NAME=SOURCE", value_parser = super::probe::assignment)]
++    inputs: Vec<(String, String)>,
++    /// Lines of `<seconds> <name> <value>`
++    #[arg(long, value_name = "FILE")]
++    score: Option<PathBuf>,
++    #[arg(long, value_parser = super::probe::seconds)]
++    seconds: Option<probe::Seconds>,
++    #[arg(long, value_name = "HZ")]
++    rate: Option<u32>,
++    /// The field of the output, when it has two or more
++    #[arg(long, value_name = "FIELD")]
++    out: Option<String>,
++    #[arg(short = 'o', value_name = "FILE")]
++    output: PathBuf,
++}
++
++enum Change {
++    Knob(usize, ParamNumber),
++    Sound(usize, Source),
++    Event(u32, Vec<u8>),
++}
++
++struct Knob {
++    width: usize,
++    value: ParamNumber,
++}
++
++fn event_value(kind: Option<StdEvent>, ty: &TyKind, width: usize, s: &str) -> Option<Vec<u8>> {
++    let mut out = vec![];
++    let word = match kind {
++        Some(StdEvent::MidiMessage) => {
++            let (name, rest) = s.split_once('(')?;
++            let xs: Vec<i64> =
++                rest.strip_suffix(')')?.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
++            let byte = |x: i64| (0..128).contains(&x).then_some(x as u32);
++            let ch = xs.first().filter(|x| (0..16).contains(*x)).map(|x| *x as u32)?;
++            let (status, d1, d2) = match (name.trim(), &xs[1..]) {
++                ("note_on", &[k, v]) => (0x90, byte(k)?, byte(v)?),
++                ("note_off", &[k, v]) => (0x80, byte(k)?, byte(v)?),
++                ("cc", &[k, v]) => (0xB0, byte(k)?, byte(v)?),
++                ("poly_pressure", &[k, v]) => (0xA0, byte(k)?, byte(v)?),
++                ("pressure", &[v]) => (0xD0, byte(v)?, 0),
++                ("program", &[v]) => (0xC0, byte(v)?, 0),
++                ("bend", &[v]) if (-8192..8192).contains(&v) => {
++                    let u = (v + 8192) as u32;
++                    (0xE0, u & 127, u >> 7)
++                }
++                _ => return None,
++            };
++            (status + ch) << 16 | d1 << 8 | d2
++        }
++        Some(_) => match s {
++            "STOP" => 0,
++            "START" => 1,
++            "CONTINUE" => 2,
++            _ => return None,
++        },
++        None => {
++            put(&mut out, width, number(ty, s)?);
++            return Some(out);
++        }
++    };
++    out.extend(word.to_ne_bytes());
++    Some(out)
++}
++
++pub(super) fn run(io: &mut Io<'_>, args: Args) -> Done {
++    let mut loaded = load(io, Form::Text, &args.path.paths)?;
++    let a = onsa_driver::render_loaded(&mut loaded, &args.flow).map_err(|e| build_error(io, Form::Text, e))?;
++    let bad = |io: &mut Io<'_>, e: String| cannot_work(io, e);
++    let score = match &args.score {
++        None => String::new(),
++        Some(p) => std::fs::read_to_string(p).map_err(|e| bad(io, format!("cannot read {}: {e}", p.display())))?,
++    };
++    let plan = &a.plan.flows[0];
++    let m = &a.module;
++    let kind = |t| m.tys.kind(t);
++    // The knobs and the values of `init`, by the names `--set` takes.
++    let mut knobs = vec![];
++    let mut names: std::collections::BTreeMap<&str, usize> = Default::default();
++    let mut given = sources::assignments(&args.set, "--set", |_| None).map_err(|e| bad(io, e))?;
++    let mut missing = vec![];
++    let init = plan.init.iter().map(|(n, t)| (n, t, None));
++    let first_param = plan.init.len();
++    let mut metas = vec![];
++    for (name, ty, meta) in init.chain(plan.params.iter().map(|(n, t, p)| (n, t, p.as_ref()))) {
++        let key = match meta {
++            Some(ParamInputMeta::Param(p)) => p.id.as_str(),
++            _ => name.as_str(),
++        };
++        let start = match meta {
++            Some(ParamInputMeta::Host(h)) => Some(h.default()),
++            Some(ParamInputMeta::Param(p)) => p.number(ParamKey::Default),
++            None => None,
++        };
++        let width = size_align(m, *ty).0 as usize;
++        metas.push((kind(*ty), meta));
++        names.insert(key, knobs.len());
++        let value = match given.remove(key) {
++            Some(s) => Some(knob_value(kind(*ty), meta, key, s).map_err(|e| bad(io, e))?),
++            None => start,
++        };
++        if value.is_none() {
++            missing.push(key);
++        }
++        knobs.push(Knob { width, value: value.unwrap_or(ParamNumber::Int(0)) });
++    }
++    sources::check_unused(&given, "--set").map_err(|e| bad(io, e))?;
++    if !missing.is_empty() {
++        return Err(bad(io, format!("missing --set for {}", missing.join(", "))));
++    }
++    let mut srcs = sources::Sources::new(&a, &args.inputs).map_err(|e| bad(io, e))?;
++    let signals: Vec<_> = plan.input.iter().flat_map(|i| &i.signals).collect();
++    let events: Vec<_> = event_inputs(m, &m.flows[plan.flow].fns).collect();
++    // The score: each line is a `--set` or an `--in` at its time.
++    let mut rows = vec![];
++    for (i, line) in score.lines().enumerate() {
++        let line = line.split("//").next().unwrap().trim();
++        if line.is_empty() {
++            continue;
++        }
++        let at = format!("{}:{}", args.score.as_ref().unwrap().display(), i + 1);
++        let cut = |s: &'_ str| s.split_once(char::is_whitespace).map(|(a, b)| (a.to_owned(), b.trim_start().to_owned()));
++        let parts = cut(line).and_then(|(t, rest)| cut(&rest).map(|(name, value)| (t, name, value)));
++        let Some((t, name, value)) = parts else {
++            return Err(bad(io, format!("{at}: expected `<seconds> <name> <value>`")));
++        };
++        let (t, name, value) = (t.as_str(), name.as_str(), value.trim());
++        let Some(t) = t.parse::<f64>().ok().filter(|t| t.is_finite() && *t >= 0.0) else {
++            return Err(bad(io, format!("{at}: `{t}` is no time in seconds")));
++        };
++        let change = if let Some(&k) = names.get(name) {
++            if k < first_param {
++                return Err(bad(io, format!("{at}: `{name}` is read once, at the start: give it with --set")));
++            }
++            Change::Knob(k, knob_value(metas[k].0, metas[k].1, name, value).map_err(|e| bad(io, format!("{at}: {e}")))?)
++        } else if let Some(k) = signals.iter().position(|s| s.name == name) {
++            let s = signals[k];
++            let source = srcs
++                .source(kind(s.elem), s.channels.unwrap_or(1), value)
++                .map_err(|e| bad(io, format!("{at}: `{name} {value}`: {e}")))?;
++            srcs.missing.retain(|n| n != name);
++            Change::Sound(k, source)
++        } else if let Some(e) = events.iter().find(|e| e.name == name) {
++            srcs.missing.retain(|n| n != name);
++            let width = size_align(m, e.storage).0 as usize;
++            let v = event_value(m.std_event(e.declared), kind(e.declared), width, value)
++                .ok_or_else(|| bad(io, format!("{at}: `{value}` is no value of the event input `{name}`")))?;
++            Change::Event(e.number, v)
++        } else {
++            let all: Vec<&str> = names
++                .keys()
++                .copied()
++                .chain(signals.iter().map(|s| s.name.as_str()))
++                .chain(events.iter().map(|e| e.name))
++                .collect();
++            return Err(bad(io, format!("{at}: no input or knob `{name}`; there are {}", all.join(", "))));
++        };
++        rows.push((t, change, at));
++    }
++    let rate = match (srcs.wav_rate, args.rate) {
++        (Some(a), Some(b)) if a != b => return Err(bad(io, format!("--rate {b} differs from the WAV source, {a} Hz"))),
++        (a, b) => a.or(b).unwrap_or(48_000),
++    };
++    let default: probe::Seconds = probe::seconds("1").unwrap();
++    let frames = args
++        .seconds
++        .as_ref()
++        .unwrap_or(&default)
++        .frames(rate)
++        .ok_or_else(|| bad(io, "--seconds gives an invalid frame count".into()))?;
++    let mut rows: Vec<_> = rows
++        .into_iter()
++        .map(|(t, c, at)| {
++            let n = (t * f64::from(rate)).round() as u64;
++            if n < frames { Ok((n, c)) } else { Err(format!("{at}: {t} s is past the end; give a longer --seconds")) }
++        })
++        .collect::<Result<_, _>>()
++        .map_err(|e| bad(io, e))?;
++    rows.sort_by_key(|r| r.0);
++    let Some(output) = &plan.output else { return Err(bad(io, format!("`{}` has no audio output", args.flow))) };
++    let audible = |s: &&onsa_core::export::Signal| matches!(kind(s.elem), TyKind::Float(_));
++    let fields: Vec<&str> = output.signals.iter().filter(audible).map(|s| s.name.as_str()).collect();
++    let field = match (&args.out, output.signals.as_slice()) {
++        (None, [_]) => 0,
++        (Some(f), all) if all.iter().any(|s| &s.name == f && audible(&s)) => {
++            all.iter().position(|s| &s.name == f).unwrap()
++        }
++        _ => return Err(bad(io, format!("give one output field with --out: {}", fields.join(", ")))),
++    };
++    let channels = output.signals[field].channels.unwrap_or(1);
++    if !srcs.missing.is_empty() {
++        let _ = writeln!(io.err, "onsa: nothing goes into {} (silence, zero or no events)", srcs.missing.join(", "));
++    }
++    let result = a
++        .run_render(&loaded, field, |pipe| {
++            send(pipe, rate, frames, knobs, first_param, srcs, rows, !events.is_empty(), !plan.params.is_empty())
++        })
++        .map_err(|e| build_error(io, Form::Text, e))?;
++    if result.status.code() == Some(1) {
++        io.err(&String::from_utf8_lossy(&result.stderr));
++        return Err(Outcome::Problems);
++    }
++    if !result.status.success() || result.stdout.len() as u64 != frames * u64::from(channels) * 4 {
++        return Err(bad(io, format!("render host failed ({})", result.status)));
++    }
++    let (mut peak, mut squares, mut nan) = (0f64, 0f64, 0u64);
++    let mut file = BufWriter::new(
++        std::fs::File::create(&args.output).map_err(|e| bad(io, format!("cannot write {}: {e}", args.output.display())))?,
++    );
++    let mut head = wav_header(rate, channels, frames as u32);
++    for b in result.stdout.chunks_exact(4) {
++        let x = f32::from_ne_bytes(b.try_into().unwrap());
++        head.extend(x.to_le_bytes());
++        if x.is_nan() {
++            nan += 1;
++        } else {
++            peak = peak.max(f64::from(x).abs());
++            squares += f64::from(x) * f64::from(x);
++        }
++    }
++    file.write_all(&head).and_then(|()| file.flush()).map_err(|e| bad(io, e.to_string()))?;
++    let rms = (squares / (frames as f64 * f64::from(channels))).sqrt();
++    let show = |x: f64| format!("{x:.4} ({:.1} dB)", 20.0 * x.max(1e-12).log10());
++    io.out(&format!(
++        "{}: {} s, {rate} Hz, {channels} ch  peak {}  rms {}  NaN {nan}\n",
++        args.output.display(),
++        frames as f64 / f64::from(rate),
++        show(peak),
++        show(rms),
++    ));
++    Ok(Outcome::Ok)
++}
++
++fn knob_value(
++    ty: &TyKind,
++    meta: Option<&ParamInputMeta<onsa_core::ParamInfo>>,
++    key: &str,
++    s: &str,
++) -> Result<ParamNumber, String> {
++    use ParamNumber::*;
++    let value = number(ty, s).ok_or_else(|| format!("`{s}` is no value of `{key}`"))?;
++    if let Some(ParamInputMeta::Param(p)) = meta {
++        let inside = match (value, p.number(ParamKey::Min), p.number(ParamKey::Max)) {
++            (Bool(_), _, _) => true,
++            (Int(x), Some(Int(lo)), Some(Int(hi))) => (lo..=hi).contains(&x),
++            (Float(x), Some(Float(lo)), Some(Float(hi))) => (lo..=hi).contains(&x),
++            _ => false,
++        };
++        if !inside {
++            return Err(format!("`{key}` is out of range at {s}"));
++        }
++    }
++    Ok(value)
++}
++
++#[allow(clippy::too_many_arguments)]
++fn send(
++    pipe: impl Write,
++    rate: u32,
++    frames: u64,
++    mut knobs: Vec<Knob>,
++    first_param: usize,
++    mut srcs: sources::Sources,
++    rows: Vec<(u64, Change)>,
++    has_events: bool,
++    has_params: bool,
++) -> std::io::Result<()> {
++    let block: u64 = std::env::var("ONSA_BLOCK").ok().and_then(|x| x.parse().ok()).unwrap_or(onsa_driver::BLOCK.into());
++    let mut pipe = BufWriter::with_capacity(1 << 16, pipe);
++    let settings = |ks: &[Knob]| {
++        let mut out = vec![];
++        ks.iter().for_each(|k| put(&mut out, k.width, k.value));
++        out
++    };
++    pipe.write_all(&(rate as f32).to_ne_bytes())?;
++    pipe.write_all(&settings(&knobs[..first_param]))?;
++    let mut rows = rows.into_iter().peekable();
++    let mut begun = vec![0u64; srcs.samples.len()];
++    let mut n = 0;
++    let mut fresh = has_params;
++    while n < frames {
++        // What changes at this frame, then the events up to the next change of a knob or of a source.
++        let mut events: Vec<(u32, u32, Vec<u8>)> = vec![];
++        let mut end = frames.min(n + block);
++        while let Some((at, _)) = rows.peek() {
++            let at = *at;
++            if at >= end {
++                break;
++            }
++            if at > n && !matches!(rows.peek().unwrap().1, Change::Event(..)) {
++                end = at;
++                break;
++            }
++            match rows.next().unwrap().1 {
++                Change::Knob(k, v) => {
++                    knobs[k].value = v;
++                    fresh = true;
++                }
++                Change::Sound(k, s) => {
++                    srcs.samples[k].source = s;
++                    begun[k] = n;
++                }
++                Change::Event(k, v) => events.push(((at - n) as u32, k, v)),
++            }
++        }
++        pipe.write_all(&((end - n) as u32).to_ne_bytes())?;
++        pipe.write_all(&[u8::from(fresh)])?;
++        if fresh {
++            pipe.write_all(&settings(&knobs[first_param..]))?;
++        }
++        fresh = false;
++        if has_events {
++            pipe.write_all(&(events.len() as u32).to_ne_bytes())?;
++            for (at, k, v) in &events {
++                pipe.write_all(&at.to_ne_bytes())?;
++                pipe.write_all(&k.to_ne_bytes())?;
++                pipe.write_all(v)?;
++            }
++        }
++        for (s, begun) in srcs.samples.iter_mut().zip(&begun) {
++            let count = s.channels as usize;
++            let mut one = vec![ParamNumber::Int(0); count];
++            let mut planes = vec![vec![]; count];
++            for i in n..end {
++                s.source.at(i - begun, rate, &mut one)?;
++                for (plane, x) in planes.iter_mut().zip(&one) {
++                    put(plane, s.width, *x);
++                }
++            }
++            for p in &planes {
++                pipe.write_all(p)?;
++            }
++        }
++        n = end;
++    }
++    pipe.write_all(&0u32.to_ne_bytes())?;
++    pipe.flush()
++}
++
++fn wav_header(rate: u32, channels: u32, frames: u32) -> Vec<u8> {
++    let bytes = frames * channels * 4;
++    let mut h = b"RIFF".to_vec();
++    h.extend((bytes + 50).to_le_bytes());
++    h.extend(b"WAVEfmt ");
++    h.extend(18u32.to_le_bytes());
++    h.extend(3u16.to_le_bytes());
++    h.extend((channels as u16).to_le_bytes());
++    h.extend(rate.to_le_bytes());
++    h.extend((rate * channels * 4).to_le_bytes());
++    h.extend((channels as u16 * 4).to_le_bytes());
++    h.extend(32u16.to_le_bytes());
++    h.extend(0u16.to_le_bytes());
++    h.extend(b"fact");
++    h.extend(4u32.to_le_bytes());
++    h.extend(frames.to_le_bytes());
++    h.extend(b"data");
++    h.extend(bytes.to_le_bytes());
++    h
++}
++const _: Option<FloatKind> = None;
++const _: Option<onsa_core::CTy> = Some(Types::U32);
+diff --git a/crates/onsa_cli/src/sources.rs b/crates/onsa_cli/src/sources.rs
+index 7e076d1c4..20985943a 100644
+--- a/crates/onsa_cli/src/sources.rs
++++ b/crates/onsa_cli/src/sources.rs
+@@ -18,16 +18,16 @@ pub(super) struct Sources {
+     pub wav_rate: Option<u32>,
+     pub missing: Vec<String>,
+     pub notes: Vec<u32>,
+-    samples: Vec<Sample>,
++    pub samples: Vec<Sample>,
+ }
+ 
+-struct Sample {
+-    channels: u32,
+-    width: usize,
+-    source: Source,
++pub(super) struct Sample {
++    pub channels: u32,
++    pub width: usize,
++    pub source: Source,
+ }
+ 
+-enum Source {
++pub(super) enum Source {
+     Constant(ParamNumber),
+     Impulse,
+     Noise(u32),
+@@ -62,6 +62,35 @@ pub(super) fn check_unused(given: &BTreeMap<&str, &str>, flag: &str) -> Result<(
+     Ok(())
+ }
+ 
++impl Source {
++    /// PROTOTYPE: `n` frames after the source began, one value a channel.
++    pub fn at(&mut self, n: u64, rate: u32, out: &mut [ParamNumber]) -> io::Result<()> {
++        use ParamNumber::*;
++        let t = n as f64 / f64::from(rate);
++        let value = match self {
++            Source::Constant(x) => *x,
++            Source::Impulse => Float(if n == 0 { 1.0 } else { 0.0 }),
++            Source::Noise(seed) => {
++                *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
++                Float(f64::from(*seed) * (2.0 / f64::from(u32::MAX)) - 1.0)
++            }
++            Source::Sine(hz) => Float((TAU * (*hz % f64::from(rate)) * t).sin()),
++            Source::Chirp => {
++                let x = t.fract();
++                Float((TAU * x * (20.0 + 9990.0 * x)).sin())
++            }
++            Source::Wav(wav) => {
++                for x in out {
++                    *x = Float(wav.next()?);
++                }
++                return Ok(());
++            }
++        };
++        out.fill(value);
++        Ok(())
++    }
++}
++
+ impl Sources {
+     pub fn new(a: &onsa_driver::Audition, inputs: &[(String, String)]) -> Result<Self, String> {
+         let flow = &a.plan.flows[0];
+@@ -96,7 +125,7 @@ impl Sources {
+         Ok(out)
+     }
+ 
+-    fn source(&mut self, ty: &TyKind, channels: u32, s: &str) -> Result<Source, String> {
++    pub fn source(&mut self, ty: &TyKind, channels: u32, s: &str) -> Result<Source, String> {
+         if let Some(value) = number(ty, s) {
+             return Ok(Source::Constant(value));
+         }
+@@ -192,7 +221,7 @@ pub(super) fn put(out: &mut Vec<u8>, width: usize, value: ParamNumber) {
+     }
+ }
+ 
+-struct Wav {
++pub(super) struct Wav {
+     file: BufReader<File>,
+     rate: u32,
+     float: bool,
+@@ -272,7 +301,7 @@ impl Wav {
+         Err(invalid())
+     }
+ 
+-    fn next(&mut self) -> io::Result<f64> {
++    pub fn next(&mut self) -> io::Result<f64> {
+         if self.left == 0 {
+             self.file.seek(SeekFrom::Start(self.start))?;
+             self.left = self.size;
+diff --git a/crates/onsa_driver/src/audition.rs b/crates/onsa_driver/src/audition.rs
+index 0e783e2fe..d0ee52cc0 100644
+--- a/crates/onsa_driver/src/audition.rs
++++ b/crates/onsa_driver/src/audition.rs
+@@ -151,6 +151,14 @@ fn emit(loaded: &Loaded, package: &str, form: AuditionForm, prepared: Prepared)
+     .map_err(|e| error(LowerError::Internal(e)))?
+ }
+ 
++/// PROTOTYPE of `onsa render`: the ordinary C of `flow`.
++pub fn render_loaded(loaded: &mut Loaded, flow: &str) -> Result<Audition, BuildError> {
++    let analyzed = crate::graph::analyze_clean(loaded)?;
++    let prepared = prepare(loaded, &analyzed, flow, AuditionForm::C, false)?;
++    emit(loaded, host::PACKAGE, AuditionForm::C, prepared)
++}
++pub use host::BLOCK;
++
+ pub struct Probe<'a> {
+     pub leaf: Option<probes::Leaf>,
+     pub misses: Vec<(&'a str, Vec<probes::ProbeBody>)>,
+diff --git a/crates/onsa_driver/src/audition/host.rs b/crates/onsa_driver/src/audition/host.rs
+index 0277a5322..4b165f597 100644
+--- a/crates/onsa_driver/src/audition/host.rs
++++ b/crates/onsa_driver/src/audition/host.rs
+@@ -31,6 +31,25 @@ impl Audition {
+         leaf: &Leaf,
+         notes: &[u32],
+         send: impl FnOnce(ChildStdin) -> io::Result<()> + Send,
++    ) -> Result<Output, BuildError> {
++        self.run_host(loaded, caller(self, leaf, notes), send)
++    }
++
++    /// PROTOTYPE of `onsa render`: the fields `out` of the output, block by block.
++    pub fn run_render(
++        &self,
++        loaded: &Loaded,
++        out: usize,
++        send: impl FnOnce(ChildStdin) -> io::Result<()> + Send,
++    ) -> Result<Output, BuildError> {
++        self.run_host(loaded, renderer(self, out), send)
++    }
++
++    fn run_host(
++        &self,
++        loaded: &Loaded,
++        text: String,
++        send: impl FnOnce(ChildStdin) -> io::Result<()> + Send,
+     ) -> Result<Output, BuildError> {
+         let fail = |e: io::Error| BuildError::Usage(format!("probe host: {e}"));
+         let tmp = std::path::absolute(std::env::temp_dir()).map_err(fail)?;
+@@ -48,7 +67,7 @@ impl Audition {
+                 fs::write(dir.join(name), bytes).map_err(fail)?;
+             }
+             let host = dir.join("host.c");
+-            fs::write(&host, caller(self, leaf, notes)).map_err(fail)?;
++            fs::write(&host, text).map_err(fail)?;
+             let exe = dir.join("run");
+             let mut cc = build::cc();
+             cc.args(crate::platform(&crate::host_triple()).unwrap().cflags);
+@@ -241,3 +260,154 @@ int main(void) {{
+ "#
+     )
+ }
++
++/// Frames of one call at most.
++pub const BLOCK: u32 = 512;
++
++// Stdin: the rate; the config; then for each block its frames (0 at the end), a byte that says whether all
++// params follow, the events, and the samples of each channel. Stdout: the samples of the field, interleaved.
++fn renderer(a: &Audition, out: usize) -> String {
++    let e = &a.plan.flows[0];
++    let [size, align, bulk, init, process] = [Size, Align, BulkSize, Init, Process].map(|r| e.name(r));
++    let stem = CUnit::stem(PREFIX, PACKAGE);
++    let (mut setup, mut read_params, mut step, mut write) =
++        (String::new(), String::new(), String::new(), String::new());
++    let cfg = FlowArg::Config.name();
++    let par = FlowArg::Params.name();
++    if !e.init.is_empty() {
++        writeln!(setup, "  {} {cfg};", e.name(Config)).unwrap();
++        for (name, _) in e.init.iter() {
++            writeln!(setup, "  READ({cfg}.{name});").unwrap();
++        }
++    }
++    let rows = onsa_backend_c::plugin::parameter_rows(e);
++    if !e.params.is_empty() {
++        writeln!(setup, "  static {} {par};", e.name(Params)).unwrap();
++        for (name, ..) in &e.params {
++            writeln!(read_params, "      READ({par}.{name});").unwrap();
++        }
++        for (i, (name, _)) in onsa_core::export::parameters(e).enumerate() {
++            writeln!(read_params, "      {par}.{name} = snap({i}, {par}.{name});").unwrap();
++        }
++    }
++    let mut arg = |arg: &ProcessArg, input: bool| -> String {
++        let (name, row, qual) = if input { ("src", In, "const ") } else { ("dst", Out, "") };
++        let mut result = format!("&{name}");
++        if arg.of.is_some() {
++            writeln!(setup, "  static {} {name};", e.name(row)).unwrap();
++        }
++        for (i, s) in arg.signals.iter().enumerate() {
++            let ty = onsa_backend_c::scalar_c(a.module.tys.kind(s.elem)).unwrap();
++            let data = format!("{name}_{i}");
++            let n = s.channels.unwrap_or(1);
++            writeln!(setup, "  static {ty} {data}[{n}][{BLOCK}];").unwrap();
++            if input {
++                writeln!(step, "    for (size_t k = 0; k < {n}; ++k) READN({data}[k], frames);").unwrap();
++            } else if i == out {
++                write = format!(
++                    "    for (uint32_t j = 0; j < frames; ++j) for (size_t k = 0; k < {n}; ++k) mix[j * {n} + k] = (float){data}[k][j];
++    if (!write_output(mix, sizeof(float) * {n} * frames)) return 2;
++"
++                );
++                writeln!(setup, "  static float mix[{n} * {BLOCK}];").unwrap();
++            }
++            let field = if arg.of.is_some() { format!("{name}.{}", s.name) } else { name.into() };
++            if s.channels.is_some() {
++                if arg.of.is_none() {
++                    writeln!(setup, "  static {qual}{ty} *{name}[{n}];").unwrap();
++                    result = name.into();
++                }
++                writeln!(setup, "  for (size_t k = 0; k < {n}; ++k) {field}[k] = {data}[k];").unwrap();
++            } else if arg.of.is_some() {
++                writeln!(setup, "  {field} = {data}[0];").unwrap();
++            } else {
++                result = format!("{data}[0]");
++            }
++        }
++        result
++    };
++    let input = e.input.as_ref().map(|x| arg(x, true));
++    let output = e.output.as_ref().map(|x| arg(x, false));
++    let mut ev = String::new();
++    if !e.events.is_empty() {
++        writeln!(setup, "  static {} ev[MAX_EVENTS];", e.name(Event)).unwrap();
++        ev.push_str("    READ(events);\n    for (uint32_t i = 0; i < events; ++i) {\n      uint32_t at, k; READ(at); READ(k);\n      ev[i].pos = at; ev[i].input = k;\n      switch (k) {\n");
++        for (k, (name, _)) in e.events.iter().enumerate() {
++            writeln!(ev, "        case {k}: READ(ev[i].v.{name}); break;").unwrap();
++        }
++        ev.push_str("      }\n    }\n");
++    }
++    let cfg_arg = format!("&{cfg}");
++    let params_arg = format!("fresh ? &{par} : NULL");
++    let args = |args: &[FlowArg]| {
++        args.iter()
++            .map(|arg| match arg {
++                FlowArg::State => "state",
++                FlowArg::Bulk => "NULL",
++                FlowArg::Config => &cfg_arg,
++                FlowArg::SampleRate => "rate",
++                FlowArg::Params => &params_arg,
++                FlowArg::Events => "ev",
++                FlowArg::EventsLen => "events",
++                FlowArg::Input => input.as_deref().unwrap(),
++                FlowArg::Output => output.as_deref().unwrap(),
++                FlowArg::Frames => "frames",
++            })
++            .collect::<Vec<_>>()
++            .join(", ")
++    };
++    let (init_args, process_args) = (args(e.init_args()), args(&e.process_args()));
++    let snap = if rows.is_empty() {
++        String::new()
++    } else {
++        format!(
++            "{}
++static double snap(size_t i, double x) {{
++  static const onsa__param knobs[] = {{
++{rows}  }};
++  return onsa__snap(&knobs[i], x);
++}}",
++            crate::plugin::HEADER
++        )
++    };
++    let snap_decl = if rows.is_empty() { "" } else { "static double snap(size_t, double);\n" };
++    format!(
++        r#"#include "{stem}.h"
++{snap_decl}static int read_input(void *, size_t);
++static int write_output(const void *, size_t);
++enum {{ MAX_EVENTS = 65536 }};
++#define READ(x) if (!read_input(&(x), sizeof(x))) return 2
++#define READN(x, n) if (!read_input((x), sizeof((x)[0]) * (n))) return 2
++static int run(void *state) {{
++  _Static_assert({align} <= _Alignof(max_align_t) && {bulk} == 0, "render state");
++  float rate;
++  READ(rate);
++{setup}  if ({init}({init_args})) return 1;
++  for (;;) {{
++    uint32_t frames, events = 0; uint8_t fresh; (void)events;
++    READ(frames);
++    if (!frames) return 0;
++    READ(fresh);
++    if (fresh) {{
++{read_params}    }}
++{ev}{step}    if ({process}({process_args})) return 1;
++{write}  }}
++}}
++#include <stdio.h>
++#include <stdlib.h>
++{snap}
++static int read_input(void *p, size_t n) {{ return fread(p, n, 1, stdin) == 1; }}
++static int write_output(const void *p, size_t n) {{ return fwrite(p, n, 1, stdout) == 1; }}
++void onsa_probe_panic(const char *msg, const char *file, uint32_t line) {{
++  fprintf(stderr, "%s:%u: panic: %s\n", file, (unsigned)line, msg);
++}}
++int main(void) {{
++  void *state = malloc({size});
++  if (!state) return 2;
++  int result = run(state);
++  free(state);
++  return result ? result : (fflush(stdout) != 0 ? 2 : 0);
++}}
++"#
++    )
++}
+diff --git a/crates/onsa_driver/src/lib.rs b/crates/onsa_driver/src/lib.rs
+index 29ef3b358..2a4100ad8 100644
+--- a/crates/onsa_driver/src/lib.rs
++++ b/crates/onsa_driver/src/lib.rs
+@@ -27,7 +27,7 @@ mod testing;
+ pub mod verify;
+ mod wasm;
+ 
+-pub use audition::{Audition, AuditionForm, Probe, audition, audition_module, audition_with_probes, probe_loaded};
++pub use audition::{Audition, AuditionForm, Probe, audition, audition_module, audition_with_probes, probe_loaded, render_loaded, BLOCK};
+ pub use build::{
+     BuildError, BuildOptions, BuildOutput, BuildReport, Harness, ResolvedTarget, TargetSettings, build, build_analyzed,
+     build_resolved, resolve_target,
+-- 
+2.43.0
+
