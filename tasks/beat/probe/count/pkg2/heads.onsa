@@ -1,0 +1,95 @@
+use std.transport
+
+pub struct Head {
+  beat: F64,
+  playing: Bool,
+}
+
+/// J: adds up the way since the head of the call alone, and looks a thousandth of a sample ahead.
+pub flow since(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let told1 = prev~(told)
+  let playing1 = prev~(playing)
+  let one = tempo / (60.0 * (sample_rate() as F64))
+  let next = prev~(^way) + one
+  let way: F64 = if told != told1 || !playing || !playing1 { 0.0 } else { next }
+  Head { beat: told + (way + 0.001 * one), playing: playing }
+}
+
+/// K: counts samples from the last place or tempo that was given.
+pub flow anchor(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let told1 = prev~(told)
+  let playing1 = prev~(playing)
+  let speed = tempo at sample
+  let speed1 = prev~(speed)
+  let one = tempo / (60.0 * (sample_rate() as F64))
+  let from1 = prev~(^from)
+  let run1 = prev~(^run) + 1.0
+  let end1 = from1 + run1 * prev~(one at sample)
+  let given = told != told1 || !playing || !playing1
+  let from: F64 = if given { told } else if speed != speed1 { end1 } else { from1 }
+  let run: F64 = if given || speed != speed1 { 0.0 } else { run1 }
+  Head { beat: from + (run + 0.001) * one, playing: playing }
+}
+
+/// D with the count as F64.
+pub flow count(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let told1 = prev~(told)
+  let playing1 = prev~(playing)
+  let next = prev~(^run) + 1.0
+  let one = tempo / (60.0 * (sample_rate() as F64))
+  let run: F64 = if told != told1 || !playing || !playing1 { 0.0 } else { next }
+  Head { beat: told + (run + 0.001) * one, playing: playing }
+}
+
+/// S: adds up the tempo (exact for whole tempos).
+pub flow sum_tempo(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let told1 = prev~(told)
+  let playing1 = prev~(playing)
+  let next = prev~(^way) + tempo
+  let way: F64 = if told != told1 || !playing || !playing1 { 0.0 } else { next }
+  Head { beat: told + (way + 0.001 * tempo) * (1.0 / (60.0 * (sample_rate() as F64))), playing: playing }
+}
+
+/// P: K, shorter. Counts samples from the last place, or change of the tempo.
+pub flow playhead(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let one = (tempo / (60.0 * (sample_rate() as F64))) at sample
+  let told1 = prev~(told)
+  let playing1 = prev~(playing)
+  let one1 = prev~(one)
+  let from1 = prev~(^from)
+  let next = prev~(^run) + 1.0
+  let given = told != told1 || !playing || !playing1
+  let from: F64 = if given { told } else if one != one1 { from1 + next * one1 } else { from1 }
+  let run: F64 = if given || one != one1 { 0.0 } else { next }
+  Head { beat: from + (run + 0.001) * one, playing: playing }
+}
+
+/// Q: P, and the beat never goes back while the beat that the host gives does not.
+pub flow playhead_on(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let one = (tempo / (60.0 * (sample_rate() as F64))) at sample
+  let told1 = prev~(told)
+  let playing1 = prev~(playing)
+  let one1 = prev~(one)
+  let from1 = prev~(^from)
+  let next = prev~(^run) + 1.0
+  let shown1 = prev~(^shown)
+  let jump = told < told1 || !playing || !playing1
+  let given = jump || told != told1
+  let from: F64 = if given { told } else if one != one1 { from1 + next * one1 } else { from1 }
+  let run: F64 = if given || one != one1 { 0.0 } else { next }
+  let now = from + (run + 0.001) * one
+  let shown: F64 = if jump || now > shown1 { now } else { shown1 }
+  Head { beat: shown, playing: playing }
+}
