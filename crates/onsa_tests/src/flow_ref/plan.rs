@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use onsa_sema::LocalId;
+use onsa_sema::{LocalId, Target};
 use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, MatchArm, StmtKind};
 
 use super::events::{chosen_bindings, reads_late};
@@ -425,6 +425,35 @@ impl Reg<'_> {
         Ok(read.into_iter().map(below).collect())
     }
 
+    /// An argument or a condition that the part reads early (`read`, of [`Self::read_guards`]) can read the binding of an arm of a `match~` around the call, whose object this stage did not decide where it met it (the `match~` is in
+    /// a branch that a later stage chooses): the stage asks the arms up to that one here, so that the binding is made (§11.5: the arguments run whatever the branch chooses; the value of a binding is as of
+    /// `let n = if g { k } else { 0 }`). From the inside out, for an object or a guard can read the binding of an arm further out.
+    fn decide_bindings(
+        &mut self,
+        known: &Known,
+        read: &[(ExprId, Clock)],
+        path: Path,
+        out: &mut Vec<Item>,
+    ) -> Result<(), Fault> {
+        let body = self.body;
+        let mut wanted: Vec<ExprId> = read.iter().map(|(x, _)| *x).collect();
+        let mut asks = Vec::new();
+        for i in std::iter::successors(path, |i| self.ways[*i].up) {
+            let Way::Binds { m, n } = self.ways[i].way else { continue };
+            let ExprKind::Match { scrutinee, arms, .. } = &body.ast.expr(m).kind else { continue };
+            let locals = body.pat_locals(arms[n].pat)?;
+            let made = locals.iter().all(|l| known.get(l).is_some_and(|s| s.stage <= self.here));
+            let chooses = std::iter::once(*scrutinee).chain(arms[..=n].iter().filter_map(|a| a.guard));
+            if made && wanted.iter().any(|x| reads_any(&body, *x, &locals)) && !chooses.clone().any(|x| self.is_late(x))
+            {
+                wanted.extend(chooses);
+                asks.push(Item::Decide { site: Site::Arm { m, n }, path: self.ways[i].up });
+            }
+        }
+        out.extend(asks.into_iter().rev());
+        Ok(())
+    }
+
     /// The reads of the arms' bindings (`arm_reads`) are made at an event, for an object made at it, once the object is decided.
     fn arms(&mut self, (m, known): (ExprId, &Known), object: Clock, path: Path, out: &mut Vec<Item>) {
         if matches!(self.here, Clock::Event(_)) && object == self.here {
@@ -527,6 +556,7 @@ impl Reg<'_> {
                 let outer = (seen != *known).then(|| std::mem::take(&mut self.asked));
                 let guards = self.read_guards(&seen, e, path)?;
                 let known = &seen;
+                self.decide_bindings(known, &guards, path, out)?;
                 for (i, x) in ops.iter().enumerate() {
                     let guard = guards.iter().find(|(y, _)| y == x).map_or(guard, |(_, g)| *g);
                     self.walk(known, *x, guard, path, out)?;
@@ -645,6 +675,12 @@ impl Reg<'_> {
         }
         Ok(())
     }
+}
+
+/// Does `x` read one of the names `locals`?
+fn reads_any(body: &Body, x: ExprId, locals: &[LocalId]) -> bool {
+    matches!(body.target(x), Ok(Target::Local(l)) if body.names(x) && locals.contains(l))
+        || body.ast.sub_exprs(x).into_iter().any(|y| reads_any(body, y, locals))
 }
 
 /// Is there the work of a call in `items`, in a `par` body too?

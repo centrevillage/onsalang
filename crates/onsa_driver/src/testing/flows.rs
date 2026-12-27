@@ -93,6 +93,7 @@ fn assertion(flow: &FlowMeta, message: String) -> Box<TestFailure> {
         shown: None,
         input: None,
         backend: None,
+        note: None,
     })
 }
 

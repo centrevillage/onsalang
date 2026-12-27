@@ -12,6 +12,7 @@
 
 use onsa_core::{FnId, Module, TestMark, TyKind};
 use onsa_diag::{Diagnostic, SourceMap, Span};
+use onsa_sema::clock::ClockStage;
 use serde::Serialize;
 
 use crate::backends::{self, Comparison, Difference};
@@ -93,6 +94,10 @@ pub struct TestFailure {
     /// The value under test when a property failed (§18.1).
     pub input: Option<String>,
     pub backend: Option<Difference>,
+    /// The part whose work of `init` or `param` panicked, when that runs
+    /// whatever a branch around it chooses ([`free_part`]): a note of the
+    /// text, of no field of the JSON (§11.5, S-1570).
+    pub note: Option<onsa_core::FreeStage>,
 }
 
 impl TestFailure {
@@ -173,7 +178,8 @@ impl TestReport {
                 let mut lines = message_lines(&f.message);
                 let first = lines.next().unwrap_or_default();
                 out.push_str(&format!("{name} failed at {}:{line}: {first}\n", file.name()));
-                for rest in lines.map(continued).chain(f.value_lines()) {
+                let note = f.note.map(|x| continued(note_line(sources, x)));
+                for rest in lines.map(continued).chain(f.value_lines()).chain(note) {
                     out.push_str(&format!("{rest}\n"));
                 }
             }
@@ -524,6 +530,7 @@ fn failure_of(
     p: onsa_interp::Panic,
     backend: Option<Difference>,
 ) -> TestFailure {
+    let note = backend.is_none().then(|| free_part(module, &p)).flatten();
     let mut calls = source_calls(module, test, &p.calls);
     // S-1445: the call of render itself is the primary location.
     let span = if backend.is_some() { calls.remove(0) } else { p.span };
@@ -535,7 +542,37 @@ fn failure_of(
         origin: p.origin,
         shown: p.shown.map(|v| *v),
         input: p.input,
+        note,
     }
+}
+
+/// The part of [`onsa_core::FlowMeta::free`] whose work the panic `p` is in
+/// (§11.5, S-1570): of the positions of `p`, innermost first, each in the
+/// function of the call after it, the first in the `init` or the `ctl` of a
+/// flow that is in the call of such a part at that stage, the innermost part.
+fn free_part(module: &onsa_core::Module, p: &onsa_interp::Panic) -> Option<onsa_core::FreeStage> {
+    let at = std::iter::once(p.span).chain(p.calls.iter().map(|c| c.span));
+    at.zip(p.calls.iter().map(|c| c.callee)).find_map(|(pos, f)| {
+        let f = f?;
+        let flow = module.flows.iter().find(|m| m.fns.init == f || m.fns.ctl == f)?;
+        let stage = if flow.fns.init == f { ClockStage::Init } else { ClockStage::Param };
+        let within =
+            |x: &&onsa_core::FreeStage| x.stage == stage && x.call.file == pos.file && x.call.contains(pos.start);
+        flow.free.iter().filter(within).min_by_key(|x| x.call.len()).copied()
+    })
+}
+
+/// The line of the note of [`TestFailure::note`] (`spec/tools.md` §4).
+fn note_line(sources: &SourceMap, x: onsa_core::FreeStage) -> String {
+    let file = sources.file(x.call.file);
+    let line = file.line_col(x.call.start).line;
+    let head = x.head.text_in(sources.file(x.head.file).text()).lines().next().unwrap_or_default();
+    let stage = x.stage.shown(x.call);
+    let kind = if x.is_match { "match" } else { "if" };
+    format!(
+        "note: the `{stage}` stage of the part at {}:{line}, with the arguments it reads there, runs whatever `{kind} {head}` and the branches inside it choose, which is not decided by `{stage}` (§11.5)",
+        file.name()
+    )
 }
 
 /// The positions of the calls of `calls` (innermost first, the outermost
@@ -751,5 +788,95 @@ test "renders" {
         assert_ne!(seed("m", "a", 1), base);
         assert_ne!(seed("n", "a", 0), base);
         assert_ne!(seed("m", "b", 0), base);
+    }
+
+    /// S-1570: a panic in the work of `init` or `param` of a part that runs whatever a branch around it chooses (§11.5)
+    /// has a note under its line, of the innermost such part, its stage and the outermost branch that stage does not
+    /// decide; a panic of another stage, of a part in no branch, in an arm of `match~` or under a branch the stage
+    /// decides has none.
+    #[test]
+    fn a_panic_of_a_part_that_runs_whatever_is_chosen_has_a_note() {
+        let src = r#"flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + 1000 / (g - 7)
+}
+flow ini(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  x + 1000 / (k - 7)
+}
+flow smp(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  1000 / (x - 7) + g
+}
+pub flow arg(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  if x > 1 { if d != 0 { add~(x, 100 / d) } else { x } } else { x }
+}
+pub flow inner(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  if x > 1 { add~(x, d) } else { x }
+}
+pub flow arm(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  match x > 1 { true => ini~(x, n), false => x }
+}
+pub flow by_param(x: I32 at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
+  if d > 0 { ini~(x, n) } else { x }
+}
+pub flow in_par(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  let v = par i in 0..<2 { if x > 1 { add~(x, d) } else { x } }
+  v[0] + v[1]
+}
+pub flow nested(x: I32 at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
+  if x > 1 { add~(
+    ini~(x, n), d) } else { x }
+}
+pub flow param_param(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  if d > 0 { add~(x, d) } else { x }
+}
+pub flow chosen(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  if x > 1 { smp~(x, d) } else { x }
+}
+pub flow outside(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  add~(x, d)
+}
+pub flow tilde(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match~ x { 0 => x, _ => add~(x, d) }
+}
+test "arg" { assert arg.render(arg.Params { d: 0 }, [1], 8.0).out[0] == 1 }
+test "inner" { assert inner.render(inner.Params { d: 7 }, [1], 8.0).out[0] == 1 }
+test "arm" { assert arm.render(arm.Config { n: 7 }, [1], 8.0).out[0] == 1 }
+test "by_param" { assert by_param.render(by_param.Config { n: 7 }, by_param.Params { d: 0 }, [1], 8.0).out[0] == 1 }
+test "in_par" { assert in_par.render(in_par.Params { d: 7 }, [1], 8.0).out[0] == 2 }
+test "nested" { assert nested.render(nested.Config { n: 7 }, nested.Params { d: 1 }, [1], 8.0).out[0] == 1 }
+test "param_param" { assert param_param.render(param_param.Params { d: 7 }, [1], 8.0).out[0] == 1 }
+test "chosen" { assert chosen.render(chosen.Params { d: 1 }, [7], 8.0).out[0] == 1 }
+test "outside" { assert outside.render(outside.Params { d: 7 }, [1], 8.0).out[0] == 1 }
+test "tilde" { assert tilde.render(tilde.Params { d: 7 }, [1], 8.0).out[0] == 1 }
+"#;
+        let (sources, m) = lower(&[("dsp.onsa", src)]);
+        let TestRun::Ran(r) = run_tests(&sources, &m, &TestOptions::default()).unwrap() else { panic!() };
+        let text = r.render_text(&sources);
+        let line = |t: &str| src.lines().position(|l| l.contains(t)).unwrap() + 1;
+        let note = |stage: &str, part: &str, branch: &str| {
+            format!(
+                "note: the `{stage}` stage of the part at dsp.onsa:{}, with the arguments it reads there, runs whatever `{branch}` and the branches inside it choose, which is not decided by `{stage}` (§11.5)",
+                line(part)
+            )
+        };
+        let want = [
+            ("arg", Some(note("param", "add~(x, 100 / d)", "if x > 1"))),
+            ("inner", Some(note("param", "add~(x, d) } else", "if x > 1"))),
+            ("arm", Some(note("init", "ini~(x, n), false", "match x > 1"))),
+            ("by_param", Some(note("init", "if d > 0 { ini~", "if d > 0"))),
+            ("in_par", Some(note("param", "par i in", "if x > 1"))),
+            ("nested", Some(note("init", "    ini~(x, n), d)", "if x > 1"))),
+            ("param_param", None),
+            ("chosen", None),
+            ("outside", None),
+            ("tilde", None),
+        ];
+        assert_eq!(r.failed(), want.len(), "{text}");
+        for (name, note) in want {
+            let head = format!("test dsp \"{name}\" failed at ");
+            let at = text.find(&head).unwrap_or_else(|| panic!("{name}: {text}"));
+            let mut lines = text[at..].lines().skip(1).take_while(|l| !l.starts_with("test "));
+            let got = lines.find_map(|l| l.trim_start().starts_with("note:").then(|| l.trim_start().to_string()));
+            assert_eq!(got, note, "{name}: {text}");
+        }
     }
 }

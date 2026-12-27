@@ -439,7 +439,27 @@ impl FlowInfo {
     /// chosen, after the choosing side (§11.3), under the branches around that
     /// `s` decides.
     pub fn see_through(&self, ast: &Ast, x: ExprId, s: ClockStage) -> bool {
-        self.writes.get_or_init(|| writes(self, ast)).3.contains(&(x, s))
+        self.writes.get_or_init(|| writes(self, ast)).3.contains_key(&(x, s))
+    }
+
+    /// The instances whose own work of `init` or `param` runs whatever a branch
+    /// around them chooses ([`FlowInfo::see_through`]): each with the stage and the
+    /// choosing expression of the outermost such branch, the condition of an `if` or
+    /// the scrutinee of a `match` (whether it is one), of which `onsa test` notes a
+    /// panic there (§11.5, S-1570).
+    pub fn free_parts(&self, ast: &Ast) -> Vec<(ExprId, ClockStage, ExprId, bool)> {
+        let seen = &self.writes.get_or_init(|| writes(self, ast)).3;
+        let parts = self.nodes.iter().filter(|n| matches!(n.kind, PlanKind::Instance { .. }));
+        let at =
+            parts.flat_map(|n| GUARDED.into_iter().filter_map(move |s| Some((n.expr, s, *seen.get(&(n.expr, s))?))));
+        at.map(|(e, s, step)| match step {
+            FlowStep::Test { cond, .. } => (e, s, cond, false),
+            FlowStep::Arm { head, .. } => match &ast.expr(head).kind {
+                ExprKind::Match { scrutinee, .. } => (e, s, *scrutinee, true),
+                _ => (e, s, head, true),
+            },
+        })
+        .collect()
     }
 
     /// Whether the instance at `e` runs its own work of the stage `s` under
@@ -462,7 +482,7 @@ pub(crate) type Writes = (
     HashSet<(ExprId, ClockStage, bool)>,
     HashSet<(ExprId, ClockStage)>,
     HashMap<ExprId, Owner>,
-    HashSet<(ExprId, ClockStage)>,
+    HashMap<(ExprId, ClockStage), FlowStep>,
     HashSet<(ExprId, ClockStage)>,
 );
 
@@ -510,7 +530,7 @@ impl Walk<'_> {
         let mut here: Vec<_> = write(info, e).into_iter().collect();
         let mut parts = if g.top[0].is_some() { part_write(info, e, g) } else { Vec::new() };
         self.out.4.extend(parts.iter().map(|&s| (e, s)));
-        self.out.3.extend(GUARDED.into_iter().filter(|&s| g.reach(s) < g.len).map(|s| (e, s)));
+        self.out.3.extend(GUARDED.into_iter().filter_map(|s| Some(((e, s), g.cut(s)?))));
         if par != Owner::Output {
             self.out.2.insert(e, par);
         }
@@ -622,11 +642,13 @@ impl Walk<'_> {
 /// The one judgment of the arguments a part reads at `init` and `param`
 /// (`reads`'s `mark_arg`, and so E0815) and of the writes ([`writes`]).
 /// Of each stage of [`GUARDED`]: `reach`, the steps to the first branch it does not
-/// decide; `top`, whether it decides the outermost branch, none of no branch.
+/// decide; `cut`, the step to that branch; `top`, whether it decides the outermost
+/// branch, none of no branch.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Guards {
     len: usize,
     reach: [usize; 2],
+    cut: [Option<FlowStep>; 2],
     top: [Option<bool>; 2],
 }
 
@@ -641,6 +663,9 @@ impl Guards {
         let branch = !step.unconditional(ast);
         for (i, s) in GUARDED.into_iter().enumerate() {
             let guards = branch.then(|| side(decided, ast, step).decided_by(s));
+            if self.reach[i] == self.len && guards == Some(false) {
+                self.cut[i] = Some(step);
+            }
             self.reach[i] += usize::from(self.reach[i] == self.len && guards != Some(false));
             self.top[i] = self.top[i].or(guards);
         }
@@ -652,6 +677,12 @@ impl Guards {
     /// (`init` or `param`) does not decide.
     pub(super) fn reach(self, s: ClockStage) -> usize {
         self.reach[usize::from(s != ClockStage::Init)]
+    }
+
+    /// The step to the first branch the stage `s` does not decide, none if it decides
+    /// them all.
+    fn cut(self, s: ClockStage) -> Option<FlowStep> {
+        self.cut[usize::from(s != ClockStage::Init)]
     }
 }
 

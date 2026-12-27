@@ -189,6 +189,26 @@ fn an_argument_that_is_read_at_sample_is_evaluated_only_where_its_branch_is_chos
 }
 
 #[test]
+fn a_binding_of_match_tilde_that_an_argument_reads_at_param_is_made_in_a_branch_of_sample() {
+    // §11.5: `two`'s second input is of `param`, so its argument runs whatever `x > 0` chooses, and the binding is `d` where its arm is taken, else 0 (as of `let n = if g { k } else { 0 }`). The argument reads the binding of
+    // the inner `match~`, whose object reads the binding of the outer one: d = 3 gives b = 3, c = 4, so x + 8 where x > 0; d = 0 takes the outer arm 0.
+    let two = "flow two(x: I32 at sample, g: I32 at param) -> I32 at sample { x + g }\n";
+    let flow = |arms: &str| {
+        format!(
+            "{two}flow f(x: I32 at sample, d: I32 at param) -> I32 at sample {{\n  if x > 0 {{ match~ d {{ {arms} }} }} else {{ x }}\n}}"
+        )
+    };
+    let nested = flow("0 => x, b => match~ b + 1 { 0 => x, c => two~(x, c * 2) }");
+    assert_eq!(ints(run(&nested, 3, &[1, -1, 2])), [9, -1, 10]);
+    assert_eq!(ints(run(&nested, 0, &[1, -1, 2])), [1, -1, 2]);
+    // The guard of an arm before runs for the binding: d = 5 divides by zero at `param`, though no sample chooses the branch. An argument that reads no binding asks no guard (§11.3: a guard is evaluated where the branch is).
+    let read = flow("a if 100 / (a - 5) > 0 => x, b => two~(x, b * 2)");
+    assert_eq!(run(&read, 5, &[-1, -2]).unwrap_err(), PanicAt::Param);
+    let unread = flow("a if 100 / (a - 5) > 0 => x, b => two~(x, d * 2) + b");
+    assert_eq!(ints(run(&unread, 5, &[-1, -2])), [-1, -2]);
+}
+
+#[test]
 fn a_condition_of_a_modifier_read_at_w_is_evaluated_only_where_its_branch_is_chosen() {
     // S-1562 (a): the condition of `when~` is read at the ticks of W, so `100 / d` is under the choice. d = 0 panics at the first chosen sample only.
     let src = "flow f(x: F32 at sample, d: I32 at param) -> F32 at sample {

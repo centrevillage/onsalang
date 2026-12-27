@@ -97,9 +97,10 @@ struct Marker<'a> {
     /// The arguments of a part under a condition (in a branch, §11.5) are
     /// marked now, of the flow `def` ([`Marker::refuse`]).
     branch_arg: bool,
-    /// An argument a part reads at `init` or `param` is marked now, under
-    /// the conditions to this one ([`Marker::konst_cond`]).
-    arg_base: Option<usize>,
+    /// The arguments a part reads at `init` or `param` marked now, outermost
+    /// first: of each, the conditions and the steps kept on its path, which
+    /// [`Marker::mark_arg`] cuts there ([`Marker::konst_cond`], [`Marker::read_select`]).
+    args: Vec<(usize, usize)>,
     def: DefId,
     out: Marked,
 }
@@ -115,7 +116,7 @@ struct Condition {
 }
 
 /// The arm `arm` of the `match~` `m` marked at `at` under `g`, with `depth`
-/// conditions on its path.
+/// conditions and steps on its path, in `args` arguments of [`Marker::args`].
 #[derive(Debug, Clone, Copy)]
 struct Bound {
     m: ExprId,
@@ -123,6 +124,7 @@ struct Bound {
     at: ClockStage,
     g: Cond,
     depth: (usize, usize),
+    args: usize,
 }
 
 /// The rule of an E0815 of a part of a tick refused in an argument of a part
@@ -197,7 +199,7 @@ pub(super) fn mark_all(
         guard: None,
         arm_of: HashMap::default(),
         branch_arg: false,
-        arg_base: None,
+        args: Vec::new(),
         def: id,
         out: Marked {
             read_at: HashMap::default(),
@@ -486,7 +488,7 @@ impl Marker<'_> {
                 }
                 let depth = (self.conds.len(), self.path.len());
                 for (arm, bound) in arms_of.into_iter().flat_map(|t| t.arms.iter().enumerate()) {
-                    let b = Bound { m: e, arm, at, g, depth };
+                    let b = Bound { m: e, arm, at, g, depth, args: self.args.len() };
                     self.binding_of.extend(bound.iter().map(|&l| (l, b)));
                 }
                 for (i, a) in arms.iter().enumerate() {
@@ -739,13 +741,18 @@ impl Marker<'_> {
         let depth = super::hoist::Guards::of(&self.out.decided, self.ast, &self.path).reach(s);
         // The conditions of a branch are entered before the step to it.
         let k = self.conds.iter().position(|c| c.depth >= depth).unwrap_or(self.conds.len());
-        let inner = self.conds[..k].iter().fold(Cond::None, |acc, c| acc.join(c.own));
+        let inner = self.joined(k);
         let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
-        let base = self.arg_base.replace(k);
+        self.args.push((k, depth));
         self.mark(x, s, inner);
-        self.arg_base = base;
+        self.args.pop();
         self.conds.extend(conds);
         self.path.extend(path);
+    }
+
+    /// The first `k` conditions on the path, joined.
+    fn joined(&self, k: usize) -> Cond {
+        self.conds[..k].iter().fold(Cond::None, |acc, c| acc.join(c.own))
     }
 
     /// The conditions a constant part under `g` is evaluated under: in an
@@ -755,7 +762,7 @@ impl Marker<'_> {
     /// outside the argument (a condition of a branch read again) has fewer
     /// conditions on its path than the argument.
     fn konst_cond(&self, g: Cond) -> Cond {
-        let Some(base) = self.arg_base.filter(|&b| b <= self.conds.len()) else { return g };
+        let Some(base) = self.args.last().map(|a| a.0).filter(|&b| b <= self.conds.len()) else { return g };
         if !self.conds[base..].iter().all(|c| c.own == Cond::Const) {
             return g;
         }
@@ -809,7 +816,7 @@ impl Marker<'_> {
     /// once each, and not at the stage of the `match~`, which reads them.
     /// Of a binding slower than `s`, nothing: the walk reports it (E0815).
     fn read_select(&mut self, b: LocalId, s: ClockStage) {
-        let Some(&Bound { m, arm, at, g, depth: (depth, path_depth) }) = self.binding_of.get(&b) else { return };
+        let Some(&Bound { m, arm, at, g, depth: whole, args }) = self.binding_of.get(&b) else { return };
         if self.guard == Some(m) {
             return;
         }
@@ -819,9 +826,12 @@ impl Marker<'_> {
             return;
         }
         let Some(parts) = branching::selection(self.ast, m, arm) else { return };
+        // Read in an argument cut in the path of the `match~` (R-685): under the conditions kept.
+        let cut = self.args[args..].iter().fold(whole, |(d, p), &(k, q)| (d.min(k), p.min(q)));
+        let (depth, path_depth) = cut;
         let rest = self.conds.split_off(depth);
         let path = self.path.split_off(path_depth);
-        let mut inner = g;
+        let mut inner = if cut == whole { g } else { self.joined(depth) };
         for (x, guard) in parts {
             inner = self.enter(x, s, inner, guard.map(|i| (m, i)));
         }

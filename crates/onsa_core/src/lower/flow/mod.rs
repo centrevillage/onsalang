@@ -306,6 +306,21 @@ pub struct FlowMeta {
     pub states: States,
     /// Signals with (value field, computed field, burst), or the reason for omission.
     pub probes: Vec<state::Probe>,
+    /// The parts whose work of `init` or `param` runs whatever a branch
+    /// around them chooses (`FlowInfo::free_parts`): `onsa test` notes a
+    /// panic there (§11.5, S-1570). No backend reads it.
+    pub free: Vec<FreeStage>,
+}
+
+/// A part of [`FlowMeta::free`]: its call, the stage, and the choosing
+/// expression of the outermost branch that stage does not decide, the
+/// condition of an `if` or the scrutinee of a `match` (`is_match`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FreeStage {
+    pub call: Span,
+    pub stage: ClockStage,
+    pub head: Span,
+    pub is_match: bool,
 }
 
 /// What is known of a field of a type of the state of a flow.
@@ -712,6 +727,12 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
     let process_views = generate(lw, &shape, info, &fns, &sig_inputs, defaults)?;
     let init = config_ty.map(|id| lw.struct_fields(id).to_vec()).unwrap_or_default();
+    let def = a.def(flow.flow);
+    let ast = &a.ast(lw.pkg, def.module).ok_or_else(|| internal(def.span, "module source not found"))?.parsed.ast;
+    let at = |e| ast.expr(e).span;
+    let free = info.free_parts(ast).into_iter();
+    let free =
+        free.map(|(e, stage, head, is_match)| FreeStage { call: at(e), stage, head: at(head), is_match }).collect();
     lw.m.flows.push(FlowMeta {
         fp_relaxed: fd.fp_relaxed,
         name: base,
@@ -727,6 +748,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
         name_span: a.def(flow.flow).name_span,
         probes: lw.probes.remove(&state_ty).map_or_else(Vec::new, |p| p.signals),
         states: lw.flow_states.remove(&flow).ok_or_else(|| internal(span, "flow without its state fields"))?,
+        free,
     });
     Ok(fns)
 }

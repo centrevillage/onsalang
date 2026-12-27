@@ -677,3 +677,53 @@ pub flow f(x: F32 at sample, n: U32 at init, d: I32 at param, k: F32 at param) -
     assert_eq!(seen("F32.from(100 / n) * k"), [false, false]);
     assert_eq!(seen("sc~(x, if n != 0 { F32.from(100 / n) * k } else { 0.0 })"), [true, true]);
 }
+
+/// The instances whose own work of `init` or `param` runs whatever a branch around them chooses (S-1570), with the
+/// stage and the choosing expression of the outermost branch it does not decide; none in an arm of `match~` or in no
+/// branch. And the binding of an arm of `match~` in a branch of `sample` read in an argument read at `param` and at
+/// `init` is read where the argument is (R-685, no internal error).
+#[test]
+fn the_parts_that_run_whatever_a_branch_chooses_have_its_choosing_side() {
+    let text = "flow sc(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  x * k
+}
+flow two(x: I32 at sample, g: I32 at param, k: I32 at init) -> I32 at sample {
+  x + g + k
+}
+pub flow f(x: F32 at sample, d: I32 at param, k: F32 at param, y: I32 at sample, n: I32 at init) -> F32 at sample {
+  let p = if x > 0.0 { if d > 0 { sc~(x, k) } else { x } } else { x }
+  let q = if d > 1 { sc~(x * 2.0, k) } else { x }
+  let r = match x > 1.0 { true => sc~(x * 3.0, k), false => x }
+  let s = match~ d { 0 => sc~(x * 4.0, k), _ => x }
+  let t = sc~(x * 5.0, k)
+  let u = if y > 0 { match~ d { 0 => y, b0 => two~(y, b0 * 2, n) } } else { y }
+  let v = if y > 0 { match~ n { 0 => y, b0 => two~(y, d, b0) } } else { y }
+  p + q + r + s + t + F32.from(u + v)
+}";
+    let p = crate::tests::pkg(&[("main", text)]);
+    let a = crate::tests::analyze(&p);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let mine = crate::tests::own_plans(&a).find(|(id, f)| f.complete && a.def(id.flow).name == "f");
+    let (f, ast) = (mine.expect("the flow").1, &p.modules[0].parsed.ast);
+    let shown = |e: ExprId| ast.expr(e).span.text_in(text).to_string();
+    let mut free: Vec<_> = f.free_parts(ast).into_iter().map(|(e, s, h, m)| (shown(e), s, shown(h), m)).collect();
+    free.sort();
+    let one = |e: &str, s, h: &str, m| (e.to_string(), s, h.to_string(), m);
+    assert_eq!(
+        free,
+        [
+            one("sc~(x * 2.0, k)", I, "d > 1", false),
+            one("sc~(x * 3.0, k)", I, "x > 1.0", true),
+            one("sc~(x * 3.0, k)", B, "x > 1.0", true),
+            one("sc~(x, k)", I, "x > 0.0", false),
+            one("sc~(x, k)", B, "x > 0.0", false),
+            one("two~(y, b0 * 2, n)", I, "y > 0", false),
+            one("two~(y, b0 * 2, n)", B, "y > 0", false),
+            one("two~(y, d, b0)", I, "y > 0", false),
+            one("two~(y, d, b0)", B, "y > 0", false),
+        ]
+    );
+    // Made of what the base keeps (`decided`, the nodes), not kept itself: a flow of std read back from it has them too.
+    let back: FlowInfo = postcard::from_bytes(&postcard::to_stdvec(f).unwrap()).unwrap();
+    assert_eq!(back.free_parts(ast), f.free_parts(ast));
+}
