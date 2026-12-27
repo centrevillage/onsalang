@@ -473,3 +473,40 @@ flow reps(gate: Bool at sample, x: U32 at sample) -> U32 at sample {
     let r = go(src, "reps", vec![], vec![("gate", gate), ("x", u32s(&[3, 4, 0, 5]))]);
     assert_eq!(ints(r), [3006, 100100, 3006, 5010]);
 }
+
+#[test]
+fn a_later_condition_of_an_if_tilde_chain_is_not_evaluated_where_an_earlier_one_holds() {
+    // §11.5: the conditions of an `if~` chain are read from the top up to the first true one, "後ろの条件とガードは評価しない"; §11.3: a `param` part under `k == 0` is evaluated only where that condition is
+    // false. So k = 0 never divides. All the branches run at every frame: the inner `acc~(x)` holds the running sum of x.
+    // x = 1 -1 2 with k = 0: the chain gives x, and the outer `acc~` gives 1 0 2. With k = 5 (10 / 5 = 2 < 3) and x = 1 2 -1, the second condition holds where x > 0: the inner sum is 1 3 2, the chain gives 1 3 -1, the outer sum 1 4 3.
+    let chain = "if~ k == 0 { x } else if 10 / k < 3 && x > 0.0 { acc~(x) } else { x }";
+    let run = |body: &str, k: i128, xs: &[f32]| {
+        let src = format!("flow f(x: F32 at sample, k: I32 at param) -> F32 at sample {{\n{body}\n}}");
+        outs(go(&src, "f", vec![("k", int(IntKind::I32, k))], vec![("x", floats(xs))]))
+    };
+    for (body, at_0, at_5) in [
+        (chain.to_string(), [1.0, -1.0, 2.0], [1.0, 3.0, -1.0]),
+        (format!("acc~({chain})"), [1.0, 0.0, 2.0], [1.0, 4.0, 3.0]),
+        (format!("acc~(if~ x > 100.0 {{ x }} else {{ {chain} }})"), [1.0, 0.0, 2.0], [1.0, 4.0, 3.0]),
+        (format!("acc~(match~ k > 100 {{ true => acc~(x), false => {chain} }})"), [1.0, 0.0, 2.0], [1.0, 4.0, 3.0]),
+    ] {
+        same(&run(&body, 0, &[1.0, -1.0, 2.0]), &at_0);
+        same(&run(&body, 5, &[1.0, 2.0, -1.0]), &at_5);
+    }
+}
+
+#[test]
+fn the_parts_of_every_branch_of_if_tilde_and_match_tilde_run_at_every_frame() {
+    // §11.5: "全ての枝の状態を持つものが進み". x = 1 0 -1 0.3. `nest` is a part with an `if~` in it: it gives the count of its frames where x > 0.25, else x. In the first body, frame 0 chooses 0, the frames 1 and 3 `nest~` (0, then its
+    // count 4), the frame 2 the count 3 of the last branch. In the second the frame 0 is the count 1 of the first arm, the others `nest~`: 0, -1 and its count 4. In the third, `nest~` is in a branch of a plain `if` and runs at the
+    // chosen frames alone (x > -0.5: 0, 1, 3), so its count at the frame 3 is 3.
+    let nest = "flow nest(x: F32 at sample) -> F32 at sample { if~ x > 0.25 { acc~(1.0) } else { x } }";
+    for (body, want) in [
+        ("if~ x > 0.5 { 0.0 } else if x > -0.5 { nest~(x) } else { acc~(1.0) }", [0.0, 0.0, 3.0, 4.0]),
+        ("match~ x > 0.5 { true => acc~(1.0), false => nest~(x) }", [1.0, 0.0, -1.0, 4.0]),
+        ("if x > -0.5 { nest~(x) } else { -1.0 }", [1.0, 0.0, -1.0, 3.0]),
+    ] {
+        let src = format!("{nest}\nflow f(x: F32 at sample) -> F32 at sample {{\n{body}\n}}");
+        same(&outs(go(&src, "f", vec![], vec![("x", floats(&[1.0, 0.0, -1.0, 0.3]))])), &want);
+    }
+}

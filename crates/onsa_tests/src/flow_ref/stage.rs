@@ -283,6 +283,7 @@ pub(super) fn in_branch(body: &Body, call: ExprId) -> Result<bool, Fault> {
         }
         let go = |x: ExprId, inside: bool| find(body, x, call, inside);
         match &body.ast.expr(e).kind {
+            ExprKind::If { tilde: Some(_), .. } => chain_exprs(body, e).into_iter().find_map(|x| go(x, inside)),
             ExprKind::If { cond, then, else_, tilde: None } => {
                 go(*cond, inside).or_else(|| go(*then, true)).or_else(|| else_.and_then(|x| go(x, true)))
             }
@@ -331,6 +332,23 @@ pub(super) fn with_index(body: &Body, known: &Known, at: Span) -> Result<Known, 
     let mut inside = known.clone();
     inside.insert(body.par_var(at)?, Seen::both(Clock::Init));
     Ok(inside)
+}
+
+/// The conditions and branches of the `if~` `head` in the order written (the `else` last). The `if` of an `else if` of the chain carries no `~` and is no `if` of its own: a walk over the sub-expressions that takes a plain `if` for a branch
+/// goes through these.
+pub(super) fn chain_exprs(body: &Body, head: ExprId) -> Vec<ExprId> {
+    let (mut out, mut at) = (Vec::new(), head);
+    while let ExprKind::If { cond, then, else_, .. } = &body.ast.expr(at).kind {
+        out.extend([*cond, *then]);
+        match else_ {
+            Some(rest) if matches!(body.ast.expr(*rest).kind, ExprKind::If { .. }) => at = *rest,
+            rest => {
+                out.extend(*rest);
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// The chain of an `if~` (`tilde` is on the head only; the later `if`s of `else if` are in it): the `(condition, branch)` of each link

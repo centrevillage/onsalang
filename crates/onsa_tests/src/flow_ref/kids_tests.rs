@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 
-use onsa_syntax::ast::{ExprId, ExprKind};
+use onsa_syntax::ast::{CallKind, ExprId, ExprKind};
 
-use super::expr_tests::is;
+use super::expr_tests::{def_named, is, with_checked};
 use super::flow::{Asked, Clock, Instance, Known, Seen, clock_in};
 use super::flow_tests::with_flow;
-use super::stage::{Kid, Way, kids, stage_in};
+use super::sema_view::View;
+use super::stage::{Kid, Way, in_branch, kids, stage_in};
 use super::value::{IntKind, Value};
 
 fn u32v(v: u32) -> Value {
@@ -153,4 +154,40 @@ fn a_match_nested_sixteen_deep_in_the_object_is_clocked_in_no_time() {
             assert!(is(&Ok(o.clone()), &u32v(want)), "{outs:?}");
         }
     });
+}
+
+#[test]
+fn a_call_in_a_branch_of_a_plain_if_or_match_is_in_a_branch_and_one_in_an_if_tilde_or_match_tilde_is_not() {
+    // §11.5: `if~` and `match~` evaluate every branch and arm, so a call there is made as any other; the `else if` of the chain carries no `~` of its own and is still of the chain. `nest~(x)` is the call asked about.
+    for (body, want) in [
+        ("if x > 0.0 { nest~(x) } else { 0.0 }", true),
+        ("if x > 0.0 { 0.0 } else if x < -1.0 { nest~(x) } else { 0.0 }", true),
+        ("match x > 0.0 { true => nest~(x), false => 0.0 }", true),
+        ("if~ x > 0.0 { nest~(x) } else { 0.0 }", false),
+        ("if~ x > 0.0 { 0.0 } else if x < -1.0 { nest~(x) } else { 0.0 }", false),
+        ("if~ x > 0.0 { 0.0 } else if x < -1.0 { 0.0 } else if x < -2.0 { nest~(x) } else { 0.0 }", false),
+        ("if~ x > 0.0 { 0.0 } else if x < -1.0 { 0.0 } else { nest~(x) }", false),
+        ("match~ x > 0.0 { true => nest~(x), false => 0.0 }", false),
+        ("if x > 0.0 { if~ x > 1.0 { 0.0 } else if x > 2.0 { nest~(x) } else { 0.0 } } else { 0.0 }", true),
+    ] {
+        let src = format!(
+            "flow nest(x: F32 at sample) -> F32 at sample {{ prev~(x) }}\nflow f(x: F32 at sample) -> F32 at sample {{\n{body}\n}}"
+        );
+        let got = with_checked(&src, false, |a| {
+            let (view, def) = (View::new(a), def_named(a, "f"));
+            let (b, decl) = (view.body(def).expect("body"), view.flow(def).expect("flow"));
+            let mut all = vec![decl.body];
+            for i in 0.. {
+                let Some(e) = all.get(i).copied() else { break };
+                all.extend(b.ast.sub_exprs(e));
+            }
+            let calls: Vec<ExprId> = all
+                .into_iter()
+                .filter(|e| matches!(b.ast.expr(*e).kind, ExprKind::Call { kind: CallKind::Flow, .. }))
+                .collect();
+            assert_eq!(calls.len(), 1, "one call");
+            in_branch(&b, calls[0]).expect("in the body")
+        });
+        assert_eq!(got, want, "{body}");
+    }
 }

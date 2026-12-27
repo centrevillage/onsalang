@@ -31,7 +31,9 @@ use super::plan::{Item, Node, Path, Site, StagePlan, event_reads, stage_plan};
 use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
-use super::stage::{Kid, Way, cond_clock_in, has_state, kept, kids, operands, stage_of, tilde_chain, with_index};
+use super::stage::{
+    Kid, Way, chain_exprs, cond_clock_in, has_state, kept, kids, operands, stage_of, tilde_chain, with_index,
+};
 use super::state::NodeKey;
 use super::value::Value;
 
@@ -217,7 +219,11 @@ pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
         _ => {}
     }
     let called = matches!(body.ast.expr(e).kind, ExprKind::Call { .. });
-    let kids = if called { operands(&body, e) } else { body.ast.sub_exprs(e) };
+    let kids = match &body.ast.expr(e).kind {
+        ExprKind::If { tilde: Some(_), .. } => chain_exprs(&body, e),
+        _ if called => operands(&body, e),
+        _ => body.ast.sub_exprs(e),
+    };
     kids.into_iter().try_for_each(|x| hoisted_calls(f, x))?;
     match f.run.as_ref().map(|r| r.stage) {
         Some(Stage::Tick(r)) => {
