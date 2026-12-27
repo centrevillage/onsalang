@@ -1,0 +1,152 @@
+//! The proposal for `std.transport` (S-1542): the beat of each sample. In std the `use` of `std.transport` goes away.
+
+use std.math.{floor, min}
+use std.transport
+
+/// Where the song is at a sample, given by `playhead~`.
+pub struct Head {
+  /// Quarter notes from the head of the song, a thousandth of a sample ahead.
+  beat: F64,
+  playing: Bool,
+}
+
+/// The beat of each sample. `@host(beat)` is the beat of the first sample of a
+/// call only; between, this counts samples at `tempo` from the last beat or
+/// tempo that was given. While stopped it stays at the beat given.
+/// Pass on the three inputs as the flow that is exported got them:
+///
+///   let now = playhead~(t, beat, tempo)
+///   let step = floor(now.beat * 4.0)     // sixteenths
+///
+/// The beat is a thousandth of a sample ahead. A host gives a rounded beat
+/// (CLAP: a whole number of 2^-31 of a beat), so without it a step that begins
+/// exactly on a sample would begin on that sample or the next, by the sizes of
+/// the calls. With it, a step begins on the first sample that is at most a
+/// thousandth of a sample before it.
+/// Keep the beat as F64: as an F32 it is off by more than a sample after 256 bars
+/// (48 kHz, 120 BPM).
+/// While playing, the beat goes back only where the beat of the host does (a
+/// loop, a jump). When the host corrects its place by a little (a tempo that
+/// fell inside a call), the beat waits until the song has caught up, so no step
+/// begins twice.
+/// A loop shorter than a call is not seen: its calls give the same beat again.
+pub flow playhead(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let one = (tempo / (60.0 * (sample_rate() as F64))) at sample
+  let told1 = prev~(told)
+  let playing1 = prev~(playing)
+  let one1 = prev~(one)
+  let from1 = prev~(^from)
+  let next = prev~(^run) + 1.0
+  let shown1 = prev~(^shown)
+  let jump = told < told1 || !playing || !playing1
+  let given = jump || told != told1
+  let from: F64 = if given { told } else if one != one1 { from1 + next * one1 } else { from1 }
+  let run: F64 = if given || one != one1 { 0.0 } else { next }
+  let now = from + (run + 0.001) * one
+  let shown: F64 = if jump || now > shown1 { now } else { shown1 }
+  Head { beat: shown, playing: playing }
+}
+
+/// A sequencer: 1 on the first sample of each step of `grid` steps to a beat.
+priv flow strikes(t: transport.Event at event, beat: F64 at param, tempo: F64 at param, grid: F64 at param) -> F32 at sample {
+  let now = playhead~(t, beat, tempo)
+  let step = floor(now.beat * grid)
+  let step1 = prev~(step, -1.0)
+  let playing1 = prev~(now.playing)
+  if now.playing && (step != step1 || !playing1) { 1.0 } else { 0.0 }
+}
+
+/// The beat of a sample as CLAP gives it: down to a whole number of 2^-31.
+priv fn clap(sample: U32, tempo: F64, rate: F64) -> F64 {
+  floor((sample as F64) * tempo / 60.0 / rate * 2147483648.0) / 2147483648.0
+}
+
+/// Plays `out.len()` samples in calls of `cut` from the head of the song.
+priv fn play(grid: F64, tempo: F64, cut: U32, inout out: Span[F32]) -> () {
+  var s = strikes.init(48000.0)
+  var n: U32 = 0
+  while n < out.len() {
+    let to = min(n + cut, out.len())
+    let p = strikes.Params { beat: clap(n, tempo, 48000.0), tempo: tempo, grid: grid }
+    if n == 0 {
+      strikes.process(inout s, p, [strikes.Event.t(0, transport.Event.START)], inout out.slice(n, to))
+    } else {
+      strikes.process(inout s, p, [], inout out.slice(n, to))
+    }
+    n = to
+  }
+}
+
+/// Every step begins on the sample where it is: step m at m * `long`.
+priv fn on_the_sample(out: Span[F32], long: U32) -> Bool {
+  for i in 0 ..< out.len() {
+    if (out[i] == 1.0) != (i % long == 0) { return false }
+  }
+  true
+}
+
+test "48 kHz, 120 BPM: sixteenths and triplets begin on their sample, for calls of 128 and of 1000" {
+  var out: [F32; 48000] = [0.0; 48000]
+  for cut in [128, 1000, 441] {
+    play(4.0, 120.0, cut, inout out.slice(0, 48000))
+    assert on_the_sample(out.slice(0, 48000), 6000)
+    play(3.0, 120.0, cut, inout out.slice(0, 48000))
+    assert on_the_sample(out.slice(0, 48000), 8000)
+  }
+}
+
+/// A flow for the tests that gives the beat itself.
+priv flow beats(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> F64 at sample {
+  playhead~(t, beat, tempo).beat
+}
+
+/// A thousandth of a sample at 48 kHz, in beats.
+priv fn ahead(tempo: F64) -> F64 { 0.001 * tempo / 2880000.0 }
+
+test "stop, go on, jump and a loop: each call begins at its beat, and a stopped song stays" {
+  var s = beats.init(48000.0)
+  var out: [F64; 100] = [0.0; 100]
+  let e = ahead(120.0)
+  beats.process(inout s, beats.Params { beat: 7.5, tempo: 120.0 }, [beats.Event.t(0, transport.Event.CONTINUE)], inout out.slice(0, 100))
+  assert out[0] == 7.5 + e
+  assert out[99] == 7.5 + 99.001 / 24000.0
+  // Stopped at the 50th sample of a call: the beat of the call.
+  beats.process(inout s, beats.Params { beat: 7.75, tempo: 120.0 }, [beats.Event.t(50, transport.Event.STOP)], inout out.slice(0, 100))
+  assert out[49] == 7.75 + 49.001 / 24000.0
+  assert out[50] == 7.75 + e && out[99] == 7.75 + e
+  // On from the same beat.
+  beats.process(inout s, beats.Params { beat: 7.75, tempo: 120.0 }, [beats.Event.t(20, transport.Event.CONTINUE)], inout out.slice(0, 100))
+  assert out[19] == 7.75 + e && out[20] == 7.75 + e
+  assert out[21] == 7.75 + 1.001 / 24000.0
+  // A loop goes back.
+  beats.process(inout s, beats.Params { beat: 4.0, tempo: 120.0 }, [], inout out.slice(0, 100))
+  assert out[0] == 4.0 + e
+}
+
+test "a host that never tells the beat: it goes on from the start, also over a change of the tempo" {
+  var s = beats.init(48000.0)
+  var out: [F64; 100] = [0.0; 100]
+  beats.process(inout s, beats.Params { beat: 0.0, tempo: 120.0 }, [beats.Event.t(0, transport.Event.START)], inout out.slice(0, 100))
+  beats.process(inout s, beats.Params { beat: 0.0, tempo: 60.0 }, [], inout out.slice(0, 100))
+  assert out[0] == 100.0 * (120.0 / 2880000.0) + ahead(60.0)
+  assert out[99] == 100.0 * (120.0 / 2880000.0) + 99.001 * (60.0 / 2880000.0)
+}
+
+test "the tempo falls inside a call: the beat waits for the song and does not go back" {
+  var s = beats.init(48000.0)
+  var out: [F64; 200] = [0.0; 200]
+  beats.process(inout s, beats.Params { beat: 1.0, tempo: 120.0 }, [beats.Event.t(0, transport.Event.CONTINUE)], inout out.slice(0, 100))
+  let last = out[99]
+  // The song came only half as far as the tempo of the head said.
+  beats.process(inout s, beats.Params { beat: 1.0 + 50.0 / 24000.0, tempo: 60.0 }, [], inout out.slice(0, 200))
+  assert out[0] == last && out[98] == last
+  assert out[99] > last && out[199] == 1.0 + 50.0 / 24000.0 + 199.001 * (60.0 / 2880000.0)
+}

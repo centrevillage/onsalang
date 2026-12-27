@@ -1,0 +1,30 @@
+use heads.{anchor, count, playhead, playhead_on, since, sum_tempo}
+use std.math.floor
+use std.transport
+
+@export
+pub flow steps(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param, @param(min: 1, max: 16, default: 4) grid: I32 at param) -> [F32; 2] at sample {
+  let x = since~(t, beat, tempo)
+  let y = playhead_on~(t, beat, tempo)
+  let g = grid as F64
+  let on: F32 = if x.playing { 1.0 } else { 0.0 }
+  [on * F32.from(floor(x.beat * g) + 1.0), on * F32.from(floor(y.beat * g) + 1.0)]
+}
+
+@export
+pub flow fj(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { since~(t, beat, tempo).beat }
+
+@export
+pub flow fk(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { anchor~(t, beat, tempo).beat }
+
+@export
+pub flow fd(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { count~(t, beat, tempo).beat }
+
+@export
+pub flow fs(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { sum_tempo~(t, beat, tempo).beat }
+
+@export
+pub flow fp(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { playhead~(t, beat, tempo).beat }
+
+@export
+pub flow fq(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { playhead_on~(t, beat, tempo).beat }

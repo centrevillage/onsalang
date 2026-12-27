@@ -1,0 +1,60 @@
+diff --git a/std/transport.onsa b/std/transport.onsa
+index b6fd12433..3228a4f1d 100644
+--- a/std/transport.onsa
++++ b/std/transport.onsa
+@@ -32,3 +32,55 @@ pub rt fn is_start(e: Event) -> Bool { e == Event.START }
+ pub rt fn is_stop(e: Event) -> Bool { e == Event.STOP }
+ /// A Continue.
+ pub rt fn is_continue(e: Event) -> Bool { e == Event.CONTINUE }
++
++/// Where the song is at a sample, given by `playhead~`.
++pub struct Head {
++  /// Quarter notes from the head of the song, a thousandth of a sample ahead.
++  beat: F64,
++  playing: Bool,
++}
++
++/// The beat of each sample. `@host(beat)` is the beat of the first sample of a
++/// call only; between, this counts samples at `tempo` from the last beat or
++/// tempo that was given. While stopped it stays at the beat given.
++/// Pass on the three inputs as the flow that is exported got them:
++///
++///   let now = playhead~(t, beat, tempo)
++///   let step = floor(now.beat * 4.0)     // sixteenths
++///
++/// The beat is a thousandth of a sample ahead. A host gives a rounded beat
++/// (CLAP: a whole number of 2^-31 of a beat), so without it a step that begins
++/// exactly on a sample would begin on that sample or the next, by the sizes of
++/// the calls. With it, a step begins on the first sample that is at most a
++/// thousandth of a sample before it.
++/// Keep the beat as F64: as an F32 it is off by more than a sample after 256 bars
++/// (48 kHz, 120 BPM).
++/// While playing, the beat goes back only where the beat of the host does (a
++/// loop, a jump). When the host corrects its place by a little (a tempo that
++/// fell inside a call), the beat waits until the song has caught up, so no step
++/// begins twice.
++/// A loop shorter than a call is not seen: its calls give the same beat again.
++pub flow playhead(
++  t: Event at event,
++  @host(beat)
++  beat: F64 at param,
++  @host(tempo)
++  tempo: F64 at param,
++) -> Head at sample {
++  let playing = (is_start(t) || is_continue(t)) at sample
++  let told = beat at sample
++  let one = (tempo / (60.0 * (sample_rate() as F64))) at sample
++  let told1 = prev~(told)
++  let playing1 = prev~(playing)
++  let one1 = prev~(one)
++  let from1 = prev~(^from)
++  let next = prev~(^run) + 1.0
++  let shown1 = prev~(^shown)
++  let jump = told < told1 || !playing || !playing1
++  let given = jump || told != told1
++  let from: F64 = if given { told } else if one != one1 { from1 + next * one1 } else { from1 }
++  let run: F64 = if given || one != one1 { 0.0 } else { next }
++  let now = from + (run + 0.001) * one
++  let shown: F64 = if jump || now > shown1 { now } else { shown1 }
++  Head { beat: shown, playing: playing }
++}
