@@ -1,0 +1,33 @@
+[package]
+name = "beat"
+edition = "2026"
+
+[export]
+prefix = "bt_"
+
+[targets.clap]
+kind = "clap"
+platform = "host"
+panic = "poison"
+
+[targets.lib]
+kind = "staticlib"
+platform = "host"
+panic = "poison"
+
+[targets.src]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "poison"
+
+[targets.web]
+kind = "wasm-worklet"
+
+[[plugin]]
+flow = "main.steps"
+id = "org.onsa-lang.beat.steps"
+name = "Beat steps"
+vendor = "Onsa"
+version = "0.1.0"
+category = "instrument"

@@ -1,0 +1,48 @@
+use heads.{TICKS, add, add_ahead, mul, mul_ahead, own, ticks}
+use std.math.floor
+use std.transport
+
+/// For the plugin: the number of the sixteenth (from 1) for the forms A and D; 0 while stopped.
+@export
+pub flow steps(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+  @param(min: 1, max: 16, default: 4)
+  grid: I32 at param,
+) -> [F32; 2] at sample {
+  let plain = add~(t, beat, tempo)
+  let ahead = mul_ahead~(t, beat, tempo)
+  let g = grid as F64
+  let on: F32 = if plain.playing { 1.0 } else { 0.0 }
+  [on * F32.from(floor(plain.beat * g) + 1.0), on * F32.from(floor(ahead.beat * g) + 1.0)]
+}
+
+@export
+pub flow fa(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { add~(t, beat, tempo).beat }
+
+@export
+pub flow fb(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { add_ahead~(t, beat, tempo).beat }
+
+@export
+pub flow fc(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { mul~(t, beat, tempo).beat }
+
+@export
+pub flow fd(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { mul_ahead~(t, beat, tempo).beat }
+
+/// Without a look ahead.
+@export
+pub flow fe(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { own~(t, beat, tempo, 0.0).beat }
+
+@export
+pub flow ff(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { own~(t, beat, tempo, 0.001).beat }
+
+/// The ticks as F64 (exact up to 2^53).
+@export
+pub flow fi(t: transport.Event at event, @host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> F64 at sample { F64.from(ticks~(t, beat, tempo)) }
+
+/// What a wrapper would give: the beat of every sample as a signal.
+@export
+pub flow fs(beat: F64 at sample) -> F64 at sample { beat }

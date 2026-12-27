@@ -1,0 +1,85 @@
+//! The forms to compare: each makes the beat of every sample from the values of the head of the call.
+
+use std.math.{abs, floor}
+use std.transport
+
+pub struct Head {
+  beat: F64,
+  playing: Bool,
+}
+
+/// A: adds `one` at every sample; does not look ahead (the test of the worklet in onsalang writes this form).
+pub flow add(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let before = prev~(told)
+  let was = prev~(playing)
+  let last = prev~(^now)
+  let one = tempo / (60.0 * (sample_rate() as F64))
+  let now = if told != before || playing != was || !playing { told } else { last + one }
+  Head { beat: now, playing: playing }
+}
+
+/// B: A and a thousandth of a sample ahead (Kobo's playhead~ as it is today).
+pub flow add_ahead(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let before = prev~(told)
+  let was = prev~(playing)
+  let last = prev~(^now)
+  let one = tempo / (60.0 * (sample_rate() as F64))
+  let now = if told != before || playing != was || !playing { told } else { last + one }
+  Head { beat: now + 0.001 * one, playing: playing }
+}
+
+/// C: counts the samples since the head of the call and multiplies; does not look ahead.
+pub flow mul(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let before = prev~(told)
+  let was = prev~(playing)
+  let next = prev~(^k) + 1
+  let one = tempo / (60.0 * (sample_rate() as F64))
+  let k: U32 = if told != before || playing != was || !playing { 0 } else { next }
+  Head { beat: told + (k as F64) * one, playing: playing }
+}
+
+/// D: C and a thousandth of a sample ahead.
+pub flow mul_ahead(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let before = prev~(told)
+  let was = prev~(playing)
+  let next = prev~(^k) + 1
+  let one = tempo / (60.0 * (sample_rate() as F64))
+  let k: U32 = if told != before || playing != was || !playing { 0 } else { next }
+  Head { beat: told + ((k as F64) + 0.001) * one, playing: playing }
+}
+
+/// E: keeps its own count from the last place that was given, as long as the head of each call agrees
+/// with it to a hundredth of a sample. `ahead`: the part of a sample it looks ahead.
+pub flow own(t: transport.Event at event, beat: F64 at param, tempo: F64 at param, ahead: F64 at param) -> Head at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let told = beat at sample
+  let before = prev~(told)
+  let was = prev~(playing)
+  let speed = tempo at sample
+  let speed1 = prev~(speed)
+  let from1 = prev~(^from)
+  let k1 = prev~(^k) + 1
+  let one = tempo / (60.0 * (sample_rate() as F64))
+  let guess = from1 + (k1 as F64) * one
+  let on = playing && was && speed == speed1 && (told == before || abs(told - guess) < 0.01 * one)
+  let from = if on { from1 } else { told }
+  let k: U32 = if on { k1 } else { 0 }
+  Head { beat: from + ((k as F64) + ahead) * one, playing: playing }
+}
+
+/// Ticks in a beat: 2^16 * 9 * 5 * 7. Divides into 2^n, triplets, quintuplets and septuplets.
+pub const TICKS: I64 = 20_643_840
+
+/// F: whole ticks, the nearest to the beat of C.
+pub flow ticks(t: transport.Event at event, beat: F64 at param, tempo: F64 at param) -> I64 at sample {
+  let now = mul~(t, beat, tempo)
+  I64.trunc_sat(floor(now.beat * F64.from(TICKS) + 0.5))
+}
