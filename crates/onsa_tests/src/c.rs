@@ -25,8 +25,8 @@
 //!
 //! One warning is sorted, not switched off: gcc's `-Wmaybe-uninitialized`
 //! is left a warning (a toolchain that [`Toolchain::sorts`]) and each is
-//! judged ([`sort`]): the known false positive on a read of a payload
-//! (R-564) is counted, any other fails.
+//! judged ([`sort`]): known false positives on a payload (R-564) or an
+//! early local (R-684) are counted, any other fails.
 //!
 //! A compiler that is not on the PATH fails the item: nothing is skipped
 //! silently (R-113 3).
@@ -658,10 +658,10 @@ fn run(cmd: &mut Command, what: &str) -> Result<String, String> {
 const SORT_FLAG: &str = "-Wno-error=maybe-uninitialized";
 
 /// The warnings of `report`, of a compile that passed with [`SORT_FLAG`]
-/// (`-Werror` left those of it alone), each of the known false positive of
-/// gcc (R-564) as `<file>:<line>:<col>`; another warning fails.
+/// (`-Werror` left those of it alone), each known false positive of gcc
+/// (R-564 or [R-684](early)) as `<file>:<line>:<col>`; another warning fails.
 ///
-/// The known one: gcc's `-Wmaybe-uninitialized` at the variable that the
+/// R-564: gcc's `-Wmaybe-uninitialized` at the variable that the
 /// statement at its position writes, `<name> = <base>.u.v_<V>.f<n>;` (of
 /// `T <name> = …;` too), whose value is one read of a payload as the C
 /// backend writes it (`payload_access`; the C of an enum is its `tag` and
@@ -680,10 +680,11 @@ const SORT_FLAG: &str = "-Wno-error=maybe-uninitialized";
 /// initializer and `fill` write each).
 pub fn sort(report: &str) -> Result<Vec<String>, String> {
     let mut known = Vec::new();
-    for w in report.lines().filter(|l| l.contains(": warning: ")) {
-        match known_false(w) {
+    let mut lines = report.lines();
+    while let Some(w) = lines.find(|l| l.contains(": warning: ")) {
+        match known_false(w).or_else(|| early(w, lines.clone())) {
             Some(at) => known.push(at),
-            None => return Err(format!("a warning that is not R-564's:\n{}", head(report))),
+            None => return Err(format!("a warning that is not R-564's or R-684's:\n{}", head(report))),
         }
     }
     Ok(known)
@@ -713,6 +714,62 @@ fn known_false(w: &str) -> Option<String> {
     let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     let digits = !n.is_empty() && n.chars().all(|c| c.is_ascii_digit());
     (!other_u && ident(name) && ident(v) && digits && !base.is_empty() && lvalue).then(|| at.to_string())
+}
+
+/// R-684: in the first argument of a delay, Core's `lower/flow/hoist.rs`
+/// (`work_of`) writes the early values under their branch conditions.
+/// `nodes.rs` (`chosen_once`, `instance` via `keep`) uses `headed` to put
+/// choices and parts in unset locals at the function head. The store after
+/// the output (`phases.rs`, `end`) reuses the saved choices, so each read
+/// is under the same conditions as its write. Inlining can put the warning
+/// in the runtime header: use this warning's declaration note for the C file.
+fn early(w: &str, notes: std::str::Lines<'_>) -> Option<String> {
+    let (at, msg) = w.split_once(": warning: '")?;
+    let name = msg.strip_suffix("' may be used uninitialized [-Wmaybe-uninitialized]")?;
+    early_name(name).then_some(())?;
+    let mut pos = at.rsplitn(3, ':');
+    pos.next()?.parse::<usize>().ok()?.checked_sub(1)?;
+    pos.next()?.parse::<usize>().ok()?.checked_sub(1)?;
+    let mut file = pos.next()?;
+    if file.ends_with(".h") {
+        let note = format!(": note: '{name}' was declared here");
+        let line = notes.take_while(|l| !l.contains(": warning: ")).find_map(|l| l.strip_suffix(&note))?;
+        file = line.rsplitn(3, ':').nth(2)?;
+    }
+    file.ends_with(".c").then_some(())?;
+    declared_unset(&std::fs::read_to_string(file).ok()?, name).then(|| at.to_string())
+}
+
+/// `headed` prefixes `__chosen` or a part path (sema `flow/plan/names.rs`,
+/// `Namer::name`) with `__early.`. C `names.rs`: `spelling` maps dots to
+/// `__`, `Scope::choose` prefixes `g` and `claim` numbers duplicates from 1.
+fn early_name(name: &str) -> bool {
+    let Some(path) = name.strip_prefix("g__early__") else { return false };
+    let number = |s: &str| s == "0" || !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit());
+    let base = |path: &str| {
+        if path == "__chosen" {
+            return true;
+        }
+        let Some((part, n)) = path.rsplit_once('_') else { return false };
+        let Some((mut scope, kind)) = part.rsplit_once("__") else { return false };
+        while let Some((outer, i)) = scope.rsplit_once("__par_") {
+            if !number(i) {
+                return false;
+            }
+            scope = outer;
+        }
+        let owner =
+            onsa_syntax::is_module_name(scope) || scope == "_out" || scope.strip_prefix('_').is_some_and(number);
+        owner && onsa_syntax::is_module_name(kind) && number(n)
+    };
+    base(path) || path.rsplit_once("__").is_some_and(|(p, n)| n != "0" && number(n) && base(p))
+}
+
+fn declared_unset(text: &str, name: &str) -> bool {
+    let end = format!(" {name};");
+    text.lines()
+        .filter_map(|l| l.trim().strip_suffix(&end))
+        .any(|ty| ty != "return" && !ty.is_empty() && ty.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
 }
 
 /// The lines of a compiler's report that the summary shows.
@@ -960,6 +1017,47 @@ mod tests {
             assert!(e.contains("not R-564's") && e.contains(&w), "{w}: {e}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gcc_on_an_early_local_is_sorted() {
+        let dir = scratch_dir("onsa_test", "early");
+        let file = dir.join("s.c");
+        let c = "  bool g__early____chosen;\n  int32_t g__early__q__add_0__2;\n  int32_t g__early___out__lp_1;\n\
+                 int32_t g__early__q__add_1 = 0;\n  return g__early__q__add_2;\n  int32_t other;\n\
+                 int32_t g__early__q__add;\n  bool g__early____chosen__0;\n";
+        write_files(&dir, &[("s.c".into(), c.into())]).unwrap();
+        let warn = |name: &str| format!("warning: '{name}' may be used uninitialized [-Wmaybe-uninitialized]");
+        let at = format!("{}:20:5", file.display());
+        for name in ["g__early____chosen", "g__early__q__add_0__2", "g__early___out__lp_1"] {
+            assert_eq!(sort(&format!("{at}: {}", warn(name))).unwrap(), [at.as_str()]);
+        }
+        let header = format!("{}:439:62", dir.join("onsa__runtime.h").display());
+        let w = format!("{header}: {}", warn("g__early__q__add_0__2"));
+        let note = format!("{}:2:11: note: 'g__early__q__add_0__2' was declared here", file.display());
+        assert_eq!(sort(&format!("{w}\n{note}")).unwrap(), [header]);
+        assert!(sort(&format!("{w}\n{at}: {}\n{note}", warn("other"))).is_err());
+        for name in [
+            "g__early____chosen__1",
+            "g__early__q__add_1",
+            "g__early__q__add_2",
+            "other",
+            "g__early__q__add",
+            "g__early____chosen__0",
+        ] {
+            assert!(sort(&format!("{at}: {}", warn(name))).is_err(), "{name}");
+        }
+        let other = warn("g__early____chosen").replace("-Wmaybe-uninitialized", "-Wuninitialized");
+        assert!(sort(&format!("{at}: {other}")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repeated_par_early_index_is_neither_an_early_name_nor_an_unset_declaration() {
+        let index = "g__early__1";
+        let c = "  for (uint32_t g__early__1 = UINT32_C(0); g__early__1 < UINT32_C(2); ++g__early__1) {";
+        assert!(!early_name(index));
+        assert!(!declared_unset(c, index));
     }
 
     /// No item switches a warning off since W2-09 (R-67, S-54): every C check
