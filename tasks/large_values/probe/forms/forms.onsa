@@ -1,0 +1,162 @@
+//! 大きな値がどこに置かれるかを見る形。線は [F32; 16384]（64 KiB）と U32。
+const N: U32 = 16384
+
+pub struct Line: Default {
+  buf: [F32; N],
+  w: U32,
+}
+
+rt fn push(l: Line, x: F32) -> Line {
+  var n = l
+  n.w = (l.w + 1) % N
+  n.buf[n.w] = x
+  n
+}
+
+rt fn read(l: Line, k: U32) -> F32 {
+  l.buf[(l.w + N - (k % N)) % N]
+}
+
+fn table(rate: F32) -> [F32; N] {
+  par i in 0..<N { F32.from(i) / rate }
+}
+
+rt fn ramp(k: F32) -> [F32; N] {
+  par i in 0..<N { F32.from(i) * k }
+}
+
+rt fn total(xs: [F32; N]) -> F32 {
+  var s = 0.0
+  for x in xs { s = s + x }
+  s
+}
+
+rt fn halve(xs: [F32; N]) -> [F32; N] {
+  par i in 0..<N { 0.5 * xs[i] + 0.25 * xs[(i + 1) % N] }
+}
+
+// ---- 1. 状態の写しが残らない形 ----
+@export
+pub flow a_push_read(x: F32 at sample) -> F32 at sample {
+  let tape = push(prev~(^tape), x)
+  read(tape, 100) + read(tape, 9000)
+}
+
+@export
+pub flow a_feedback(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^tape)
+  let y = read(old, 9000)
+  let tape = push(old, x + 0.5 * y)
+  y
+}
+
+@export
+pub flow a_hold(x: F32 at sample, hold: Bool at sample) -> F32 at sample {
+  let old: Line = prev~(^tape)
+  let tape = if hold { old } else { push(old, x) }
+  read(tape, 100)
+}
+
+// ---- 2. 状態の写しが残る形（R-671 など） ----
+@export
+pub flow b_read_after(x: F32 at sample) -> F32 at sample {
+  let old: Line = prev~(^tape)
+  let tape = push(old, x)
+  read(old, 100) + read(tape, 100)
+}
+
+@export
+pub flow b_reset_arm(x: F32 at sample, clear: Bool at sample) -> F32 at sample {
+  let old: Line = prev~(^tape)
+  let tape = if clear { Line.default() } else { push(old, x) }
+  read(tape, 100)
+}
+
+rt fn trace(l: Line, x: F32, run: Bool) -> Line {
+  if !run { return l }
+  var n = l
+  n.w = (l.w + 1) % N
+  n.buf[n.w] = x
+  n
+}
+
+@export
+pub flow b_early_return(x: F32 at sample, run: Bool at sample) -> F32 at sample {
+  let tape = trace(prev~(^tape), x, run)
+  read(tape, 100)
+}
+
+@export
+pub flow b_two_lines(x: F32 at sample) -> F32 at sample {
+  let lines: [Line; 2] = par i in 0..<2 { push(prev~(^lines)[i], x) }
+  read(lines[0], 100) + read(lines[1], 200)
+}
+
+@export
+pub flow b_undo(x: F32 at sample, undo: Bool at sample) -> F32 at sample {
+  let a: Line = prev~(^now)
+  let b: Line = prev~(^kept)
+  let now = if undo { b } else { push(a, x) }
+  let kept = if undo { a } else { b }
+  read(now, 100) + read(kept, 3)
+}
+
+// ---- 3. 写しでない、書き手の値そのもの ----
+@export
+pub flow c_work_sample(x: F32 at sample) -> F32 at sample {
+  let work = ramp(x)
+  total(work)
+}
+
+@export
+pub flow c_work_param(@param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param, x: F32 at sample) -> F32 at sample {
+  let work = ramp(k)
+  let g = total(work)
+  g * x
+}
+
+rt fn inside(x: F32) -> F32 {
+  var tmp: [F32; N] = [0.0; N]
+  for i in 0..<N { tmp[i] = x * F32.from(i) }
+  total(tmp)
+}
+
+@export
+pub flow c_fn_local(x: F32 at sample) -> F32 at sample {
+  inside(x)
+}
+
+@export
+pub flow c_two_steps(x: F32 at sample) -> F32 at sample {
+  let a = ramp(x)
+  let b = halve(a)
+  let c = halve(b)
+  total(c)
+}
+
+@export
+pub flow c_shift(x: F32 at sample) -> F32 at sample {
+  let old: [F32; N] = prev~(^z)
+  let z = par i in 0..<N { if i == 0 { x } else { old[i - 1] } }
+  z[N - 1]
+}
+
+@export
+pub flow c_delay_of_array(x: F32 at sample) -> F32 at sample {
+  let d = delay~(ramp(x), 2)
+  d[3]
+}
+
+// ---- 4. init ----
+@export
+pub flow d_table(x: F32 at sample) -> F32 at sample {
+  let t = table(sample_rate())
+  x * t[U32.trunc(x) % N]
+}
+
+@export
+pub flow d_table_steps(x: F32 at sample) -> F32 at sample {
+  let raw = table(sample_rate())
+  let t = halve(raw)
+  x * t[U32.trunc(x) % N]
+}

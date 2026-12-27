@@ -1,0 +1,190 @@
+diff --git a/crates/onsa_cli/src/lib.rs b/crates/onsa_cli/src/lib.rs
+index 080a011d6..ded4fb648 100644
+--- a/crates/onsa_cli/src/lib.rs
++++ b/crates/onsa_cli/src/lib.rs
+@@ -708,6 +708,20 @@ fn dump_copies(io: &mut Io<'_>, sources: &SourceMap, m: &onsa_core::Module) {
+         }
+         outln!(io, "{line}");
+     }
++    if std::env::var_os("ONSA_STACK").is_some() {
++        for (name, d) in onsa_core::lower::stack::entries(m) {
++            let Some((n, held)) = d else {
++                outln!(io, "STACK {name} ?");
++                continue;
++            };
++            outln!(io, "STACK {name} {n}");
++            for (f, span, local, bytes) in held.iter().filter(|h| h.3 >= 1024) {
++                let file = sources.file(span.file);
++                let pos = file.line_col(span.start);
++                outln!(io, "  {}:{}:{} {} `{local}` {bytes}", file.name(), pos.line, pos.col, m.fn_(*f).name);
++            }
++        }
++    }
+ }
+ 
+ /// Report manifest and target diagnostics together before analysis (§18.1).
+diff --git a/crates/onsa_core/src/lower/mod.rs b/crates/onsa_core/src/lower/mod.rs
+index a1a149121..9aa6dba21 100644
+--- a/crates/onsa_core/src/lower/mod.rs
++++ b/crates/onsa_core/src/lower/mod.rs
+@@ -47,6 +47,7 @@ mod ord;
+ pub(crate) mod result;
+ mod roots;
+ pub use roots::{Fragment, RootOutcome, lower_roots};
++pub mod stack;
+ mod storage;
+ mod types;
+ pub use types::type_layouts;
+diff --git a/crates/onsa_core/src/lower/stack.rs b/crates/onsa_core/src/lower/stack.rs
+new file mode 100644
+index 000000000..137bc1639
+--- /dev/null
++++ b/crates/onsa_core/src/lower/stack.rs
+@@ -0,0 +1,147 @@
++//! Prototype (S-1537): the bytes the values of a program take on the stack of
++//! the C, from Core alone: the aggregate locals with no other storage
++//! (`FnDef::homes`) and the aggregate temporaries, added along the deepest
++//! path of calls. Registers, spills and what the C compiler adds are not in it.
++use crate::ir::*;
++use crate::walk::*;
++use onsa_diag::Span;
++
++/// A value on the stack: its function, place in the source, bytes.
++pub type Held = (FnId, Span, String, u32);
++
++struct Sum<'a> {
++    m: &'a Module,
++    f: FnId,
++    level: u64,
++    nested: (u64, Vec<Held>),
++    held: Vec<Held>,
++}
++
++fn block<'a>(m: &'a Module, f: FnId, b: &'a Block) -> (u64, Vec<Held>) {
++    let mut s = Sum { m, f, level: 0, nested: (0, vec![]), held: vec![] };
++    for st in &b.stmts {
++        if let StmtKind::Let(l, e) = &st.kind {
++            s.local(*l, e.span);
++        }
++        stmt_children(st, &mut |c| s.child(c));
++    }
++    if let Some(v) = &b.value {
++        s.child(Child::Expr(v, Eval::Always, Role::Dest));
++    }
++    s.held.extend(s.nested.1);
++    (s.level + s.nested.0, s.held)
++}
++
++impl<'a> Sum<'a> {
++    fn add(&mut self, ty: CTy, span: Span, name: &str) {
++        let n = crate::size_align(self.m, ty).0;
++        self.level += u64::from(n);
++        self.held.push((self.f, span, name.into(), n));
++    }
++
++    fn local(&mut self, l: LocalId, span: Span) {
++        let d = self.m.fn_(self.f);
++        let x = &d.locals[l.0 as usize];
++        if !self.m.tys.is_aggregate(x.ty) || d.result_local() == Some(l) {
++            return;
++        }
++        let homes = d.homes_of(l);
++        if homes.is_empty() {
++            self.add(x.ty, span, &x.name);
++        } else if homes[0].part.is_some()
++            && let TyKind::Tuple(ts) = self.m.tys.kind(x.ty)
++        {
++            for (k, &t) in ts.iter().enumerate() {
++                if self.m.tys.is_aggregate(t) && !homes.iter().any(|h| h.part == Some(k as u32)) {
++                    self.add(t, span, &x.name);
++                }
++            }
++        }
++    }
++
++    fn child(&mut self, c: Child<'a>) {
++        match c {
++            Child::Expr(_, Eval::Observed, _) => {}
++            Child::Expr(e, _, role) => {
++                // A result with no destination is made in a temporary.
++                if role != Role::Dest
++                    && self.m.tys.is_aggregate(e.ty)
++                    && matches!(e.kind, ExprKind::Call { .. } | ExprKind::Build { .. } | ExprKind::Struct { .. } | ExprKind::Array(..) | ExprKind::Tuple(..) | ExprKind::Repeat { .. } | ExprKind::Variant { .. })
++                {
++                    self.add(e.ty, e.span, "");
++                }
++                expr_children(e, &mut |x| self.child(x));
++            }
++            Child::Place(p, r) => place_children(p, r, &mut |x| self.child(x)),
++            Child::Block(b, ..) => {
++                let n = block(self.m, self.f, b);
++                if n.0 > self.nested.0 {
++                    self.nested = n;
++                }
++            }
++        }
++    }
++}
++
++type Deep = Option<(u64, Vec<Held>)>;
++
++/// Of each function, the deepest path from it; none past a loop of calls.
++pub fn depths(m: &Module) -> Vec<Deep> {
++    let mut edges = vec![Vec::new(); m.fns.len()];
++    for &(f, g, _) in &m.move_calls {
++        edges[f.0 as usize].push(g.0 as usize);
++    }
++    fn go(m: &Module, edges: &[Vec<usize>], f: usize, memo: &mut [Option<Deep>], on: &mut [bool]) -> Deep {
++        if let Some(d) = &memo[f] {
++            return d.clone();
++        }
++        if on[f] {
++            return None;
++        }
++        on[f] = true;
++        let mut best = Some((0, vec![]));
++        for &g in &edges[f] {
++            match go(m, edges, g, memo, on) {
++                None => best = None,
++                Some(d) => {
++                    if best.as_ref().is_some_and(|b| d.0 > b.0) {
++                        best = Some(d);
++                    }
++                }
++            }
++        }
++        on[f] = false;
++        let d = best.map(|(n, held)| {
++            let (own, mut mine) = m.fns[f].body.as_ref().map_or((0, vec![]), |b| block(m, FnId(f as u32), b));
++            mine.extend(held);
++            (own + n, mine)
++        });
++        memo[f] = Some(d.clone());
++        d
++    }
++    let (mut memo, mut on) = (vec![None; m.fns.len()], vec![false; m.fns.len()]);
++    (0..m.fns.len()).map(|f| go(m, &edges, f, &mut memo, &mut on)).collect()
++}
++
++/// `init`, `reset` and `process` of each exported flow, and each exported function.
++pub fn entries(m: &Module) -> Vec<(String, Deep)> {
++    let all = depths(m);
++    let at = |f: FnId| all[f.0 as usize].clone();
++    let mut out = vec![];
++    for &(_, i) in &m.exports.flows {
++        let fl = &m.flows[i];
++        out.push((format!("{} init", fl.name), at(fl.fns.init)));
++        out.push((format!("{} reset", fl.name), at(fl.fns.reset)));
++        let own = fl.fns.c_process().map_or(Some((0, vec![])), at);
++        let staged = fl.fns.move_roots().filter(|&(_, f)| f != fl.fns.init && f != fl.fns.reset).map(|(_, f)| at(f));
++        let deepest = staged.chain([own]).reduce(|a, b| match (a, b) {
++            (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
++            _ => None,
++        });
++        out.push((format!("{} process", fl.name), deepest.flatten()));
++    }
++    for &(_, f, _) in &m.exports.fns {
++        out.push((format!("{} fn", m.fn_(f).name), at(f)));
++    }
++    out
++}

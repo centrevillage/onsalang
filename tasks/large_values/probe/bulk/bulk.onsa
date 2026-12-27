@@ -1,0 +1,98 @@
+//! `@mem(bulk)` を、let が状態に残す集成体に広げた試作の形。
+const N: U32 = 1000
+
+pub struct DelayLine[T, const M: U32]: Default {
+  priv buf: [T; M],
+  priv w: U32,
+}
+
+impl[T: Copy, const M: U32] DelayLine[T, M] {
+  pub rt fn push(self, x: T) -> DelayLine[T, M] {
+    var next = self
+    next.w = (self.w + 1) % M
+    next.buf[next.w] = x
+    next
+  }
+  pub rt fn tap(self, k: U32) -> T {
+    self.buf[(self.w + M - (k % M)) % M]
+  }
+}
+
+rt fn put(m: [F32; N], i: U32, x: F32) -> [F32; N] {
+  var n = m
+  n[i] = x
+  n
+}
+
+fn make_table(rate: F32) -> [F32; 256] {
+  par i in 0..<256 { F32.from(i) / rate }
+}
+
+// 1. DelayLine の普通の形（一行）
+@export
+pub flow one_line(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let tape: DelayLine[F32, N] = prev~(^tape).push(x)
+  tape.tap(3) + 0.5 * tape.tap(700)
+}
+
+// 2. 帰還の形（W07・W12 の人が書いた形）
+@export
+pub flow feedback(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let old: DelayLine[F32, N] = prev~(^tape)
+  let y = old.tap(500)
+  let tape = old.push(x + 0.5 * y)
+  y
+}
+
+// 3. 素の配列
+@export
+pub flow plain(x: F32 at sample) -> F32 at sample {
+  let w = wrap~()
+  @mem(bulk) let old: [F32; N] = prev~(^buf)
+  let y = old[w]
+  let buf = put(old, w, x)
+  y
+}
+
+flow wrap() -> U32 at sample {
+  let w = (prev~(^w, N - 1) + 1) % N
+  w
+}
+
+// 4. 起動時に作る表（W04 の人が書いた形）
+@export
+pub flow table(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let t = make_table(sample_rate())
+  x + t[U32.trunc(x) % 256]
+}
+
+// 5. 遅い段で作り、sample で読む表
+rt fn curve(k: F32) -> [F32; 256] { par i in 0..<256 { F32.from(i) * k } }
+
+@export
+pub flow by_knob(@param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param, x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let c = curve(k)
+  x * c[U32.trunc(x) % 256]
+}
+
+// 6. par の中の遅延と、修飾子の付いた遅延、delay~ の書き位置は fast のまま
+@export
+pub flow bank(x: F32 at sample, on: Bool at sample) -> F32 at sample {
+  @mem(bulk) let ys = par i in 0..<4 { delay~(x * F32.from(i + 1), 50) }
+  @mem(bulk) let z = 0.5 * delay~(x, 100).when~(on)
+  ys[0] + ys[1] + ys[2] + ys[3] + z
+}
+
+// 7. 子の flow の中と、par で二つ
+@export
+pub flow parent(x: F32 at sample) -> F32 at sample {
+  let a = par i in 0..<2 { one_line~(x * F32.from(i + 1)) }
+  a[0] + a[1] + feedback~(x) + table~(x)
+}
+
+// 8. 組（分解する let）
+@export
+pub flow pair(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let (a, b) = (make_table(sample_rate()), make_table(2.0 * sample_rate()))
+  a[U32.trunc(x) % 256] * x + b[U32.trunc(x + 9.0) % 256]
+}
