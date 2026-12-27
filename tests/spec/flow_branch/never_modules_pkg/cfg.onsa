@@ -1,0 +1,10 @@
+// The constants and the flow of the other module of never_modules_pkg.
+
+pub const OFF: Bool = false
+
+pub const ZERO: I32 = 0
+
+pub flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  let y = x + prev~(^y)
+  y + g
+}

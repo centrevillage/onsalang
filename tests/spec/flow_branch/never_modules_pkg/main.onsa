@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§15.1"]
+
+// M11-10 U6/t, S-1561, S-1564: a constant of another module is a leaf of the fold, by a `use` or by its qualified name, and the
+// part of another module in a branch that no run takes has no stage (§11.5: "取らないと決まるかは…畳んで決め"; "その枝の中の部品は
+// どの段も動かず、その引数と修飾子の条件をコンパイル時にも評価しない").
+
+use cfg
+use cfg.{OFF, ZERO}
+
+pub flow by_use(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  if k && OFF { cfg.add~(x, 1 / ZERO) } else { x }
+}
+
+pub flow by_path(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  let c = gate && cfg.OFF
+  if c { cfg.add~(x, 100 / d) } else { x }
+}
+
+pub flow by_guard(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match x {
+    1 if cfg.OFF => cfg.add~(x, 100 / d),
+    _ => x,
+  }
+}
+
+test "a constant of another module rules a branch out" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, true, true]
+  let a = by_use.render(by_use.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[2] == 3
+  let b = by_path.render(by_path.Params { d: 0 }, by_path.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1
+  assert b.out[2] == 3
+  let c = by_guard.render(by_guard.Params { d: 0 }, xs, 8.0)
+  assert c.out[0] == 1
+  assert c.out[2] == 3
+}

@@ -1,0 +1,65 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§9.2"]
+
+// M11-10 U6/t, S-1561, S-1564: the forms that the fold of the choosing side does not read are unknown (§11.5: "ほかの形は
+// 不明である"; the decision of S-1564 lists them: a value `if` and `match`, a comparison with an unknown part, a read of a tuple
+// or a struct, an object that is known in part, an arm after one that is certainly taken when the object is unknown). The
+// part is kept, so its constant argument `1 / ZERO` is evaluated at compile time (E0419, §11.5: "その中の定数のクロックの式は、
+// §11.3 の本則のとおりコンパイル時に評価する").
+
+const NEVER: Bool = false
+
+const ALWAYS: Bool = true
+
+const ZERO: I32 = 0
+
+pub struct Pair {
+  a: Bool,
+  b: Bool,
+}
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+pub flow a_value_if(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  if (if k { NEVER } else { false }) { add~(x, 1 / ZERO) } else { x } //~ E0419
+}
+
+pub flow a_value_match(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  if (match k { true => NEVER, false => false }) { add~(x, 1 / ZERO) } else { x } //~ E0419
+}
+
+pub flow a_comparison_with_an_unknown(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  if k != k { add~(x, 1 / ZERO) } else { x } //~ E0419
+}
+
+pub flow a_name_of_a_comparison(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k != k
+  if c { add~(x, 1 / ZERO) } else { x } //~ E0419
+}
+
+pub flow a_read_of_a_tuple(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  if (k, NEVER).1 { add~(x, 1 / ZERO) } else { x } //~ E0419
+}
+
+pub flow a_read_of_a_struct(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let p = Pair { a: k, b: NEVER }
+  if p.b { add~(x, 1 / ZERO) } else { x } //~ E0419
+}
+
+pub flow an_object_known_in_part(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  match (k, NEVER) {
+    (_, true) => add~(x, 1 / ZERO), //~ E0419
+    _ => x,
+  }
+}
+
+pub flow an_arm_after_one_that_is_taken(x: I32 at sample) -> I32 at sample {
+  match x {
+    _ if ALWAYS => x,
+    1 => add~(x, 1 / ZERO), //~ E0419
+    _ => x,
+  }
+}

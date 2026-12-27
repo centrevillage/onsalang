@@ -428,7 +428,7 @@ impl Reg<'_> {
                 self.walk(known, *cond, guard, path, out)?;
                 let cc = cond_clock_in(&mut self.asked, &body, known, root, *cond)?;
                 let (g, late, mut under) = (after(guard, cc), self.is_late(*cond), Vec::new());
-                let side = fold((&body, known, root), &mut self.lets, *cond)?;
+                let side = fold((&body, known, root), &mut self.lets, &[], *cond)?;
                 for (x, want) in std::iter::once((*then, true)).chain(else_.map(|x| (x, false))) {
                     let p = self.step(path, Way::If { cond: *cond, want }, late, (cc, g));
                     self.mark(p, Never::If { cond: side.clone(), want });
@@ -538,11 +538,12 @@ impl Reg<'_> {
         let (mut acc, mut late, mut under) = (after(guard, cc), self.is_late(*scrutinee), Vec::new());
         // The clock of what chooses an arm, the sides around left out (`Node::cc`).
         let (mut own, object) = (cc, late);
-        let (side, mut guards) = (fold((&body, known, root), &mut self.lets, *scrutinee)?, Vec::new());
+        let (side, mut guards) = (fold((&body, known, root), &mut self.lets, &[], *scrutinee)?, Vec::new());
         for (n, arm) in arms.iter().enumerate() {
             let mut inner = known.clone();
-            inner.extend(body.pat_locals(arm.pat)?.into_iter().map(|l| (l, sc)));
-            let guarded = arm.guard.map(|g| fold((&body, &inner, root), &mut self.lets, g)).transpose()?;
+            let binds = body.pat_locals(arm.pat)?;
+            inner.extend(binds.iter().map(|l| (*l, sc)));
+            let guarded = arm.guard.map(|g| fold((&body, &inner, root), &mut self.lets, &binds, g)).transpose()?;
             guards.push(guarded);
             let (mut at_body, mut decided) = (acc, path);
             if let Some(g) = arm.guard {

@@ -324,3 +324,31 @@ reasons = ["S-1557"]
 until = "M11-10"
 note = "M11-10 U2: the last value before the branch stopped, written from the texts; an E0200 until the lowering of branches (U5 to U8)"
 
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_branch/stage_outer_param.onsa"
+reasons = ["S-1546", "S-1562"]
+until = "M11-10"
+note = "M11-10 U6: written from the texts (S-1555, S-1561, S-1562, S-1564) before U6a and U6b make the guards of the stages and the fold"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_branch/never_names_and_guards.onsa"
+reasons = ["S-1561", "S-1564"]
+until = "M11-10"
+note = "M11-10 U6: written from the texts (S-1555, S-1561, S-1562, S-1564) before U6a and U6b make the guards of the stages and the fold"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_branch/e0419_unknown_choosing_forms.onsa"
+reasons = ["S-1564"]
+until = "M11-10"
+note = "M11-10 U6: written from the texts (S-1555, S-1561, S-1562, S-1564) before U6a and U6b make the guards of the stages and the fold"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_branch/never_modules_pkg"
+reasons = ["S-1555"]
+until = "M11-10"
+note = "M11-10 U6: written from the texts (S-1555, S-1561, S-1562, S-1564) before U6a and U6b make the guards of the stages and the fold"

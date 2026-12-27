@@ -338,7 +338,7 @@ fn what_chooses_is_evaluated_as_it_is_written_where_its_branch_runs_no_part() {
 
 #[test]
 fn a_name_of_a_let_is_followed_into_its_value() {
-    // S-1561 (a), provisional.
+    // S-1561.
     runs_no_part("let c = x > 0 && NEVER\n if c { add~(x, 100 / d) } else { x }");
     runs_no_part("let a = NEVER\n let b = !a\n let c = x > 0 && !b\n if c { add~(x, 100 / d) } else { x }");
     runs_no_part("let c = NEVER at sample\n if c { add~(x, 100 / d) } else { x }");
@@ -358,8 +358,27 @@ fn a_constant_part_that_panics_is_unknown_to_the_fold() {
 }
 
 #[test]
+fn an_arm_whose_guard_folds_to_false_runs_no_part_with_the_object_unknown() {
+    // S-1564: the object `x` is unknown; the guard of the arm itself rules it out (the bindings of its pattern are unknown, `NEVER` joined to them is false), an arm before it that is taken for certain does not.
+    runs_no_part("match x {\n 1 if NEVER => add~(x, 100 / d),\n _ => x,\n }");
+    runs_no_part(
+        "match x {\n v if v == 1 && NEVER => add~(x, 100 / d),\n w if NEVER && w == 2 => add~(x, 100 / d),\n _ => x,\n }",
+    );
+    keeps_the_part("match x {\n 1 if ALWAYS => add~(x, 100 / d),\n _ => x,\n }");
+    keeps_the_part("match x {\n _ if ALWAYS => x,\n 1 => add~(x, 100 / d),\n _ => x,\n }");
+}
+
+#[test]
+fn a_binding_of_a_folded_object_takes_its_value_in_the_guard() {
+    // §11.5: "対象が畳んで値が決まり、パターンとガードを上から当てて（束縛はその値を引き継ぐ）". `c` is of `param` and folds.
+    runs_no_part("let c = k && NEVER\n match c {\n b if b => add~(x, 1 / ZERO),\n _ => x,\n }");
+    runs_no_part("let c = k && NEVER\n match c {\n true => add~(x, 100 / d),\n _ => x,\n }");
+    keeps_the_part("let c = k || ALWAYS\n match c {\n b if b && x > 0 => add~(x, 100 / d),\n _ => x,\n }");
+}
+
+#[test]
 fn a_form_outside_the_list_is_unknown() {
-    // S-1564, provisional (the smallest list): a value `if`, a comparison and a read of a tuple with a part that is not constant, and a name of a `let` that takes a value apart (S-1561).
+    // S-1564: a value `if`, a comparison and a read of a tuple with a part that is not constant, and a name of a `let` that takes a value apart (S-1561).
     keeps_the_part("if x > 0 && (if k { NEVER } else { false }) { add~(x, 100 / d) } else { x }");
     keeps_the_part("if x > 0 && k != k { add~(x, 100 / d) } else { x }");
     keeps_the_part("if x > 0 && (k, NEVER).1 { add~(x, 100 / d) } else { x }");

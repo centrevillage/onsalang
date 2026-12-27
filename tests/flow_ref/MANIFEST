@@ -195,6 +195,8 @@ file modifier_names_not_reserved_values.tsv rows=11 tests=2 evaluated=2 unavaila
 file modifier_values.tsv rows=30 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=1
 file module_pkg.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file nan_and_inf.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
+file never_modules_pkg.tsv rows=8 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=1
+file never_names_and_guards.tsv rows=40 tests=8 evaluated=7 unavailable=1 skipped=0 waiting=1
 file order_aggregates_flow.tsv rows=39 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file par_branch.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file par_closed_continuation.tsv rows=11 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
@@ -275,6 +277,7 @@ file slow_tick_panics.tsv rows=28 tests=6 evaluated=6 unavailable=0 skipped=0 wa
 file slow_tick_same_position.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file stage_init.tsv rows=19 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=1
 file stage_order_values.tsv rows=32 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
+file stage_outer_param.tsv rows=67 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=1
 file stage_param.tsv rows=41 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=1
 file state_field_bounds_panic.tsv rows=135 tests=31 evaluated=31 unavailable=0 skipped=0 waiting=0
 file state_field_bounds_values.tsv rows=203 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
@@ -296,4 +299,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=297 rows=13020 tests=2480 evaluated=2396 unavailable=4 skipped=80 waiting=12
+total files=300 rows=13135 tests=2500 evaluated=2415 unavailable=5 skipped=80 waiting=15

@@ -1,0 +1,222 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§9.2"]
+
+// M11-10 U6/t, S-1561, S-1564: whether a branch is taken by no run is folded apart from the stages (§11.5: "取らないと決まるかは、
+// §11.3 の段の数えによらず、定数でない部分を不明として畳んで決め、部品を動かすかと、引数と修飾子の条件をコンパイル時に評価するか
+// だけに使う"). "葉は §11.3 の定数のクロックの式、つなぎは `&&`・`||`・`!`・括弧・`at`で、`let` の名前は値の式を畳んだ結果を引き継ぐ",
+// "`match` の腕を取らないと決まるのは、対象が畳んで値が決まり、パターンとガードを上から当てて（束縛はその値を引き継ぐ）その腕が
+// 選ばれないと決まるときと、その腕のガードが畳んで偽と決まるときだけである。評価が panic する葉は不明とし、畳みは誤りを出さない".
+// Every part here is one that no run takes, so no stage of it runs: not `1 / ZERO` at compile time, not `100 / d` with d = 0
+// at `param`, not `100 / n` with n = 0 at `init`. The outputs are `x`.
+
+const NEVER: Bool = false
+
+const ZERO: I32 = 0
+
+rt fn same[T: PartialEq](a: T, b: T) -> Bool {
+  a == b
+}
+
+flow add_param(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  let y = x + prev~(^y)
+  y + g
+}
+
+flow add_init(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  let y = x + prev~(^y, n)
+  y
+}
+
+// S-1561: a name of a `let` carries the fold of its value, whatever the stage of the value is.
+pub flow name_of_a_param(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k && NEVER
+  if c { add_param~(x, 1 / ZERO) } else { x }
+}
+
+pub flow name_of_a_sample(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  let c = gate && NEVER
+  if c { add_param~(x, 100 / d) } else { x }
+}
+
+pub flow name_at_init(x: I32 at sample, gate: Bool at sample, n: I32 at init) -> I32 at sample {
+  let c = gate && NEVER
+  if c { add_init~(x, 100 / n) } else { x }
+}
+
+pub flow names_in_a_row(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  let a = NEVER at sample
+  let b = !a
+  let c = gate && (!b || a)
+  if c { add_param~(x, 100 / d) } else { x }
+}
+
+// The object of the `match` folds to `false`, so the arm of `true` is not chosen.
+pub flow object_of_a_name(x: I32 at sample, k: Bool at param, d: I32 at param) -> I32 at sample {
+  let c = k && NEVER
+  match c {
+    true => add_param~(x, 100 / d),
+    _ => x,
+  }
+}
+
+// The binding `b` takes the folded value of the object, so its guard is false.
+pub flow binding_of_the_object(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k && NEVER
+  match c {
+    b if b => add_param~(x, 1 / ZERO),
+    _ => x,
+  }
+}
+
+// S-1564: a guard that folds to false, the object unknown.
+pub flow guard_of_an_arm(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match x {
+    1 if NEVER => add_param~(x, 100 / d),
+    _ => x,
+  }
+}
+
+pub flow guard_at_init(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  match x {
+    1 if NEVER => add_init~(x, 100 / n),
+    _ => x,
+  }
+}
+
+// The binding of an unknown object is unknown, `false` joined to it is still `false`.
+pub flow guard_with_a_binding(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match x {
+    v if v == 1 && NEVER => add_param~(x, 100 / d),
+    w if NEVER && w == 2 => add_param~(x, 100 / d),
+    _ => x,
+  }
+}
+
+// A call of a function with no effects on constants is a leaf (§11.3), and so is a read of a tuple of constants.
+pub flow constant_call(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if same(ZERO, 1) && gate { add_param~(x, 100 / d) } else { x }
+}
+
+pub flow constant_read(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  let t = (1, NEVER)
+  if gate && t.1 { add_param~(x, 100 / d) } else { x }
+}
+
+pub flow in_a_par(x: I32 at sample, d: I32 at param) -> [I32; 2] at sample {
+  par i in 0 ..< 2 {
+    match x {
+      1 if NEVER => add_param~(x, 100 / d),
+      _ => if i == 0 { x } else { x + 10 },
+    }
+  }
+}
+
+// The leaf `1 / ZERO > 0` panics, so the fold reads it as unknown and gives no error. What chooses is evaluated as it is
+// written (only where `k` is true), and the branch is chosen by `k` alone, so the part has no `param` stage where `k` is false.
+pub flow panicking_leaf(x: I32 at sample, k: Bool at param, d: I32 at param) -> I32 at sample {
+  if k && (1 / ZERO > 0) { add_param~(x, 100 / d) } else { x }
+}
+
+// The leaf is unknown, not false: the side of `sample` leaves the branch possible, so the part's `param` stage runs whatever
+// `gate` is.
+pub flow unknown_leaf(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if gate && (1 / ZERO > 0) { add_param~(x, 100 / d) } else { x }
+}
+
+test "a name of a let that folds to false rules the branch out" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, true, true]
+  let a = name_of_a_param.render(name_of_a_param.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[2] == 3
+  let b = name_of_a_sample.render(
+    name_of_a_sample.Params { d: 0 },
+    name_of_a_sample.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert b.out[0] == 1
+  assert b.out[2] == 3
+  let c = name_at_init.render(name_at_init.Config { n: 0 }, name_at_init.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 1
+  assert c.out[2] == 3
+  let e = names_in_a_row.render(
+    names_in_a_row.Params { d: 0 },
+    names_in_a_row.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert e.out[0] == 1
+  assert e.out[2] == 3
+}
+
+test "an arm of a match whose object folds is ruled out by the pattern or the guard" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = object_of_a_name.render(object_of_a_name.Params { k: true, d: 0 }, xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[2] == 3
+  let b = binding_of_the_object.render(binding_of_the_object.Params { k: true }, xs, 8.0)
+  assert b.out[0] == 1
+  assert b.out[2] == 3
+}
+
+test "an arm whose guard folds to false is ruled out with the object unknown" {
+  // x = 1 is where the pattern of the arm matches.
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = guard_of_an_arm.render(guard_of_an_arm.Params { d: 0 }, xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[2] == 3
+  let b = guard_at_init.render(guard_at_init.Config { n: 0 }, xs, 8.0)
+  assert b.out[0] == 1
+  assert b.out[2] == 3
+  let c = guard_with_a_binding.render(guard_with_a_binding.Params { d: 0 }, xs, 8.0)
+  assert c.out[0] == 1
+  assert c.out[1] == 2
+  let e = in_a_par.render(in_a_par.Params { d: 0 }, xs, 8.0)
+  assert e.out[0][0] == 1
+  assert e.out[0][2] == 3
+  assert e.out[1][0] == 11
+  assert e.out[1][2] == 13
+}
+
+test "a call of a generic function on constants is a leaf" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [true, true]
+  let a = constant_call.render(constant_call.Params { d: 0 }, constant_call.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 2
+}
+
+test "a read of a tuple of constants is a leaf" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [true, true]
+  let b = constant_read.render(constant_read.Params { d: 0 }, constant_read.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 2
+}
+
+test "a leaf that panics is unknown and what chooses is evaluated as written" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [false, false]
+  // k = false: the condition after `&&` is not evaluated, and the branch is chosen by `k` alone.
+  let a = panicking_leaf.render(panicking_leaf.Params { k: false, d: 0 }, xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 2
+  // gate = false: `1 / ZERO` is not reached, and `100 / d` is 10.
+  let b = unknown_leaf.render(unknown_leaf.Params { d: 10 }, unknown_leaf.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 2
+}
+
+test "a leaf that panics panics where the choosing side is reached" {
+  let xs: [I32; 2] = [1, 2]
+  let o = panicking_leaf.render(panicking_leaf.Params { k: true, d: 10 }, xs, 8.0) //~ PANIC "a leaf that panics panics where the choosing side is reached"
+  assert o.out[0] == 1
+}
+
+test "a leaf that panics leaves the part with its param stage" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [false, false]
+  let o = unknown_leaf.render(unknown_leaf.Params { d: 0 }, unknown_leaf.In { x: xs, gate: gs }, 8.0) //~ PANIC "a leaf that panics leaves the part with its param stage"
+  assert o.out[0] == 1
+}

@@ -1,0 +1,67 @@
+# flow_ref 1 source=tests/spec/flow_branch/stage_outer_param.onsa tests=11 evaluated=11 unavailable=0 skipped=0 waiting=1
+@ an outer side of param guards the parts inside whatever an inner side of sample is
+render stage_outer_param.outer_param sr=0x41000000 params d=0 in x=[0x3f800000 0x40000000 0x40400000 0x40800000] gate=[true false true true]
+out=[0x3f800000 0x40000000 0x40400000 0x40800000]
+render stage_outer_param.outer_param_arm sr=0x41000000 params d=0 in x=[0x3f800000 0x40000000 0x40400000 0x40800000] gate=[true false true true]
+out=[0x3f800000 0x40000000 0x40400000 0x40800000]
+render stage_outer_param.outer_param_part sr=0x41000000 params d=0 in x=[0x3f800000 0x40000000 0x40400000 0x40800000] gate=[true false true true]
+out=[0x3f800000 0x40000000 0x40400000 0x40800000]
+render stage_outer_param.outer_param sr=0x41000000 params d=5 in x=[0x3f800000 0x40000000 0x40400000 0x40800000] gate=[true false true true]
+out=[0x41a80000 0x40000000 0x41c00000 0x41e00000]
+render stage_outer_param.outer_param_part sr=0x41000000 params d=4 in x=[0x3f800000 0x40000000 0x40400000 0x40800000] gate=[true false true true]
+out=[0x43490000 0x40000000 0x434b0000 0x434c0000]
+@ the param stage of a part under an outer side of param runs whatever the inner side of sample is
+render stage_outer_param.outer_param_part sr=0x41000000 params d=5 in x=[0x3f800000 0x40000000] gate=[false false]
+panic param
+@ the argument of a part under an outer side of param is read whatever the inner side of sample is
+render stage_outer_param.outer_param_argument sr=0x41000000 params d=5 in x=[0x3f800000 0x40000000] gate=[false false]
+panic param
+@ an outer side of param does not guard the init stage
+render stage_outer_param.outer_param_init sr=0x41000000 cfg n=0 params d=0 in x=[0x3f800000 0x40000000] gate=[false false]
+panic init
+@ a when in a branch of param that is not chosen reads no condition
+render stage_outer_param.when_in_a_param_branch sr=0x41000000 params k=false d=0 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+render stage_outer_param.when_in_a_sample_branch sr=0x41000000 params d=0 in x=[0xbf800000 0xc0000000]
+out=[0xbf800000 0xc0000000]
+render stage_outer_param.when_in_a_param_branch sr=0x41000000 params k=true d=10 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40400000 0x40c00000]
+render stage_outer_param.when_in_a_param_branch sr=0x41000000 params k=true d=-10 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x00000000 0x00000000 0x00000000]
+@ a when in a branch of param keeps its part across the calls where the branch is not chosen
+init 0 stage_outer_param.when_in_a_param_branch sr=0x41000000
+process 0 params k=true d=10 frames=2 in x=[0x3f800000 0x40000000]
+out=[0x3f800000 0x40400000]
+process 0 params k=false d=0 frames=2 in x=[0x41200000 0x41a00000]
+out=[0x41200000 0x41a00000]
+process 0 params k=true d=10 frames=1 in x=[0x42c80000]
+out=[0x42ce0000]
+@ a when in a chosen branch reads its condition
+render stage_outer_param.when_in_a_param_branch sr=0x41000000 params k=true d=0 in x=[0x3f800000 0x40000000]
+panic param
+@ a side of init that does not choose leaves the part without state
+init 0 stage_outer_param.chosen_at_init sr=0x41000000 cfg n=0
+process 0 frames=2 in x=[0x3f800000 0x40000000]
+out=[0x3f800000 0x40000000]
+reset 0
+process 0 frames=1 in x=[0x40400000]
+out=[0x40400000]
+init 1 stage_outer_param.chosen_at_init sr=0x41000000 cfg n=4
+process 1 frames=2 in x=[0x3f800000 0x40000000]
+out=[0x41d00000 0x41e00000]
+reset 1
+process 1 frames=1 in x=[0x40400000]
+out=[0x41e00000]
+@ an outer side of init guards the init stage of the parts inside
+render stage_outer_param.outer_init sr=0x41000000 cfg n=0 in x=[0x3f800000 0x40000000 0x40400000] gate=[true false true]
+out=[0x3f800000 0x40000000 0x40400000]
+render stage_outer_param.outer_init sr=0x41000000 cfg n=4 in x=[0x3f800000 0x40000000 0x40400000] gate=[true false true]
+out=[0x41d00000 0x40000000 0x41e80000]
+@ a part of a replica that is not chosen at init has no state
+render stage_outer_param.init_by_replica sr=0x41000000 in x=[0x3f800000 0x40000000 0x40400000]
+out[0]=[0x3f800000 0x40000000 0x40400000]
+out[1]=[0x42ca0000 0x42ce0000 0x42d40000]
+out[2]=[0x424c0000 0x42540000 0x42600000]
+@ a side of sample outside a side of init does not guard the init stage
+render stage_outer_param.sample_outside_init sr=0x41000000 cfg n=0 in x=[0x3f800000 0x40000000] gate=[false false]
+panic init

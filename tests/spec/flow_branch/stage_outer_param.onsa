@@ -1,0 +1,232 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.10", "§9.2"]
+
+// M11-10 U6/t: the nesting of a side of `init` or `param` around a side of `sample`, a `when~` in a branch chosen at `param`
+// (S-1562), and the state of a part that a side of `init` does not choose. §11.5: "部品の `init`・`param` の段と、その段で読む
+// 引数は、囲む枝のうち、選ぶ側の全てがその段までに決まる（§11.3）ものが取られないときは動かず、ほかは、…選びによらず動く。`init`
+// の段が動かない部品の状態は、初期化せず、読まない", and the example "`if d != 0 { if gate { f~(100 / d) } … }` … d が 0 の間は
+// 100 / d も f も動かない（f の init の段は除く）。d が 0 でない間、f の param の段は gate によらず動く". The side of an inner
+// branch holds those of the branches around it.
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow add_param(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  let y = x + prev~(^y)
+  y + F32.from(g)
+}
+
+// The part's own `param` stage panics where g is 20.
+flow divide_at_param(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  x + F32.from(1000 / (g - 20))
+}
+
+flow from_init(x: F32 at sample, k: I32 at init) -> F32 at sample {
+  let y = x + prev~(^y, F32.from(k))
+  y
+}
+
+pub flow outer_param(x: F32 at sample, d: I32 at param, gate: Bool at sample) -> F32 at sample {
+  if d != 0 { if gate { add_param~(x, 100 / d) } else { x } } else { x }
+}
+
+pub flow outer_param_arm(x: F32 at sample, d: I32 at param, gate: Bool at sample) -> F32 at sample {
+  match d {
+    0 => x,
+    _ => if gate { add_param~(x, 100 / d) } else { x },
+  }
+}
+
+pub flow outer_param_part(x: F32 at sample, d: I32 at param, gate: Bool at sample) -> F32 at sample {
+  if d != 0 { if gate { divide_at_param~(x, 100 / d) } else { x } } else { x }
+}
+
+pub flow outer_param_argument(x: F32 at sample, d: I32 at param, gate: Bool at sample) -> F32 at sample {
+  if d != 0 { if gate { add_param~(x, 100 / (d - 5)) } else { x } } else { x }
+}
+
+pub flow outer_param_init(x: F32 at sample, d: I32 at param, n: I32 at init, gate: Bool at sample) -> F32 at sample {
+  if d != 0 { if gate { from_init~(x, 100 / n) } else { x } } else { x }
+}
+
+// S-1562: the condition of `when~` is an expression of a condition position, so it is read only where the branch is chosen.
+pub flow when_in_a_param_branch(x: F32 at sample, k: Bool at param, d: I32 at param) -> F32 at sample {
+  if k { acc~(x).when~(100 / d > 0) } else { x }
+}
+
+pub flow when_in_a_sample_branch(x: F32 at sample, d: I32 at param) -> F32 at sample {
+  if x > 0.0 { acc~(x).when~(100 / d > 0) } else { x }
+}
+
+pub flow chosen_at_init(x: F32 at sample, n: I32 at init) -> F32 at sample {
+  if n != 0 { from_init~(x, 100 / n) } else { x }
+}
+
+pub flow outer_init(x: F32 at sample, n: I32 at init, gate: Bool at sample) -> F32 at sample {
+  if n != 0 { if gate { from_init~(x, 100 / n) } else { x } } else { x }
+}
+
+pub flow sample_outside_init(x: F32 at sample, n: I32 at init, gate: Bool at sample) -> F32 at sample {
+  if gate { if n != 0 { from_init~(x, 100 / n) } else { x } } else { x }
+}
+
+flow from_rate(x: F32 at sample, k: U32 at init) -> F32 at sample {
+  let y = x + prev~(^y, if k == 100 { 100.0 } else { 50.0 })
+  y
+}
+
+// Each replica is chosen by its index: the replica 0 has no part (and no `100 / 0`).
+pub flow init_by_replica(x: F32 at sample) -> [F32; 3] at sample {
+  par i in 0 ..< 3 { if i != 0 { from_rate~(x, 100 / i) } else { x } }
+}
+
+test "an outer side of param guards the parts inside whatever an inner side of sample is" {
+  // d = 0: nothing of the part is run.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let gs: [Bool; 4] = [true, false, true, true]
+  let a = outer_param.render(outer_param.Params { d: 0 }, outer_param.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 1.0
+  assert a.out[3] == 4.0
+  let b = outer_param_arm.render(outer_param_arm.Params { d: 0 }, outer_param_arm.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1.0
+  assert b.out[3] == 4.0
+  let c = outer_param_part.render(
+    outer_param_part.Params { d: 0 },
+    outer_param_part.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert c.out[0] == 1.0
+  assert c.out[3] == 4.0
+  // d = 5: g = 20; the part sums x of the chosen samples (1, 4, 8) and adds 20.
+  let e = outer_param.render(outer_param.Params { d: 5 }, outer_param.In { x: xs, gate: gs }, 8.0)
+  assert e.out[0] == 21.0
+  assert e.out[1] == 2.0
+  assert e.out[2] == 24.0
+  assert e.out[3] == 28.0
+  // d = 4: g = 25, 1000 / (25 - 20) = 200 where gate is true.
+  let f = outer_param_part.render(
+    outer_param_part.Params { d: 4 },
+    outer_param_part.In { x: xs, gate: gs },
+    8.0,
+  )
+  assert f.out[0] == 201.0
+  assert f.out[1] == 2.0
+  assert f.out[3] == 204.0
+}
+
+test "the param stage of a part under an outer side of param runs whatever the inner side of sample is" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let gs: [Bool; 2] = [false, false]
+  let o = outer_param_part.render(outer_param_part.Params { d: 5 }, outer_param_part.In { x: xs, gate: gs }, 8.0) //~ PANIC "the param stage of a part under an outer side of param runs whatever the inner side of sample is"
+  assert o.out[0] == 1.0
+}
+
+test "the argument of a part under an outer side of param is read whatever the inner side of sample is" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let gs: [Bool; 2] = [false, false]
+  let o = outer_param_argument.render(outer_param_argument.Params { d: 5 }, outer_param_argument.In { x: xs, gate: gs }, 8.0) //~ PANIC "the argument of a part under an outer side of param is read whatever the inner side of sample is"
+  assert o.out[0] == 1.0
+}
+
+test "an outer side of param does not guard the init stage" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let gs: [Bool; 2] = [false, false]
+  let o = outer_param_init.render(outer_param_init.Config { n: 0 }, outer_param_init.Params { d: 0 }, outer_param_init.In { x: xs, gate: gs }, 8.0) //~ PANIC "an outer side of param does not guard the init stage"
+  assert o.out[0] == 1.0
+}
+
+test "a when in a branch of param that is not chosen reads no condition" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let a = when_in_a_param_branch.render(when_in_a_param_branch.Params { k: false, d: 0 }, xs, 8.0)
+  assert a.out[0] == 1.0
+  assert a.out[2] == 3.0
+  let b = when_in_a_sample_branch.render(when_in_a_sample_branch.Params { d: 0 }, [-1.0, -2.0], 8.0)
+  assert b.out[0] == -1.0
+  assert b.out[1] == -2.0
+  // d = 10: 10 > 0, the part moves: 1, 3, 6. d = -10: the condition is false and the part never moved: 0.
+  let c = when_in_a_param_branch.render(when_in_a_param_branch.Params { k: true, d: 10 }, xs, 8.0)
+  assert c.out[0] == 1.0
+  assert c.out[1] == 3.0
+  assert c.out[2] == 6.0
+  let e = when_in_a_param_branch.render(when_in_a_param_branch.Params { k: true, d: -10 }, xs, 8.0)
+  assert e.out[0] == 0.0
+  assert e.out[2] == 0.0
+}
+
+test "a when in a branch of param keeps its part across the calls where the branch is not chosen" {
+  // k = true: 1, 3. k = false (d = 0 is not read): 10, 20. k = true: the sum goes on: 103.
+  let xs: [F32; 5] = [1.0, 2.0, 10.0, 20.0, 100.0]
+  var out: [F32; 5] = [0.0; 5]
+  var st = when_in_a_param_branch.init(8.0)
+  when_in_a_param_branch.process(inout st, when_in_a_param_branch.Params { k: true, d: 10 }, xs.slice(0, 2), inout out.slice(0, 2))
+  when_in_a_param_branch.process(inout st, when_in_a_param_branch.Params { k: false, d: 0 }, xs.slice(2, 4), inout out.slice(2, 4))
+  when_in_a_param_branch.process(inout st, when_in_a_param_branch.Params { k: true, d: 10 }, xs.slice(4, 5), inout out.slice(4, 5))
+  assert out[0] == 1.0
+  assert out[1] == 3.0
+  assert out[2] == 10.0
+  assert out[3] == 20.0
+  assert out[4] == 103.0
+}
+
+test "a when in a chosen branch reads its condition" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = when_in_a_param_branch.render(when_in_a_param_branch.Params { k: true, d: 0 }, xs, 8.0) //~ PANIC "a when in a chosen branch reads its condition"
+  assert o.out[0] == 1.0
+}
+
+test "a side of init that does not choose leaves the part without state" {
+  // n = 0: the output is x, before and after a `reset` of the state. n = 4: the delay starts from 25, again after the `reset`.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var off: [F32; 3] = [0.0; 3]
+  var st0 = chosen_at_init.init(chosen_at_init.Config { n: 0 }, 8.0)
+  chosen_at_init.process(inout st0, xs.slice(0, 2), inout off.slice(0, 2))
+  chosen_at_init.reset(inout st0)
+  chosen_at_init.process(inout st0, xs.slice(2, 3), inout off.slice(2, 3))
+  assert off[0] == 1.0
+  assert off[1] == 2.0
+  assert off[2] == 3.0
+  var on: [F32; 3] = [0.0; 3]
+  var st4 = chosen_at_init.init(chosen_at_init.Config { n: 4 }, 8.0)
+  chosen_at_init.process(inout st4, xs.slice(0, 2), inout on.slice(0, 2))
+  chosen_at_init.reset(inout st4)
+  chosen_at_init.process(inout st4, xs.slice(2, 3), inout on.slice(2, 3))
+  assert on[0] == 26.0
+  assert on[1] == 28.0
+  assert on[2] == 28.0
+}
+
+test "an outer side of init guards the init stage of the parts inside" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = outer_init.render(outer_init.Config { n: 0 }, outer_init.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 1.0
+  assert a.out[2] == 3.0
+  // n = 4: the sum starts from 25 and takes the chosen samples 1 and 3: 26, 29.
+  let b = outer_init.render(outer_init.Config { n: 4 }, outer_init.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 26.0
+  assert b.out[1] == 2.0
+  assert b.out[2] == 29.0
+}
+
+test "a part of a replica that is not chosen at init has no state" {
+  // The replica 1 starts from 100, the replica 2 from 50.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let o = init_by_replica.render(xs, 8.0)
+  assert o.out[0][0] == 1.0
+  assert o.out[0][2] == 3.0
+  assert o.out[1][0] == 101.0
+  assert o.out[1][2] == 106.0
+  assert o.out[2][0] == 51.0
+  assert o.out[2][2] == 56.0
+}
+
+test "a side of sample outside a side of init does not guard the init stage" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let gs: [Bool; 2] = [false, false]
+  let o = sample_outside_init.render(sample_outside_init.Config { n: 0 }, sample_outside_init.In { x: xs, gate: gs }, 8.0) //~ PANIC "a side of sample outside a side of init does not guard the init stage"
+  assert o.out[0] == 1.0
+}
