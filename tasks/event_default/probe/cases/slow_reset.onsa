@@ -1,0 +1,48 @@
+// sample / N の値の、reset_if~ の後（7）。今の処理系の値
+use std.math.exp2
+
+flow tremolo(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^p) + (0.1 at (sample / 4))
+  let g = 1.0 - p
+  x * (g at sample)
+}
+
+flow swept(x: F32 at sample) -> F32 at sample {
+  let l = prev~(^l) + (0.1 at (sample / 4))
+  let ratio = exp2(l)
+  let y = 0.5 * prev~(^y) + x / (ratio at sample)
+  y
+}
+
+flow t(r: Bool at sample) -> F32 at sample { tremolo~(1.0 at sample).reset_if~(r) }
+flow s(r: Bool at sample) -> F32 at sample { swept~(1.0 at sample).reset_if~(r) }
+
+const R: [Bool; 10] = [false, false, false, false, false, true, false, false, false, false]
+
+test "今: 音量は、初期化の後、次の遅い刻みまで 0 になる" {
+  let o = t.render(R, 48000.0)
+  assert o.out[4] == 0.8
+  assert o.out[5] == 0.0
+  assert o.out[7] == 0.0
+  assert o.out[8] == 0.9
+}
+
+test "今: 割る値が 0 になり、無限大が帰還に残る" {
+  let o = s.render(R, 48000.0)
+  assert o.out[4] < 10.0
+  assert o.out[5] == F32.INFINITY
+  assert o.out[9] == F32.INFINITY
+}
+
+flow slew(k: F32 at event, x: F32 at sample) -> F32 at sample {
+  let rate = 1.0 / k
+  let old = prev~(^y)
+  let y = old + (x - old) * (rate at sample)
+  y
+}
+
+test "今: 1.0 / k は 0.0 から始まるので無事（新しい規則では、0 で割って無限大から始まる）" {
+  let zero: Buf[F32] = Buf.zeroed(8)
+  let o = slew.render([slew.Event.k(4, 10.0)], zero, 48000.0)
+  assert o.out[7] == 0.0
+}

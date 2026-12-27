@@ -1,0 +1,25 @@
+flow tone(cutoff: F32 at event default 1000.0) -> F32 at sample {
+  cutoff
+}
+flow plain(cutoff: F32 at event) -> F32 at sample {
+  cutoff
+}
+
+flow a(m: F32 at event) -> F32 at sample {
+  tone~(m * 2.0)
+}
+flow b(m: F32 at event) -> F32 at sample {
+  let cut default 500.0 = m
+  let outside = cut at sample
+  tone~(cut) * 10000.0 + outside
+}
+flow c(m: F32 at event) -> F32 at sample {
+  let cut default 500.0 = m
+  plain~(cut)
+}
+test "入力の default が勝つ" {
+  assert a.render([], 1, 48000.0).out[0] == 1000.0
+  assert b.render([], 1, 48000.0).out[0] == 10000500.0
+  assert c.render([], 1, 48000.0).out[0] == 500.0
+  assert plain.render([], 1, 48000.0).out[0] == 0.0
+}

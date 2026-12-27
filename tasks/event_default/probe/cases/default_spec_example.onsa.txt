@@ -1,0 +1,59 @@
+use std.midi
+struct Note { vel: F32 }
+impl Default for Note {
+  rt fn default() -> Note { Note { vel: 0.5 } }
+}
+
+flow before_first(m: Note at event, base: F32 at param) -> F32 at sample {
+  let last = prev~(^level)
+  let level default 0.25 = if m.vel > 0.0 { m.vel } else { last }
+  let dry = 1.0 - m.vel          // 0.5
+  let hz = base * (1.0 + m.vel)  // 1.5 倍
+  hz * (level + dry)
+}
+
+test "field_reads の代わり" {
+  var s = before_first.init(48000.0)
+  var out: Buf[F32] = Buf.zeroed(1)
+  before_first.process(inout s, before_first.Params { base: 100.0 }, [], inout out)
+  assert out[0] == 112.5
+  before_first.process(inout s, before_first.Params { base: 200.0 }, [], inout out)
+  assert out[0] == 225.0
+  before_first.process(inout s, before_first.Params { base: 100.0 }, [before_first.Event.m(0, Note { vel: 0.0 })], inout out)
+  assert out[0] == 125.0
+}
+
+flow held(v: F32 at event) -> F32 at sample { v }
+
+flow first(m: midi.Message at event, cutoff: F32 at event default 1000.0, depth: F32 at param) -> F32 at sample {
+  let old = prev~(^volume)
+  let volume default 127 = if midi.is_cc(m) && midi.cc_number(m) == 7 { midi.cc_value(m) } else { old }
+  let gain = (volume as F32) / 127.0
+  let wet = gain * depth
+  held~(gain) * cutoff + wet
+}
+
+test "§11.11 の例" {
+  var s = first.init(48000.0)
+  var out: Buf[F32] = Buf.zeroed(1)
+  first.process(inout s, first.Params { depth: 0.5 }, [], inout out)
+  assert out[0] == 1000.5
+  first.process(inout s, first.Params { depth: 0.25 }, [], inout out)
+  assert out[0] == 1000.25
+  first.process(inout s, first.Params { depth: 0.25 }, [first.Event.m(0, midi.Message.note_on(0, 60, 1))], inout out)
+  assert out[0] == 1000.25
+  first.process(inout s, first.Params { depth: 0.5 }, [first.Event.m(0, midi.Message.cc(0, 7, 0))], inout out)
+  assert out[0] == 0.0
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n default 0 = prev~(^n) + e
+  n
+}
+flow hit(a: U32 at event, b: U32 at event) -> U32 at sample { acc~(a).reset_if~(b != 0) }
+flow via_hit(m: U32 at event) -> U32 at sample { hit~(m, m) }
+flow written(m: U32 at event) -> U32 at sample { acc~(m).reset_if~(m != 0) }
+test "acc は変わらない" {
+  assert via_hit.render([via_hit.Event.m(1, 3)], 2, 48000.0).out[1] == 0
+  assert written.render([written.Event.m(1, 3)], 2, 48000.0).out[1] == 3
+}
