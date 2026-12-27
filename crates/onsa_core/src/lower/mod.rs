@@ -241,6 +241,8 @@ pub(crate) struct Lowerer<'a> {
     /// The constant of each fold of whether a branch is never taken
     /// (`FlowInfo::folds`, §11.5), by its root.
     never_consts: HashMap<(DefId, u32), ConstId>,
+    /// A leaf may also be the root of a fold, whose unknown result becomes false.
+    never_leaves: HashMap<(DefId, u32), ConstId>,
     special_states: HashMap<FlowId, TypeId>,
     /// Fields of each State until its flow takes them into FlowMeta.
     flow_states: HashMap<FlowId, flow::States>,
@@ -672,6 +674,7 @@ impl<'a> Lowerer<'a> {
             clock_locals: HashMap::new(),
             clock_inits: HashMap::new(),
             never_consts: HashMap::new(),
+            never_leaves: HashMap::new(),
             special_states: HashMap::new(),
             flow_states: HashMap::new(),
             flow_fns: HashMap::new(),

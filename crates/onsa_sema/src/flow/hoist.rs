@@ -352,7 +352,7 @@ impl Choose<'_> {
 
 /// What parentheses or a block of a value only (`{ b * 2.0 }`) hold: the
 /// same value, made in place.
-fn value_of(kind: &ExprKind) -> Option<ExprId> {
+pub(super) fn value_of(kind: &ExprKind) -> Option<ExprId> {
     match kind {
         ExprKind::Block(Block { stmts, tail: Some(y) }) if stmts.is_empty() => Some(*y),
         _ => None,

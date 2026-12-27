@@ -1,0 +1,50 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// R-691: the comparison reads the binding of a constant object and folds to false.
+// Even at param the part must stay stopped: its argument would divide by zero.
+const ONE: I32 = 1
+const SOME_ONE: Option[I32] = Some(ONE)
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+pub flow guard(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { n if n > 2 && gate => add~(x, 100 / d), _ => x * 10 }
+}
+
+pub flow nested(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match SOME_ONE { Some(b) if b > 2 && gate => add~(x, 100 / d), _ => x * 10 }
+}
+
+pub flow lifted(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { n if ((n > 2) at sample) && gate => add~(x, 100 / d), _ => x * 10 }
+}
+
+pub flow body(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { n => if n > 2 && gate { add~(x, 100 / d) } else { x * 10 } }
+}
+
+test "a bound leaf in a guard or arm body" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = guard.render(guard.Params { d: 0 }, guard.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 10
+  assert a.out[1] == 20
+  assert a.out[2] == 30
+  let b = nested.render(nested.Params { d: 0 }, nested.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 10
+  assert b.out[1] == 20
+  assert b.out[2] == 30
+  let c = lifted.render(lifted.Params { d: 0 }, lifted.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 10
+  assert c.out[1] == 20
+  assert c.out[2] == 30
+  let z = body.render(body.Params { d: 0 }, body.In { x: xs, gate: gs }, 8.0)
+  assert z.out[0] == 10
+  assert z.out[1] == 20
+  assert z.out[2] == 30
+}

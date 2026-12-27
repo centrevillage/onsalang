@@ -1,0 +1,112 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+const ONE: I32 = 1
+const TWO: I32 = 2
+const SOME_ONE: Option[I32] = Some(ONE)
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+// A previous arm can share its pattern and guard with later folds. A sample guard still permits the next arm.
+
+pub flow each_arm(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => add~(x, d), _ => add~(x, d) }
+}
+
+pub flow in_branch(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => add~(x, d), _ => if gate { add~(x, d) } else { x } }
+}
+
+pub flow twice(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => add~(x, d) + add~(x, d), _ => x }
+}
+
+pub flow option_arm(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match SOME_ONE { Some(_) => add~(x, d), None => add~(x, 100 / d) }
+}
+
+pub flow three(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match TWO { 1 => add~(x, 100 / d), 2 => add~(x, d), _ => add~(x, 100 / d) }
+}
+
+pub flow literal_guard(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 if false => add~(x, 100 / d), _ => add~(x, d) }
+}
+
+pub flow closed(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if (match ONE { m => m > 2 }) && gate { add~(x, 100 / d) } else { x }
+}
+
+pub flow bound_object(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { n => match n + 1 { m if m > 5 && gate => add~(x, 100 / d), _ => x } }
+}
+
+pub flow two_arms(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { n => match TWO { m if m > n + 5 && gate => add~(x, 100 / d), _ => x * 10 } }
+}
+
+pub flow later_arm(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 if gate => x, _ => add~(x, 100 / d) }
+}
+
+pub flow deferred(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if (x < 0) && (100 / (ONE - 1) > 2) { add~(x, d) } else { x }
+}
+
+test "shared pattern and guard leaves" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = each_arm.render(each_arm.Params { d: 2 }, each_arm.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 3
+  assert a.out[1] == 4
+  assert a.out[2] == 5
+  let b = in_branch.render(in_branch.Params { d: 2 }, in_branch.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 3
+  assert b.out[1] == 4
+  assert b.out[2] == 5
+  let c = twice.render(twice.Params { d: 2 }, twice.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 6
+  assert c.out[1] == 8
+  assert c.out[2] == 10
+  let d = option_arm.render(option_arm.Params { d: 0 }, option_arm.In { x: xs, gate: gs }, 8.0)
+  assert d.out[0] == 1
+  assert d.out[1] == 2
+  assert d.out[2] == 3
+  let e = three.render(three.Params { d: 0 }, three.In { x: xs, gate: gs }, 8.0)
+  assert e.out[0] == 1
+  assert e.out[1] == 2
+  assert e.out[2] == 3
+  let f = literal_guard.render(literal_guard.Params { d: 0 }, literal_guard.In { x: xs, gate: gs }, 8.0)
+  assert f.out[0] == 1
+  assert f.out[1] == 2
+  assert f.out[2] == 3
+}
+
+test "closed bindings, nested objects and uncertain guards" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = closed.render(closed.Params { d: 0 }, closed.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 2
+  assert a.out[2] == 3
+  let b = bound_object.render(bound_object.Params { d: 0 }, bound_object.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 2
+  assert b.out[2] == 3
+  let c = two_arms.render(two_arms.Params { d: 0 }, two_arms.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 10
+  assert c.out[1] == 20
+  assert c.out[2] == 30
+  let d = later_arm.render(later_arm.Params { d: 10 }, later_arm.In { x: xs, gate: gs }, 8.0)
+  assert d.out[0] == 1
+  assert d.out[1] == 12
+  assert d.out[2] == 3
+  let e = deferred.render(deferred.Params { d: 2 }, deferred.In { x: xs, gate: gs }, 8.0)
+  assert e.out[0] == 1
+  assert e.out[1] == 2
+  assert e.out[2] == 3
+}

@@ -49,7 +49,7 @@ fn ordered(info: &FlowInfo) -> Vec<(usize, &FlowConst)> {
 /// An extra Bool entry before the first reader of open[index].
 /// It tests just arm index - 1 under the same outer path as the reader.
 #[derive(Clone, Copy)]
-struct Open {
+pub(super) struct Open {
     depth: usize,
     head: ExprId,
     index: usize,
@@ -90,6 +90,17 @@ fn require(lw: &mut Lowerer, test: Expr, take: bool, miss: Option<bool>) -> Stmt
 }
 
 fn conditional(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowConst, open: Option<Open>) -> R<Block> {
+    let mut block = path(lw, cx, info, k, open)?;
+    if open.is_none() {
+        let body = super::super::body::lower_fn_body(lw, cx, k.expr)?;
+        block.stmts.extend(body.stmts);
+        block.value = body.value;
+    }
+    Ok(block)
+}
+
+/// Require the path before reading the constant, including in a fold's pattern test.
+pub(super) fn path(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowConst, open: Option<Open>) -> R<Block> {
     let mut stmts = Vec::new();
     // Of a part whose branch is never taken, none (§11.5, S-1555); an open entry is shared.
     if open.is_none()
@@ -143,9 +154,7 @@ fn conditional(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowConst, 
             return Ok(Block { stmts, value: Some(Box::new(bool_lit(span, false))) });
         }
     }
-    let body = super::super::body::lower_fn_body(lw, cx, k.expr)?;
-    stmts.extend(body.stmts);
-    Ok(Block { stmts, value: body.value })
+    Ok(Block { stmts, value: None })
 }
 
 pub(super) fn clock_init(lw: &mut Lowerer, key: (DefId, ExprId, usize), name: &str, span: Span) -> FnId {

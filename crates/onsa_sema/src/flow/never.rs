@@ -10,19 +10,21 @@
 use onsa_syntax::ast::{Ast, BinOp, Lit, UnOp};
 
 use super::*;
-use crate::body::LocalKind;
 
 #[cfg(test)]
 mod tests;
+
+/// The value expression and its index in `FlowInfo::konsts`, if any.
+type Leaf = (ExprId, Option<usize>);
 
 /// A node of the folds of a flow ([`Folds`]), of the nodes before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Never {
     /// A largest expression of the constant clock (§11.3, S-1569 (1)).
-    Leaf(ExprId),
+    Leaf(Leaf),
     /// That the pattern of the arm (the index) of the `match` (the expression)
     /// matches its constant object, a leaf too.
-    Arm(ExprId, u32),
+    Arm(ExprId, u32, Leaf),
     /// The root of another fold, a constant of its own: of the branches
     /// around, or of the value of a `let` a name reads (S-1561).
     Fold(u32),
@@ -53,10 +55,13 @@ impl FlowInfo {
 /// Linear in the body: a fold is made where a part is first reached, once
 /// for each branch on the path, and of each `let` once, in their order.
 pub(super) fn folds(info: &FlowInfo, ast: &Ast) -> Folds {
-    let konsts = info.konsts.iter().filter(|k| k.binding.is_none() && k.choice.is_none()).map(|k| k.expr);
+    let bindings = info.konsts.iter().filter_map(|k| k.binding);
+    let names = bindings.flat_map(|i| info.lets[i].locals.iter().copied()).collect();
+    let konsts = info.konsts.iter().enumerate().filter(|(_, k)| k.binding.is_none() && k.choice.is_none());
+    let konsts = konsts.map(|(i, k)| (k.expr, i));
     let (konsts, path, lets) = (konsts.collect(), Vec::new(), Vec::new());
     let (matches, bound) = (HashMap::default(), None);
-    let mut b = Build { info, ast, konsts, lets, path, matches, bound, out: Folds::default() };
+    let mut b = Build { info, ast, konsts, names, lets, path, matches, bound, out: Folds::default() };
     if info.nodes.iter().any(|n| matches!(n.kind, PlanKind::Instance { .. })) {
         info.lets.iter().map(|l| l.init).chain(info.output).for_each(|e| b.walk(e, false));
     }
@@ -75,7 +80,8 @@ fn node(t: Tri) -> Option<u32> {
 struct Build<'a> {
     info: &'a FlowInfo,
     ast: &'a Ast,
-    konsts: HashSet<ExprId>,
+    konsts: HashMap<ExprId, usize>,
+    names: HashSet<LocalId>,
     /// The fold of the value of each `let` to the last a name reads, in their order.
     lets: Vec<Option<u32>>,
     /// The steps into the branches around the expression walked now, each with its fold once made.
@@ -100,7 +106,7 @@ impl Build<'_> {
     fn walk(&mut self, e: ExprId, mut part: bool) {
         let instance = self.info.node_of.get(&e).map(|&id| &self.info.node(id).kind);
         let instance = matches!(instance, Some(PlanKind::Instance { .. }));
-        if (instance || part && (self.konsts.contains(&e) || self.info.hoist_of(e).is_some()))
+        if (instance || part && (self.konsts.contains_key(&e) || self.info.hoist_of(e).is_some()))
             && let Some(f) = self.here()
         {
             self.out.of.insert(e, f);
@@ -177,7 +183,6 @@ impl Build<'_> {
     fn arms(&mut self, head: ExprId) -> Vec<Option<u32>> {
         let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(head).kind else { return Vec::new() };
         let object = self.cond(*scrutinee);
-        let leaf = object.is_some_and(|o| matches!(self.out.nodes[o as usize], Never::Leaf(_)));
         let (mut before, mut out) = (Tri::Is(false), Vec::with_capacity(arms.len()));
         for (j, arm) in arms.iter().enumerate() {
             let whole = matches!(self.ast.pat(arm.pat).kind, PatKind::Bind(_));
@@ -190,8 +195,10 @@ impl Build<'_> {
                 out.push(node(g));
                 continue;
             };
-            let hit =
-                if leaf { Tri::Node(Some(self.push(Never::Arm(head, j as u32)))) } else { self.pattern(arm.pat, o) };
+            let hit = match self.out.nodes[o as usize] {
+                Never::Leaf(leaf) => Tri::Node(Some(self.push(Never::Arm(head, j as u32, leaf)))),
+                _ => self.pattern(arm.pat, o),
+            };
             let (miss, fails) = (self.tri_not(hit), self.tri_not(guard));
             let never = self.join(miss, fails, true);
             let never = self.join(never, before, true);
@@ -244,8 +251,13 @@ impl Build<'_> {
     fn cond(&mut self, x: ExprId) -> Option<u32> {
         let (mut todo, mut done) = (vec![(x, false)], Vec::<Option<u32>>::new());
         while let Some((x, ready)) = todo.pop() {
-            if self.info.clocks.exprs.get(&x) == Some(&Clock::Const) && !self.reads_binding(x) {
-                done.push(Some(self.push(Never::Leaf(x))));
+            if let Some(y) = super::hoist::value_of(&self.ast.expr(x).kind) {
+                todo.push((y, false));
+                continue;
+            }
+            let k = self.konsts.get(&x).copied();
+            if self.info.clocks.exprs.get(&x) == Some(&Clock::Const) && (k.is_some() || self.plain_leaf(x)) {
+                done.push(Some(self.push(Never::Leaf((x, k)))));
                 continue;
             }
             let v = match &self.ast.expr(x).kind {
@@ -291,19 +303,21 @@ impl Build<'_> {
         self.lets[k].map(|r| self.push(Never::Fold(r)))
     }
 
-    /// Whether `x` reads a binding of an arm, unknown but in the guard of its
-    /// own arm (S-1568 (2)).
-    fn reads_binding(&self, x: ExprId) -> bool {
-        let mut todo = vec![x];
-        while let Some(e) = todo.pop() {
-            if let Some(&Target::Local(l)) = self.info.body.targets.get(&e)
-                && self.info.body.locals[l.0 as usize].kind == LocalKind::MatchBind
-            {
-                return true;
+    /// A literal or a constant name, possibly read through fields alone.
+    fn plain_leaf(&self, x: ExprId) -> bool {
+        let mut e = x;
+        loop {
+            match (self.info.body.targets.get(&e), &self.ast.expr(e).kind) {
+                (Some(Target::Const { .. }), _) => return true,
+                (Some(Target::Local(l)), _) => return self.names.contains(l),
+                (None, ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. }) => e = *base,
+                (None, ExprKind::Lit(_)) => return e == x,
+                (_, k) => match super::hoist::value_of(k) {
+                    Some(y) => e = y,
+                    None => return false,
+                },
             }
-            todo.extend(self.ast.sub_exprs(e));
         }
-        false
     }
 
     fn push(&mut self, n: Never) -> u32 {

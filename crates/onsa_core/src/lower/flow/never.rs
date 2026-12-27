@@ -51,15 +51,25 @@ pub(super) fn constant<'a>(
         let at = |x: u32| own.binary_search(&x).map_or(0, |i| i as u32);
         let mut fold = Vec::with_capacity(own.len());
         for &x in &own {
-            fold.push(match nodes[x as usize] {
-                Never::Leaf(e) => FoldNode::Leaf(leaf(lw, cx, (flow, info, base), (x, e))?),
-                Never::Arm(h, j) => FoldNode::Leaf(arm(lw, cx.ast, (flow, info, base), (x, h, j as usize))?),
+            if let Some(&id) = lw.never_leaves.get(&(flow, x)) {
+                fold.push(FoldNode::Leaf(id));
+                continue;
+            }
+            let node = match nodes[x as usize] {
+                Never::Leaf(e) => FoldNode::Leaf(leaf(lw, cx, (flow, info, base), x, e)?),
+                Never::Arm(h, j, e) => FoldNode::Leaf(arm(lw, cx.ast, (flow, info, base), (x, h, j as usize), e)?),
                 Never::Fold(t) => FoldNode::Leaf(lw.never_consts[&(flow, t)]),
                 Never::Not(a) => FoldNode::Not(at(a)),
                 Never::And(a, b) => FoldNode::And(at(a), at(b)),
                 Never::Or(a, b) => FoldNode::Or(at(a), at(b)),
                 Never::Unknown => FoldNode::Unknown,
-            });
+            };
+            if let FoldNode::Leaf(id) = node
+                && !matches!(nodes[x as usize], Never::Fold(_))
+            {
+                lw.never_leaves.insert((flow, x), id);
+            }
+            fold.push(node);
         }
         let name = generated_name(base, &format!("never{r}"));
         let id = push(lw, ConstDef::new(name, Types::BOOL, span, flow, ConstInit::Fold(fold)), false);
@@ -68,29 +78,29 @@ pub(super) fn constant<'a>(
     Ok(lw.never_consts[&(flow, root)])
 }
 
+fn clock(lw: &Lowerer, flow: DefId, e: ExprId, span: Span) -> R<ConstId> {
+    lw.clock_consts.get(&(flow, e, 0)).copied().ok_or_else(|| internal(span, "a fold before its clock constant"))
+}
+
 /// The constant of the leaf `e`, the node `x` (S-1569 (1)): the one the flow
-/// reads for it, of a computed constant or a `const`; else one of its value,
-/// whose panic is deferred, so unknown to the fold (S-1564).
+/// reads for it, or a value needing no locals. A skipped or deferred
+/// constant is unknown to the fold (S-1564).
 fn leaf<'a>(
     lw: &mut Lowerer<'a>,
     cx: &mut FnCx<'a>,
     (flow, info, base): (DefId, &'a FlowInfo, &str),
-    (x, e): (u32, ExprId),
+    x: u32,
+    (e, k): (ExprId, Option<usize>),
 ) -> R<ConstId> {
-    if let Some(&id) = lw.clock_consts.get(&(flow, e, 0)) {
-        return Ok(id);
-    }
     let span = cx.ast.expr(e).span;
+    if k.is_some() {
+        return clock(lw, flow, e, span);
+    }
     (cx.ret, cx.placeholder) = (Types::BOOL, false);
     let init = match lw.try_initializer(cx, e)? {
         Some(Expr { kind: ExprKind::Const(id) | ExprKind::ConstOnPath(id), .. }) => return Ok(id),
-        Some(v) => ConstInit::Expr(v),
-        None => {
-            let g = clock_init(lw, (flow, e, usize::MAX), &generated_name(base, &format!("leaf{x}")), span);
-            let body = |lw: &mut Lowerer<'a>, cx: &mut FnCx<'a>| super::super::body::lower_fn_body(lw, cx, e);
-            lw.init_body(g, Types::BOOL, |lw| context(lw, flow, info, Types::BOOL), body)?;
-            ConstInit::Fn(g)
-        }
+        Some(v @ Expr { kind: ExprKind::Lit(_) | ExprKind::Field { .. }, .. }) => ConstInit::Expr(v),
+        _ => return Err(internal(span, "expected a constant, field or literal fold leaf")),
     };
     if !cx.locals.is_empty() {
         *cx = context(lw, flow, info, Types::UNIT)?;
@@ -106,16 +116,22 @@ fn arm<'a>(
     ast: &'a onsa_syntax::ast::Ast,
     (flow, info, base): (DefId, &'a FlowInfo, &str),
     (x, h, j): (u32, ExprId, usize),
+    (e, k): (ExprId, Option<usize>),
 ) -> R<ConstId> {
     let span = ast.expr(h).span;
-    let onsa_syntax::ast::ExprKind::Match { scrutinee, arms, .. } = &ast.expr(h).kind else {
+    let onsa_syntax::ast::ExprKind::Match { arms, .. } = &ast.expr(h).kind else {
         return Err(internal(span, "an arm of no match"));
     };
     let name = generated_name(base, &format!("leaf{x}"));
     let g = clock_init(lw, (flow, h, usize::MAX - 1 - j), &name, span);
     let body = |lw: &mut Lowerer<'a>, cx: &mut FnCx<'a>| {
-        let mut stmts = Vec::new();
-        let value = lower_expr(lw, cx, *scrutinee)?;
+        let mut stmts = if let Some(i) = k {
+            clock(lw, flow, e, ast.expr(e).span)?;
+            super::constants::path(lw, cx, info, &info.konsts[i], None)?.stmts
+        } else {
+            Vec::new()
+        };
+        let value = lower_expr(lw, cx, e)?;
         let place = name_once(cx, (value, None), &mut stmts, ("__match", &mut lw.m));
         let test = arm_test(lw, cx, arms[j].pat, &place)?.0.unwrap_or_else(|| bool_lit(span, true));
         Ok(Block { stmts, value: Some(Box::new(test)) })

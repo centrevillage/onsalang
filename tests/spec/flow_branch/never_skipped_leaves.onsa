@@ -1,0 +1,201 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+const ONE: I32 = 1
+const TWO: I32 = 2
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+// Each row skips five kinds of leaves. The two-binding case also needs the fold before the constant argument.
+
+pub flow dead_object(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if ONE > 5 { match ONE + 1 { 2 => add~(x, 100 / d), _ => x } } else { x }
+}
+
+pub flow dead_guard(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if ONE > 5 { match ONE { n if n > 0 => add~(x, 100 / d), _ => x } } else { x }
+}
+
+pub flow dead_body(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if ONE > 5 { match ONE { n => if n > 0 { add~(x, 100 / d) } else { x } } } else { x }
+}
+
+pub flow dead_both(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if ONE > 5 { match ONE { n => match TWO { m if m > n && gate => add~(x, 100 / (ONE - 1)), _ => x } } } else { x }
+}
+
+pub flow dead_closed(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if ONE > 5 { if (match ONE { m => m > 0 }) && gate { add~(x, 100 / d) } else { x } } else { x }
+}
+
+pub flow later_object(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => x, _ => match ONE + 1 { 2 => add~(x, 100 / d), _ => x } }
+}
+
+pub flow later_guard(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => x, _ => match ONE { n if n > 0 => add~(x, 100 / d), _ => x } }
+}
+
+pub flow later_body(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => x, n => if n > 0 { add~(x, 100 / d) } else { x } }
+}
+
+pub flow later_both(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => x, _ => match ONE { n => match TWO { m if m > n && gate => add~(x, 100 / (ONE - 1)), _ => x } } }
+}
+
+pub flow later_closed(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => x, _ => if (match ONE { m => m > 0 }) && gate { add~(x, 100 / d) } else { x } }
+}
+
+pub flow miss_object(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 2 => match ONE + 1 { 2 => add~(x, 100 / d), _ => x }, _ => x }
+}
+
+pub flow miss_guard(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 2 => match ONE { n if n > 0 => add~(x, 100 / d), _ => x }, _ => x }
+}
+
+pub flow miss_body(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 2 => match ONE { n => if n > 0 { add~(x, 100 / d) } else { x } }, _ => x }
+}
+
+pub flow miss_both(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 2 => match ONE { n => match TWO { m if m > n && gate => add~(x, 100 / (ONE - 1)), _ => x } }, _ => x }
+}
+
+pub flow miss_closed(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 2 => if (match ONE { m => m > 0 }) && gate { add~(x, 100 / d) } else { x }, _ => x }
+}
+
+test "dead path skips the object, guard, body and nested bindings" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = dead_object.render(dead_object.Params { d: 0 }, dead_object.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 2
+  assert a.out[2] == 3
+  let b = dead_guard.render(dead_guard.Params { d: 0 }, dead_guard.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 2
+  assert b.out[2] == 3
+  let c = dead_body.render(dead_body.Params { d: 0 }, dead_body.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 1
+  assert c.out[1] == 2
+  assert c.out[2] == 3
+  let d = dead_both.render(dead_both.Params { d: 0 }, dead_both.In { x: xs, gate: gs }, 8.0)
+  assert d.out[0] == 1
+  assert d.out[1] == 2
+  assert d.out[2] == 3
+  let e = dead_closed.render(dead_closed.Params { d: 0 }, dead_closed.In { x: xs, gate: gs }, 8.0)
+  assert e.out[0] == 1
+  assert e.out[1] == 2
+  assert e.out[2] == 3
+}
+
+test "later path skips the object, guard, body and nested bindings" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = later_object.render(later_object.Params { d: 0 }, later_object.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 2
+  assert a.out[2] == 3
+  let b = later_guard.render(later_guard.Params { d: 0 }, later_guard.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 2
+  assert b.out[2] == 3
+  let c = later_body.render(later_body.Params { d: 0 }, later_body.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 1
+  assert c.out[1] == 2
+  assert c.out[2] == 3
+  let d = later_both.render(later_both.Params { d: 0 }, later_both.In { x: xs, gate: gs }, 8.0)
+  assert d.out[0] == 1
+  assert d.out[1] == 2
+  assert d.out[2] == 3
+  let e = later_closed.render(later_closed.Params { d: 0 }, later_closed.In { x: xs, gate: gs }, 8.0)
+  assert e.out[0] == 1
+  assert e.out[1] == 2
+  assert e.out[2] == 3
+}
+
+test "miss path skips the object, guard, body and nested bindings" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = miss_object.render(miss_object.Params { d: 0 }, miss_object.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 2
+  assert a.out[2] == 3
+  let b = miss_guard.render(miss_guard.Params { d: 0 }, miss_guard.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 2
+  assert b.out[2] == 3
+  let c = miss_body.render(miss_body.Params { d: 0 }, miss_body.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 1
+  assert c.out[1] == 2
+  assert c.out[2] == 3
+  let d = miss_both.render(miss_both.Params { d: 0 }, miss_both.In { x: xs, gate: gs }, 8.0)
+  assert d.out[0] == 1
+  assert d.out[1] == 2
+  assert d.out[2] == 3
+  let e = miss_closed.render(miss_closed.Params { d: 0 }, miss_closed.In { x: xs, gate: gs }, 8.0)
+  assert e.out[0] == 1
+  assert e.out[1] == 2
+  assert e.out[2] == 3
+}
+
+pub flow dead_pblk_scrut(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if ONE > 5 { match ({ ONE + 1 }) { 2 => add~(x, 100 / d), _ => x } } else { x }
+}
+
+pub flow dead_pblk_cond_only(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if ONE > 5 { if ({ ONE > 0 }) { add~(x, 100 / d) } else { x } } else { x }
+}
+
+pub flow dead_blk_outer_cond(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  if ONE > 5 { if ({ ONE > 0 }) && gate { add~(x, 100 / d) } else { x } } else { x }
+}
+
+pub flow lv_blk_later_arm(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 1 => x, _ if ({ ONE > 0 }) => add~(x, 100 / d), _ => x }
+}
+
+pub flow lv_blk_miss(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { 2 => if ({ ONE > 0 }) { add~(x, 100 / d) } else { x }, _ => x }
+}
+
+pub flow blk_guard_bind_live(x: I32 at sample, gate: Bool at sample, d: I32 at param) -> I32 at sample {
+  match ONE { n if gate && ({ n > 5 }) => add~(x, 100 / d), _ => x }
+}
+
+test "value-only blocks in conditions, objects and guards" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = dead_pblk_scrut.render(dead_pblk_scrut.Params { d: 0 }, dead_pblk_scrut.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 2
+  assert a.out[2] == 3
+  let b = dead_pblk_cond_only.render(dead_pblk_cond_only.Params { d: 0 }, dead_pblk_cond_only.In { x: xs, gate: gs }, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 2
+  assert b.out[2] == 3
+  let c = dead_blk_outer_cond.render(dead_blk_outer_cond.Params { d: 0 }, dead_blk_outer_cond.In { x: xs, gate: gs }, 8.0)
+  assert c.out[0] == 1
+  assert c.out[1] == 2
+  assert c.out[2] == 3
+  let d = lv_blk_later_arm.render(lv_blk_later_arm.Params { d: 0 }, lv_blk_later_arm.In { x: xs, gate: gs }, 8.0)
+  assert d.out[0] == 1
+  assert d.out[1] == 2
+  assert d.out[2] == 3
+  let e = lv_blk_miss.render(lv_blk_miss.Params { d: 0 }, lv_blk_miss.In { x: xs, gate: gs }, 8.0)
+  assert e.out[0] == 1
+  assert e.out[1] == 2
+  assert e.out[2] == 3
+  let f = blk_guard_bind_live.render(blk_guard_bind_live.Params { d: 0 }, blk_guard_bind_live.In { x: xs, gate: gs }, 8.0)
+  assert f.out[0] == 1
+  assert f.out[1] == 2
+  assert f.out[2] == 3
+}
