@@ -1,0 +1,74 @@
+diff --git a/crates/onsa_core/src/lower/flow/chain.rs b/crates/onsa_core/src/lower/flow/chain.rs
+index 4d6bf161f..ec8919554 100644
+--- a/crates/onsa_core/src/lower/flow/chain.rs
++++ b/crates/onsa_core/src/lower/flow/chain.rs
+@@ -451,7 +451,8 @@ fn reset(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, at: u32
+     super::phases::reset_node(lw, cx, out, w.id, w.state, super::phases::Keep::Kept)?;
+     // A held output of a guard the table reads alone has a field (S-1220).
+     let kept = |p: &Part| !matches!(p, Part::Held(_)) || w.info.field_at(FieldOf::Node(w.id, *p)).is_some();
+-    for part in n.reset_parts(at).into_iter().filter(kept) {
++    // An array dealt from a slow tick stays till the next one (S-1567).
++    for part in n.reset_parts(at).into_iter().filter(kept).filter(|p| !matches!(p, Part::Deal(_))) {
+         let place = w.field(lw, part)?;
+         let v = crate::lower::derived::default_value(lw, place.ty, span)?;
+         assign(out, &place, v)?;
+diff --git a/crates/onsa_core/src/lower/flow/phases.rs b/crates/onsa_core/src/lower/flow/phases.rs
+index 9d31be7b1..cb57965f4 100644
+--- a/crates/onsa_core/src/lower/flow/phases.rs
++++ b/crates/onsa_core/src/lower/flow/phases.rs
+@@ -196,7 +196,20 @@ fn restart(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, s: &Expr) -> R<
+     if info.wide() {
+         assign(out, &sfield(lw, info, s, FieldOf::TickHi, span)?, u32_lit(span, 0))?;
+     }
+-    defaults(lw, cx, out, &info.fields, s)
++    defaults(lw, cx, out, &info.fields, s, Keep::Hard)
++}
++
++/// Whether the field `of` holds a value a slow tick (`sample / N`) wrote for a
++/// faster stage, or an array dealt from one: a `.reset_if~` leaves it, till the
++/// next tick writes it again (§11.10, S-1567).
++fn slow_value(info: &FlowInfo, of: FieldOf) -> bool {
++    let slow = |l| info.own_stage(l).is_some_and(|s| s.slow_tick());
++    match of {
++        FieldOf::Input(l) | FieldOf::Let(l) => slow(l),
++        FieldOf::Hoist(h) => info.hoist(h).stage.slow_tick(),
++        FieldOf::Node(_, Part::Deal(_)) => true,
++        _ => false,
++    }
+ }
+ 
+ /// The fields of `fields` of the struct `state` that start at
+@@ -204,9 +217,12 @@ fn restart(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, s: &Expr) -> R<
+ /// written so and not left to the zeroed state (a hand-written `Default`),
+ /// and those of the replicas of a `par` among them in a loop of them
+ /// (`FlowInfo::starts_default_in`).
+-fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Field], state: &Expr) -> R<()> {
++fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Field], state: &Expr, keep: Keep) -> R<()> {
+     let (info, span) = (plan(cx), state.span);
+     for f in fields {
++        if matches!(keep, Keep::Kept) && slow_value(info, f.of) {
++            continue;
++        }
+         if info.starts_default(f.of) {
+             let place = sfield(lw, info, state, f.of, span)?;
+             let v = crate::lower::derived::default_value(lw, place.ty, span)?;
+@@ -217,7 +233,9 @@ fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Fiel
+         if !info.starts_default_in(id) {
+             continue;
+         }
+-        Replicas::scoped(lw, cx, (id, state, span), out, |lw, cx, _, elem, body| defaults(lw, cx, body, inner, elem))?;
++        Replicas::scoped(lw, cx, (id, state, span), out, |lw, cx, _, elem, body| {
++            defaults(lw, cx, body, inner, elem, keep)
++        })?;
+     }
+     Ok(())
+ }
+@@ -270,7 +288,7 @@ pub(super) fn ensure_reset_kept(lw: &mut Lowerer, flow: FlowId, span: Span) -> R
+     let mut g = Gen::of(lw, (flow.flow, at), info, ClockStage::Init, Types::UNIT)?;
+     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(fns.state)));
+     g.flow().push_scope(s.clone());
+-    defaults(lw, &mut g.cx, &mut g.stmts, &info.fields, &s)?;
++    defaults(lw, &mut g.cx, &mut g.stmts, &info.fields, &s, Keep::Kept)?;
+     let nodes: Vec<NodeId> = info.top().collect();
+     let work = &mut |lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id, s: &Expr| {
+         reset_node(lw, cx, out, id, s, Keep::Kept)

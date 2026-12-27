@@ -1,0 +1,55 @@
+use std.dsp.lin_up32
+use std.math.{exp2, min, sin}
+
+flow fall(k: F32 at param) -> F32 at sample {
+  let e = prev~(^f, 1.0)
+  let f = e * k
+  e
+}
+
+flow rise() -> F32 at sample {
+  let e = prev~(^f, 0.25)
+  let f = if e < 1.0 { e + 0.25 } else { 1.0 }
+  e
+}
+
+flow osc(hz: F32 at sample) -> F32 at sample {
+  let phase = prev~(^next)
+  let t = phase + hz / sample_rate()
+  let next = if t >= 1.0 { t - 1.0 } else { t }
+  sin(2.0 * F32.PI * phase)
+}
+
+// 元の形: 音程も音量も遅い刻み
+flow k0() -> F32 at sample {
+  let p = fall~(0.9).down~(32)
+  let hz = (45.0 * exp2(p * 3.0)) at (sample / 32)
+  osc~(hz at sample) * lin_up32~(rise~().down~(32))
+}
+
+// 避け方 1: 音量だけ sample で立ち上げる（音程は遅いまま）
+flow k1() -> F32 at sample {
+  let p = fall~(0.9).down~(32)
+  let hz = (45.0 * exp2(p * 3.0)) at (sample / 32)
+  let up = prev~(^next)
+  let next = min(up + 1.0 / 128.0, 1.0)
+  osc~(hz at sample) * up
+}
+
+// 避け方 2: 音量も音程も sample で計算する
+flow k2() -> F32 at sample {
+  let p = prev~(^q, 1.0)
+  let q = p * 0.996713
+  let up = prev~(^next)
+  let next = min(up + 1.0 / 128.0, 1.0)
+  osc~(45.0 * exp2(p * 3.0)) * up
+}
+
+@export
+pub flow v0(hit: Bool at sample) -> F32 at sample { k0~().reset_if~(hit) }
+
+@export
+pub flow v1(hit: Bool at sample) -> F32 at sample { k1~().reset_if~(hit) }
+
+@export
+pub flow v2(hit: Bool at sample) -> F32 at sample { k2~().reset_if~(hit) }

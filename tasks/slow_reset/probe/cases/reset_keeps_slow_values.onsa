@@ -1,0 +1,164 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.10", "§11.3", "§11.9", "§11.6"]
+
+// S-1567: a `.reset_if~` puts back the state of a part and leaves the values that the ticks of `sample / N` wrote: they are read until
+// the next of those ticks, which starts from the state put back. Written by hand from the draft of the texts (tasks/slow_reset/spec_text.md);
+// the compiler of the dev gives T.default() there, so all but the last three fail on it. A part in a branch (§11.5) is not here: E0200 at the dev 22056315.
+
+const AT2: [Bool; 12] = [false, false, true, false, false, false, false, false, false, false, false, false]
+const AT5: [Bool; 12] = [false, false, false, false, false, true, false, false, false, false, false, false]
+const AT8: [Bool; 12] = [false, false, false, false, false, false, false, false, true, false, false, false]
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let n = prev~(^n) + x
+  n
+}
+
+// 1 1 1 1 2 2 2 2 3 ...
+flow count4() -> F32 at sample {
+  let p = prev~(^p) + (F32.ONE at (sample / 4))
+  p at sample
+}
+
+pub flow count_reset(r: Bool at sample) -> F32 at sample { count4~().reset_if~(r) }
+
+test "in the middle of a grid the value before the reset is read until the next tick, which is the first of the state put back" {
+  var x: [F32; 12] = [0.0; 12]
+  var sx = count_reset.init(48000.0)
+  count_reset.process(inout sx, AT5, inout x)
+  assert x == [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0]
+}
+
+test "a condition at sample at a tick is read after that tick: its value stays for the N samples" {
+  var x: [F32; 12] = [0.0; 12]
+  var sx = count_reset.init(48000.0)
+  count_reset.process(inout sx, AT8, inout x)
+  assert x == [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
+}
+
+// A part computed at the tick, and the same one computed at sample.
+flow outside() -> F32 at sample {
+  let p = prev~(^p) + (F32.ONE at (sample / 4))
+  (10.0 - p) at sample
+}
+flow inside() -> F32 at sample {
+  let p = prev~(^p) + (F32.ONE at (sample / 4))
+  10.0 - (p at sample)
+}
+pub flow outside_reset(r: Bool at sample) -> F32 at sample { outside~().reset_if~(r) }
+pub flow inside_reset(r: Bool at sample) -> F32 at sample { inside~().reset_if~(r) }
+
+test "where the subtraction is computed changes no value" {
+  var x: [F32; 12] = [0.0; 12]
+  var sx = outside_reset.init(48000.0)
+  outside_reset.process(inout sx, AT5, inout x)
+  var y: [F32; 12] = [0.0; 12]
+  var sy = inside_reset.init(48000.0)
+  inside_reset.process(inout sy, AT5, inout y)
+  assert x == [9.0, 9.0, 9.0, 9.0, 8.0, 8.0, 8.0, 8.0, 9.0, 9.0, 9.0, 9.0]
+  assert y == x
+}
+
+flow share() -> U32 at sample {
+  let d: U32 = prev~(^d) + (5 at (sample / 4))
+  100 / (d at sample)
+}
+pub flow share_reset(r: Bool at sample) -> U32 at sample { share~().reset_if~(r) }
+
+test "a division by a slow value that is never 0 does not panic after a reset" {
+  var x: [U32; 12] = [0; 12]
+  var sx = share_reset.init(48000.0)
+  share_reset.process(inout sx, AT5, inout x)
+  assert x == [20, 20, 20, 20, 10, 10, 10, 10, 20, 20, 20, 20]
+}
+
+// S-1186 #8 and its note of 2026-11-24: the same part with its condition written in place, at a port of sample and at a port of sample / 4.
+// The condition is true, false, true at the ticks 0 4 8.
+flow on() -> Bool at sample {
+  let k: U32 = prev~(^k) + 1
+  k != 2
+}
+flow by_sample(c: Bool at sample) -> F32 at sample { acc~(1.0).when~(c) }
+flow by_slow(c: Bool at (sample / 4)) -> F32 at sample { acc~(1.0).when~(c at sample) }
+pub flow in_place(r: Bool at sample) -> F32 at sample {
+  let c = on~().down~(4)
+  acc~(1.0).when~(c at sample).reset_if~(r)
+}
+pub flow port_sample(r: Bool at sample) -> F32 at sample {
+  let c = on~().down~(4)
+  by_sample~(c at sample).reset_if~(r)
+}
+pub flow port_slow(r: Bool at sample) -> F32 at sample {
+  let c = on~().down~(4)
+  by_slow~(c).reset_if~(r)
+}
+
+test "a slow input of the part is not put back: the three ways to pass a condition give the same values" {
+  var x: [F32; 12] = [0.0; 12]
+  var sx = port_slow.init(48000.0)
+  port_slow.process(inout sx, AT2, inout x)
+  var y: [F32; 12] = [0.0; 12]
+  var sy = port_sample.init(48000.0)
+  port_sample.process(inout sy, AT2, inout y)
+  var z: [F32; 12] = [0.0; 12]
+  var sz = in_place.init(48000.0)
+  in_place.process(inout sz, AT2, inout z)
+  assert x == [1.0, 2.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  assert y == x
+  assert z == x
+}
+
+// The run n deals 10 n .. 10 n + 3 to the 4 samples of the grid.
+flow burst() -> F32 at (sample * 4) {
+  let n = prev~(^n) + 1.0
+  [n * 10.0, n * 10.0 + 1.0, n * 10.0 + 2.0, n * 10.0 + 3.0]
+}
+flow deal() -> F32 at sample { burst~().down~(4) }
+pub flow deal_outside(r: Bool at sample) -> F32 at sample { burst~().down~(4).reset_if~(r) }
+pub flow deal_in_a_part(r: Bool at sample) -> F32 at sample { deal~().reset_if~(r) }
+
+test "the rest of an array that is dealt goes on until the next tick, with the reset outside the boundary and on the part that holds it" {
+  var x: [F32; 12] = [0.0; 12]
+  var sx = deal_outside.init(48000.0)
+  deal_outside.process(inout sx, AT5, inout x)
+  var y: [F32; 12] = [0.0; 12]
+  var sy = deal_in_a_part.init(48000.0)
+  deal_in_a_part.process(inout sy, AT5, inout y)
+  assert x == [10.0, 11.0, 12.0, 13.0, 20.0, 21.0, 22.0, 23.0, 10.0, 11.0, 12.0, 13.0]
+  assert y == x
+}
+
+// These three have the same values before the change.
+pub flow by_event(e: F32 at event) -> F32 at sample { count4~().reset_if~(e > 0.0) }
+
+test "an event at a tick is before it: nothing of the time before the reset is read" {
+  var x: [F32; 12] = [0.0; 12]
+  var sx = by_event.init(48000.0)
+  by_event.process(inout sx, [by_event.Event.e(8, 1.0)], inout x)
+  assert x == [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0]
+}
+
+pub flow stopped(c: Bool at sample, r: Bool at sample) -> F32 at sample { count4~().when~(c).reset_if~(r) }
+
+test "the output kept of a part that is stopped is put back (S-1222)" {
+  let c: [Bool; 12] = [true, true, true, true, true, false, false, false, false, false, false, false]
+  var x: [F32; 12] = [0.0; 12]
+  var sx = stopped.init(48000.0)
+  stopped.process(inout sx, stopped.In { c: c, r: AT8 }, inout x)
+  assert x == [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 0.0, 0.0, 0.0, 0.0]
+}
+
+pub flow plain() -> F32 at sample { count4~() }
+
+test "`reset` of the state gives the run of a state just made" {
+  var s = plain.init(48000.0)
+  var a: [F32; 6] = [0.0; 6]
+  var b: [F32; 6] = [0.0; 6]
+  plain.process(inout s, inout a)
+  plain.reset(inout s)
+  plain.process(inout s, inout b)
+  assert a == [1.0, 1.0, 1.0, 1.0, 2.0, 2.0]
+  assert b == a
+}
