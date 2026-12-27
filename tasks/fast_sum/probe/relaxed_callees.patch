@@ -1,0 +1,286 @@
+diff --git a/crates/onsa_backend_c/src/emit/fns/mod.rs b/crates/onsa_backend_c/src/emit/fns/mod.rs
+index 3ee65a7f4..9a86a368d 100644
+--- a/crates/onsa_backend_c/src/emit/fns/mod.rs
++++ b/crates/onsa_backend_c/src/emit/fns/mod.rs
+@@ -61,6 +61,8 @@ pub(crate) struct FnEmitter<'a, 'm> {
+     /// The environments of the closures the body makes, declared at its
+     /// head, and their number ([`Self::region`]).
+     regions: (String, u32),
++    /// PROTOTYPE (S-1545): the variable of a sum loop written without its checks, and the lengths it is below.
++    below: Option<(String, Vec<String>)>,
+ }
+ 
+ /// A destination of [`dest::Dest`] kept: the value of a `Leave` goes to it.
+@@ -104,6 +106,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
+             labels: 0,
+             loops: Vec::new(),
+             regions: (String::new(), 0),
++            below: None,
+         }
+     }
+ 
+diff --git a/crates/onsa_backend_c/src/emit/fns/place.rs b/crates/onsa_backend_c/src/emit/fns/place.rs
+index 7ce3854ea..f9cfd7837 100644
+--- a/crates/onsa_backend_c/src/emit/fns/place.rs
++++ b/crates/onsa_backend_c/src/emit/fns/place.rs
+@@ -107,6 +107,17 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
+         span: Span,
+         bounds: Bounds,
+     ) -> R<String> {
++        if matches!((self.kind(base_ty), bounds), (TyKind::Span(_), Bounds::Checked))
++            && let Some((i, lens)) = &mut self.below
++            && i == idx
++            && base.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
++        {
++            let len = format!("{base}.len");
++            if !lens.contains(&len) {
++                lens.push(len);
++            }
++            return Ok(format!("{base}.ptr[{idx}]"));
++        }
+         let loc = self.loc(span);
+         match (self.kind(base_ty), bounds) {
+             (TyKind::Array(..), Bounds::Known) => Ok(format!("{base}.a[{idx}]")),
+diff --git a/crates/onsa_backend_c/src/emit/fns/signature.rs b/crates/onsa_backend_c/src/emit/fns/signature.rs
+index ffcc79f06..26cbb81e8 100644
+--- a/crates/onsa_backend_c/src/emit/fns/signature.rs
++++ b/crates/onsa_backend_c/src/emit/fns/signature.rs
+@@ -40,7 +40,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
+                 plist.insert_str(decl.len() - state.len(), "ONSA__RESTRICT ");
+             }
+             format!(
+-                "static ONSA__NOINLINE ONSA__UNUSED {ret} {twin}({plist}) {{ {}{name}({}); }}",
++                "{relaxed}static ONSA__NOINLINE ONSA__UNUSED {ret} {twin}({plist}) {{ {}{name}({}); }}",
+                 if ret == "void" { "" } else { "return " },
+                 params.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join(", ")
+             )
+diff --git a/crates/onsa_backend_c/src/emit/fns/stmt.rs b/crates/onsa_backend_c/src/emit/fns/stmt.rs
+index e0e90ee4d..4ddba5207 100644
+--- a/crates/onsa_backend_c/src/emit/fns/stmt.rs
++++ b/crates/onsa_backend_c/src/emit/fns/stmt.rs
+@@ -144,6 +144,43 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
+                 } else {
+                     format!("{tn} {i} = {los}; {i} < {his}; {i}++")
+                 };
++                // PROTOTYPE (S-1545): GCC adds up in any order the sums it is told of. The checks of a
++                // `Span` read at the variable of the loop move in front of it: all are below their
++                // lengths, or the loop as written runs.
++                if self.def.fp_relaxed && !*inclusive && std::env::var_os("ONSA_PROTO_SUM").is_some() {
++                    for s in sums(self.cx.m, self.def, body) {
++                        let l = self.local(s)?;
++                        if l.ptr {
++                            continue;
++                        }
++                        let name = l.name.clone();
++                        let mark = self.out.len();
++                        self.below = Some((i.clone(), vec![]));
++                        self.line(&format!("ONSA__FP_RELAXED_SUM({name})"));
++                        self.open(&format!("for ({head}) {{"));
++                        self.block_into(body, None)?;
++                        self.close("}");
++                        let (_, lens) = self.below.take().unwrap_or_default();
++                        let text = self.out.split_off(mark);
++                        if ["onsa__idx(", "onsa__panic", "_u32(", "_i32("].iter().any(|c| text.contains(c)) {
++                            continue;
++                        }
++                        if lens.is_empty() {
++                            self.out.push_str(&text);
++                            return Ok(());
++                        }
++                        let below: Vec<_> = lens.iter().map(|n| format!("{his} <= {n}")).collect();
++                        self.open(&format!("if ({}) {{", below.join(" && ")));
++                        self.out.push_str(&text);
++                        self.close("} else {");
++                        self.indent += 1;
++                        self.open(&format!("for ({head}) {{"));
++                        self.block_into(body, None)?;
++                        self.close("}");
++                        self.close("}");
++                        return Ok(());
++                    }
++                }
+                 self.open(&format!("for ({head}) {{"));
+                 self.block_into(body, None)?;
+                 self.close("}");
+@@ -446,3 +483,31 @@ enum Head<'m> {
+     Fn(String),
+     Pair(String, &'m FnSig),
+ }
++
++/// PROTOTYPE (S-1545). The one local a loop adds to, `s = s + e` once in each turn and `s` read
++/// nowhere else in the body, of a body that writes nothing else and calls nothing.
++fn sums(m: &onsa_core::Module, def: &FnDef, body: &Block) -> Vec<LocalId> {
++    let mut found = vec![];
++    let mut other = body.value.is_some();
++    for s in &body.stmts {
++        match &s.kind {
++            StmtKind::Let(..) => {}
++            StmtKind::Assign(Place::Local(l), e) if m.tys.is_float(def.locals[l.0 as usize].ty) => match &e.kind {
++                ExprKind::Binary { op: onsa_core::BinOp::Add, lhs, .. }
++                    if matches!(lhs.kind, ExprKind::Local(k) if k == *l) =>
++                {
++                    found.push(*l)
++                }
++                _ => other = true,
++            },
++            _ => other = true,
++        }
++    }
++    let mut reads = 0;
++    onsa_core::walk::walk_block(body, &mut |e| match &e.kind {
++        ExprKind::Local(k) if found.contains(k) => reads += 1,
++        ExprKind::Call { .. } | ExprKind::Closure { .. } => other = true,
++        _ => {}
++    });
++    if other || found.len() != 1 || reads != 1 { vec![] } else { found }
++}
+diff --git a/crates/onsa_backend_c/src/lib.rs b/crates/onsa_backend_c/src/lib.rs
+index 8ed030e4f..e0fc740ae 100644
+--- a/crates/onsa_backend_c/src/lib.rs
++++ b/crates/onsa_backend_c/src/lib.rs
+@@ -343,6 +343,12 @@ pub fn c_ident(name: &str) -> String {
+ /// compile-time evaluation: every constant has its value, and `graph` is the
+ /// one lowering made before the folds (§15.2).
+ pub fn emit(module: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
++    if std::env::var_os("ONSA_PROTO_RELAX").is_some() {
++        let mut m = module.clone();
++        let n = onsa_core::relax::spread(&mut m);
++        eprintln!("proto: {n} relaxed copies");
++        return emit::emit_unit(&m, plan, opts);
++    }
+     emit::emit_unit(module, plan, opts)
+ }
+ 
+diff --git a/crates/onsa_core/src/lib.rs b/crates/onsa_core/src/lib.rs
+index 6bfb3937b..8d18fe274 100644
+--- a/crates/onsa_core/src/lib.rs
++++ b/crates/onsa_core/src/lib.rs
+@@ -23,6 +23,7 @@ pub mod paths;
+ pub mod prim;
+ pub mod prims;
+ pub mod reach;
++pub mod relax;
+ mod rt_cycles;
+ pub mod target;
+ pub mod values;
+diff --git a/crates/onsa_core/src/relax.rs b/crates/onsa_core/src/relax.rs
+new file mode 100644
+index 000000000..cbc8b4dda
+--- /dev/null
++++ b/crates/onsa_core/src/relax.rs
+@@ -0,0 +1,93 @@
++//! PROTOTYPE (S-1545). The permission of `@fp(relaxed)` reaches the functions a relaxed function
++//! calls (spec §15.5): each callee that does floating-point arithmetic gets a relaxed copy, which
++//! only relaxed functions call. The function the strict callers use stays as it is.
++
++use std::collections::HashMap;
++
++use crate::ir::*;
++use crate::walk::{
++    ChildMut, PartMut, Role, block_children_mut, expr_children_mut, place_children_mut, stmt_children_mut, walk_block,
++};
++
++fn exprs_mut(c: ChildMut<'_>, f: &mut dyn FnMut(&mut Expr)) {
++    match c {
++        ChildMut::Expr(x, ..) => {
++            f(x);
++            expr_children_mut(x, &mut |c| exprs_mut(c, f));
++        }
++        ChildMut::Block(b, ..) => body_mut(b, f),
++        ChildMut::Place(p, role) => place_children_mut(p, role, &mut |c| exprs_mut(c, f)),
++    }
++}
++
++fn body_mut(b: &mut Block, f: &mut dyn FnMut(&mut Expr)) {
++    block_children_mut(b, Role::Read, &mut |p| match p {
++        PartMut::Stmt(s) => stmt_children_mut(s, &mut |c| exprs_mut(c, f)),
++        PartMut::Value(v, _) => {
++            f(v);
++            expr_children_mut(v, &mut |c| exprs_mut(c, f));
++        }
++    });
++}
++
++fn callee_mut(e: &mut Expr) -> Option<&mut FnId> {
++    match &mut e.kind {
++        ExprKind::Call { callee: Callee::Fn(g), .. } | ExprKind::Closure { fn_: g, .. } => Some(g),
++        _ => None,
++    }
++}
++
++/// Returns the number of copies.
++pub fn spread(m: &mut Module) -> usize {
++    // The functions of a relaxed flow (today only `FlowMeta` knows that it is relaxed).
++    let flows: Vec<FnId> = m.flows.iter().filter(|f| f.fp_relaxed).flat_map(|f| f.fns.generated().collect::<Vec<_>>()).collect();
++    for f in flows {
++        m.fns[f.0 as usize].fp_relaxed = true;
++    }
++    // What does floating-point arithmetic, itself or by what it calls.
++    let n = m.fns.len();
++    let mut float = vec![false; n];
++    let mut callers: Vec<Vec<usize>> = vec![vec![]; n];
++    for (i, d) in m.fns.iter().enumerate() {
++        let Some(b) = &d.body else { continue };
++        walk_block(b, &mut |e| match &e.kind {
++            ExprKind::Binary { op: BinOp::Add | BinOp::Sub | BinOp::Mul, .. } if m.tys.is_float(e.ty) => float[i] = true,
++            ExprKind::Call { callee: Callee::Fn(g), .. } | ExprKind::Closure { fn_: g, .. } => {
++                callers[g.0 as usize].push(i)
++            }
++            _ => {}
++        });
++    }
++    let mut work: Vec<usize> = (0..n).filter(|&i| float[i]).collect();
++    while let Some(g) = work.pop() {
++        for &f in &callers[g] {
++            if !std::mem::replace(&mut float[f], true) {
++                work.push(f);
++            }
++        }
++    }
++    let mut copies: HashMap<FnId, FnId> = HashMap::new();
++    let mut work: Vec<usize> = (0..n).filter(|&i| m.fns[i].fp_relaxed).collect();
++    while let Some(f) = work.pop() {
++        let Some(mut body) = m.fns[f].body.take() else { continue };
++        body_mut(&mut body, &mut |e| {
++            let Some(g) = callee_mut(e) else { return };
++            let k = g.0 as usize;
++            // `f` itself: relaxed already, its body taken out here.
++            if k >= n || !float[k] || m.fns[k].fp_relaxed || m.fns[k].body.is_none() {
++                return;
++            }
++            *g = *copies.entry(*g).or_insert_with(|| {
++                let id = FnId(m.fns.len() as u32);
++                let mut d = m.fns[k].clone();
++                d.name = format!("{}__relaxed", d.name);
++                d.fp_relaxed = true;
++                m.fns.push(d);
++                work.push(id.0 as usize);
++                id
++            });
++        });
++        m.fns[f].body = Some(body);
++    }
++    copies.len()
++}
+diff --git a/runtime/c/onsa__runtime.h b/runtime/c/onsa__runtime.h
+index a4ac43461..3de663967 100644
+--- a/runtime/c/onsa__runtime.h
++++ b/runtime/c/onsa__runtime.h
+@@ -85,6 +85,17 @@
+ #define ONSA__FP_RELAXED_BODY
+ #endif
+ 
++/* PROTOTYPE (S-1545): a loop of a relaxed function that only adds to `s`. GCC does not
++ * reassociate (S-207), but adds up in any order a sum it is told of, and only that one.
++ * It reads the pragma with -fopenmp-simd (no library, no thread), which has no macro of its
++ * own: the build gives ONSA_OPENMP_SIMD with it. */
++#define ONSA__PRAGMA(x) _Pragma(#x)
++#if defined(__GNUC__) && !defined(__clang__) && defined(ONSA_OPENMP_SIMD)
++#define ONSA__FP_RELAXED_SUM(s) ONSA__PRAGMA(omp simd reduction(+ : s))
++#else
++#define ONSA__FP_RELAXED_SUM(s)
++#endif
++
+ /* ---- the C dialect ------------------------------------------------------- */
+ #if defined(_MSC_VER) && !defined(__clang__)
+ #define ONSA__STATIC_ASSERT(cond, msg) typedef char onsa__static_assert_##__LINE__[(cond) ? 1 : -1]

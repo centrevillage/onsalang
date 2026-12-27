@@ -1,0 +1,24 @@
+/// A compensated sum: the callee relies on the order it writes.
+rt fn kahan(x: Span[F32]) -> F32 {
+  var s: F32 = 0.0
+  var c: F32 = 0.0
+  for i in 0 ..< x.len() {
+    let y = x[i] - c
+    let t = s + y
+    c = (t - s) - y
+    s = t
+  }
+  s
+}
+rt fn naive(x: Span[F32]) -> F32 {
+  var s: F32 = 0.0
+  for i in 0 ..< x.len() { s = s + x[i] }
+  s
+}
+@export
+pub rt fn kahan_strict(x: Span[F32]) -> F32 { kahan(x) }
+@export
+@fp(relaxed)
+pub rt fn kahan_relaxed(x: Span[F32]) -> F32 { kahan(x) }
+@export
+pub rt fn naive_strict(x: Span[F32]) -> F32 { naive(x) }
