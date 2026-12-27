@@ -1,0 +1,10 @@
+[package]
+name = "kah"
+edition = "2026"
+
+[export]
+prefix = "q_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"

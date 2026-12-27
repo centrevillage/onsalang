@@ -1,0 +1,35 @@
+//! What the relaxed sum of a loop must not simplify (spec §15.5).
+/// (x + y) - y is not x.
+@export
+@fp(relaxed)
+pub rt fn back(x: Span[F32], y: F32) -> F32 {
+  var s: F32 = 0.0
+  for i in 0 ..< x.len() { s = s + ((x[i] + y) - y) }
+  s
+}
+@export
+pub rt fn back_strict(x: Span[F32], y: F32) -> F32 {
+  var s: F32 = 0.0
+  for i in 0 ..< x.len() { s = s + ((x[i] + y) - y) }
+  s
+}
+/// A NaN and an infinity stay.
+@export
+@fp(relaxed)
+pub rt fn total(x: Span[F32]) -> F32 {
+  var s: F32 = 0.0
+  for i in 0 ..< x.len() { s = s + x[i] }
+  s
+}
+/// The sum is read in the loop: the order must stay.
+@export
+@fp(relaxed)
+pub rt fn peak(x: Span[F32]) -> F32 {
+  var s: F32 = 0.0
+  var m: F32 = 0.0
+  for i in 0 ..< x.len() {
+    s = s + x[i]
+    if s > m { m = s }
+  }
+  m
+}

@@ -1,0 +1,105 @@
+//! Uses of a sum, each strict and relaxed (S-1545).
+
+use std.math.sum
+
+rt fn dot[T: AnyNum](a: Span[T], b: Span[T]) -> T {
+  assert a.len() == b.len()
+  var s = T.ZERO
+  for i in 0 ..< a.len() {
+    s = s + a[i] * b[i]
+  }
+  s
+}
+
+rt fn dot8(a: Span[F32], b: Span[F32]) -> F32 {
+  assert a.len() == b.len()
+  var s: [F32; 8] = [0.0; 8]
+  let m = a.len() / 8
+  for k in 0 ..< m {
+    let p = a.slice(k * 8, k * 8 + 8)
+    let q = b.slice(k * 8, k * 8 + 8)
+    for j in 0 ..< 8 { s[j] = s[j] + p[j] * q[j] }
+  }
+  var r = sum(s)
+  for i in m * 8 ..< a.len() { r = r + a[i] * b[i] }
+  r
+}
+
+// ---- the same inner product slid over a signal: out[n] = h . x[n ..] ----
+@export
+pub rt fn slide_strict(h: Span[F32], x: Span[F32], inout out: Span[F32]) {
+  for n in 0 ..< out.len() { out[n] = dot(h, x.slice(n, n + h.len())) }
+}
+@export
+@fp(relaxed)
+pub rt fn slide_relaxed(h: Span[F32], x: Span[F32], inout out: Span[F32]) {
+  for n in 0 ..< out.len() { out[n] = dot(h, x.slice(n, n + h.len())) }
+}
+@export
+pub rt fn slide_lanes8(h: Span[F32], x: Span[F32], inout out: Span[F32]) {
+  for n in 0 ..< out.len() { out[n] = dot8(h, x.slice(n, n + h.len())) }
+}
+
+// ---- a loop of the writer's own, called from a relaxed fn: the squared difference of a pitch detector ----
+rt fn diff(x: Span[F32], lag: U32, n: U32) -> F32 {
+  let a = x.slice(0, n)
+  let b = x.slice(lag, lag + n)
+  var s: F32 = 0.0
+  for i in 0 ..< n {
+    let d = a[i] - b[i]
+    s = s + d * d
+  }
+  s
+}
+@export
+pub rt fn diff_strict(h: Span[F32], x: Span[F32], inout out: Span[F32]) {
+  for n in 0 ..< out.len() { out[n] = diff(x, n, h.len()) }
+}
+@export
+@fp(relaxed)
+pub rt fn diff_relaxed(h: Span[F32], x: Span[F32], inout out: Span[F32]) {
+  for n in 0 ..< out.len() { out[n] = diff(x, n, h.len()) }
+}
+
+// ---- a flow: FIR of 64 taps, `sum` of std over an array ----
+flow fir64(x: F32 at sample, c: [F32; 64] at param) -> F32 at sample {
+  let h: [F32; 63] = prev~(par i in 0 ..< 63 { if i == 0 { x } else { ^h[i - 1] } })
+  sum(par i in 0 ..< 64 { c[i] * (if i == 0 { x } else { h[i - 1] }) })
+}
+@export
+pub flow fir_strict(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.3) k: F32 at param) -> F32 at sample {
+  fir64~(x, par i in 0 ..< 64 { k / F32.from(i + 1) })
+}
+@export
+@fp(relaxed)
+pub flow fir_relaxed(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.3) k: F32 at param) -> F32 at sample {
+  fir64~(x, par i in 0 ..< 64 { k / F32.from(i + 1) })
+}
+
+// ---- a flow with no long sum: two one-pole filters and a biquad ----
+flow voice(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  let a = (1.0 - k) * prev~(^a) + k * x
+  let b = (1.0 - k) * prev~(^b) + k * a
+  let y = 0.2 * b + 0.4 * prev~(b) + 0.2 * prev~(prev~(b)) + 0.5 * prev~(^y) - 0.3 * prev~(prev~(^y))
+  y
+}
+@export
+pub flow small_strict(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.3) k: F32 at param) -> F32 at sample { voice~(x, k) }
+@export
+@fp(relaxed)
+pub flow small_relaxed(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.3) k: F32 at param) -> F32 at sample { voice~(x, k) }
+
+// ---- a small relaxed fn called from a strict flow at every sample ----
+rt fn mix3(a: F32, b: F32, c: F32, k: F32) -> F32 { a * k + b * (1.0 - k) + c * 0.5 }
+@fp(relaxed)
+rt fn mix3_relaxed(a: F32, b: F32, c: F32, k: F32) -> F32 { a * k + b * (1.0 - k) + c * 0.5 }
+@export
+pub flow leaf_strict(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.3) k: F32 at param) -> F32 at sample {
+  let y = mix3(x, prev~(x), prev~(^y), k)
+  y
+}
+@export
+pub flow leaf_relaxed(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.3) k: F32 at param) -> F32 at sample {
+  let y = mix3_relaxed(x, prev~(x), prev~(^y), k)
+  y
+}

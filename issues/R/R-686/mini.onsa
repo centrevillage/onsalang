@@ -1,0 +1,10 @@
+/// All of the arithmetic is written in the relaxed flow itself.
+@export
+@fp(relaxed)
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  let y = 0.25 * x + 0.75 * prev~(^y)
+  y
+}
+@export
+@fp(relaxed)
+pub fn mac(a: F32, b: F32, c: F32) -> F32 { a * b + c }
