@@ -1,0 +1,36 @@
+// When a panic of an index-only expression happens (§11.3).
+use std.math.sum
+
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+
+/// p1: past the end in the last replica, whatever the input
+@export
+pub flow p1_always(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { x * T[i + 1] })
+}
+
+/// p2: under a condition of the index
+@export
+pub flow p2_guarded(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if i < 3 { x * T[i + 1] } else { x } })
+}
+
+/// p3: under a condition of `sample`: only where it is reached
+@export
+pub flow p3_late(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if x > 0.9 { x * T[i + 1] } else { x } })
+}
+
+/// p4: under a condition of `param`
+@export
+pub flow p4_param(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.0) k: F32 at param) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if k > 0.5 { x * T[i + 1] } else { x } })
+}
+
+/// p5: an index below 0
+@export
+pub flow p5_under(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 4] = prev~(^line)
+  let line = par i in 0 ..< 4 { x + old[i - 1] }
+  sum(line)
+}

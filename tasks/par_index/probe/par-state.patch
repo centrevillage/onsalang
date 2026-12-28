@@ -1,0 +1,759 @@
+diff --git a/crates/onsa_core/src/lower/flow/constants.rs b/crates/onsa_core/src/lower/flow/constants.rs
+index 353a97df0..6e74c9cfd 100644
+--- a/crates/onsa_core/src/lower/flow/constants.rs
++++ b/crates/onsa_core/src/lower/flow/constants.rs
+@@ -159,7 +159,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
+     if info.konsts.is_empty()
+         && !info.nodes.iter().any(|n| matches!(n.kind, PlanKind::Vdelay { split: VdelaySplit::Const, .. }))
+     {
+-        return Ok(());
++        return super::generated::index_tables(lw, flow, info, base);
+     }
+     let mut cx = context(lw, flow, info, Types::UNIT)?;
+     for (n, k, open) in plan(info, cx.ast) {
+@@ -252,6 +252,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
+         }
+         lw.clock_consts.insert(key, id);
+     }
++    super::generated::index_tables(lw, flow, info, base)?;
+     lower_distances(lw, flow, info, base)
+ }
+ 
+diff --git a/crates/onsa_core/src/lower/flow/generated.rs b/crates/onsa_core/src/lower/flow/generated.rs
+index 90b319a33..0f50709d9 100644
+--- a/crates/onsa_core/src/lower/flow/generated.rs
++++ b/crates/onsa_core/src/lower/flow/generated.rs
+@@ -181,6 +181,89 @@ fn read_as(c: ChildMut<'_>, (from, to): (LocalId, LocalId)) {
+     }
+ }
+ 
++/// PROTOTYPE: the element of the replica of the iteration of the constant table of
++/// the index-only expression `e` (`FlowInfo::indexed`, [`index_tables`]).
++pub(super) fn index_table(lw: &mut Lowerer, cx: &FnCx, e: ExprId, span: Span) -> R<Option<Expr>> {
++    let info = cx.flow.as_ref().expect("flow context").info;
++    let Some(ix) = info.indexed.get(&e) else { return Ok(None) };
++    let Some(&id) = lw.clock_consts.get(&(cx.def, e, usize::MAX)) else { return Ok(None) };
++    let mut v = Expr::new(lw.m.const_(id).ty, span, ExprKind::Const(id));
++    for &p in &ix.pars {
++        let (var, from, _) = range(info, p, span)?;
++        v = index(v, var_index(cx, var, from, span), &lw.m.tys)?;
++    }
++    Ok(Some(v))
++}
++
++/// PROTOTYPE: the constant tables of the index-only expressions a table holds: an
++/// array of the replicas of each `par` one reads, of its value where the conditions
++/// on its path hold, else a zero.
++pub(super) fn index_tables<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, base: &str) -> R<()> {
++    let mut all: Vec<_> = info.indexed.iter().collect();
++    all.sort_by_key(|(e, _)| e.0);
++    for (&e, ix) in all {
++        let key = (flow, e, usize::MAX);
++        if ix.made != onsa_sema::flow::indexed::Made::Table || lw.clock_consts.contains_key(&key) {
++            continue;
++        }
++        let cx = FnCx::new(lw, flow, Vec::new(), &info.body, Ret::Clock(Types::UNIT))?;
++        let span = cx.ast.expr(e).span;
++        let ranges = ix.pars.iter().map(|&p| range(info, p, span)).collect::<R<Vec<_>>>()?;
++        let elem = lw.core_ty(cx.value_ty(e)?, &[], span)?;
++        let ty = ranges.iter().rev().fold(elem, |t, &(_, _, n)| lw.ty(TyKind::Array(t, n)));
++        let name = super::generated_name(base, &format!("i{}", e.0));
++        let g = lw.empty_init(&name, span);
++        lw.init_body(
++            g,
++            ty,
++            |lw| FnCx::new(lw, flow, Vec::new(), &info.body, Ret::Clock(ty)),
++            |lw, cx| {
++                let mut owns = Vec::new();
++                for &(var, ..) in &ranges {
++                    let own = cx.temp(&format!("__{}", info.body.locals[var.0 as usize].name), Types::U32);
++                    cx.clock_bindings.as_mut().expect("a clock initializer").insert(var.0, own);
++                    owns.push(own);
++                }
++                let mut value = super::super::body::lower_fn_body(lw, cx, e)?;
++                for step in ix.path.iter().rev() {
++                    let onsa_sema::flow::FlowStep::Test { cond, take } = *step else {
++                        return Err(internal(span, "an arm on the path of a table"));
++                    };
++                    let c = lower_expr(lw, cx, cond)?;
++                    let zero = match *lw.m.tys.kind(elem) {
++                        TyKind::Bool => super::super::build::bool_lit(span, false),
++                        TyKind::Float(FloatKind::F32) => lit(elem, span, Lit::F32(0.0)),
++                        _ if elem == Types::U32 => u32_lit(span, 0),
++                        _ => return Err(internal(span, "PROTOTYPE: no zero of the type")),
++                    };
++                    let zero = Block { stmts: Vec::new(), value: Some(Box::new(zero)) };
++                    let (then, else_) = if take { (value, zero) } else { (zero, value) };
++                    let v = Expr::new(elem, span, ExprKind::IfExpr { cond: Box::new(c), then, else_ });
++                    value = Block { stmts: Vec::new(), value: Some(Box::new(v)) };
++                }
++                let mut t = elem;
++                for (&(_, from, n), &own) in ranges.iter().zip(&owns).rev() {
++                    let k = if from == 0 { own } else { cx.temp("__k", Types::U32) };
++                    if k != own {
++                        let v = wrapping_binary(BinOp::Add, local_expr(cx, k, span), u32_lit(span, from), span);
++                        value.stmts.insert(0, stmt(span, StmtKind::Let(own, v)));
++                    }
++                    t = lw.ty(TyKind::Array(t, n));
++                    let b = Expr::new(t, span, ExprKind::Build { var: k, n, body: value, call: false });
++                    value = Block { stmts: Vec::new(), value: Some(Box::new(b)) };
++                }
++                Ok(value)
++            },
++        )?;
++        let id = ConstId(lw.m.consts.len() as u32);
++        let mut entry = ConstDef::new(name, ty, span, flow, ConstInit::Fn(g));
++        entry.kind = ConstKind::Clock;
++        lw.m.consts.push(entry);
++        lw.clock_consts.insert(key, id);
++    }
++    Ok(())
++}
++
+ impl Replicas {
+     /// The one way the work of the body of the `par` `id` is lowered of each
+     /// of its replicas, in the scope of `state` (§11.5, S-1140): `body` of
+@@ -196,7 +279,7 @@ impl Replicas {
+         body: impl FnOnce(&mut Lowerer, &mut FnCx, &Replicas, &Expr, &mut Vec<Stmt>) -> R<T>,
+     ) -> R<T> {
+         let (r, elem) = replicas(lw, cx, id, state, span)?;
+-        cx.flow.as_mut().expect("flow context").push_scope(elem.clone());
++        cx.flow.as_mut().expect("flow context").push_replica(elem.clone(), (LocalId(r.var.0), r.from));
+         let mut stmts = Vec::new();
+         let done = body(lw, cx, &r, &elem, &mut stmts);
+         cx.flow.as_mut().expect("flow context").now.scopes.pop();
+@@ -232,7 +315,7 @@ impl Replicas {
+             let k = wrapping_binary(BinOp::Add, local_expr(cx, var, span), u32_lit(span, r.from), span);
+             stmts.push(stmt(span, StmtKind::Let(own, k)));
+         }
+-        cx.flow.as_mut().expect("flow context").push_scope(elem);
++        cx.flow.as_mut().expect("flow context").push_replica(elem, (i, r.from));
+         let v = body(lw, cx);
+         cx.flow.as_mut().expect("flow context").now.scopes.pop();
+         let mut body = Block { stmts, value: Some(Box::new(v?)) };
+diff --git a/crates/onsa_core/src/lower/flow/hoist.rs b/crates/onsa_core/src/lower/flow/hoist.rs
+index a7119ecec..b60ef0c1e 100644
+--- a/crates/onsa_core/src/lower/flow/hoist.rs
++++ b/crates/onsa_core/src/lower/flow/hoist.rs
+@@ -22,6 +22,37 @@ pub(super) fn walk(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, out: &mut Vec<Stm
+     work(lw, cx, info, e, s, &state, out)
+ }
+ 
++/// PROTOTYPE: the struct that holds the field `h`: the `State`, or the replica of its
++/// owner, of the scopes open.
++pub(super) fn scope_of(cx: &FnCx, h: HoistId, span: Span) -> R<Expr> {
++    let f = cx.flow.as_ref().expect("flow context");
++    let depth = f.info.around(f.info.hoist(h).owner).len();
++    let s = f.now.scopes.get(depth).ok_or_else(|| internal(span, "a hoisted field outside its replica"))?;
++    Ok(s.state.clone())
++}
++
++/// PROTOTYPE: `make` where the field `h` of an outer scope is written: in the first replica
++/// of each `par` between, whose value all of them read.
++fn first_replica(cx: &FnCx, h: HoistId, out: &mut Vec<Stmt>, make: impl FnOnce(&mut Vec<Stmt>) -> R<()>) -> R<()> {
++    let f = cx.flow.as_ref().expect("flow context");
++    let depth = f.info.around(f.info.hoist(h).owner).len();
++    let inner: Vec<_> = f.now.scopes.iter().skip(depth + 1).filter_map(|s| s.par).collect();
++    if inner.is_empty() {
++        return make(out);
++    }
++    let mut b = Vec::new();
++    make(&mut b)?;
++    let span = f.info.hoist(h).span;
++    for &(var, from) in inner.iter().rev() {
++        let i = local_expr(cx, var, span);
++        let k = u32_lit(span, from);
++        let c = super::super::build::cmp(CmpOp::Eq, i, k);
++        b = vec![stmt(span, StmtKind::If(c, Block { stmts: b, value: None }, Block::default()))];
++    }
++    out.append(&mut b);
++    Ok(())
++}
++
+ /// The hoisted fields the functions of a flow write and read (§11.3), of
+ /// the flows being lowered, the innermost last ([`super::lower_flow`]):
+ /// every field one reads, one writes, or the lowering is in error (a
+@@ -109,9 +140,10 @@ fn work_of(
+     let mine = |h: &Hoist| h.stage == s && pass(h.written());
+     if let Some(h) = info.hoist_of(e).filter(|&h| now && mine(info.hoist(h))) {
+         let v = lower_expr(lw, cx, e)?;
+-        let f = sfield(lw, info, state, FieldOf::Hoist(h), info.hoist(h).span)?;
++        let own = scope_of(cx, h, info.hoist(h).span)?;
++        let f = sfield(lw, info, &own, FieldOf::Hoist(h), info.hoist(h).span)?;
+         record(lw, h, f.span, true)?;
+-        return assign(out, &f, v);
++        return first_replica(cx, h, out, |out| assign(out, &f, v));
+     }
+     if let Some(c) = info.check_of(e) {
+         if now && c == s && guards != Some(false) {
+@@ -409,7 +441,8 @@ fn arm_write(
+         }
+         levels.push((span, before, test, inner));
+     }
+-    let f = sfield(lw, info, state, FieldOf::Hoist(id), h.span)?;
++    let own = scope_of(cx, id, h.span)?;
++    let f = sfield(lw, info, &own, FieldOf::Hoist(id), h.span)?;
+     record(lw, id, f.span, true)?;
+     let mut body = Vec::new();
+     assign(&mut body, &f, lower_expr(lw, cx, h.expr)?)?;
+@@ -443,7 +476,11 @@ pub(super) fn cond_value(
+         return Err(internal(span, "a field guarded by a condition decided after its stage"));
+     }
+     match info.hoist_of(x).filter(|&h| info.hoist(h).stage == s) {
+-        Some(h) => sfield(lw, info, state, FieldOf::Hoist(h), span),
++        Some(h) => {
++            let _ = state;
++            let own = scope_of(cx, h, span)?;
++            sfield(lw, info, &own, FieldOf::Hoist(h), span)
++        }
+         None => lower_expr(lw, cx, c),
+     }
+ }
+diff --git a/crates/onsa_core/src/lower/flow/mod.rs b/crates/onsa_core/src/lower/flow/mod.rs
+index 4d06f61a1..70c0e6d8c 100644
+--- a/crates/onsa_core/src/lower/flow/mod.rs
++++ b/crates/onsa_core/src/lower/flow/mod.rs
+@@ -400,6 +400,8 @@ fn check_stages(info: &FlowInfo, span: Span) -> R<()> {
+ /// A replica scope: the state place the nodes of this scope live in.
+ #[derive(Debug, Clone)]
+ struct Scope {
++    /// PROTOTYPE: the variable of the `par` of the replica and its first value.
++    par: Option<(LocalId, u32)>,
+     state: Expr,
+ }
+ 
+@@ -495,7 +497,11 @@ impl Gave {
+ 
+ impl FlowLowerCx<'_> {
+     fn push_scope(&mut self, state: Expr) {
+-        self.now.scopes.push(Scope { state });
++        self.now.scopes.push(Scope { state, par: None });
++    }
++
++    fn push_replica(&mut self, state: Expr, par: (LocalId, u32)) {
++        self.now.scopes.push(Scope { state, par: Some(par) });
+     }
+ }
+ 
+diff --git a/crates/onsa_core/src/lower/flow/nodes.rs b/crates/onsa_core/src/lower/flow/nodes.rs
+index c2402b241..a1acaea28 100644
+--- a/crates/onsa_core/src/lower/flow/nodes.rs
++++ b/crates/onsa_core/src/lower/flow/nodes.rs
+@@ -16,6 +16,9 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
+         if let Some(v) = super::constants::read(lw, cx.def, e, span) {
+             return Ok(Some(v));
+         }
++        if let Some(v) = super::generated::index_table(lw, cx, e, span)? {
++            return Ok(Some(v));
++        }
+         if f.sample_rate_calls.contains(&e) {
+             return Ok(Some(f.now.sample_rate.clone()));
+         }
+@@ -25,8 +28,8 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
+         // `sample_tick()` of a slower tick too (S-1210). Before it, the work
+         // of this stage in it ([`super::hoist::work`]).
+         if let Some(h) = f.info.hoist_of(e).filter(|&h| f.info.hoist(h).stage < f.now.stage) {
+-            let scope = f.now.scopes.last().ok_or_else(|| internal(span, "a hoisted field outside the state"))?;
+-            let v = sfield(lw, f.info, &scope.state, FieldOf::Hoist(h), span)?;
++            let state = super::hoist::scope_of(cx, h, span)?;
++            let v = sfield(lw, f.info, &state, FieldOf::Hoist(h), span)?;
+             super::hoist::record(lw, h, span, false)?;
+             let mut stmts = Vec::new();
+             super::hoist::walk(lw, cx, e, &mut stmts)?;
+diff --git a/crates/onsa_core/src/lower/flow/state.rs b/crates/onsa_core/src/lower/flow/state.rs
+index a47a98cff..f42d69d46 100644
+--- a/crates/onsa_core/src/lower/flow/state.rs
++++ b/crates/onsa_core/src/lower/flow/state.rs
+@@ -130,7 +130,13 @@ fn planned_fields(
+         let fixed = f.of.fixed().filter(|f| {
+             matches!(f, crate::FixedField::Latency | crate::FixedField::Poisoned | crate::FixedField::Initialized)
+         });
+-        Ok((f.name.clone(), ty, StateField { fixed, bulk, below, inferred: None, init: info.init_by(ast, f.of) }))
++        // PROTOTYPE: one of an outer scope is written in the first replica of a loop.
++        let moved = matches!(f.of, FieldOf::Hoist(h) if {
++            let around = info.par_around(ast, info.hoist(h).expr);
++            around != onsa_sema::flow::Owner::Output && around != info.hoist(h).owner
++        });
++        let init = if moved { FieldInit::Later } else { info.init_by(ast, f.of) };
++        Ok((f.name.clone(), ty, StateField { fixed, bulk, below, inferred: None, init }))
+     };
+     fs.iter().map(&mut one).collect()
+ }
+diff --git a/crates/onsa_driver/src/flow_plan/sites.rs b/crates/onsa_driver/src/flow_plan/sites.rs
+index ffb65d516..04480ec9c 100644
+--- a/crates/onsa_driver/src/flow_plan/sites.rs
++++ b/crates/onsa_driver/src/flow_plan/sites.rs
+@@ -145,7 +145,7 @@ impl Sites {
+                     let start = index(span.start);
+                     let text = (start, index(span.end) - start);
+                     let site = Site { key: key.clone(), path: path[base..].to_vec(), text };
+-                    if [node, hoist].into_iter().flatten().any(|o| o != owner) || sites.insert(e, site).is_some() {
++                    if [node, hoist.filter(|_| std::env::var_os("ONSA_SAME").is_none())].into_iter().flatten().any(|o| o != owner) || sites.insert(e, site).is_some() {
+                         bug(Some(span), "repeated or misplaced flow expression");
+                     }
+                 }
+diff --git a/crates/onsa_sema/src/flow.rs b/crates/onsa_sema/src/flow.rs
+index 14d0392f7..74b4c8192 100644
+--- a/crates/onsa_sema/src/flow.rs
++++ b/crates/onsa_sema/src/flow.rs
+@@ -122,6 +122,7 @@ mod check;
+ mod clocks;
+ mod consts;
+ mod hoist;
++pub mod indexed;
+ mod lift;
+ mod loops;
+ mod nodes;
+@@ -391,6 +392,8 @@ pub struct FlowInfo {
+     /// the stage of their conditions evaluates for their panic (S-888
+     /// (c′), [`FlowInfo::check_of`]).
+     pub(crate) checks: HashMap<ExprId, ClockStage>,
++    /// PROTOTYPE: the index-only expressions with no field.
++    pub indexed: HashMap<ExprId, indexed::Indexed>,
+     /// Of each condition of a choice of the body (an `if`, a scrutinee, a
+     /// guard, the left of `&&` / `||`), the stage it is decided at, of
+     /// itself (§11.3, §11.5): of the stage it is first read at by the
+diff --git a/crates/onsa_sema/src/flow/clocks.rs b/crates/onsa_sema/src/flow/clocks.rs
+index 03d0ab446..1ab9a1f86 100644
+--- a/crates/onsa_sema/src/flow/clocks.rs
++++ b/crates/onsa_sema/src/flow/clocks.rs
+@@ -911,7 +911,8 @@ impl Walk<'_> {
+         if holds && !self.stateful_here(e, thing, crate::flow_names::PAR, Some(ClockFrame::BODY)) {
+             return Some(Clock::Error);
+         }
+-        self.bind_local(var, Some(Clock::Init));
++        let own = if super::indexed::constant() { Clock::Const } else { Clock::Init };
++        self.bind_local(var, Some(own));
+         if check {
+             self.recorder.enter_par(e, span, var, (from, count, end), (body, holds));
+         }
+@@ -929,7 +930,7 @@ impl Walk<'_> {
+             }
+             return Some(Clock::Error);
+         }
+-        self.join(e, &[(Some(body), b), (None, Some(Clock::Init))])
++        self.join(e, &[(Some(body), b), (None, Some(own))])
+     }
+ 
+     fn bind_pat(&mut self, p: PatId, c: Option<Clock>) {
+diff --git a/crates/onsa_sema/src/flow/clocks/stages.rs b/crates/onsa_sema/src/flow/clocks/stages.rs
+index 86c68a40a..bc408dd22 100644
+--- a/crates/onsa_sema/src/flow/clocks/stages.rs
++++ b/crates/onsa_sema/src/flow/clocks/stages.rs
+@@ -135,7 +135,7 @@ impl Stages<'_> {
+                     }
+                 }
+             }
+-            ExprKind::Par { body, .. } => (parts, init) = (vec![*body], true),
++            ExprKind::Par { body, .. } => (parts, init) = (vec![*body], !crate::flow::indexed::constant()),
+             _ => parts = ast.sub_exprs(e),
+         }
+         let out = self.out;
+diff --git a/crates/onsa_sema/src/flow/hoist.rs b/crates/onsa_sema/src/flow/hoist.rs
+index 99a6c81be..afc941e55 100644
+--- a/crates/onsa_sema/src/flow/hoist.rs
++++ b/crates/onsa_sema/src/flow/hoist.rs
+@@ -171,6 +171,8 @@ pub(super) enum Place {
+     /// it: evaluated there too when they hold, for its panic (S-888 (c′)),
+     /// with no field.
+     Check(ClockStage),
++    /// PROTOTYPE: index-only; evaluated at the stage for its panic, with no field.
++    Index(ClockStage),
+     /// A computed constant expression. Under a condition it is still
+     /// evaluated where it is read (§11.3).
+     Const,
+diff --git a/crates/onsa_sema/src/flow/indexed.rs b/crates/onsa_sema/src/flow/indexed.rs
+new file mode 100644
+index 000000000..6631b112a
+--- /dev/null
++++ b/crates/onsa_sema/src/flow/indexed.rs
+@@ -0,0 +1,196 @@
++//! PROTOTYPE (par-state): what an expression of the body of a `par` reads:
++//! the indices of the `par`s around it, and anything else that is not constant.
++
++use onsa_diag::hash::HashSet;
++use onsa_syntax::ast::{Ast, ExprKind};
++
++use serde::{Deserialize, Serialize};
++
++use super::*;
++use crate::body::LocalKind;
++
++/// What an expression reads (§11.3): the `par`s around it whose index it reads
++/// (the outermost first), and whether it reads a value that is neither constant nor
++/// an index (`init`, `param`, a tick).
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
++pub struct Reads {
++    pub pars: Vec<NodeId>,
++    pub other: bool,
++    /// A binding of an arm outside the expression.
++    pub arm: bool,
++}
++
++pub fn reads(info: &FlowInfo, ast: &Ast, e: ExprId) -> Reads {
++    let mut out = Reads::default();
++    let mut bound: HashSet<LocalId> = HashSet::default();
++    let mut todo = vec![e];
++    let mut names = Vec::new();
++    while let Some(x) = todo.pop() {
++        match &ast.expr(x).kind {
++            ExprKind::Feedback(_) => out.other = true,
++            ExprKind::Match { arms, .. } => {
++                let mut bind = |q, _: &_| bound.extend(info.body.pat_locals.get(&q));
++                arms.iter().for_each(|a| crate::pat::each_bind(ast, a.pat, true, &mut bind));
++            }
++            ExprKind::Par { .. } => {
++                if let Some(&id) = info.node_of.get(&x)
++                    && let PlanKind::Par { var, .. } = info.node(id).kind
++                {
++                    bound.insert(var);
++                }
++            }
++            _ => {}
++        }
++        let node = info.node_of.get(&x).is_some_and(|&id| !matches!(info.node(id).kind, PlanKind::Par { .. }));
++        if node
++            || info.modifiers.contains_key(&x)
++            || info.sample_rate_calls.contains(&x)
++            || info.sample_tick_calls.contains(&x)
++        {
++            out.other = true;
++        }
++        if let Some(&Target::Local(v)) = info.body.targets.get(&x) {
++            names.push(v);
++            continue;
++        }
++        todo.extend(ast.sub_exprs(x));
++    }
++    for v in names {
++        if bound.contains(&v) {
++            continue;
++        }
++        let par = info.nodes.iter().position(|n| matches!(n.kind, PlanKind::Par { var, .. } if var == v));
++        match par {
++            Some(i) => out.pars.push(NodeId(i as u32)),
++            None if info.clocks.locals.get(&v) == Some(&Clock::Const) => {}
++            None if info.lets.iter().any(|l| l.stage == Clock::Const && l.locals.contains(&v)) => {}
++            None => {
++                out.other = true;
++                out.arm |= info.body.locals[v.0 as usize].kind == LocalKind::MatchBind;
++            }
++        }
++    }
++    out.pars.sort_by_key(|p| p.0);
++    out.pars.dedup();
++    out
++}
++
++/// How the value of an index-only expression is made where it is read.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++pub enum Made {
++    /// Computed again.
++    Calc,
++    /// Read of a constant table of an element per replica.
++    Table,
++}
++
++/// An index-only expression with no field (PROTOTYPE, `FlowInfo::indexed`).
++#[derive(Debug, Clone, Serialize, Deserialize)]
++#[cfg_attr(test, derive(PartialEq))]
++pub struct Indexed {
++    pub pars: Vec<NodeId>,
++    pub made: Made,
++    /// The conditions on its path, all index-only.
++    pub path: Vec<FlowStep>,
++}
++
++/// `ONSA_PAR`: `state` (as today), `calc`, `table`, `auto`.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(super) enum Mode {
++    State,
++    Calc,
++    Table,
++    Auto,
++}
++
++/// `ONSA_PAR=const`: the index of a `par` is of the clock of constants.
++pub fn constant() -> bool {
++    static M: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *M.get_or_init(|| std::env::var("ONSA_PAR").as_deref() == Ok("const"))
++}
++
++/// `ONSA_SAME=1`: a field of a value that reads no index is of no replica.
++pub(super) fn same() -> bool {
++    static M: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *M.get_or_init(|| std::env::var_os("ONSA_SAME").is_some())
++}
++
++pub(super) fn mode() -> Mode {
++    static M: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
++    *M.get_or_init(|| match std::env::var("ONSA_PAR").as_deref() {
++        Ok("calc") => Mode::Calc,
++        Ok("table") => Mode::Table,
++        Ok("auto") => Mode::Auto,
++        _ => Mode::State,
++    })
++}
++
++/// The cost of computing `e` again: `None` of one a table should hold.
++pub(super) fn cost(info: &FlowInfo, ast: &Ast, e: ExprId) -> Option<u32> {
++    use onsa_syntax::ast::BinOp;
++    let mut n = 0;
++    let mut todo = vec![e];
++    while let Some(x) = todo.pop() {
++        if matches!(info.body.targets.get(&x), Some(Target::Local(_))) {
++            continue;
++        }
++        n += match &ast.expr(x).kind {
++            ExprKind::Lit(_) | ExprKind::Path(_) | ExprKind::At { .. } | ExprKind::Block(_) => 0,
++            ExprKind::Field { .. } | ExprKind::TupleIndex { .. } => 0,
++            ExprKind::Binary { op: BinOp::Div | BinOp::Rem, .. } => return None,
++            ExprKind::Binary { .. } | ExprKind::Unary { .. } | ExprKind::Cast { .. } | ExprKind::Index { .. } => 1,
++            _ => return None,
++        };
++        todo.extend(ast.sub_exprs(x));
++    }
++    (n <= 4).then_some(n)
++}
++
++/// The fields of the replicas and what each reads, to the standard error.
++pub(super) fn dump(info: &FlowInfo, ast: &Ast, name: &str) {
++    eprintln!("FLOW\t{name}");
++    for h in &info.hoists {
++        let Owner::Par(p) = h.owner else { continue };
++        let r = reads(info, ast, h.expr);
++        let (mut n, mut depth, mut q) = (1u64, 0, Some(p));
++        while let Some(i) = q {
++            if let PlanKind::Par { count, .. } = info.node(i).kind {
++                n *= u64::from(count);
++            }
++            depth += 1;
++            q = match info.node(i).owner {
++                Owner::Par(o) => Some(o),
++                _ => None,
++            };
++        }
++        let class = match (r.other, r.pars.is_empty()) {
++            (false, _) => "index",
++            (true, true) => "same",
++            (true, false) => "both",
++        };
++        eprintln!("PAR\t{name}\t{}\t{:?}\t{class}\t{n}\t{}/{depth}\t{}", h.path, h.stage, r.pars.len(), h.guarded);
++    }
++    for l in info.lets.iter().filter(|l| l.stage == Clock::Init) {
++        let r = reads(info, ast, l.init);
++        if !r.other && r.pars.is_empty() {
++            let span = ast.expr(l.init).span;
++            eprintln!("LET\t{name}\t{}..{}\tstate={}", span.start, span.end, l.state);
++        }
++    }
++    for n in &info.nodes {
++        let init = match &n.kind {
++            PlanKind::Prev { init, .. } | PlanKind::Delay { init, .. } | PlanKind::Vdelay { init, .. } => init,
++            _ => continue,
++        };
++        if let InitArg::Init(e) = *init {
++            let r = reads(info, ast, e);
++            eprintln!("INIT\t{name}\t{}\tindex={}", n.path, !r.other);
++        }
++    }
++    let mut ix: Vec<_> = info.indexed.iter().collect();
++    ix.sort_by_key(|(e, _)| e.0);
++    for (e, x) in ix {
++        let span = ast.expr(*e).span;
++        eprintln!("IX\t{name}\t{}..{}\t{:?}\t{}", span.start, span.end, x.made, x.path.len());
++    }
++}
+diff --git a/crates/onsa_sema/src/flow/reads.rs b/crates/onsa_sema/src/flow/reads.rs
+index 6a77e67e8..cdb6217c4 100644
+--- a/crates/onsa_sema/src/flow/reads.rs
++++ b/crates/onsa_sema/src/flow/reads.rs
+@@ -44,6 +44,7 @@ pub(super) struct Marked {
+     /// `FlowInfo::checks` and `FlowInfo::konsts`.
+     pub(super) checks: HashMap<ExprId, ClockStage>,
+     pub(super) konsts: Vec<FlowConst>,
++    pub(super) indexed: HashMap<ExprId, super::indexed::Indexed>,
+     /// `FlowInfo::decided`.
+     pub(super) decided: HashMap<ExprId, Cond>,
+ }
+@@ -74,6 +75,8 @@ struct Marker<'a> {
+     seen: HashSet<ExprId>,
+     /// The parts of a constant expression are marked (their reads only).
+     konst: bool,
++    /// PROTOTYPE: the parts of an index-only expression are marked.
++    index: bool,
+     /// Even a literal initial value has a shared entry for init and reset.
+     initializers: HashSet<ExprId>,
+     /// The `par`s of the walk by their expressions, and those whose bodies
+@@ -180,6 +183,7 @@ pub(super) fn mark_all(
+         cond_read: HashSet::default(),
+         seen: HashSet::default(),
+         konst: false,
++        index: false,
+         initializers: info
+             .nodes
+             .iter()
+@@ -214,6 +218,7 @@ pub(super) fn mark_all(
+             hoisted: Vec::new(),
+             checks: HashMap::default(),
+             konsts: Vec::new(),
++            indexed: HashMap::default(),
+             decided: HashMap::default(),
+         },
+     };
+@@ -346,7 +351,9 @@ impl Marker<'_> {
+                 if !self.seen.insert(e) {
+                     return;
+                 }
+-                let owner = match (self.pars.last(), self.consumer) {
++                let slow = matches!(place, Place::Hoist(ClockStage::Init | ClockStage::Param));
++                let of = if slow && super::indexed::same() { self.innermost(e, g) } else { self.pars.last() };
++                let owner = match (of, self.consumer) {
+                     (Some(&p), _) => Owner::Par(p),
+                     (None, k) if k < self.lets => Owner::Let(k as u32),
+                     (None, _) => Owner::Output,
+@@ -386,6 +393,17 @@ impl Marker<'_> {
+                 }
+                 return self.konst_parts(e, at, g);
+             }
++            Place::Index(s) => {
++                self.out.checks.insert(e, s);
++                self.out.work.insert((self.consumer as u32, s));
++                if g != Cond::None {
++                    self.read_conds(s);
++                }
++                let outer = std::mem::replace(&mut self.index, true);
++                self.mark_parts(e, at, g);
++                self.index = outer;
++                return;
++            }
+             Place::Here => at,
+             Place::Refuse(s) => {
+                 // The first that refuses it: the join of two may be decided at neither's.
+@@ -395,6 +413,10 @@ impl Marker<'_> {
+             }
+             Place::NotCopy(s) => return self.refuse(e, s, Why::NotCopy),
+         };
++        self.mark_parts(e, at, g);
++    }
++
++    fn mark_parts(&mut self, e: ExprId, at: ClockStage, g: Cond) {
+         self.out.eval_at.insert(at);
+         let ast = self.ast;
+         let expr = ast.expr(e);
+@@ -563,12 +585,99 @@ impl Marker<'_> {
+     /// [`Place::Arm`], whatever the conditions on the path (§11.3, S-1247).
+     fn place(&mut self, e: ExprId, at: ClockStage, g: Cond) -> Place {
+         match self.choose.place(e, at, g) {
++            Place::Check(_) | Place::Const
++                if super::indexed::constant()
++                    && !super::indexed::reads(self.info, self.ast, e).pars.is_empty() =>
++            {
++                Place::Here
++            }
+             Place::Here if self.initializers.contains(&e) => Place::Const,
++            Place::Hoist(s) if self.index_only(e) => {
++                if self.index { Place::Here } else { Place::Index(s) }
++            }
+             Place::Field(s) if self.choose.of_name(e).is_some_and(|x| self.in_arm(x)) => Place::Arm(s),
+             place => place,
+         }
+     }
+ 
++    /// PROTOTYPE: the innermost `par` whose index `e`, or a condition on its path, reads.
++    fn innermost(&self, e: ExprId, g: Cond) -> Option<&NodeId> {
++        let conds = self.conds.iter().filter(|_| g != Cond::None).map(|c| c.expr);
++        let mut last = None;
++        for x in conds.chain([e]) {
++            let r = super::indexed::reads(self.info, self.ast, x);
++            if r.arm {
++                return self.pars.last();
++            }
++            last = last.max(self.pars.iter().rposition(|p| r.pars.contains(p)));
++        }
++        last.map(|k| &self.pars[k])
++    }
++
++    /// PROTOTYPE: whether `e`, to be hoisted, reads constants and indices of the `par`s
++    /// around it alone: then recorded with how it is made, with no field.
++    fn index_only(&mut self, e: ExprId) -> bool {
++        use super::indexed::{Indexed, Made, Mode, cost, mode, reads};
++        let mode = mode();
++        if mode == Mode::State || self.pars.is_empty() || self.missing.is_some() {
++            return false;
++        }
++        if self.index || self.out.indexed.contains_key(&e) {
++            return true;
++        }
++        let r = reads(self.info, self.ast, e);
++        if r.other || r.pars.is_empty() {
++            return false;
++        }
++        let has_non_rt = {
++            let mut todo = vec![e];
++            let mut found = false;
++            while let Some(x) = todo.pop() {
++                found |= self.non_rt.contains(&x);
++                todo.extend(self.ast.sub_exprs(x));
++            }
++            found
++        };
++        let pure = self.conds.iter().all(|c| {
++            let r = reads(self.info, self.ast, c.expr);
++            !r.other
++        });
++        let tests = self.path.iter().all(|s| matches!(s, FlowStep::Test { .. }));
++        let cheap = cost(self.info, self.ast, e).is_some() && self.int_or_read(e);
++        let can = pure && tests;
++        let made = match mode {
++            Mode::Table if can => Made::Table,
++            Mode::Auto if can && !cheap => Made::Table,
++            _ if has_non_rt && can => Made::Table,
++            _ if has_non_rt => return false,
++            Mode::Auto if !cheap => return false,
++            _ => Made::Calc,
++        };
++        self.out.indexed.insert(e, Indexed { pars: self.pars_of(&r.pars), made, path: self.path.clone() });
++        true
++    }
++
++    /// Whether `e` is of no float arithmetic: an integer, a `Bool`, or the element of a table.
++    fn int_or_read(&self, e: ExprId) -> bool {
++        use onsa_syntax::ast::ExprKind as K;
++        match &self.ast.expr(e).kind {
++            K::Index { index, .. } => self.int_or_read(*index),
++            K::Lit(_) | K::Path(_) => true,
++            K::Binary { lhs, rhs, .. } => self.int_or_read(*lhs) && self.int_or_read(*rhs) && !self.float(e),
++            K::Block(b) => b.tail.is_some_and(|x| self.int_or_read(x)),
++            _ => false,
++        }
++    }
++
++    fn float(&self, e: ExprId) -> bool {
++        self.body.expr_types.get(&e).is_some_and(|&t| matches!(self.choose.a.types.get(t), crate::ty::Ty::Float(_)))
++    }
++
++    /// The `par`s on the path of `rs` (the outermost first).
++    fn pars_of(&self, rs: &[NodeId]) -> Vec<NodeId> {
++        self.pars.iter().copied().filter(|p| rs.contains(p)).collect()
++    }
++
+     // Keep the joined condition on the entry, but close its initializer
+     // over just the tests and patterns decidable without runtime inputs.
+     fn constant_step(&self, step: FlowStep, at: ClockStage) -> Option<FlowStep> {
+diff --git a/crates/onsa_sema/src/flow/special.rs b/crates/onsa_sema/src/flow/special.rs
+index 8df3d9008..5d48b5fa9 100644
+--- a/crates/onsa_sema/src/flow/special.rs
++++ b/crates/onsa_sema/src/flow/special.rs
+@@ -482,7 +482,11 @@ pub(super) fn build(
+     let state: Vec<bool> = info.lets.iter().map(|l| l.locals.iter().any(|&v| info.stored(Kept::Local(v)))).collect();
+     info.lets.iter_mut().zip(state).for_each(|(l, s)| l.state = s);
+     if info.complete {
++        info.indexed = m.indexed;
+         plan::build(info, ast, m.hoisted);
++        if std::env::var_os("ONSA_PAR_DUMP").is_some() {
++            indexed::dump(info, ast, &a.def(id).name);
++        }
+         (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);
+     }
+     m.diag

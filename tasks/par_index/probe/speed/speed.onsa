@@ -1,0 +1,98 @@
+// Flows with a `par` whose body computes with the index (§11.3).
+
+use std.math.{cos, exp, floor, sin, sum}
+
+rt fn hann(i: U32, n: U32) -> F32 { 0.5 - 0.5 * cos(2.0 * F32.PI * F32.from(i) / F32.from(n - 1)) }
+rt fn spread(i: U32, n: U32) -> F32 { F32.from(i) / F32.from(n - 1) - 0.5 }
+rt fn wrap01(x: F32) -> F32 { x - floor(x) }
+
+const C64: [F32; 64] = par i in 0 ..< 64 { hann(i, 64) / 32.0 }
+const C512: [F32; 512] = par i in 0 ..< 512 { hann(i, 512) / 256.0 }
+
+/// a line of 64 samples, moved by one
+@export
+pub flow a_shift64(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 64] = prev~(^line)
+  let line = par i in 0 ..< 64 { if i == 0 { x } else { old[i - 1] } }
+  line[63]
+}
+
+/// the same of 1000
+@export
+pub flow b_shift1000(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 1000] = prev~(^line)
+  let line = par i in 0 ..< 1000 { if i == 0 { x } else { old[i - 1] } }
+  line[999]
+}
+
+/// a FIR of 64 constant taps
+@export
+pub flow c_fir64(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 64] = prev~(^line)
+  let line = par i in 0 ..< 64 { if i == 0 { x } else { old[i - 1] } }
+  sum(par i in 0 ..< 64 { line[i] * C64[i] })
+}
+
+/// a FIR of 512 constant taps
+@export
+pub flow d_fir512(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 512] = prev~(^line)
+  let line = par i in 0 ..< 512 { if i == 0 { x } else { old[i - 1] } }
+  sum(par i in 0 ..< 512 { line[i] * C512[i] })
+}
+
+/// a costly function of the index
+@export
+pub flow e_window256(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 256] = prev~(^line)
+  let line = par i in 0 ..< 256 { if i == 0 { x } else { old[i - 1] } }
+  sum(par i in 0 ..< 256 { line[i] * (0.5 - 0.5 * cos(2.0 * F32.PI * F32.from(i) / 255.0)) })
+}
+
+flow phasor(f: F32 at param) -> F32 at sample {
+  let p = prev~(^n)
+  let n = wrap01(p + f / sample_rate())
+  p
+}
+
+/// 32 partials: the frequency and the level of the index
+@export
+pub flow f_partials32(x: F32 at sample, @param(min: 20.0, max: 200.0, default: 55.0) f0: F32 at param) -> F32 at sample {
+  let ps = par i in 0 ..< 32 { phasor~(f0 * F32.from(i + 1)) }
+  x * sum(par i in 0 ..< 32 { (ps[i] - 0.5) / F32.from(i + 1) })
+}
+
+/// 8 voices with a spread
+@export
+pub flow g_unison8(x: F32 at sample, @param(min: 20.0, max: 2000.0, default: 110.0) f0: F32 at param, @param(min: 0.0, max: 0.1, default: 0.01) detune: F32 at param) -> F32 at sample {
+  let ps = par i in 0 ..< 8 { phasor~(f0 * (1.0 + detune * spread(i, 8))) }
+  x * sum(ps) * 0.25
+}
+
+/// 96 heads of 6 by 16, as the output of the sampler W10
+@export
+pub flow h_heads96(x: F32 at sample) -> F32 at sample {
+  let v = par i in 0 ..< 6 { par j in 0 ..< 16 { x + F32.from(i * j) } }
+  sum(par h in 0 ..< 96 { v[h / 16][h % 16] * 0.5 })
+}
+
+/// a feedback network of 8 lines, a Householder matrix by its rows and columns
+@export
+pub flow i_matrix8(x: F32 at sample) -> F32 at sample {
+  let d = par i in 0 ..< 8 { delay~(^m[i], 101) }
+  let m: [F32; 8] = par i in 0 ..< 8 { x + 0.7 * sum(par j in 0 ..< 8 { d[j] * (if i == j { 0.75 } else { -0.25 }) }) }
+  sum(m)
+}
+
+/// the rows of a filter bank: a coefficient of `sample_rate()` and the index
+@export
+pub flow j_bank16(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 16 { lp~(x, 100.0 * F32.from(i + 1)) }
+  sum(y)
+}
+
+flow lp(x: F32 at sample, f: F32 at init) -> F32 at sample {
+  let k = 1.0 - exp(-2.0 * F32.PI * f / sample_rate())
+  let y = prev~(^y) + k * (x - prev~(^y))
+  y
+}

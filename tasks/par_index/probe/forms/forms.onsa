@@ -1,0 +1,152 @@
+// What becomes a field of a replica of `par` (§11.3).
+
+const N: U32 = 1000
+
+rt fn spread(i: U32, n: U32) -> F32 { F32.from(i) / F32.from(n - 1) - 0.5 }
+
+rt fn pick(old: [F32; N], x: F32, i: U32) -> F32 { if i == 0 { x } else { old[i - 1] } }
+
+/// f00: the report. `i == 0` and `i - 1`.
+@export
+pub flow f00_shift(x: F32 at sample) -> F32 at sample {
+  let old: [F32; N] = prev~(^line)
+  let line = par i in 0 ..< N { if i == 0 { x } else { old[i - 1] } }
+  line[N - 1]
+}
+
+/// f01: the same body in a `fn`.
+@export
+pub flow f01_shift_fn(x: F32 at sample) -> F32 at sample {
+  let old: [F32; N] = prev~(^line)
+  let line = par i in 0 ..< N { pick(old, x, i) }
+  line[N - 1]
+}
+
+/// f02: the index itself (a name).
+@export
+pub flow f02_name(x: F32 at sample) -> F32 at sample {
+  let old: [F32; N] = prev~(^line)
+  let line = par i in 0 ..< N { old[i] + x }
+  line[N - 1]
+}
+
+/// f03: the difference of neighbours.
+@export
+pub flow f03_index(x: F32 at sample) -> F32 at sample {
+  let old: [F32; N] = prev~(^line)
+  let line = par i in 0 ..< N { old[(i + 1) % N] + x }
+  line[N - 1]
+}
+
+/// f04: a comparison alone.
+@export
+pub flow f04_compare(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { if i < 10 { x } else { 0.0 } }
+  y[N - 1]
+}
+
+/// f05: a conversion of the index.
+@export
+pub flow f05_convert(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { x * F32.from(i) }
+  y[N - 1]
+}
+
+/// f06: a computed coefficient.
+@export
+pub flow f06_coef(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { x * spread(i, N) }
+  y[N - 1]
+}
+
+/// f07: `param` with the index.
+@export
+pub flow f07_param(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample {
+  let y = par i in 0 ..< N { x * (p * spread(i, N)) }
+  y[N - 1]
+}
+
+/// f08: `param` without the index.
+@export
+pub flow f08_param_same(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample {
+  let y = par i in 0 ..< N { x * (p * 2.0) }
+  y[N - 1]
+}
+
+/// f09: `init` without the index.
+@export
+pub flow f09_rate(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { x * (1.0 / sample_rate()) }
+  y[N - 1]
+}
+
+/// f10: nested, one index at a time.
+@export
+pub flow f10_nested(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 10 { par j in 0 ..< 100 { x * F32.from(i * 100 + j) } }
+  y[9][99]
+}
+
+/// f11: nested, the inner body reads the outer index alone.
+@export
+pub flow f11_nested_outer(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 10 { par j in 0 ..< 100 { x * F32.from(i + 1) } }
+  y[9][99]
+}
+
+/// f12: a table index computed of the index and a constant table.
+const T: [F32; N] = par i in 0 ..< N { F32.from(i) * 0.5 }
+
+@export
+pub flow f12_table(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { x * T[N - 1 - i] }
+  y[N - 1]
+}
+
+/// f13: the same table read by the name of the index.
+@export
+pub flow f13_table_name(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { x * T[i] }
+  y[N - 1]
+}
+
+flow one(x: F32 at sample) -> F32 at sample {
+  let y = prev~(^y) + x
+  y
+}
+
+/// f14: `par~` with an instance, its argument selected by the index.
+@export
+pub flow f14_inst(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { one~(if i == 0 { x } else { 0.0 }) }
+  y[N - 1]
+}
+
+flow k(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
+
+/// f15: `par~`, the `param` input takes an index expression.
+@export
+pub flow f15_inst_param(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { k~(x, F32.from(i)) }
+  y[N - 1]
+}
+
+/// f16: a delay whose initial value is of the index.
+@export
+pub flow f16_delay_init(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< N { prev~(x, F32.from(i)) }
+  y[N - 1]
+}
+
+/// f17: a condition of the index and `param`.
+@export
+pub flow f17_cond_param(x: F32 at sample, @param(min: 0, max: 1000, default: 10) n: U32 at param) -> F32 at sample {
+  let y = par i in 0 ..< N { if i < n { x } else { 0.0 } }
+  y[N - 1]
+}
+
+/// f18: read in the output, unnamed.
+@export
+pub flow f18_output(x: F32 at sample) -> F32 at sample {
+  (par i in 0 ..< N { x * F32.from(i + 1) })[3]
+}
