@@ -1,8 +1,8 @@
 //! The rules of the calls in a branch of `if` / `match` (§11.5): what
 //! chooses a branch ([`Sel`]), the clock a part reads a binding of its arm
-//! at, and the three E0815 of a call there, one per call in their order
-//! ([`Walk::branch_call`], [`Walk::gives_clock`]). Each is a constant step
-//! of the walk, or one over the places around it.
+//! at, and the four E0815 of a call there, one per call in their order
+//! ([`Walk::branch_call`], [`Walk::gives_clock`], [`Walk::report_slow_choices`]).
+//! Each is a constant step of the walk, or one over the places around it.
 
 use super::*;
 use crate::clock::readable_at;
@@ -162,7 +162,8 @@ impl Walk<'_> {
     /// At the end of the call of the instance of `g` at `head` (`whole` with
     /// its chain, S-392) in a branch (§11.5): the first of the E0815 1 and 2
     /// it meets, at `whole`, reported at `Check`; whether it met one, which
-    /// puts the call in error (as an E0811, S-1189).
+    /// puts the call in error (as an E0811, S-1189). Otherwise keep the
+    /// branches chosen at a slow tick for [`Self::report_slow_choices`].
     pub(super) fn branch_call(&mut self, head: ExprId, whole: ExprId, g: DefId) -> bool {
         let outside = self.outside.remove(&head);
         if !self.in_branch() {
@@ -178,13 +179,39 @@ impl Walk<'_> {
                 Diagnostic::new(Stage::Flow, Code::E0815, self.ast.expr(whole).span, msg)
                     .with_rule("wrap the call and its conversion in one flow and call that flow here, or bind the call with a `let` before the branch (§11.5)")
             }),
-            (None, None) => return false,
+            (None, None) => {
+                if self.checking() {
+                    for site in &self.sites {
+                        if let Site::Branch { head: of, sel, .. } = *site
+                            && matches!(sel.clock(), Some(Clock::Tick(k)) if k.slower_than_body())
+                        {
+                            self.slow_choices.entry(of).or_default().push((head, whole));
+                        }
+                    }
+                }
+                return false;
+            }
         };
         if let Some(d) = d.filter(|_| self.branch_hit.insert(head)) {
             let found = self.src(d.span);
             self.report(d.with_found(found));
         }
         true
+    }
+
+    /// E0815 4 (§11.5, S-1576): wait for the joins of the statement so
+    /// a clash (§11.3) stands on its own and E0815 3 takes precedence.
+    pub(super) fn report_slow_choices(&mut self) {
+        for (head, whole) in std::mem::take(&mut self.slow_choices).into_values().flatten() {
+            if !self.branch_hit.insert(head) {
+                continue;
+            }
+            let span = self.ast.expr(whole).span;
+            let msg = "the condition that chooses this call in a branch is at a tick slower than the `sample` of the body (§11.5)";
+            let rule = "write `at sample` on the condition, or bind the call with a `let` before the branch and add `when~` (§11.5)";
+            let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg).with_found(self.src(span));
+            self.report(d.with_rule(rule));
+        }
     }
 
     /// The first input, then the output, of the instance of `g` at `head` at

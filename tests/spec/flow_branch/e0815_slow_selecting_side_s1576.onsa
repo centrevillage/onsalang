@@ -1,0 +1,133 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§18.1"]
+// fixes = 0
+
+// M11-10 U10r2/t, S-1576 (§11.5, E0815 4: "flow の呼び出しで、囲むいずれかの分岐の条件（`if` の条件か、対象とその腕までのパターンとガード）のクロックが、本体の
+// `sample` より遅い周期の刻みのもの（`if c4 { det~(x) } else { 0.0 }`、`c4` は `sample / 4`）"). The position is the call (the line of
+// the mark is the line of the call, not of the `if` or `match`). No fix candidate; the notes name `at sample` on the condition, or a
+// `let` before with `when~`. One error per flow (§18.1). Each value of a branch is read back at `sample` with `at`, so the call is
+// the only thing wrong (a part of `sample` in such a branch is the §11.3 error: flow_clock/e0815_event_one_call_forms.onsa). Where
+// a branch of `sample / 4` is inside another, the outer condition is `init`, so that the §11.3 rule on a computed value of a tick
+// in a place chosen at another stage does not come in; a branch of `param` inside one of `sample / 4` has a `sample / 4` value
+// beside the call, as one of events alone has the clock of the events (§11.5, the third condition). `c4`, `d4`, `g4`, `k4` and
+// `q4` are of `sample / 4`, `kb` and `k` of `param`, `on` of `init`. The forms that stay accepted are in flow_clock/event_arms_periodic_condition_s1239.onsa.
+
+flow det(x: F32 at sample, limit: F32 at param) -> F32 at event {
+  if x > limit { Some(x) } else { None }
+}
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let n = prev~(^n) + x
+  n
+}
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+// ---- the condition of an `if`: with a call in both arms the first is reported; then a constant in one arm.
+pub flow both_arms(x: F32 at sample, a: F32 at param, b: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if c4 {
+    det~(x, a) //~ E0815
+  } else {
+    det~(x, b)
+  }
+  y at sample
+}
+
+pub flow only_the_else(x: F32 at sample, a: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if c4 {
+    0.0
+  } else {
+    det~(x, a) //~ E0815
+  }
+  y at sample
+}
+
+// ---- `match`: the scrutinee, the guard of the arm, the guard of an arm before it.
+pub flow scrutinee(x: F32 at sample, a: F32 at param, k4: U32 at (sample / 4)) -> F32 at sample {
+  let y = match k4 {
+    0 => 0.0,
+    _ => det~(x, a), //~ E0815
+  }
+  y at sample
+}
+
+pub flow guard_of_the_arm(x: F32 at sample, a: F32 at param, k: U32 at param, g4: Bool at (sample / 4)) -> F32 at sample {
+  let y = match k {
+    0 if g4 => det~(x, a), //~ E0815
+    _ => 0.0,
+  }
+  y at sample
+}
+
+pub flow guard_of_an_earlier_arm(x: F32 at sample, a: F32 at param, k: U32 at param, g4: Bool at (sample / 4)) -> F32 at sample {
+  let y = match k {
+    0 if g4 => 0.0,
+    _ => det~(x, a), //~ E0815
+  }
+  y at sample
+}
+
+// ---- `else if`, a computed condition, the output of a slowed instance as the condition.
+pub flow an_else_if(x: F32 at sample, a: F32 at param, on: Bool at init, d4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if on {
+    0.0
+  } else if d4 {
+    det~(x, a) //~ E0815
+  } else {
+    0.0
+  }
+  y at sample
+}
+
+pub flow a_computed_condition(x: F32 at sample, a: F32 at param, c4: Bool at (sample / 4), d4: Bool at (sample / 4)) -> F32 at sample {
+  let c = c4 && d4
+  let y = if c { det~(x, a) } else { 0.0 } //~ E0815
+  y at sample
+}
+
+pub flow a_condition_of_a_slowed_instance(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let s = count~().down~(4)
+  let y = if s == 0 { det~(x, a) } else { 0.0 } //~ E0815
+  y at sample
+}
+
+// ---- nested: any of the branches around the call counts.
+pub flow slow_outer_branch(x: F32 at sample, a: F32 at param, kb: Bool at param, c4: Bool at (sample / 4), q4: F32 at (sample / 4)) -> F32 at sample {
+  let y = if c4 {
+    if kb { det~(x, a) } else { q4 } //~ E0815
+  } else {
+    0.0
+  }
+  y at sample
+}
+
+pub flow slow_inner_branch(x: F32 at sample, a: F32 at param, on: Bool at init, c4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if on {
+    if c4 { det~(x, a) } else { 0.0 } //~ E0815
+  } else {
+    0.0
+  }
+  y at sample
+}
+
+// ---- a call with a part in its argument, a call with a modifier, a branch in a `par`.
+pub flow a_part_in_the_argument(x: F32 at sample, a: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if c4 { det~(acc~(x), a) } else { 0.0 } //~ E0815
+  y at sample
+}
+
+pub flow with_a_when_inside(x: F32 at sample, a: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if c4 { det~(x, a).when~(c4) } else { 0.0 } //~ E0815
+  y at sample
+}
+
+pub flow a_branch_in_a_par(x: F32 at sample, a: F32 at param, c4: Bool at (sample / 4)) -> [F32; 2] at sample {
+  let ys = par i in 0 ..< 2 {
+    if c4 { det~(x, a) } else { 0.0 } //~ E0815
+  }
+  ys at sample
+}
