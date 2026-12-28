@@ -11,7 +11,7 @@
   計画は、ノードの一覧（`let`、巻き上げた部分式（S-33）、インスタンス、遅延の組込み、`par`）、各ノードのレートと評価の段（`init` / `ctl` / `tick`）、状態のフィールドの一覧（§11.6 / S-65 の名前。名前を作る処理は一つの関数）、ノードの所属（スパンの包含ではなく木の構造で）、依存と帰還（`^`）の辺を持つ。
   `let` と入力を状態に入れる判断は、計画を作るときに一度だけ行う（追記 2026-11-18、W7-03 U1b `ba630624`: sema の走査（`onsa_sema/src/flow/reads.rs` の `mark_all`）が読む段の集合 `FlowInfo.read_at` を出し、状態に入れる判断は `FlowInfo::stored` の一か所（`FlowLet.state`、入力の欄、`sample_rate` の欄。`onsa_sema/src/flow/plan.rs`）で行い、欄の一覧は計画が struct ごとに作る（`plan/fields.rs`）。定数の `let` の相は、W7-08 U1（`7958c63f`）から Core の降下が計画の問い合わせ `FlowInfo::consts_at`・`lets_at`（`onsa_sema/src/flow/plan/stage.rs`）で読む。追記 2026-12-16、W9-12 B5′ `67bbe7e9`: 定数の `let` と条件の無い定数の式は、段で作り直さず flow ごとの合成の定数（`FlowInfo::konsts`、`lower/flow/constants.rs`）になり、`consts_at` は無くなった。X-6 の RF-8 (B)、2026-10-19）。
   Core の降下、`onsa graph`、`onsa interface` は計画を読むだけにする。子の列挙は一つの関数にする（`onsa_syntax` の `Ast::sub_exprs` を sema の `mark` が呼ぶ。X-6 の RF-8 (A)、2026-10-19）。
-  追記（2026-11-20、W7-15 U2 `a2fddcc9`・U3 `5208cbd2`）: 計画は依存と帰還の辺（`FlowInfo::edges`、`Vertex`・`Edge`）を段 2 のクロックの歩きで `NodeBuilder` が記録して持ち、`par~` の上端の形（`RangeEnd`）も持つ。`onsa graph` は節点と辺を計画から読み、AST を歩かない。
+  追記（2026-11-20、W7-15 U2 `a2fddcc9`・U3 `5208cbd2`）: 計画は依存と帰還の辺（`FlowInfo::edges`、`Vertex`・`Edge`）を段 2 のクロックの歩きで `NodeBuilder` が記録して持ち、`par` の上端の形（`RangeEnd`）も持つ。`onsa graph` は節点と辺を計画から読み、AST を歩かない。
   クロックは不動点の反復をやめ、一つの歩き（`onsa_sema/src/flow/clocks.rs`、W7-02）で決める（追記 2026-11-18、W7-02 U2b-2）。
   段 1 は、各 `let` が読む `let` の辺（結果のクロックが被演算子によらない位置、つまり利用者の flow の引数・`at` の被演算子・遅延の `d` と `init` は切る）から輪の成分を求め（`flow/loops.rs`）、成分ごとに一度解く（輪の `let` は一つのクロック、§11.3、S-567）。
   段 2 は `let` を字面の順に歩いて全ての式と局所のクロックを記録し、flow の規則の検査を当てる（本体を歩き切り、§18.1 の並べ方で最初の診断を残す。誤りの部分のクロックを使う検査は出さない、S-1133）。歩きは本体の大きさに線形で、反復の上限を持たない。
@@ -66,14 +66,14 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
 - `delay` / `vdelay` は §11.4 の演算順をそのまま `tick` の中に展開する（関数にしない。順序を固定したいため）。
   輪の長さ N（`vdelay` は `MAX + 1`）が 2 のべき乗でないときだけ、書き込み位置を `if w < N−1 { min(w, N−2) +% 1 } else { 0 }` で進める（`min` は正規化の前にも N 未満と示すため）。
   書き込み位置 `w` は初期値が 0 で更新後も輪の長さ未満なので、`w + 1` は `U32` に収まり、`w +% 1` に降ろす。
-- 分岐（S-110）: 普通の `if` / `match` の枝と `&&` / `||` の右辺は、条件の内側に降下する（取られた枝だけを評価する。枝に状態を持つものは無い）。`if~` / `match~` は全ての枝を評価してから選ぶ（評価済みの値の選択）。
+- 分岐（S-110）: `if` / `match` の枝と `&&` / `||` の右辺は、条件の内側に降下する（取られた枝だけを評価する）。枝の中の flow の呼び出しは、選ばれていない間は止まる（§11.5）。
   flow の計画は、条件の位置（`if` / `match` の枝、`match` のガード、`&&` / `||` の右辺）の中の `init`・`param` の式を、その位置を選ぶ条件が全て `init`・`param` の段で決まるときだけ、条件を守りにした欄として巻き上げる。条件のどれかがサンプルごとに決まるなら、届いたときに評価する（S-1157。panic しうる部分式の分類は要らない、S-1080）。
   追記（2026-11-25、W7-11 U2c）: 名前のフィールド・組の要素の読み（`s.vel at sample`）は守り無しの欄（`Hoist::guarded` が偽）で、一番外の条件の手前に一度だけ書く（`hoist::placed`。条件の位置の仕事を、守り無しの欄だけの歩きと、守り付きの欄の歩きの二度に分ける。S-1197）。
-  追記（2026-11-26、W7-17 L5）: 腕の束縛（普通の `match` の腕、`match~` のガードの中）を根にする読みは腕の欄（sema の `Place::Arm`・`Hoist::arms`）で、Core の `hoist::arm_writes` が対象の連なりのパターンだけを守りにして、その `match` の所で一度だけ書く（外の条件・前の腕・ガードでは守らない。S-1247）。
+  追記（2026-11-26、W7-17 L5）: 腕の束縛（`match` の腕）を根にする読みは腕の欄（sema の `Place::Arm`・`Hoist::arms`）で、Core の `hoist::arm_writes` が対象の連なりのパターンだけを守りにして、その `match` の所で一度だけ書く（外の条件・前の腕・ガードでは守らない。S-1247）。
   段の作業のブロックが束縛するパターンは `pat_bind` で束縛する（使わない局所の C の変数は、C の後端が宣言ごとに読みを数えて出さない。R-523）。
 - 親の `tick` は子の `tick` を `Call` で呼ぶ。子の `param` の入力に渡す親の値は、親の `ctl` で子の `Params` を組み立てて子の `ctl` を呼ぶ。
   追記（2026-11-23、W7-16）: 子の遅い刻みの段（`tick_<N>`）も、呼び出し側のその段（`Entry::caller`）の関数の中で呼ぶ。子の段の関数を呼ぶ口は `phases::call_stage` の一か所で、時間の語は段が取る数に切って渡す。
-- `par~` は `[sub.State; N]` と `ForRange` に落とし、`i` はループ変数（`init` のクロックの値）。状態を持つものの無い `par` は状態のフィールドを作らない（S-1177）。
+- `par` は `[sub.State; N]` と `ForRange` に落とし、`i` はループ変数（`init` のクロックの値）。状態を持つものの無い `par` は状態のフィールドを作らない（S-1177）。
 - 追記（2026-11-23、W7-16 U5a〜U7）: 遅い刻みの段・時間・連鎖の降下。
   - 段は sema の `ClockStage`（`Init`・`Param`・`Tick(k)`。`Tick(0)` が本体の `sample`）。`sample / N` の段（`FlowInfo::stages`。呼び先の遅い段も含む）は段ごとの関数 `tick_<N>(inout s, [t], <その段の入力>)` に降ろし、`tick` は `sample` の段の関数である。一つの生成器 `phases::gen_stage` が段を引数に取る。
     段の中の順は、保存する入力、`let` を上から、出力、段の終わり（遅延の保存と、`FlowInfo::late` のもの。`phases::end`、`StageCx::saving`）（§11.3、S-1233）。
@@ -111,7 +111,7 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
     見出しにイベントのある flow も `process`・`render` を作る（`process_inplace` は、他の flow と同じく入出力の型が対になるときだけ。§11.6）。`process` は列の前提と容量を確かめて本体（`FlowFns::process_body`）を呼び、C のラッパーは確かめずに本体だけを呼ぶ（S-1408、W10-07）。
   - 場所の持ち直し: 書いた位置の値を後の文で読むもの（`chain::hold`。引数、段の終わりに読む条件）は、呼び出しがイベントを出す段の関数（`EventPlan::parent`）では状態の欄も `let` に写す。間にイベントの段が走って欄を書くためである。他の段の関数とイベントの無い flow の C は変わらない。
   - 段の終わりに評価する式の中のイベントの読み（S-1240・S-1249）: `^` を付けない読み（イベントの名前と、`^` を自分で読まないイベントの段の巻き上げ）は、書いた位置の値である。
-    sema が、周期の遅延ごと（`PlanNode::saved`）と、段の終わりに回る遅い刻みの巻き上げごと（`Hoist::saved`）に、読む式の列を一つの関数 `events::saved` で作る。「`^` を自分で読む」（`^` で選ぶ `match`・`match~` の束縛も）は `FlowInfo::back`、道の条件も数える「段の終わりに回る」は `FlowInfo::late`。
+    sema が、周期の遅延ごと（`PlanNode::saved`）と、段の終わりに回る遅い刻みの巻き上げごと（`Hoist::saved`）に、読む式の列を一つの関数 `events::saved` で作る。「`^` を自分で読む」（`^` で選ぶ `match` の束縛も）は `FlowInfo::back`、道の条件も数える「段の終わりに回る」は `FlowInfo::late`。
     Core は、書いた位置の歩き（`lower_flow_expr`・`delay_work`・`hoist::work`）で第 1 引数か巻き上げの中の仕事の後に、`nodes::saved_reads` が列の値を局所に取り、`expr_override` に置く（条件によらず一度。欄の読みは panic しない）。
     イベントの段の遅延と巻き上げには要らない（読むのはその段の値だけで、段の間に変わらない）。
   - `reset_if~` の連鎖（U2r）: 条件が戻す段は `PlanModifier::reset`（`Tick` かイベント。書くのは `guard_cond` と、イベントの遅延の `event_delay_modifier`。イベントの遅延の刻まない値・定数・`sample_tick()` だけの条件は、遅延のイベント）。
@@ -125,11 +125,11 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
     `reset`（`Keep::Hard`）は旗も下ろす（間で panic した後）。`reset_if~`（`__reset_kept`）は、旗が下りている所でしか呼ばれないので触れない。旗は戻しの位置ごとなので、守りと重ねても `reset_parts(at)` のまま使える（遅延に比は付かない）。
   - イベントの値の条件の `when~`（U3、水準）: 条件を読む口（`guard_cond`）は W の刻みで、`Op::When` は周期の条件と同じに、書いた位置で読んだ値（欄なら `hold` の `let`）を使う。イベントの段では条件の欄を書くだけで、受け手は動かない。Core と計画の表に専用の枝は無い。
   - 段ごとの歩き: `let`（と出力）がその段の `let` でなくても段の仕事（呼び出しの仕事、遅延の保存）を持つかは `FlowInfo::work`（`work_in`）が持ち、段の関数はその `let` を書いた位置で歩く（S-1233）。
-  - 複製と腕（W7-17 U6a）: `if~`・`match~` の腕・条件・対象・ガードと、外のイベントを読む `par~`・`par` は、周期の段と同じ歩き（`tilde_if_work`・`tilde_match_work`・複製の輪）で、専用の枝は無い。
-    `par~` の中の呼び出しの源の段は、出した複製の本体だけを歩く（§11.11）。`ev_<k>` は、源のノードの `owner` の鎖の `par~` の添字（外から）を `ev` の前の引数で受け、`StageCx::pinned` に持つ。渡すのは `chain::give`（輪の中か、固定した関数の中で、どちらも添字は局所）である。
+  - 複製（W7-17 U6a）: 外のイベントを読む `par` は、周期の段と同じ歩き（複製の輪）で、専用の枝は無い。
+    `par` の中の呼び出しの源の段は、出した複製の本体だけを歩く（§11.11）。`ev_<k>` は、源のノードの `owner` の鎖の `par` の添字（外から）を `ev` の前の引数で受け、`StageCx::pinned` に持つ。渡すのは `chain::give`（輪の中か、固定した関数の中で、どちらも添字は局所）である。
     引数を作る所（`gen_stage`）、渡す所（`give`）と、その値の区間の記録（`FlowFns::ranges`、V-37）は、同じ `generated::around` から導く。
-    複製の輪を作る口は `generated::replicas` の一つで、固定した `par~` は輪を作らず本体を一度だけ置き（`Replicas::each`。添字は輪の中と同じ `var -% from`）、関数の頭の置き場所（`replicas_place`）もその次元を持たない。
-    固定するのは `owner` の鎖だけで、内側の `par~`（`match~` の束縛を読む形）は輪のままである。入力の源の署名と計画の表は変わらない（複製の値がそのイベントのクロックになる形は E0815 なので、源の段の仕事はその複製の本体の外に無い）。
+    複製の輪を作る口は `generated::replicas` の一つで、固定した `par` は輪を作らず本体を一度だけ置き（`Replicas::each`。添字は輪の中と同じ `var -% from`）、関数の頭の置き場所（`replicas_place`）もその次元を持たない。
+    固定するのは `owner` の鎖だけで、内側の `par` は輪のままである。入力の源の署名と計画の表は変わらない（複製の値がそのイベントのクロックになる形は E0815 なので、源の段の仕事はその複製の本体の外に無い）。
     遅延（か段の終わりに回る巻き上げ）が保存する式の中の `par` の計算した部分式は、`nodes::saved_reads` が、`Hoist::owner` から遅延の `owner` までの `par` の輪を書いた位置で開き、複製ごとの値を関数の頭の配列に取る（S-1240）。
   - 比・`when~` と組むイベントと、一回に複数出す段（W7-17 U4）: イベントの刻みは境界にも守りにも止められないので、`events::entries` の `Entry` は連鎖によらず同じで、周期の段だけを `steps` が境界と守りで包む。イベントの `reset_if~` は配列を取らない（`steps::taker`）。
     - `.up~` の中のイベントの段は `Each` の中に無く、走り j を持たない。時間は 0 歩目として渡す（`chain::child_time`、§11.4）。
@@ -139,6 +139,6 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
       多ければその周期の段の関数だけが `[Option[E]; burst]` を返す: `__out` と次の場所 `__n`（`mod.rs` の `Gave`。長さが 2 のべき乗なら添字は `__n & (N − 1)`、S-1298）に、中の源の段が返した順に入れる（`None` を返した所は穴で、`None` の作り手は場所を使わない）。
       呼ぶ側の `give` は、呼び先の仕事の全体（保存まで）の後に、順に一つずつ刻む（S-1251）。
   - 自分の出力だけで刻む呼び出しの輪（S-1237）は、計画の段で `events::table` が輪を返し、`entries::close` が check の E0815 を出して表を作らない（`FlowInfo::unticked`、`planned()` が偽）。
-  - 一か所にした判断（W7-17 L1、D-15）: 「連鎖を持つ遅延」は `PlanNode::chained_delay`（sema と Core）、イベントを出す呼び出しの出力を刻む入力は `events::giving`、呼び出しを囲む `par~` の鎖は `FlowInfo::around`。
+  - 一か所にした判断（W7-17 L1、D-15）: 「連鎖を持つ遅延」は `PlanNode::chained_delay`（sema と Core）、イベントを出す呼び出しの出力を刻む入力は `events::giving`、呼び出しを囲む `par` の鎖は `FlowInfo::around`。
     `graph` は check の誤りで止まり、降下は検査の誤りのある単位（`planned()` が偽の flow もその一つ、`Analysis::held`）を飛ばすので（S-1362）、この形に来ない。`late` と `emit` の歩きは輪の無い `parent` に頼るので、輪の検査の後に置く。
 - （2026-10-06、点検 C-66: 例を S-27、S-30、S-33、S-44、S-86、S-102、R-13、R-92 に合わせた。名前と巻き上げの細部は点検の C-36。）

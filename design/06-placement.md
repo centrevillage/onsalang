@@ -21,7 +21,7 @@
 | 集成体の値を作る間に読む場所 | `paths::built_reads`（正規化の (DST) と V-13） | R-81 (3)、S-76、W8-05 |
 | ビューの局所変数が見る場所 | `alias::Table::record`（正規化と検証器が同じ文から作る）、読みは `paths::resolved` | S-76、W8-05 |
 | V-11 がタグの事実を読む条件の原子 | 原子の形は `Expr::tag_atom` 一つ（検証器の `verify/owned/facts.rs::held_tags` と降下の `lower/body/pat.rs::tags_of` が読む）。合成は二つ（`held_tags`: `&&` は両側、`||` は合流と `out_of`。`tags_of`: 腕を包むタグの射影で、`&&` は片側でも、`||` は両側があるとき）。原子を増やすときは両方を直す | R-588、R-590、W8-06 |
-| 一般の道の `match`・`match~`・`arm_write` の対象を名付けずに読めるか | Core の `effects::unnamed` 一つ（裸の場所か、何も書かない定数の鎖で panic しないもの）。降下の `lower/build.rs`・`lower/body/pat.rs` が読み、他の対象は評価する位置で一度名付けて添字の検査をそこで一回だけ行う | R-558、W8-06 |
+| 一般の道の `match`・`arm_write` の対象を名付けずに読めるか | Core の `effects::unnamed` 一つ（裸の場所か、何も書かない定数の鎖で panic しないもの）。降下の `lower/build.rs`・`lower/body/pat.rs` が読み、他の対象は評価する位置で一度名付けて添字の検査をそこで一回だけ行う | R-558、W8-06 |
 | 名前の定数の整数の値（添字の範囲と区間） | Core の `bounds::const_int` 一つ（区間の段の表 `Tables::consts` が一つの値のとき）。降下の `effects::in_range` と区間の段が読む | W8-06 |
 | `Exits` の値（各腕の `Leave` の値） | Core の `walk::leaving`（`leaves!` の一つの字から共有と `&mut` の版）。`owns`・`paths`・`bounds`・検証器の型・降下の `storage` が読む | V-34、W8-06 |
 | 節点とその子が書く場所 | Core の `alias::wrote` 一つ（子一つは `alias::child_wrote`）。V-11 の `verify/owned/written.rs`、`verify/pick.rs`、区間の段の事実の消しが読む。書きから消す事実の的は `bounds/facts.rs::targets` 一つ | V-11、W8-20 |

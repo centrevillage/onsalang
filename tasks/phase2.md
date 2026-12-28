@@ -186,7 +186,7 @@
   第 1 期は Copy が読みで Affine の要素は E0711 なので届かない。Shared を Core に開く作業で、経路を `whole` と同じ扱いにする。材料は `target/notes/214/w804/u8/memo.md` の問い 3。
 - **`Drop` を実装する型を通る経路の取り出し（2026-12-05、214 回目、W8-04 U8 の決まったこと 13）:** S-1034 (a) は `Drop` を実装する型を通る経路を複製とし（Dup）、§6.3 は Affine の取り出しを E0711 とする。第 1 期は `impl` が E0200 で sema は `Drop` の impl を知らないので届かない。`impl Drop` を開く作業で、modes の `release` の経路の判定に入れる。
 - **Shared の値を含む集成体の `Dup` と V-12（2026-12-05、216 回目、W8-04「U2 から」(8)）:** Shared の値を含む集成体（`Parts`）は Copy でない Dup だが、V-12 は `Dup` を `RefCount` に限る。`RefCount` を入れるときに V-12 の `Dup` の字と `DropKind` を見直す。
-- **flow の Copy でない束縛（2026-12-05、216 回目、W8-04「U3-2 から」(5)）:** flow に Copy でない束縛が入るとき、flow の降下の 5 か所（`branches.rs` 2・`generated.rs` 2・`hoist.rs` 1）は見出しの結果 `how` を `None` で渡し、`branches.rs::test_arm` はガードの前に `pat_bind` で束縛する（二段にしない）。
+- **flow の Copy でない束縛（2026-12-05、216 回目、W8-04「U3-2 から」(5)）:** flow に Copy でない束縛が入るとき、flow の降下の 5 か所（`branches.rs` 2・`generated.rs` 2・`hoist.rs` 1）は見出しの結果 `how` を `None` で渡し、`branches.rs::test_arm` はガードの前に `pat_bind` で束縛する（二段にしない）。（305 回目、親: M11-10 の U10c1 で `branches.rs` の 2 か所と `test_arm` は `match~` の道として除いた。残るのは `generated.rs`・`hoist.rs` の所で、第 2 期の初めに今のコードで数え直す）
   第 1 期は flow の値が Copy だけで届かない。
   W10-13 の洗い出しから（2026-12-20、268 回目）: RF-32 の Core の側（腕ごとの束縛）と RF-27 (2)（fn と flow の `let` のパターンの型の歩き）も、この回に見る。
 - **関連の型と経路の頭（2026-12-20、268 回目、W10-13 の洗い出し）:** RF-24（経路の頭の引き方が四か所）は、関連の型が引き方を変えるときに一つにする。
