@@ -48,7 +48,7 @@
 // S-960 (W5-11 U10i/t, §2.1, §2.5, §4.5, §6.5, §18.1): the places of a block comment next to a mark or a symbol that already report the
 // E0020 of the block comment first, before the error of the space or the missing space: the `?` of a bound and its name (`T: ? /* c */ Dup`),
 // the `@` of an attribute at the head of an item and its name, a postfix `?` and the space before it (`o /* c */ ?`), a call or an index with
-// the comment where the `(` or the `[` stands (`g/* c */(x)`, `xs/* c */[0]`), the `-` that touches the comment (`-/* c */x`) and the `if~`
+// the comment where the `(` or the `[` stands (`g/* c */(x)`, `xs/* c */[0]`), the `-` that touches the comment (`-/* c */x`) and the gap after `if`
 // (`if/* c */~ c`). S-960 states the rule for all of them and this file pins that they stay. The one candidate is the one of §2.1, so the
 // one space that it puts in the place of the comment, or the space that was there, is the E0020 of the mark in the next round (`leaves`, in
 // the layout of that candidate: the comment inside a line becomes one space and the words go on a line above, so the mark of the unit is on

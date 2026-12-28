@@ -94,7 +94,8 @@ pub flow in_the_argument_of_the_receiver(x: F32 at sample, c: Bool at sample) ->
 }
 
 pub flow in_an_arm_of_if_tilde(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if~ c { prev~(x).when~(c) } else { x }
+  let prev_0 = prev~(x).when~(c)
+  if c { prev_0 } else { x }
 }
 
 pub flow in_a_par_body(x: F32 at sample, c: Bool at sample) -> F32 at sample {

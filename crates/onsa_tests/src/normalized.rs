@@ -44,7 +44,7 @@ pub fn sampled(case: &Case) -> bool {
 pub const SAMPLED: &[&str] = &[
     "feedback",
     "event_when_rate_values",
-    "par_branch",
+    "par_values",
     "event_two_inputs_block",
     "index_base_check_order",
     "try_operator",

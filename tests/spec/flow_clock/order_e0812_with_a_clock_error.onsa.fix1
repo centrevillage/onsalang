@@ -1,0 +1,37 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.3", "§18.1"]
+// fixes = 1
+
+// W7-06 U2/t, M11-10 U10t1, S-1546 (§18.1: "flow の検査のうち名前と字面で決まるものは名前の段である: 呼び先が flow かどうかで決まる `~` の
+// 有無…（E0811、E0812…）"; "依存する段の間では、位置によらず先の段の誤りを報告する"): the E0812 of a `~` on a function that is called as
+// `f(x)` is of the name stage, so of two errors in one flow it is reported even where a clock error of the flow check is
+// written before it, or in its own argument. The candidate removes the `~` (§2.6), and what is left is of a later stage.
+// One error per flow (P-01).
+
+pub rt fn wrap(x: F32) -> F32 {
+  x
+}
+
+pub flow e0813_then_e0812(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let b = prev~(p)
+  let a = wrap(x)                                             //~ E0812
+  a
+}
+
+pub flow e0812_then_e0813(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let a = wrap(x)                                             //~ E0812
+  let b = prev~(p)
+  a
+}
+
+pub flow e0812_with_e0815_in_the_argument(x: F32 at sample) -> F32 at sample {
+  let a = wrap(x at param)                                    //~ E0812
+  a
+}
+
+pub flow e0815_then_e0812(x: F32 at sample) -> F32 at sample {
+  let b = x at param
+  let a = wrap(x)                                             //~ E0812
+  a
+}

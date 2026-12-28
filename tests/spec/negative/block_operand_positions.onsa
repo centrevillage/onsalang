@@ -193,7 +193,7 @@ pub flow at_left_of_a_match(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow at_left_of_an_if_tilde(x: F32 at sample) -> F32 at sample {
-  let y = if~ x > 0.0 { prev~(x) } else { x } at sample  //~ E0013
+  let y = if x > 0.0 { prev~(x) } else { x } at sample  //~ E0013
   y
 }
 

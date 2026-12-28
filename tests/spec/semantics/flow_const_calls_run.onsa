@@ -90,8 +90,14 @@ pub flow untaken_by_constants(x: F32 at sample) -> F32 at sample {
   let d = if ON || gate_boom() { 1.0 } else { 0.0 }
   let e = match MODE { 2 => x, _ => boom() }
   let f = match MODE { n if n == 2 => 1.0, _ => boom() }
-  let g = if~ ON { prev~(x) } else if gate_boom() { prev~(x) } else { prev~(x) }
-  let h = match~ MODE { 2 => prev~(x), _ if gate_boom() => prev~(x) + 100.0, _ => prev~(x) + 200.0 }
+  let prev_0 = prev~(x)
+  let prev_1 = prev~(x)
+  let prev_2 = prev~(x)
+  let g = if ON { prev_0 } else if gate_boom() { prev_1 } else { prev_2 }
+  let prev_3 = prev~(x)
+  let prev_4 = prev~(x)
+  let prev_5 = prev~(x)
+  let h = match MODE { 2 => prev_3, _ if gate_boom() => prev_4 + 100.0, _ => prev_5 + 200.0 }
   a + b + c + d + e + f + g + h
 }
 // What is not taken is not evaluated: not even 1,100,000 iterations (more than the 1,048,576 steps of an entry, §12.5).
@@ -123,8 +129,13 @@ pub flow runtime_panics(x: F32 at sample, n: U32 at param) -> F32 at sample {
   let b = if n == 2 && gate_boom() { 1.0 } else { 0.0 }
   let c = match n { 3 => x * boom(), _ => x }
   let d = if n == 4 { x * F32.from(dive(300)) } else { x }
-  let e = if~ n == 0 { prev~(x) } else if n == 5 && gate_boom() { prev~(x) + 1.0 } else { prev~(x) + 2.0 }
-  let f = match~ n { 6 if gate_boom() => prev~(x) + 3.0, _ => prev~(x) + 4.0 }
+  let prev_0 = prev~(x)
+  let prev_1 = prev~(x)
+  let prev_2 = prev~(x)
+  let e = if n == 0 { prev_0 } else if n == 5 && gate_boom() { prev_1 + 1.0 } else { prev_2 + 2.0 }
+  let prev_3 = prev~(x)
+  let prev_4 = prev~(x)
+  let f = match n { 6 if gate_boom() => prev_3 + 3.0, _ => prev_4 + 4.0 }
   a + b + c + d + e + f
 }
 test "nothing is chosen: no panic, and a run of 0 frames is a run" {

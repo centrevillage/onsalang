@@ -7,7 +7,7 @@
 // A value of that clock is read at `sample` through `at sample` (§11.3: "遅い→速い"). N is a literal, the name of a constant
 // or a path (a constant of a type, `U32.BITS`, §4.5); the same ratio written two ways is one clock. The first argument of
 // a delay takes its clock from its own `at` (§11.4: `prev~(p at (sample / 32))`, `p` is `param`). The clock stands in a
-// branch, in a `par` and in a `match~` as well. No diagnostic. A ratio that is not a power of two, a base that is not
+// branch, in a `par` and in a `match` as well. No diagnostic. A ratio that is not a power of two, a base that is not
 // `sample`, a clock that is slower than the value, and an N that needs arithmetic (W9-03) are in
 // negative/*clock_ratio*.onsa and the later work, not here.
 
@@ -52,7 +52,7 @@ pub flow a_delay_of_a_slow_value(p: F32 at param) -> F32 at sample {
 
 pub flow in_a_branch(p: F32 at param, c: Bool at sample, x: F32 at sample) -> F32 at sample {
   let s = p at (sample / 4)
-  if~ c {
+  if c {
     lp~(x) * (s at sample)
   } else {
     x
@@ -69,7 +69,7 @@ pub flow in_a_par(p: F32 at param, x: F32 at sample) -> F32 at sample {
 
 pub flow in_a_match(p: F32 at param, x: F32 at sample, k: U32 at sample) -> F32 at sample {
   let s = p at (sample / 4)
-  match~ k {
+  match k {
     0 => lp~(x) * (s at sample),
     _ => x,
   }

@@ -1,10 +1,15 @@
 // onsa.toml
 // [test]
-// spec = ["§11.2", "§11.5", "§18.1"]
+// spec = ["§2.6", "§11.2", "§11.5", "§18.1"]
 // fixes = 1
 
-// S-1245 (a), M11-10 U3/t: the `^` of a forward reference in the scrutinee and in a guard (E0801) and the lift of a call out of a branch of a `match` chosen by a back name (E0811, §11.5) keep their
-// candidate where no binding of the arms is read in the argument of a flow or the condition of a modifier (it is read by an operation). The forms with no candidate are e0801_match_binding_of_a_caret_no_candidate.onsa.
+// S-1245, M11-10 U10t1, S-1546 (§11.2: "参照が遅延の第 1 引数の中にあるときだけ、`^` の挿入を修正候補にする"; "`^名前` を対象かガードに読む
+// `match` の腕の束縛…は…`^名前` と同じに数える。引数に読む形は E0801 でなく上の E0811"; §2.6: "名前の段の E0811（…）は、`~` を足す修正候補を必ず
+// 示す（当てると §11.2 の E0801 に行き着く形を除く）"): a binding of an arm of a `match` chosen by a back name is no longer the E0801 of
+// an argument of a flow, so the candidates that were withheld for it are offered. After each one the unit still has the E0811
+// of a thing with state in a branch chosen by the back name (§11.5), which is of the flow check, a later stage than the
+// name stage. Forward references without a `^` in the scrutinee, a guard and a later arm's guard are E0801 with the `^`
+// candidate; a call with no `~` on the binding is E0811 with the `~` candidate. One error per flow (P-01).
 
 pub enum V {
   A(F32),
@@ -16,21 +21,34 @@ flow lp(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow the_lift_of_a_call(x: F32 at sample) -> F32 at sample {
-  let q = prev~(match ^v { V.A(b) => lp~(x) + b, V.B => 0.0 })   //~ E0811
-  let v: V = if x > 0.0 { V.A(x) } else { V.B }
-  q
-}
-
 pub flow the_caret_of_the_scrutinee(x: F32 at sample) -> F32 at sample {
-  let q = prev~(match~ v { V.A(b) => lp~(x) + b, V.B => 0.0 })   //~ E0801
+  let q = prev~(match v { V.A(b) => lp~(b), V.B => 0.0 })   //~ E0801
   let v: V = if x > 0.0 { V.A(x) } else { V.B }
   q
 }
 
 pub flow the_caret_of_a_guard(x: F32 at sample) -> F32 at sample {
   let k: V = if x > 1.0 { V.A(x) } else { V.B }
-  let q = prev~(match~ k { V.A(a) if a > w => lp~(x) + a, _ => 0.0 })   //~ E0801
+  let q = prev~(match k { V.A(a) if a > w => lp~(a), _ => 0.0 })   //~ E0801
   let w = x + 1.0
+  q
+}
+
+pub flow the_caret_of_a_guard_of_a_later_arm(x: F32 at sample) -> F32 at sample {
+  let k: V = if x > 1.0 { V.A(x) } else { V.B }
+  let q = prev~(match k { V.A(a) => lp~(a), V.B if w > 0.0 => 1.0, _ => 0.0 })   //~ E0801
+  let w = x + 1.0
+  q
+}
+
+pub flow the_caret_beside_a_condition_of_a_modifier(x: F32 at sample) -> F32 at sample {
+  let q = prev~(match v { V.A(b) => lp~(x).when~(b > 1.0), V.B => 0.0 })   //~ E0801
+  let v: V = if x > 0.0 { V.A(x) } else { V.B }
+  q
+}
+
+pub flow a_call_of_the_binding_with_no_tilde(x: F32 at sample) -> F32 at sample {
+  let q = prev~(match ^v { V.A(b) => lp(b), V.B => 0.0 })   //~ E0811
+  let v: V = if x > 0.0 { V.A(x) } else { V.B }
   q
 }

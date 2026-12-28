@@ -43,9 +43,11 @@ pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
   let a0 = 
 (101 / (x - 4))
   let q9 = d4 + 1
-  (a0 + (d4 at sample) + (q9 at sample) + (match~ p { 1 => prev~((x + 
-(102 / (x - 4)))), _ => (par i in 0 ..< 3 { prev~((x + (
-(103 / d4) at sample))) })[0] }))
+  let prev_0 = prev~((x +
+(102 / (x - 4))))
+  let par_0 = par i in 0 ..< 3 { prev~((x + (
+(103 / d4) at sample))) }
+  (a0 + (d4 at sample) + (q9 at sample) + (match p { 1 => prev_0, _ => (par_0)[0] }))
 }
 
 test "stops" {

@@ -1,37 +1,36 @@
-//! The decisions of the 14th group of the syntax of a flow (spec §2.2, §2.6, §11.3, §11.5, §18.1;
-//! S-354, S-355, S-356, S-357, S-358, S-363; W3-09/t2): the space between `if` / `match` and `~`, the
-//! `~` on a later `if` of a chain and the missing `else` of an `if~`, the `at` inside a type and after the
-//! type of a declaration that is not an input or an output of a flow, the keyword after a `.`, the `^`
-//! that no name follows, and the prefix `~` with and without a space.
+//! The decisions of the 14th group of the syntax of a flow (spec §2.2, §2.6, §11.3, §18.1; S-354, S-356,
+//! S-357, S-358, S-363; W3-09/t2) and the `~` after `if` / `match` (§2.6, S-1546; M11-10 U10t1): the E0020
+//! of that `~` and its candidates, the `at` inside a type and after the type of a declaration that is not an
+//! input or an output of a flow, the keyword after a `.`, the `^` that no name follows, and the prefix `~`
+//! with and without a space.
 //!
 //! The case files in `tests/spec/` pin the code and the line of each error and the text after each
-//! candidate (`fixes/e0020_if_tilde_gap.onsa`, `fixes/e0020_else_if_tilde.onsa`,
+//! candidate (`fixes/e0020_if_tilde_adjacent.onsa`, `fixes/e0020_if_tilde_touching.onsa`,
+//! `fixes/e0020_if_tilde_gap.onsa`, `fixes/e0020_else_if_tilde.onsa`,
 //! `fixes/e0020_else_if_tilde_chain.onsa`, `fixes/e0020_clock_in_types.onsa`,
 //! `fixes/e0020_clock_in_types_multi.onsa`, `fixes/e0020_prefix_tilde_contrast.onsa`,
-//! `fixes/e0003_if_tilde_else_line.onsa`, `negative/syntax_if_tilde_no_else.onsa`,
 //! `negative/syntax_caret_not_a_name.onsa`, `fixes/bit_not_space_forms.onsa`,
 //! `negative/syntax_clock_in_types_values.onsa`, `negative/member_keyword_names.onsa`,
 //! `negative/names_clock_in_fn_head.onsa`, and `flow_syntax/tilde_clock_boundaries.onsa` for the right
 //! forms next to them). These tests say what those cannot: that the number of candidates is what the
 //! spec says and that none is offered where the spec offers none (an error with no candidate has a note
-//! that shows the rule, §18.1), that applying the first candidate again and again ends in a chain or a
-//! type with no error of the syntax stage (the errors of one chain or one type are separate, one at a time),
-//! the normal form `onsa fmt` writes for `if~c`, that a tab between `if` and `~` is the space of the
-//! error (§2.5: the blanks are the space and the tab), that `fmt` and `diff --ast` stop at these errors,
-//! and that the keyword after a `.` reaches the type stage.
+//! that shows the rule, §18.1), that the E0020 of `if~` has a note (§2.6), that a candidate that would
+//! join two words writes a blank, that applying the first candidate again and again ends in a chain or a
+//! type with no error of the syntax stage (the errors of one chain or one type are separate, one at a
+//! time), that a tab between `if` and `~` is a blank (§2.5: the blanks are the space and the tab), that
+//! `fmt` and `diff --ast` stop at these errors, and that the keyword after a `.` reaches the type stage.
 //!
-//! What is not here: the text of a message, the main position of the new E0020 forms (`else if~`, the
-//! `at` of a type and the space of `if ~ c` are not given a position by the spec; the cases in
-//! `fixes/e0020_else_if_tilde_chain.onsa` and `fixes/e0020_clock_in_types_multi.onsa` assume the first
-//! token of the wrong mark, `~` and `at`), what the unreported second error of a unit says, and the
-//! forms the spec leaves open (a clock name that is unknown, S-359; the arguments of a delay, S-360).
-//! The `at` after the result of a function type (S-367) is in `fixes/e0020_clock_after_fn_type.onsa`.
+//! What is not here: the text of a message, the main position of an `at` of a type (not given by the
+//! spec; the case in `fixes/e0020_clock_in_types_multi.onsa` assumes the first token of the wrong mark,
+//! `at`), what the unreported second error of a unit says, and the forms the spec leaves open (a clock
+//! name that is unknown, S-359; the arguments of a delay, S-360). The `at` after the result of a function
+//! type (S-367) is in `fixes/e0020_clock_after_fn_type.onsa`.
 //!
 //! Every test uses only the binary (`onsa check --json`, `onsa fmt`, `onsa diff --ast`). Expected
 //! texts are written from the spec; none is taken from the output of the compiler.
 //!
-//! The tests were written before W3-09 and ran ignored until W3-09/i (the parser did not read `at`
-//! and `if~`; an ignored test is not silenced by `tests/pending.toml`).
+//! The tests were written before W3-09 and ran ignored until W3-09/i (the parser did not read `at`;
+//! an ignored test is not silenced by `tests/pending.toml`).
 
 use crate::test_support::{Dir, apply, check, code, code_of, edits_of, onsa};
 use serde_json::Value;
@@ -143,106 +142,124 @@ fn the_one_at_a_time_helper_follows_separate_errors_of_a_unit() {
     assert_eq!(diags.len(), 1, "a unit reports its first error only: {diags:?}");
 }
 
-// ---- S-354: the space between `if` / `match` and `~` ---------------------------------------------
+// ---- S-354, S-1546: the `~` after `if` / `match` ------------------------------------------------------
 
 #[test]
-fn a_space_between_if_or_match_and_the_tilde_is_e0020_with_the_space_removed() {
-    // §2.6: "`if~` / `match~` は、`if` / `match` の直後に空白を空けずに `~` を書く（空白を空けると E0020 で、
-    // 修正候補は空白を除く形。`if ~c` のように `~` が被演算子に接するときは、前置の `~` の読みの `if !c` を二つ目に
-    // 並べる）". The first candidate is the one without the space, in every case; the second exists only when the
-    // `~` touches the operand.
+#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
+fn a_tilde_after_if_or_match_is_e0020_with_the_tilde_removed() {
+    // §2.6: "`if` / `match` / `par` の後の `~`（`if~ c`、`match~ x`、`else if~`、`par~ i`、空白や括弧の中の改行を挟む形）は
+    // E0020 で、修正候補は `~` を除く形" and "`if` / `match` の後の `~` が被演算子に接するとき（`if ~c`、`if~c`）は、前置の
+    // `~` の読みの `if !c` を二つ目に並べる". The first candidate removes the `~` in every case; the second exists only
+    // when the `~` touches the operand. (`squeeze` takes the blanks out; the words that a removal would join are in
+    // `the_first_candidate_of_a_tilde_keeps_the_words_apart`.)
+    let plain = |body: &str| in_a_flow(body);
     let cases = vec![
-        case("if, a space", in_a_flow("  if ~ c { 1.0 } else { 2.0 }"), &[in_a_flow("  if~ c { 1.0 } else { 2.0 }")]),
+        case("if~ c", plain("  if~ c { 1.0 } else { 2.0 }"), &[plain("  if c { 1.0 } else { 2.0 }")]),
+        case("match~ k", plain("  match~ k { 0 => 1.0, _ => 2.0 }"), &[plain("  match k { 0 => 1.0, _ => 2.0 }")]),
         case(
-            "if, wide space",
-            in_a_flow("  if    ~ c { 1.0 } else { 2.0 }"),
-            &[in_a_flow("  if~ c { 1.0 } else { 2.0 }")],
+            "if~c",
+            plain("  if~c { 1.0 } else { 2.0 }"),
+            &[plain("  if c { 1.0 } else { 2.0 }"), plain("  if !c { 1.0 } else { 2.0 }")],
         ),
         case(
+            "match~k",
+            plain("  match~k { 0 => 1.0, _ => 2.0 }"),
+            &[plain("  match k { 0 => 1.0, _ => 2.0 }"), plain("  match !k { 0 => 1.0, _ => 2.0 }")],
+        ),
+        case(
+            "if~(c)",
+            plain("  if~(c) { 1.0 } else { 2.0 }"),
+            &[plain("  if (c) { 1.0 } else { 2.0 }"), plain("  if !(c) { 1.0 } else { 2.0 }")],
+        ),
+        case("if, a space", plain("  if ~ c { 1.0 } else { 2.0 }"), &[plain("  if c { 1.0 } else { 2.0 }")]),
+        case("if, wide space", plain("  if    ~ c { 1.0 } else { 2.0 }"), &[plain("  if c { 1.0 } else { 2.0 }")]),
+        case(
             "match, a space",
-            in_a_flow("  match ~ k { 0 => 1.0, _ => 2.0 }"),
-            &[in_a_flow("  match~ k { 0 => 1.0, _ => 2.0 }")],
+            plain("  match ~ k { 0 => 1.0, _ => 2.0 }"),
+            &[plain("  match k { 0 => 1.0, _ => 2.0 }")],
         ),
         case(
             "if, in a let",
-            in_a_flow("  let a = if ~ c { 1.0 } else { 2.0 }\n  a"),
-            &[in_a_flow("  let a = if~ c { 1.0 } else { 2.0 }\n  a")],
+            plain("  let a = if ~ c { 1.0 } else { 2.0 }\n  a"),
+            &[plain("  let a = if c { 1.0 } else { 2.0 }\n  a")],
         ),
         case(
             "if, a space and an operator",
-            in_a_flow("  if ~ c && d { 1.0 } else { 2.0 }"),
-            &[in_a_flow("  if~ c && d { 1.0 } else { 2.0 }")],
+            plain("  if ~ c && d { 1.0 } else { 2.0 }"),
+            &[plain("  if c && d { 1.0 } else { 2.0 }")],
         ),
         case(
             "if, the tilde touches the operand",
-            in_a_flow("  if ~c { 1.0 } else { 2.0 }"),
-            &[in_a_flow("  if~ c { 1.0 } else { 2.0 }"), in_a_flow("  if !c { 1.0 } else { 2.0 }")],
+            plain("  if ~c { 1.0 } else { 2.0 }"),
+            &[plain("  if c { 1.0 } else { 2.0 }"), plain("  if !c { 1.0 } else { 2.0 }")],
         ),
         case(
             "match, the tilde touches the operand",
-            in_a_flow("  match ~k { 0 => 1.0, _ => 2.0 }"),
-            &[in_a_flow("  match~ k { 0 => 1.0, _ => 2.0 }"), in_a_flow("  match !k { 0 => 1.0, _ => 2.0 }")],
+            plain("  match ~k { 0 => 1.0, _ => 2.0 }"),
+            &[plain("  match k { 0 => 1.0, _ => 2.0 }"), plain("  match !k { 0 => 1.0, _ => 2.0 }")],
         ),
         case(
             "if, the tilde touches the first operand of an operator",
-            in_a_flow("  if ~c && d { 1.0 } else { 2.0 }"),
-            &[in_a_flow("  if~ c && d { 1.0 } else { 2.0 }"), in_a_flow("  if !c && d { 1.0 } else { 2.0 }")],
+            plain("  if ~c && d { 1.0 } else { 2.0 }"),
+            &[plain("  if c && d { 1.0 } else { 2.0 }"), plain("  if !c && d { 1.0 } else { 2.0 }")],
         ),
-        case("if in a fn", in_a_fn("  if ~ c { 1 } else { 2 }"), &[in_a_fn("  if~ c { 1 } else { 2 }")]),
+        case("if in a fn", in_a_fn("  if ~ c { 1 } else { 2 }"), &[in_a_fn("  if c { 1 } else { 2 }")]),
+        case("if~ in a fn", in_a_fn("  if~ c { 1 } else { 2 }"), &[in_a_fn("  if c { 1 } else { 2 }")]),
     ];
-    check_cases("if_tilde_gap", "E0020", &cases);
+    check_cases("if_tilde", "E0020", &cases);
 }
 
 #[test]
-fn a_tab_between_if_and_the_tilde_is_the_space_of_the_error() {
-    // §2.5: the blanks are the space and the tab. A tab is the same mistake as a space.
+#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
+fn the_first_candidate_of_a_tilde_keeps_the_words_apart() {
+    // §2.6: "修正候補は `~` を除く形（前後の字がつながるときは空白に置き換える）": removing the `~` of `if~c` alone
+    // would write the name `ifc`, so a blank takes its place. The text is exact: one blank.
+    let d = Dir::bare("if_tilde_words");
+    let cases = [
+        ("if~c", "  if~c { 1.0 } else { 2.0 }", "  if c { 1.0 } else { 2.0 }"),
+        ("match~k", "  match~k { 0 => 1.0, _ => 2.0 }", "  match k { 0 => 1.0, _ => 2.0 }"),
+        ("if~ c", "  if~ c { 1.0 } else { 2.0 }", "  if c { 1.0 } else { 2.0 }"),
+        ("match~ k", "  match~ k { 0 => 1.0, _ => 2.0 }", "  match k { 0 => 1.0, _ => 2.0 }"),
+    ];
+    for (what, written, fixed) in cases {
+        let after = candidates_applied(&d, what, &in_a_flow(written), "E0020");
+        assert_eq!(after[0], in_a_flow(fixed), "{what}");
+    }
+}
+
+#[test]
+#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
+fn the_e0020_of_a_tilde_after_if_or_match_has_a_note() {
+    // §2.6: "`if` / `match` の後の `~` の note で、`if` / `match` は取る枝だけを動かすことと、全ての枝を動かすには枝の呼び出しを
+    // 前の `let` に出すことを示す". The text of a message is not checked.
+    let d = Dir::bare("if_tilde_note");
+    let cases = [
+        ("if~ c", in_a_flow("  if~ c { 1.0 } else { 2.0 }")),
+        ("match~ k", in_a_flow("  match~ k { 0 => 1.0, _ => 2.0 }")),
+        ("if~c", in_a_flow("  if~c { 1.0 } else { 2.0 }")),
+        ("if ~ c", in_a_flow("  if ~ c { 1.0 } else { 2.0 }")),
+        ("else if~", in_a_flow("  if c { 1.0 } else if~ d { 2.0 } else { 3.0 }")),
+        ("if~ in a fn", in_a_fn("  if~ c { 1 } else { 2 }")),
+    ];
+    for (what, text) in cases {
+        let diag = only_diagnostic(&d, what, &text, "E0020");
+        assert!(!array_of(&diag, "notes").is_empty(), "{what}: the note of the rule is missing: {diag}");
+    }
+}
+
+#[test]
+#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
+fn a_tab_between_if_and_the_tilde_is_a_blank() {
+    // §2.5: the blanks are the space and the tab. A tab before the `~` is the same form as a space.
     let cases = vec![
-        case("a tab", in_a_flow("  if\t~ c { 1.0 } else { 2.0 }"), &[in_a_flow("  if~ c { 1.0 } else { 2.0 }")]),
+        case("a tab", in_a_flow("  if\t~ c { 1.0 } else { 2.0 }"), &[in_a_flow("  if c { 1.0 } else { 2.0 }")]),
         case(
             "a tab and the tilde touching the operand",
             in_a_flow("  if\t~c { 1.0 } else { 2.0 }"),
-            &[in_a_flow("  if~ c { 1.0 } else { 2.0 }"), in_a_flow("  if !c { 1.0 } else { 2.0 }")],
+            &[in_a_flow("  if c { 1.0 } else { 2.0 }"), in_a_flow("  if !c { 1.0 } else { 2.0 }")],
         ),
     ];
     check_cases("if_tilde_tab", "E0020", &cases);
-}
-
-#[test]
-fn if_with_the_tilde_glued_to_the_condition_is_read_and_fmt_spaces_it() {
-    // S-354: `if~c` is accepted (the `~` is right after the keyword), and `onsa fmt` writes the condition after one
-    // space (spec/tools.md §3.2: `if~ c`).
-    let d = Dir::bare("if_glued");
-    let cases = [
-        ("if~c", "  if~c { 1.0 } else { 2.0 }", "  if~ c { 1.0 } else { 2.0 }"),
-        ("match~k", "  match~k { 0 => 1.0, _ => 2.0 }", "  match~ k { 0 => 1.0, _ => 2.0 }"),
-        (
-            "if~c in a chain",
-            "  if~c { 1.0 } else if d { 2.0 } else { 3.0 }",
-            "  if~ c { 1.0 } else if d { 2.0 } else { 3.0 }",
-        ),
-        ("if~c with an operator", "  if~c && d { 1.0 } else { 2.0 }", "  if~ c && d { 1.0 } else { 2.0 }"),
-    ];
-    for (what, written, normal) in cases {
-        let path = d.file("a.onsa", &in_a_flow(written));
-        let diags = check(&path);
-        assert!(
-            diags.iter().all(|x| !matches!(code_of(x), "E0001" | "E0002" | "E0003" | "E0020")),
-            "{what}: the syntax stage reports {diags:?}"
-        );
-        let out = onsa(&["fmt", &path]);
-        assert_eq!(code(&out), 0, "{what}: {out:?}");
-        assert_eq!(read(&path), in_a_flow(normal), "{what}");
-        let again = onsa(&["fmt", "--check", &path]);
-        assert_eq!(code(&again), 0, "{what}: the normal form is not accepted by --check: {again:?}");
-    }
-    // The program does not change (`diff --ast`, §18.2): the `~` is kept.
-    let a = d.file("a1.onsa", &in_a_flow("  if~c { 1.0 } else { 2.0 }"));
-    let b = d.file("b1.onsa", &in_a_flow("  if~ c { 1.0 } else { 2.0 }"));
-    let diff = onsa(&["diff", "--ast", &a, &b]);
-    assert_eq!(code(&diff), 0, "fmt of `if~c` changed the program: {diff:?}");
-    let plain = d.file("c1.onsa", &in_a_flow("  if c { 1.0 } else { 2.0 }"));
-    let diff = onsa(&["diff", "--ast", &a, &plain]);
-    assert_ne!(code(&diff), 0, "the tree of `if~ c` is the tree of `if c`: the `~` is dropped");
 }
 
 #[test]
@@ -317,136 +334,74 @@ fn an_if_followed_by_a_line_break_is_e0002_not_the_space_of_the_tilde() {
     }
 }
 
-// ---- S-355: an `if~` with no `else` and `else if~` ----------------------------------------------
+// ---- S-1546: the `~` on an `if` of a chain ---------------------------------------------------------
 
 #[test]
-fn an_if_tilde_with_no_else_is_e0002_with_a_note_and_no_candidate() {
-    // §11.5: "`else` は省けない（省くと構文の段の E0002 で、修正候補は無く、全ての枝を評価して一つを選ぶので
-    // `else` が要ることを note で示す）".
-    let d = Dir::bare("no_else");
-    let bodies = [
-        ("a last expression", "  if~ c { 1.0 }"),
-        ("a let", "  let a = if~ c { 1.0 }\n  a"),
-        ("a chain with no final else", "  if~ c { 1.0 } else if d { 2.0 }"),
-        ("in lines", "  if~ c {\n    1.0\n  }"),
-        ("an arm", "  if~ c {\n    if~ d { 1.0 }\n  } else {\n    2.0\n  }"),
-        ("a par", "  par i in 0..<2 {\n    if~ c { 1.0 }\n  }"),
-        ("an argument", "  mix(if~ c { x }, 0.5)"),
-    ];
-    for (what, body) in bodies {
-        let diag = only_diagnostic(&d, what, &in_a_flow(body), "E0002");
-        assert!(array_of(&diag, "fixes").is_empty(), "{what}: an `if~` with no `else` has no candidate: {diag}");
-        assert!(!array_of(&diag, "notes").is_empty(), "{what}: the note of the rule is missing: {diag}");
-    }
-    let diag = only_diagnostic(&d, "in a fn", &in_a_fn("  if~ c { 1 }"), "E0002");
-    assert!(array_of(&diag, "fixes").is_empty(), "in a fn: {diag}");
-}
-
-#[test]
-fn an_else_on_the_next_line_of_an_if_tilde_is_e0003_and_not_the_missing_else() {
-    // §2.5: `else` is written on the line of the `}` before it; the error is E0003 and the candidate joins the lines.
-    // The `else` is there, so it is not the E0002 of §11.5.
+#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
+fn a_tilde_on_an_if_of_a_chain_is_e0020_with_that_tilde_removed() {
+    // §2.6: the `~` of an `else if~` is E0020 as the one after the first `if`; its candidate removes that `~` only, and
+    // `else if~d` / `else if ~d` have the second candidate `else if !d`. The head of the chain has no part in it.
+    let chain = |body: &str| in_a_flow(body);
+    let removed = "  if c { 1.0 } else if d { 2.0 } else { 3.0 }";
+    let bang = "  if c { 1.0 } else if !d { 2.0 } else { 3.0 }";
     let cases = vec![
+        case("else if~ d", chain("  if c { 1.0 } else if~ d { 2.0 } else { 3.0 }"), &[chain(removed)]),
+        case("else if ~ d", chain("  if c { 1.0 } else if ~ d { 2.0 } else { 3.0 }"), &[chain(removed)]),
+        case("else if ~d", chain("  if c { 1.0 } else if ~d { 2.0 } else { 3.0 }"), &[chain(removed), chain(bang)]),
+        case("else if~d", chain("  if c { 1.0 } else if~d { 2.0 } else { 3.0 }"), &[chain(removed), chain(bang)]),
         case(
-            "if~ and an else on the next line",
-            in_a_flow("  if~ c {\n    1.0\n  }\n  else {\n    2.0\n  }"),
-            &[in_a_flow("  if~ c {\n    1.0\n  } else {\n    2.0\n  }")],
-        ),
-        case(
-            "a chain and an else on the next line",
-            in_a_flow("  if~ c {\n    1.0\n  } else if d {\n    2.0\n  }\n  else {\n    3.0\n  }"),
-            &[in_a_flow("  if~ c {\n    1.0\n  } else if d {\n    2.0\n  } else {\n    3.0\n  }")],
-        ),
-    ];
-    check_cases("else_line", "E0003", &cases);
-}
-
-#[test]
-fn a_tilde_on_a_later_if_of_a_chain_is_e0020_with_one_candidate() {
-    // §11.5: "`~` は連鎖の最初の `if` にだけ書く。後ろの `if` に付けた `~`（`else if~`）は E0020 で、修正候補は、連鎖の頭に
-    // `~` があれば後ろの `~` を除く形、無ければ `~` を頭の `if` へ移す形". With a space (`else if ~ d`) the candidate is
-    // the same one (the space-removing reading would write `else if~ d` again); with the tilde touching the operand
-    // (`else if ~d`) the prefix reading `else if !d` is the second.
-    let move_to_head = "  if~ c { 1.0 } else if d { 2.0 } else { 3.0 }";
-    let remove_later = "  if~ c { 1.0 } else if d { 2.0 } else { 3.0 }";
-    let cases = vec![
-        case(
-            "the head has no tilde",
-            in_a_flow("  if c { 1.0 } else if~ d { 2.0 } else { 3.0 }"),
-            &[in_a_flow(move_to_head)],
-        ),
-        case(
-            "the head has the tilde",
-            in_a_flow("  if~ c { 1.0 } else if~ d { 2.0 } else { 3.0 }"),
-            &[in_a_flow(remove_later)],
-        ),
-        case(
-            "a space, the head has no tilde",
-            in_a_flow("  if c { 1.0 } else if ~ d { 2.0 } else { 3.0 }"),
-            &[in_a_flow(move_to_head)],
-        ),
-        case(
-            "a space, the head has the tilde",
-            in_a_flow("  if~ c { 1.0 } else if ~ d { 2.0 } else { 3.0 }"),
-            &[in_a_flow(remove_later)],
-        ),
-        case(
-            "touching the operand, the head has no tilde",
-            in_a_flow("  if c { 1.0 } else if ~d { 2.0 } else { 3.0 }"),
-            &[in_a_flow(move_to_head), in_a_flow("  if c { 1.0 } else if !d { 2.0 } else { 3.0 }")],
-        ),
-        case(
-            "touching the operand, the head has the tilde",
-            in_a_flow("  if~ c { 1.0 } else if ~d { 2.0 } else { 3.0 }"),
-            &[in_a_flow(remove_later), in_a_flow("  if~ c { 1.0 } else if !d { 2.0 } else { 3.0 }")],
+            "the head and a link: the head is first",
+            chain("  if~ c { 1.0 } else if~ d { 2.0 } else { 3.0 }"),
+            &[chain("  if c { 1.0 } else if~ d { 2.0 } else { 3.0 }")],
         ),
         case(
             "the third link",
-            in_a_flow("  if c { 1.0 } else if d { 2.0 } else if~ e { 3.0 } else { 4.0 }"),
-            &[in_a_flow("  if~ c { 1.0 } else if d { 2.0 } else if e { 3.0 } else { 4.0 }")],
+            chain("  if c { 1.0 } else if d { 2.0 } else if~ e { 3.0 } else { 4.0 }"),
+            &[chain("  if c { 1.0 } else if d { 2.0 } else if e { 3.0 } else { 4.0 }")],
         ),
         case(
             "in lines",
-            in_a_flow("  if c {\n    1.0\n  } else if~ d {\n    2.0\n  } else {\n    3.0\n  }"),
-            &[in_a_flow("  if~ c {\n    1.0\n  } else if d {\n    2.0\n  } else {\n    3.0\n  }")],
+            chain("  if c {\n    1.0\n  } else if~ d {\n    2.0\n  } else {\n    3.0\n  }"),
+            &[chain("  if c {\n    1.0\n  } else if d {\n    2.0\n  } else {\n    3.0\n  }")],
         ),
         case(
             "in a fn",
             in_a_fn("  if c { 1 } else if~ d { 2 } else { 3 }"),
-            &[in_a_fn("  if~ c { 1 } else if d { 2 } else { 3 }")],
+            &[in_a_fn("  if c { 1 } else if d { 2 } else { 3 }")],
         ),
     ];
     check_cases("else_if_tilde", "E0020", &cases);
 }
 
 #[test]
+#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
 fn the_tildes_of_one_chain_are_separate_errors_fixed_one_at_a_time() {
-    // §11.5: "一つの連鎖に複数あれば `~` ごとの誤り"; §18.1: a unit stops at its first error. Applying the first candidate
-    // again and again ends in the chain with the `~` on the head and nowhere else.
+    // §18.1: a unit stops at its first error. Applying the first candidate again and again ends in the chain with no
+    // `~` at all, one step for each.
     let d = Dir::bare("tilde_chain");
     let cases = [
         (
-            "two links, no tilde on the head",
+            "two links",
             "  if c { 1.0 } else if~ d { 2.0 } else if~ e { 3.0 } else { 4.0 }",
-            "  if~ c { 1.0 } else if d { 2.0 } else if e { 3.0 } else { 4.0 }",
+            "  if c { 1.0 } else if d { 2.0 } else if e { 3.0 } else { 4.0 }",
             2,
         ),
         (
-            "two links, the head has the tilde",
+            "the head and two links",
             "  if~ c { 1.0 } else if~ d { 2.0 } else if~ e { 3.0 } else { 4.0 }",
-            "  if~ c { 1.0 } else if d { 2.0 } else if e { 3.0 } else { 4.0 }",
-            2,
+            "  if c { 1.0 } else if d { 2.0 } else if e { 3.0 } else { 4.0 }",
+            3,
         ),
         (
             "a space on the head and a link",
             "  if ~ c { 1.0 } else if~ d { 2.0 } else { 3.0 }",
-            "  if~ c { 1.0 } else if d { 2.0 } else { 3.0 }",
+            "  if c { 1.0 } else if d { 2.0 } else { 3.0 }",
             2,
         ),
         (
             "three links in lines",
             "  if c {\n    1.0\n  } else if~ d {\n    2.0\n  } else if~ e {\n    3.0\n  } else if~ x > 0.5 {\n    4.0\n  } else {\n    5.0\n  }",
-            "  if~ c {\n    1.0\n  } else if d {\n    2.0\n  } else if e {\n    3.0\n  } else if x > 0.5 {\n    4.0\n  } else {\n    5.0\n  }",
+            "  if c {\n    1.0\n  } else if d {\n    2.0\n  } else if e {\n    3.0\n  } else if x > 0.5 {\n    4.0\n  } else {\n    5.0\n  }",
             3,
         ),
     ];

@@ -61,7 +61,7 @@ pub flow in_an_argument(x: F32 at sample, c: Bool at sample) -> F32 at sample {
 }
 
 pub flow in_an_arm_of_if_tilde(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if~ c { dws4~(x).when~(c) at sample } else { x }            //~ E0815 @26
+  if c { dws4~(x).when~(c) at sample } else { x }            //~ E0815 @25
 }
 
 pub flow in_a_par_body(x: F32 at sample, c: Bool at sample) -> F32 at sample {

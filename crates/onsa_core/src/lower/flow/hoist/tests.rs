@@ -232,8 +232,8 @@ pub flow f(x: F32 at sample, g: Bool at sample, i: I32 at init) -> F32 at sample
   let s = D { vel: k, on: k > 1.0 }
   let a = if i > 0 { (if g { s.vel at sample } else { x }) + ((s.vel * 3.0) at sample) } else { x }
   let b = if g { par j in 0 ..< 3 { (s.vel at sample) * x } } else { par j in 0 ..< 3 { x } }
-  let c = if~ g { lp~(x) } else if x > 0.0 && (s.on at sample) { lp~(x) } else { x }
-  let d = match~ g { true if (s.on at sample) => lp~(x), _ => x }
+  let c = if g { lp~(x) } else if x > 0.0 && (s.on at sample) { lp~(x) } else { x }
+  let d = match g { true if (s.on at sample) => lp~(x), _ => x }
   a + b[0] + c + d
 }";
     let slow = phase(src, "__tick_4");
@@ -244,7 +244,7 @@ pub flow f(x: F32 at sample, g: Bool at sample, i: I32 at init) -> F32 at sample
     assert_eq!(slow.matches("if ").count(), 1, "{slow}");
 }
 
-/// S-1197: the field read of a name in a guard of a `match~`, beside a part
+/// S-1197: the field read of a name in a guard of a `match`, beside a part
 /// computed there, is written once, before the guarded one.
 #[test]
 fn a_field_read_beside_a_guarded_part_of_a_guard_is_written_once() {
@@ -254,7 +254,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k }
   let r = sample_rate()
-  match~ r > 2.0 { true if ((s.q * 2.0) at sample) > 3.0 && (s.vel at sample) > 12.0 => lp~(x), _ => lp~(x + 1.0) }
+  match r > 2.0 { true if ((s.q * 2.0) at sample) > 3.0 && (s.vel at sample) > 12.0 => lp~(x), _ => lp~(x + 1.0) }
 }";
     let slow = phase(src, "__tick_4");
     assert_eq!((slow.matches(" = s@2.0\n").count(), slow.matches("* 2.0:F32)\n").count()), (1, 1), "{slow}");

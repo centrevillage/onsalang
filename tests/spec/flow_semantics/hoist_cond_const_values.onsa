@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.5", "§9.2", "§12.5"]
 
 // W9-12 B6a/t, S-888 (c'), S-1157 (spec §11.3): "条件が全て定数なら取られない枝は評価しない". What the constant conditions do not take (a branch of an `if`, the right of `&&` / `||`, the arms and the guards of a `match`
-// after the arm chosen, the second condition of an `if~` after a first that holds) is not evaluated: no E0419 (the cases that fail are in negative/flow_const_cond_panics.onsa), and the value is the taken part's. A
+// after the arm chosen, the second condition of an `if` after a first that holds) is not evaluated: no E0419 (the cases that fail are in negative/flow_const_cond_panics.onsa), and the value is the taken part's. A
 // binding is the value its pattern has, a `|` of patterns too. 1,100,000 leaves are over the 1,048,576 steps of an entry (§12.5), and a branch not taken has no steps. By hand, for `x` = 1 (the `sample` input).
 
 pub enum Mode {
@@ -49,7 +49,10 @@ pub flow nested_outer_false(x: U32 at sample) -> U32 at sample {
 }
 
 pub flow if_tilde_second_condition_not_evaluated(x: U32 at sample) -> U32 at sample {
-  if~ ON != 0 { prev~(x) } else if (BIG + 1) > 0 { prev~(x) + 1 } else { prev~(x) + 2 }
+  let prev_0 = prev~(x)
+  let prev_1 = prev~(x)
+  let prev_2 = prev~(x)
+  if ON != 0 { prev_0 } else if (BIG + 1) > 0 { prev_1 + 1 } else { prev_2 + 2 }
 }
 
 pub flow match_chosen_arm_only(x: U32 at sample) -> U32 at sample {

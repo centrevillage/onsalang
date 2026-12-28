@@ -104,7 +104,7 @@ pub fn else_forms(c: Bool, d: Bool, inout x: I32) -> I32 {
 }
 
 pub flow else_forms_in_a_flow(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
+  if c {
     lp~(x)
   } else if d {
     hp~(x)

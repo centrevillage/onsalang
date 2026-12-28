@@ -6,8 +6,9 @@
 // W4-12 U3, S-267, S-815, R-139: the syntax that only the body of a flow can have is E0821 where a flow is
 // not: the body of an `fn` (an `rt fn`, a method, a generic function, a closure in them), a `test` and the
 // initializer of a `const` (§11.1: "flow の外（fn の本体、`test`、`const` の初期化式）に、インスタンス
-// の呼び出し `f~(...)`（組込みの遅延を含む）、`~` 無しの flow の呼び出し、帰還の参照 `^名前`、
-// `if~` / `match~`、レートの `at` … を書くと E0821 で、修正候補は付けない"). The names stage reports it
+// の呼び出し `f~(...)`（組込みの遅延を含む）、`~` 無しの flow の呼び出し…、帰還の参照 `^名前`、
+// レートの `at` … を書くと E0821 で、修正候補は付けない"; the `~` after `if` / `match` is the E0020 of the syntax stage, S-1546:
+// fixes/e0020_if_tilde_outside_flow.onsa). The names stage reports it
 // (§18.1: "flow の外の flow だけの構文（E0821）" is of the names stage), so a type error in the same unit
 // is not reached, and the first one by position is the only error of the unit. The `~` without a flow
 // (the plain call `lp(x)`) is in e0821_plain_flow_call.onsa, a callee that is not looked up in
@@ -16,8 +17,7 @@
 // unit in e0821_position_order.onsa. The forms are the ones of tests/review-phase1/parent/t5.onsa
 // (`with_par`, `with_instance`, `with_prev`, `with_feedback`), moved here (`with_par` is left out: a `par` is no flow-only syntax, S-1551; par_in_fn_flow_syntax.onsa). Each form is in the body of a
 // function, in a `test` and in a `const` at least, and the other places give the same error. The right
-// forms in a flow body are in the last unit (the right `if~` is in flow_semantics/if_tilde_all_branches.onsa, the
-// right `match~` in flow_semantics/match_tilde_forms_check.onsa). One error per unit (P-01).
+// forms in a flow body are in the last unit. One error per unit (P-01).
 
 pub flow lp(x: F32 at sample) -> F32 at sample {
   x
@@ -178,64 +178,6 @@ test "a reference in a test" {
 pub const BASE: F32 = 1.0
 
 pub const REFERENCE_IN_A_CONST: F32 = ^BASE        //~ E0821
-
-// ---- `if~` and `match~` ------------------------------------------------------------------------------
-
-pub fn with_if_tilde(c: Bool, x: F32) -> F32 {
-  let a = if~ c { x } else { 0.5 }                  //~ E0821
-  a
-}
-
-pub fn with_match_tilde(c: Bool, x: F32) -> F32 {
-  let a = x
-  match~ c {                                        //~ E0821
-    true => a,
-    false => 0.5,
-  }
-}
-
-pub fn if_tilde_as_the_tail(c: Bool, x: F32) -> F32 {
-  if~ c { x } else { 0.5 }                          //~ E0821
-}
-
-pub fn if_tilde_with_an_instance(c: Bool, x: F32) -> F32 {
-  if~ c { lp~(x) } else { 0.5 }                     //~ E0821
-}
-
-pub fn if_tilde_in_a_closure(c: Bool, x: F32) -> F32 {
-  let g = fn(y: F32) -> F32 { if~ c { y } else { 0.5 } }  //~ E0821
-  g.(x)
-}
-
-pub fn match_tilde_in_a_closure(c: Bool, x: F32) -> F32 {
-  let g = fn(y: F32) -> F32 {
-    match~ c {                                      //~ E0821
-      true => y,
-      false => 0.5,
-    }
-  }
-  g.(x)
-}
-
-test "an if~ in a test" {
-  let y = if~ true { 1.0 } else { 0.5 }             //~ E0821
-  assert y == 1.0
-}
-
-test "a match~ in a test" {
-  let y = match~ true {                             //~ E0821
-    true => 1.0,
-    false => 0.5,
-  }
-  assert y == 1.0
-}
-
-pub const IF_TILDE_IN_A_CONST: F32 = if~ true { 1.0 } else { 0.5 }  //~ E0821
-
-pub const MATCH_TILDE_IN_A_CONST: F32 = match~ true {  //~ E0821
-  true => 1.0,
-  false => 0.5,
-}
 
 // ---- the same syntax in the body of a flow is fine ---------------------------------------------------
 

@@ -3,12 +3,12 @@
 // spec = ["§2.5", "§2.6", "§11.5", "§18.1"]
 // fixes = 2
 
-// E0020 for a space between `if` / `match` and `~` (§2.6, S-354): `if~` and `match~` are written with
-// the `~` right after the keyword. The first candidate removes the space (`if~ c`). When the `~`
-// touches its operand (`if ~c`), the prefix `~` reading gives a second candidate, `if !c` (the `~`
-// of a prefix is the bit negation of `faust_bit_not`, which is written `!`). A space on both
-// sides leaves the first candidate only: the second reading is not offered where the `~` does not
-// touch the operand. One error per declaration unit.
+// M11-10 U10t1, S-1546 (§2.6: "`if` / `match` / `par` の後の `~`（…空白や括弧の中の改行を挟む形）は E0020 で、修正候補は `~` を除く形"):
+// a space between `if` / `match` and `~`. The first candidate removes the `~` (`if c`). When the `~` touches its operand
+// (`if ~c`), the prefix `~` reading gives a second candidate, `if !c` (§2.6: "`if` / `match` の後の `~` が被演算子に接するとき…は、
+// 前置の `~` の読みの `if !c` を二つ目に並べる"). A space on both sides leaves the first candidate only. The main position
+// is the `~` (S-1554). The forms with the `~` right after the keyword are e0020_if_tilde_adjacent.onsa and
+// e0020_if_tilde_touching.onsa. One error per declaration unit.
 
 pub flow if_space(c: Bool at sample) -> F32 at sample {
   if~ c {                                          //~ E0020
@@ -85,7 +85,7 @@ pub flow chain_head_space(c: Bool at sample, d: Bool at sample) -> F32 at sample
 }
 
 pub flow inner_if_space(a: Bool at sample, b: Bool at sample) -> F32 at sample {
-  if~ a {
+  if a {
     if~ b { 1.0 } else { 2.0 }                     //~ E0020
   } else {
     3.0

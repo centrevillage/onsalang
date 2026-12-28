@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.5", "§11.3", "§11.11"]
 
-// R-687: the binding of an arm of `match~` in a branch of `sample`, the scrutinee of a `match` whose binding is read
+// R-687: the binding of an arm of `match` in a branch of `sample`, the scrutinee of a `match` whose binding is read
 // by a field (a read at the ticks its pattern matches, whatever the conditions around, §11.3). The value of the event
 // is the last one, and the part in the branch runs on the samples that choose it (§11.5).
 
@@ -26,7 +26,7 @@ flow lp(x: I32 at sample) -> I32 at sample {
 }
 
 flow g(v: Pd at event, x: I32 at sample) -> I32 at sample {
-  if x > 0 { match~ v { b0 => lp~(x) + (match b0 { q => q.v + x }) } } else { x }
+  if x > 0 { match v { b0 => lp~(x) + (match b0 { q => q.v + x }) } } else { x }
 }
 
 pub flow f(x: I32 at sample) -> I32 at sample {

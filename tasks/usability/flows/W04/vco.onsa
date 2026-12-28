@@ -115,7 +115,8 @@ pub flow vco(
   let step = U32.trunc_sat(abs(inc) * TURN)
   let sync_before = prev~(sync)
   let rise = sync > 0.0 && sync_before <= 0.0
-  let now = if~ rise { 0 } else { prev~(^next) }
+  let prev_0 = prev~(^next)
+  let now = if rise { 0 } else { prev_0 }
   let next = if inc < 0.0 { now -% step } else { now +% step }
   let s = spot(glide~(morph) + morph_cv, inc)
   VcoOut {

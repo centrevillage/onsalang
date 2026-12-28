@@ -4,9 +4,9 @@
 
 // E0013: a block-like expression written with no parentheses as an operand of an operator (spec §3.1, S-537).
 // The nine forms of §3.1, each as the left operand of a binary operator or as the receiver of a postfix
-// symbol, so that each of them is read as the start of a longer expression: `if`, `if~`, `match`, `match~`,
+// symbol, so that each of them is read as the start of a longer expression: `if`, `match`,
 // a block expression `{ … }`, an anonymous function, `unsafe`, `handle` (with a named handler, with a handler
-// that takes arguments, and in place) and `par`. `if~`, `match~` and `par` are in a `flow`, as they are
+// that takes arguments, and in place) and `par`. `if`, `match` and `par` are in a `flow`, as they are
 // only written there. The expression is on one line, so the marker is on its line (§3.1 does not say where
 // the main position of an E0013 is, so no case here puts the expression on more than one line). The case
 // stops at the syntax stage: the names that are not declared (`h`, `load`, `fc_new`) and the types that do not
@@ -60,12 +60,12 @@ pub fn handle_in_place() -> I32 {
 }
 
 pub flow if_tilde(x: F32 at sample) -> F32 at sample {
-  let y = if~ x > 0.0 { prev~(x) } else { x } * 2.0  //~ E0013
+  let y = if x > 0.0 { prev~(x) } else { x } * 2.0  //~ E0013
   y
 }
 
 pub flow match_tilde(x: F32 at sample) -> F32 at sample {
-  let y = match~ x > 0.0 { true => prev~(x), false => x } * 2.0  //~ E0013
+  let y = match x > 0.0 { true => prev~(x), false => x } * 2.0  //~ E0013
   y
 }
 
@@ -90,11 +90,11 @@ pub fn unsafe_block_indexed() -> I32 {
 }
 
 pub flow if_tilde_indexed(x: [F32; 2] at sample) -> F32 at sample {
-  if~ x[0] > 0.0 { x } else { x }[1]                //~ E0013
+  if x[0] > 0.0 { x } else { x }[1]                //~ E0013
 }
 
 pub flow match_tilde_indexed(x: [F32; 2] at sample) -> F32 at sample {
-  match~ x[0] > 0.0 { true => x, false => x }[1]    //~ E0013
+  match x[0] > 0.0 { true => x, false => x }[1]    //~ E0013
 }
 
 // ---------------------------------------------------------------- fine: the same forms as the whole of a place

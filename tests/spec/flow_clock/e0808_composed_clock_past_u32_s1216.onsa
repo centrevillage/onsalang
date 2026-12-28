@@ -64,7 +64,7 @@ pub flow constant_given_to_an_input_of_2_to_the_32(x: U32 at sample) -> U32 at s
 }
 
 pub flow in_an_if_tilde_arm(c: Bool at sample, x: U32 at sample) -> U32 at sample {
-  if~ c { gather_of_2_to_the_20~(deal_of_2_to_the_20~(x).up~(4096).down~(4096)) } else { 0 } //~ E0808
+  if c { gather_of_2_to_the_20~(deal_of_2_to_the_20~(x).up~(4096).down~(4096)) } else { 0 } //~ E0808
 }
 
 pub flow two_ups_that_pass_it(x: U32 at sample) -> U32 at sample {

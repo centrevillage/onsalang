@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.5", "§11.3"]
 
-// R-686: the binding of an arm of `match~` of `init` or `param`, read by its name in the condition of a branch that
+// R-686: the binding of an arm of `match` of `init` or `param`, read by its name in the condition of a branch that
 // guards a part. §11.5: the stage of the part runs under the branches that stage decides, and the binding is the value
 // of the pattern of its arm where the arm is taken, `T.default()` where it is not.
 
@@ -13,22 +13,22 @@ flow two(x: I32 at sample, g: I32 at param, k: I32 at init) -> I32 at sample {
 
 // The binding is the condition of an `if`.
 pub flow bool_if(x: I32 at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
-  match~ n > 2 { false => x, b => if b { two~(x, d, n) } else { x } }
+  match n > 2 { false => x, b => if b { two~(x, d, n) } else { x } }
 }
 
 // The binding is the scrutinee of a `match`.
 pub flow no_if(x: I32 at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
-  match~ n { 0 => x, b => match b { 1 => x, _ => two~(x, d, n) } }
+  match n { 0 => x, b => match b { 1 => x, _ => two~(x, d, n) } }
 }
 
 // The same under a branch of `param`, the binding read in an argument of `param` too.
 pub flow param_branch(x: I32 at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
-  if d > 1 { match~ n { 0 => x, b => match b { 1 => x, _ => two~(x, b, n) } } } else { x }
+  if d > 1 { match n { 0 => x, b => match b { 1 => x, _ => two~(x, b, n) } } } else { x }
 }
 
 // A binding of `param`.
 pub flow param_binding(x: I32 at sample, d: I32 at param, n: I32 at init) -> I32 at sample {
-  match~ d { 0 => x, b => match b { 1 => x, _ => two~(x, d, n) } }
+  match d { 0 => x, b => match b { 1 => x, _ => two~(x, d, n) } }
 }
 
 test "the binding is the condition of an if" {

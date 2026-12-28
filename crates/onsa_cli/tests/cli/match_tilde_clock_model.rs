@@ -1,14 +1,14 @@
-//! A sweep of the clock of the binding of a `match~` arm against a model of the decision (§11.3, §11.4, §11.5, S-1131; W7-20 U4, from the sweep of
-//! the break side of W7-06 U3a, `gen1.py`).
+//! A sweep of the clock of the binding of a `match` arm read by a part against a model of the decision (§11.3, §11.5, S-1131, S-1546; W7-20 U4,
+//! from the sweep of the break side of W7-06 U3a, `gen1.py`).
 //!
-//! §11.5: "腕の本体で読む束縛のクロックは、対象のクロックと、最初の腕からその腕までのガードのクロックのうち最も速いものである（ガードの中で読む束縛は
-//! 対象のクロック）". A value of that clock is read by an `init` or `param` input of an instance (E0815, §11.9: the clock of an argument is at most the
-//! clock of the input), by an `init` argument of a delay (E0815, §11.4), by the arguments of a non-`rt` fn (at most `init`, E0815, §11.3), and by the
-//! first argument of a delay, which must be at `sample` or finer (E0813: a `param` or an `init` value there is the error, §11.4). The model is the
-//! fastest of the target and the guards up to the arm, and the table of the limits of the six readers; it asks for no other state.
+//! §11.5: "状態を持つものが読む腕の束縛のクロックは、その束縛の腕の選ぶ側のクロックのうち最も速いものである" (the choosing sides of an arm are the target and
+//! the patterns and guards up to it). The binding is read by a `param` or `init` input of an instance (E0815, §11.5: the clock of an argument is at
+//! most the clock of the input), by the argument of a non-`rt` fn (E0815: its position is chosen by the same sides and they have to be at most
+//! `init`, §11.5), and by an operand, which has no limit. The model is the fastest of the target and the guards up to the arm, and the table of the
+//! limits of the four readers; it asks for no other state. A delay is not among the readers: it cannot be written in an arm (E0811, §11.5).
 //!
 //! The grid is the whole of it: the target at `init`, `param` or `sample`, the guard of the first arm (none, `init`, `param`, `sample`), the same for
-//! the second, the arm that reads the binding (the first or the second, if it binds), six readers. The drawn form (`heavy_`) is three to five arms with
+//! the second, the arm that reads the binding (the first or the second, if it binds), four readers. The drawn form (`heavy_`) is three to five arms with
 //! the guards that read the binding, a guard of a promotion `(gb at sample)` and a constant guard. A flow that has a diagnostic where the model has
 //! none, or the other code, or one elsewhere, is a mismatch; the sources are kept in memory (`check_input`, `rules/common.md` 3.7).
 
@@ -43,25 +43,19 @@ enum Cons {
     Param,
     /// `cfg~(x, n)`: an `init` input of an instance.
     Init,
-    /// `prev~(x, n)`: the `init` argument of a delay.
-    DelayInit,
-    /// `prev~(n)`: the first argument of a delay, which needs `sample`.
-    DelayFirst,
     /// `design(n)`: the argument of a non-`rt` fn, at most `init`.
     NonRt,
     /// `acc~(x) + n`: no limit.
     Plain,
 }
 
-const CONS: [Cons; 6] = [Cons::Param, Cons::Init, Cons::DelayInit, Cons::DelayFirst, Cons::NonRt, Cons::Plain];
+const CONS: [Cons; 4] = [Cons::Param, Cons::Init, Cons::NonRt, Cons::Plain];
 
 impl Cons {
     fn body(self) -> &'static str {
         match self {
             Cons::Param => "lp~(x, F32.from(n))",
             Cons::Init => "cfg~(x, F32.from(n))",
-            Cons::DelayInit => "prev~(x, F32.from(n))",
-            Cons::DelayFirst => "prev~(F32.from(n))",
             Cons::NonRt => "acc~(x) + design(F32.from(n))",
             Cons::Plain => "acc~(x) + F32.from(n)",
         }
@@ -71,8 +65,7 @@ impl Cons {
     fn expected(self, c: Clock) -> Option<&'static str> {
         match self {
             Cons::Param => (c > Clock::Param).then_some("E0815"),
-            Cons::Init | Cons::DelayInit | Cons::NonRt => (c > Clock::Init).then_some("E0815"),
-            Cons::DelayFirst => (c < Clock::Sample).then_some("E0813"),
+            Cons::Init | Cons::NonRt => (c > Clock::Init).then_some("E0815"),
             Cons::Plain => None,
         }
     }
@@ -121,7 +114,7 @@ struct Arm {
     guard: Guard,
 }
 
-/// One flow: `match~` of a target at `scr`, the arm `ca` reads its binding `n`.
+/// One flow: `match` of a target at `scr`, the arm `ca` reads its binding `n`.
 struct Case {
     scr: Clock,
     arms: Vec<Arm>,
@@ -167,7 +160,7 @@ impl Case {
 
     fn text(&self, j: usize) -> String {
         let mut s = format!(
-            "pub flow f{j}(x: F32 at sample, ki: U32 at init, kb: U32 at param, ks: U32 at sample, gi: Bool at init, gb: Bool at param, gs: Bool at sample) -> F32 at sample {{\n  match~ k{} {{\n",
+            "pub flow f{j}(x: F32 at sample, ki: U32 at init, kb: U32 at param, ks: U32 at sample, gi: Bool at init, gb: Bool at param, gs: Bool at sample) -> F32 at sample {{\n  match k{} {{\n",
             self.scr.suffix()
         );
         for (i, a) in self.arms.iter().enumerate() {
@@ -186,7 +179,7 @@ pub flow cfg(x: F32 at sample, c: F32 at init) -> F32 at sample { x * c }\n\n\
 pub flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n\n\
 pub fn design(v: F32) -> F32 { v * 0.5 }\n\n";
 
-/// The grid of the sweep (the first four lines of the module doc): 936 flows.
+/// The grid of the sweep (the last paragraph of the module doc): 624 flows.
 fn grid() -> Vec<Case> {
     // The first arm, then the second: a literal or a binding, with a guard or not.
     let opts: Vec<(bool, Guard)> = [false, true]
@@ -325,15 +318,15 @@ fn the_grid() -> &'static Observed {
 }
 
 #[test]
-fn the_binding_clock_of_a_match_tilde_arm_is_the_fastest_of_the_target_and_the_guards_so_far() {
+fn the_binding_clock_of_a_match_arm_is_the_fastest_of_the_target_and_the_guards_so_far() {
     let obs = the_grid();
     let bad = obs.mismatches(Rule::Decision);
     assert!(bad.is_empty(), "{} mismatches:\n{}", bad.len(), bad[..bad.len().min(5)].join("\n"));
-    // The grid has the size of the sweep and both sides: a read that is an error (both codes) and one that is not.
+    // The grid has the size of the sweep and both sides: a read that is an error and one that is not.
     let wanted: Vec<_> = obs.cases.iter().map(|c| c.expected(Rule::Decision)).collect();
     let count = |code: Option<&str>| wanted.iter().filter(|w| **w == code).count();
-    assert_eq!(obs.cases.len(), 936);
-    assert!(count(Some("E0815")) > 200 && count(Some("E0813")) > 20 && count(None) > 300, "{wanted:?}");
+    assert_eq!(obs.cases.len(), 624);
+    assert!(count(Some("E0815")) > 200 && count(None) > 200, "{wanted:?}");
 }
 
 #[test]
@@ -347,7 +340,7 @@ fn a_model_that_takes_the_clock_of_the_binding_another_way_disagrees_with_the_ch
 
 #[test]
 #[ignore = "heavy: the gate item `heavy` runs it"]
-fn heavy_the_binding_clock_of_drawn_match_tilde_flows_is_the_model_s() {
+fn heavy_the_binding_clock_of_drawn_match_flows_is_the_model_s() {
     let (mut flows, mut errors) = (0, 0);
     for seed in 0..20 {
         let obs = observe(drawn(seed, 50));

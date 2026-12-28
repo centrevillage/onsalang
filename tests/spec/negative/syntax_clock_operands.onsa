@@ -86,7 +86,7 @@ pub flow at_in_a_delay(p: F32 at param) -> F32 at sample {
 }
 
 pub flow at_in_a_branch(p: F32 at param, x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if~ c {
+  if c {
     lp~(x)
   } else {
     x + p at sample   //~ E0011

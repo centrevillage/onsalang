@@ -5,11 +5,11 @@
 // unlowered = ["SharedTypes"]
 
 // W7-14 U7/t, S-1047 (d) (spec §11.3: "状態を持つもの（インスタンス、組込みの遅延、`par`）が作る値（インスタンスの出力、遅延の値、`par` の結果の要素）の型も信号の値型で、名前を付けない位置でも Copy
-// でなければならない（E0810。位置はその式で、入れ子なら外の式）。`if~`・`match~` の結果は含めない"): the type of the element of the result of a `par` is the value type of a signal, so it is Copy
+// でなければならない（E0810。位置はその式で、入れ子なら外の式）。"): the type of the element of the result of a `par` is the value type of a signal, so it is Copy
 // wherever the `par` is written, in a `let` or not, and when it is not (`Str`, a struct or a tuple or an array or an option that holds one, a `Buf`) the error is E0810 at the `par` expression,
 // which is the `par` and not the parentheses around it or the index after it. The result is read in the forms that a value of a signal is read (an index, a field, a method, an argument, a
 // condition, a `match`, a `let _`), the read does not matter. A `par` in a `par` is the outer one when the element of the outer one is not Copy, and the inner one when it is (`@N` is the column).
-// The `par` is no `if~` or `match~`, and a value that is not the result of a `par` is not touched (a text outside a `par`, a static value, §5.4). One error per flow (§18.1), so each form is
+// A value that is not the result of a `par` is not touched (a text outside a `par`, a static value, §5.4). One error per flow (§18.1), so each form is
 // a flow of its own and the marker is on its line. The error has no candidate (`fixes = 0`: the writer wants a Copy element or no `par`, and that is not one thing).
 // The order against the other errors of a flow is in flow_clock/flow_par_result_order.onsa, and the element of a delay (R-458, W7-07) is not a form here.
 

@@ -1,7 +1,8 @@
 //! The syntax of a flow (spec §2.2, §2.5, §2.6, §3.1, §11.2 to §11.5, §18.1, §18.2; S-102, S-44, S-116,
-//! S-101, S-110, S-29, S-118, R-132; W3-09/t): the clock `at` on the inputs and the output of a flow
-//! and on an expression, the reference `^name`, the built-in delays with and without `init`, `if~`
-//! and `match~`, and the errors of the syntax stage around them.
+//! S-101, S-29, S-118, R-132; W3-09/t): the clock `at` on the inputs and the output of a flow
+//! and on an expression, the reference `^name`, the built-in delays with and without `init`, and the
+//! errors of the syntax stage around them. (The `~` after `if` / `match` is E0020, S-1546:
+//! `flow_syntax_decisions.rs`.)
 //!
 //! The case files in `tests/spec/` pin what is read (`flow_syntax/*.onsa`, `mode = "parse"`), the code
 //! and the line of each error (`negative/syntax_flow_at.onsa`, `negative/syntax_clock_operands.onsa`,
@@ -18,9 +19,8 @@
 //!
 //! What is not here: the text of a message, the main span of E0011 (the spec does not say where it
 //! starts), the candidates of E0011 (the runner checks the promise of §18.1 on them in the case
-//! files), and the forms the spec leaves open (a `^` followed by something that is not a name, `if ~ c`
-//! with a space, an `if~` with no `else`, `at` after a `.`, the clock of a type that is not the input
-//! or output of a flow).
+//! files), and the forms the spec leaves open (a `^` followed by something that is not a name, `at`
+//! after a `.`, the clock of a type that is not the input or output of a flow).
 //!
 //! Every test uses only the binary (`onsa fmt`, `onsa diff --ast`, `onsa check --json`, `onsa dump`).
 //! Expected texts are written from the spec; none is taken from the output of the compiler.
@@ -159,17 +159,6 @@ const NORMAL_FORMS: &[(&str, &str, &str)] = &[
     ("the mark after a binary operator", "  let z = a +   ^y\n  z", "  let z = a + ^y\n  z"),
     ("the mark after a binary caret", "  let z = a ^   ^y\n  z", "  let z = a ^ ^y\n  z"),
     ("the mark after a minus", "  prev~(-^y)", "  prev~(-^y)"),
-    ("if with a tilde", "  let a = if~   c { 1.0 } else { 2.0 }\n  a", "  let a = if~ c { 1.0 } else { 2.0 }\n  a"),
-    (
-        "match with a tilde",
-        "  match~   k {\n    0 => 1.0,\n    _ => 2.0,\n  }",
-        "  match~ k {\n    0 => 1.0,\n    _ => 2.0,\n  }",
-    ),
-    (
-        "an else if chain with a tilde",
-        "  if~   c {\n    1.0\n  } else if   d {\n    2.0\n  } else {\n    3.0\n  }",
-        "  if~ c {\n    1.0\n  } else if d {\n    2.0\n  } else {\n    3.0\n  }",
-    ),
     ("a flow call is not changed", "  lp~(x)", "  lp~(x)"),
 ];
 
@@ -186,7 +175,7 @@ fn fmt_writes_the_flow_syntax_in_the_normal_form() {
 #[test]
 fn fmt_does_not_change_the_program_that_has_flow_syntax() {
     // §18.2: fmt keeps the meaning; the file as written and the file as formatted are the same program
-    // (`diff --ast` finds nothing). A change that drops the clock, the mark or the tilde would show.
+    // (`diff --ast` finds nothing). A change that drops the clock or the mark would show.
     for (what, written, _) in NORMAL_FORMS {
         let a = in_a_flow(written);
         let b = formatted(what, "b.onsa", &a);
@@ -242,8 +231,7 @@ fn fmt_formats_flow_syntax_outside_a_flow() {
 pub fn f(x: F32, c: Bool) -> F32 {
   let a = x   at   sample
   let b = prev~( ^b )
-  let d = if~   c { a } else { b }
-  d
+  b
 }
 
 const K: F32 = 1.0   at   init
@@ -258,8 +246,7 @@ test \"flow syntax in a test\" {
 pub fn f(x: F32, c: Bool) -> F32 {
   let a = x at sample
   let b = prev~(^b)
-  let d = if~ c { a } else { b }
-  d
+  b
 }
 
 const K: F32 = 1.0 at init
@@ -310,18 +297,6 @@ fn different() -> Vec<(&'static str, String, String)> {
     add("another init", b("  prev~(x, 1.0)", "  prev~(x, 2.0)"));
     add("another length", b("  delay~(x, 4)", "  delay~(x, 8)"));
     add("a delay and another", b("  prev~(x)", "  delay~(x, 2)"));
-    add("a tilde on if", b("  let a = if~ c { 1.0 } else { 2.0 }\n  a", "  let a = if c { 1.0 } else { 2.0 }\n  a"));
-    add(
-        "a tilde on match",
-        b("  match~ k {\n    0 => 1.0,\n    _ => 2.0,\n  }", "  match k {\n    0 => 1.0,\n    _ => 2.0,\n  }"),
-    );
-    add(
-        "a tilde on the whole else if chain",
-        b(
-            "  if~ c {\n    1.0\n  } else if d {\n    2.0\n  } else {\n    3.0\n  }",
-            "  if c {\n    1.0\n  } else if d {\n    2.0\n  } else {\n    3.0\n  }",
-        ),
-    );
     // §3.1: `at` is looser than a prefix operator, so `-p at sample` is `(-p) at sample` and
     // differs from `-(p at sample)`.
     add(
@@ -380,12 +355,9 @@ const LEVELS: &[(&str, &str, usize)] = &[
     ("a feedback in a sum", "  prev~(0.5 * ^y + x)", 4),
     ("an exclusive or", "  a ^ b", 2),
     ("an exclusive or and a mark", "  prev~(a ^ ^b)", 3),
-    ("if with a tilde", "  if~ c { x } else { y }", 3),
-    ("if with a tilde and a clock in the condition", "  if~ c at sample { x } else { y }", 3),
-    ("if with a tilde and a parenthesized clock in the condition", "  if~ (c at sample) { x } else { y }", 4),
-    ("an else if chain", "  if~ c { x } else if d { y } else { z }", 4),
-    ("match with a tilde", "  match~ k {\n    0 => x,\n    _ => y,\n  }", 2),
-    ("match with a tilde and a clock in an arm", "  match~ k {\n    0 => x at sample,\n    _ => y,\n  }", 3),
+    ("an if with a clock in the condition", "  if c at sample { x } else { y }", 3),
+    ("an if with a parenthesized clock in the condition", "  if (c at sample) { x } else { y }", 4),
+    ("a match with a clock in an arm", "  match k {\n    0 => x at sample,\n    _ => y,\n  }", 3),
     ("par and a clock in its block", "  par i in 0..<4 { x at sample }", 4),
     ("a delay with an init", "  prev~(x, 1.0)", 2),
     ("a clock in the first argument of a delay", "  delay~(x at sample, 4)", 3),

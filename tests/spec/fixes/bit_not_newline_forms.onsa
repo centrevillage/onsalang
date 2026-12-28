@@ -10,7 +10,7 @@
 // and inside them alike. The main position is the `~`, the token that the candidate moves, so the marker is on its line. The
 // forms are tried in the places an operand can stand after a symbol that lets the line go on (`=`, `(`, `[`, `&`, `=>`, `{`) and
 // at the start of a line: a `let`, an argument, the operand of a binary operator, an element, an arm, a closure body, a
-// method, a flow and the branch of an `if~`, with a parenthesized, a literal and a path operand, and with a comment line
+// method, a flow and the branch of an `if`, with a parenthesized, a literal and a path operand, and with a comment line
 // and a blank line between. One error per declaration unit (P-01). The `~` after `if` / `match` (S-385, §2.6) is not this
 // rule: tests/spec/fixes/e0020_newline_if_tilde.onsa. The right forms are in bit_not_newline_fine.onsa.
 
@@ -107,7 +107,7 @@ pub flow in_a_flow(m: U32 at sample) -> U32 at sample {
 }
 
 pub flow in_a_branch(m: U32 at sample, c: Bool at sample) -> U32 at sample {
-  let n = if~ c { ~   //~ E0020 @19
+  let n = if c { ~   //~ E0020 @18
     m } else { m }
   n
 }

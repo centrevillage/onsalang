@@ -297,10 +297,10 @@ test "a par of 2 with a par of 3 inside has six makers and six receivers, each w
   }
 }
 
-// ---- the binding of an arm of a match~ read by a par inside the arm
+// ---- the binding of an arm of a match read by a par inside the arm
 
 pub flow arm_binding(x: U32 at sample, k: U32 at param) -> [U32; 2] at sample {
-  match~ k {
+  match k {
     0 => par j in 0 ..< 2 { acc~(hit~(x, j + 7)) },
     n => par j in 0 ..< 2 { acc~(hit~(x, n + j + 1)) },
   }
@@ -400,7 +400,7 @@ test "a reset_if~ of an event that comes after the delay of its replica acts aft
   }
 }
 
-// ---- a par as the first argument of a delay, as the argument of a maker, as the condition of an if~
+// ---- a par as the first argument of a delay, as the argument of a maker, as the condition of an if
 
 rt fn lead(a: [U32; 2]) -> Bool {
   a[0] > a[1]
@@ -424,8 +424,9 @@ pub flow par_in_a_maker(x: U32 at sample) -> U32 at sample {
 }
 
 pub flow par_in_a_condition(x: U32 at sample) -> U32 at sample {
-  if~ lead(par i in 0 ..< 2 { cnt~(hit~(x, i + 2)) }) {
-    prev~(x)
+  let prev_0 = prev~(x)
+  if lead(par i in 0 ..< 2 { cnt~(hit~(x, i + 2)) }) {
+    prev_0
   } else {
     x
   }
@@ -442,7 +443,7 @@ test "a par with events inside as the first argument of a delay: the sums of the
 
 test "a par with events inside in the argument of a maker, and in the condition of an if~ that runs both of its arms" {
   // The sums of hit 2 and hit 3 are 6 6 10 10 18 18 30 30 30 30 and 6 6 6 15 15 15 27 27 27 30: `wider` gives 4@2, 3@4, 3@5 .. 3@8 and the receiver sums them. The counts are 1 1 2 2 3 3 4 4 5 5 and
-  // 1 1 1 2 2 2 3 3 4 5, the first is larger at the frames 2 4 5 6 7 8, where the if~ takes the delay of x (x of the frame before) and elsewhere x.
+  // 1 1 1 2 2 2 3 3 4 5, the first is larger at the frames 2 4 5 6 7 8, where the if takes the delay of x (x of the frame before) and elsewhere x.
   let a = par_in_a_maker.render(XS, 8.0)
   let b = par_in_a_condition.render(XS, 8.0)
   let wa: [U32; 10] = [0, 0, 4, 4, 7, 10, 13, 16, 19, 19]

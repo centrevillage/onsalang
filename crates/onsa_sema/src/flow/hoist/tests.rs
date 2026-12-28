@@ -874,8 +874,8 @@ pub(super) fn walked(f: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, g: su
 
 /// The steps of the paths to the parts are one judgment (`branching::steps`): the guards of each part on the
 /// path the marking takes, of the arguments it reads and the conditions it reads at `init` and `param` (R-686), are
-/// those of the walk of the writes, at each stage; of an `if`, an `else if`, a chain of `if~`, a `match` and a
-/// `match~` with guards, `&&` and `||`, branches in branches, and a part in an argument of a part.
+/// those of the walk of the writes, at each stage; of an `if`, an `else if`, a chain of `if` and a
+/// `match` with guards, `&&` and `||`, branches in branches, and a part in an argument of a part.
 #[test]
 fn the_marking_and_the_walk_of_the_writes_take_one_path_to_a_part() {
     let text = "flow acc(x: F32 at sample) -> F32 at sample {
@@ -891,9 +891,9 @@ flow two(x: F32 at sample, k: F32 at init) -> F32 at sample {
 pub flow f(x: F32 at sample, n: I32 at init, d: I32 at param, k: F32 at param, gate: Bool at sample) -> F32 at sample {
   let a = if d > 0 { sc~(x, k) } else { x }
   let b = if gate { x } else if d > 1 { sc~(x * 2.0, k) } else if n > 0 { acc~(x) } else { x }
-  let c = if~ d > 2 { sc~(x * 3.0, k) } else if n > 1 { acc~(x * 3.0) } else { two~(x, 3.0) }
+  let c = if d > 2 { sc~(x * 3.0, k) } else if n > 1 { acc~(x * 3.0) } else { two~(x, 3.0) }
   let e = match d { 0 => x, v if v > n => sc~(x * 4.0, k), _ if gate => acc~(x * 4.0), _ => two~(x, 4.0) }
-  let g = match~ n { 0 => sc~(x * 5.0, k), w if w > 1 => acc~(x * 5.0), _ => two~(x, 5.0) }
+  let g = match n { 0 => sc~(x * 5.0, k), w if w > 1 => acc~(x * 5.0), _ => two~(x, 5.0) }
   let h = if gate && d > 3 { sc~(x * 6.0, k) } else if d > 2 || n > 2 { acc~(x * 6.0) } else { x }
   let i = if n > 3 { if gate { if d > 4 { sc~(x * 7.0, k) } else { x } } else { two~(x, 7.0) } } else { x }
   let j = if d > 5 { sc~(if n > 4 { acc~(x * 8.0) } else { x }, k) } else { two~(x, if n > 5 { 8.0 } else { 9.0 }) }

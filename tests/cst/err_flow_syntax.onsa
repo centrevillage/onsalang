@@ -5,7 +5,7 @@
 
 // Syntax errors in and around the syntax of a flow: a clock that is missing or is not a name, a
 // chain of `at`, an `at` in an operand, a mark `^` with no name, the binary `^` and the mark side
-// by side, `if~` and `match~` cut or spaced. Whatever the recovery does with the text after an
+// by side, `if` and `match` cut or spaced. Whatever the recovery does with the text after an
 // error (§18.1), the round trip of the CST gives the file back byte for byte (R-86). An input of
 // the CST round trip; fmt refuses it (several syntax diagnostics), as it must.
 
@@ -51,14 +51,14 @@ pub flow carets(x: F32 at sample) -> F32 at sample {
 
 pub flow tildes(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   let a = if ~ c { 1.0 } else { 2.0 }
-  let b = if~ { 1.0 } else { 2.0 }
-  let d = if~ c { 1.0 }
+  let b = if { 1.0 } else { 2.0 }
+  let d = if c { 1.0 }
   let e = match ~ x { _ => 1.0 }
-  let f = match~ { _ => 1.0 }
+  let f = match { _ => 1.0 }
   let g = lp ~(x)
   let h = lp~ (x)
   let i = lp~x
-  let j = if~ c { 1.0 } else if~ c { 2.0 } else { 3.0 }
+  let j = if c { 1.0 } else if c { 2.0 } else { 3.0 }
   a
 }
 

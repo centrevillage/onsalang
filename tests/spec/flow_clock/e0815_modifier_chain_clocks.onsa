@@ -50,11 +50,11 @@ pub flow head_of_a_chain_that_goes_up_and_down(x: F32 at sample) -> F32 at sampl
 }
 
 pub flow head_in_an_arm_of_if_tilde(c: Bool at sample, x: F32 at sample) -> F32 at sample {
-  if~ c { lp~(x).down~(2) at sample } else { 0.0 }            //~ E0815
+  if c { lp~(x).down~(2) at sample } else { 0.0 }            //~ E0815
 }
 
 pub flow head_in_an_arm_of_match_tilde(n: U32 at param, x: F32 at sample) -> F32 at sample {
-  match~ n {
+  match n {
     0 => x,
     _ => lp~(x).down~(2) at sample,                           //~ E0815
   }

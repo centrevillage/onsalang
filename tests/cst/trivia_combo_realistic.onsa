@@ -32,10 +32,10 @@ pub flow voice(
   f0: Ctl[F32],
   gate: Sig[F32],
 ) -> Sig[F32] {
-  let env = if~ gate > 0.5 {
+  let env = if gate > 0.5 {
     saw~(f0) * 0.5 // c
   } else {
-    match~ gate {
+    match gate {
       0.0 => 0.0,
       _ => prev~(^env),
     }
@@ -46,7 +46,8 @@ pub flow voice(
   }
   let xs = array.from_fn(fn(i: U32) -> F32 { l * F32.from(i) })
   let s = "voice {f0} {{x}}"   // string with interpolation
-  (l + r)}
+  (l + r)
+}
 
 test "voice is silent for a closed gate" {
   assert energy(voice.render(impulse(48000), 48000.0).out, 0, 1) < 1.0e-12

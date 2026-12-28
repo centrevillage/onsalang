@@ -3,12 +3,11 @@
 // spec = ["§2.6", "§11.5", "§18.1"]
 // fixes = 0
 
-// W7-06 U1/t, M11-10 U3/t, S-1172, S-1546 (§11.5: "移す式が腕の束縛を読むときと、`par` の本体の中にあるときは、この候補を作らない"; §18.1: a candidate leaves no
-// error of its stage): the delay in a branch reads a binding of the arm (the `let` before the `match` would be before the binding), or is in the body of a
-// `par` (taken out of it, the replication count would change), or is the only state of the branches of an `if~` around it (the lift would leave the
-// `if~` with no state, its E0812, while `if~` still exists). No candidate is offered, and there is no candidate that writes `~` (`fixes = 0`). The
-// error is still E0811 and is reported. The forms with a guard that reads a binding are in negative/e0811_no_candidate.onsa. Each flow has one
-// error. One error per flow (P-01); the marker is on the line of the offending construct.
+// W7-06 U1/t, M11-10 U3/t, U10t1, S-1172, S-1546 (§11.5: "移す式が腕の束縛を読むときと、`par` の本体の中にあるときは、この候補を作らない"; §18.1: a
+// candidate leaves no error of its stage): the delay in a branch reads a binding of the arm (the `let` before the `match` would be before the binding),
+// or is in the body of a `par` (taken out of it, the replication count would change). No candidate is offered, and there is no candidate that writes
+// `~` (`fixes = 0`). The error is still E0811 and is reported. The forms with a guard that reads a binding are in negative/e0811_no_candidate.onsa.
+// Each flow has one error. One error per flow (P-01); the marker is on the line of the offending construct.
 
 pub flow acc(x: F32 at sample) -> F32 at sample {
   let y = x + prev~(^y)
@@ -54,13 +53,5 @@ pub flow arm_in_a_par_body(x: F32 at sample, k: U32 at sample) -> [F32; 2] at sa
       0 => prev~(x * F32.from(i)), //~ E0811
       _ => 0.0,
     }
-  }
-}
-
-pub flow branch_in_a_tilde_with_state_in_its_condition(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if~ prev~(c) {
-    if c { prev~(x) } else { 0.0 } //~ E0811
-  } else {
-    1.0
   }
 }

@@ -69,7 +69,7 @@ pub flow in_parentheses_and_with_names(p: F32 at param, x: F32 at sample) -> F32
 }
 
 pub flow in_a_branch(p: F32 at param, c: Bool at sample, x: F32 at sample) -> F32 at sample {
-  if~ c {
+  if c {
     lp~(x) * (p at (sample / 4))
   } else {
     p at (sample / 8)
@@ -80,7 +80,7 @@ pub flow in_a_par_and_a_match(p: F32 at param, k: U32 at sample) -> F32 at sampl
   let ys = par i in 0 ..< 2 {
     p at (sample / 4)
   }
-  match~ k {
+  match k {
     0 => ys[0],
     _ => ys[1] at (sample / 2),
   }

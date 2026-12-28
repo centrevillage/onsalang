@@ -3,15 +3,15 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§11.10", "§11.11"]
 
-// W7-17 L5/i, S-1247 (1), S-1197 (spec §11.3: "フィールド・組の要素の読みは、条件によらず、守りを付けずに刻みごとに読む（腕の束縛（`match~` のガードの中の束縛も）を根に
+// W7-17 L5/i, S-1247 (1), S-1197 (spec §11.3: "フィールド・組の要素の読みは、条件によらず、守りを付けずに刻みごとに読む（腕の束縛を根に
 // する読みは、外の条件によらず、その腕のパターンが合う刻みに読む）"; "隠れたフィールドの型はその読み（連なりの全体）の型で、初めの値はその型の既定である"; "全体を速い段で読んでから
 // 取り出す `(m at sample).vel` は、`M` に `Default` が要り、`M.default().vel` で始まる"; §11.10: "刻みで書いて速い段が読むフィールド … は `T.default()` に戻る"): a field read
-// at `sample` of a binding of an arm of a `match` on an event value, or of a guard of a `match~`, is kept in a field of the type of the read, written at the
+// at `sample` of a binding of an arm of a `match` on an event value, or of a guard of a `match`, is kept in a field of the type of the read, written at the
 // events at which the pattern of its arm matches (whatever wraps the `match`: a condition at `sample` does not guard it), and read where it is reached. Before the
 // first event (and after a `reset_if~`) the field is the default of the type of the read (`U32.default()`, `Bool.default()`, `W.default()`), not the field of
 // `V.default()` (`vel: 50`). The input `y` makes one event, `V.B(Pd { vel: 3, on: true, k: W.S(Pd2 { w: 6 }) })` at the frame 2 (`[0, 0, 3, 0]`), and `x`
 // is 1000. Every value is worked out by hand from the text. The forms of tests/spec/flow_semantics/arm_field_reads_s1247.onsa that a condition at `sample` or a `reset_if~` shows (the same values
-// as when the `match` is not wrapped), and the nested, the tuple element, the guard of a `match~` after another and after a `reset_if~`.
+// as when the `match` is not wrapped), and the nested, the tuple element, the guard of a `match` after another and after a `reset_if~`.
 
 struct Pd2 {
   w: U32,
@@ -128,9 +128,10 @@ flow nested(v: V at event, x: U32 at sample, g: Bool at sample) -> U32 at sample
 }
 
 flow tilde_guard(v: V at event, x: U32 at sample, g: Bool at sample) -> U32 at sample {
-  match~ v {
+  let prev_0 = prev~(x)
+  match v {
     V.A if g => x,
-    V.B(q) if q.on => prev~(x) + 1,
+    V.B(q) if q.on => prev_0 + 1,
     _ => x,
   }
 }
@@ -147,16 +148,18 @@ flow tuple_read(v: Tp at event, x: U32 at sample, g: Bool at sample) -> U32 at s
 }
 
 flow tilde_prev(v: V at event, x: U32 at sample, g: Bool at sample) -> U32 at sample {
-  match~ v {
+  let prev_0 = prev~(x, 1000)
+  match v {
     V.B(p) if p.on && g => x + 100,
     V.B(q) if q.on => x + 10,
-    _ => prev~(x, 1000),
+    _ => prev_0,
   }
 }
 
 flow tilde_first(v: V at event, x: U32 at sample) -> U32 at sample {
-  match~ v {
-    V.B(q) if q.on => prev~(x) + 1,
+  let prev_0 = prev~(x)
+  match v {
+    V.B(q) if q.on => prev_0 + 1,
     _ => x,
   }
 }

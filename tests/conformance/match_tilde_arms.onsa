@@ -14,14 +14,14 @@
 // provides = []
 //
 // [test]
-// spec = ["§11.5", "§11.3", "§6.4", "§13.4"]
+// spec = ["§11.5", "§11.3", "§11.11", "§6.4", "§13.4"]
 // conformance = true
 
-// Conformance (W7-06 U3b/t, S-110, S-1094 (1), S-1131, R-14; §11.5, §11.3, §6.4, §13.4): a `match~` evaluates every arm, so the state of each arm moves on
-// every sample, and takes the first arm that the pattern and the guard choose. The interpreter and C give the same values for a counter in each arm, for the
-// binding of an arm that is not taken (the default of a number, of an `Option` payload, of a struct whose field has a declared value, of a struct with a
-// `Default` written by hand, and of the payloads of an enum), for an arm whose guard fails, for a binding that a `param` and an `init` input read (evaluated at
-// its stage whatever the arm is), for a `match~` in an arm of another and in a `par` (a delay saves the binding of its own replica).
+// Conformance (M11-10 U10t2, S-1546; §11.5, §11.3, §11.11, §13.4): an arm of a `match` that holds a part runs only while it is taken, keeps
+// its state while it is not, and takes the first arm that the pattern and the guard choose. The interpreter and C give the same values
+// for a counter in each arm, for a guard that fails, for the binding of an arm read by a part (of a number, an `Option` payload, the
+// fields of a struct and the payloads of an enum, none of which needs a `Default`), for a binding that a `param` and an `init` input
+// read, for a `match` and an `if` in an arm of another, for a `par` with a `match` in it, and for events made in an arm.
 
 pub rt fn make_w(n: U32) -> F32 {
   F32.from(n) * 0.5
@@ -37,25 +37,24 @@ flow gsum(x: F32 at sample, g: F32 at param) -> F32 at sample {
   y
 }
 
-flow shift(x: F32 at sample, n: U32 at init) -> F32 at sample {
-  x + F32.from(n)
+flow from_init(x: F32 at sample, n: U32 at init) -> F32 at sample {
+  let y = x + prev~(^y, F32.from(n))
+  y
 }
 
-struct Gate: Default {
+flow det(x: Bool at sample) -> U32 at event {
+  if x { Some(1) } else { None }
+}
+
+flow tally(m: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + m
+  n
+}
+
+struct Gate {
   open: Bool,
-  level: F32 = 0.5,
+  level: F32,
   tag: U32,
-}
-
-struct Pt {
-  x: F32,
-  y: F32,
-}
-
-impl Default for Pt {
-  rt fn default() -> Pt {
-    Pt { x: 1.0, y: -1.0 }
-  }
 }
 
 enum Mode {
@@ -67,7 +66,7 @@ enum Mode {
 @export
 pub flow counters_by_value(x: F32 at sample) -> F32 at sample {
   let k: U32 = if x > 0.5 { 2 } else if x > 0.0 { 1 } else { 0 }
-  match~ k {
+  match k {
     0 => acc~(1.0),
     1 => acc~(10.0),
     _ => acc~(100.0),
@@ -77,17 +76,17 @@ pub flow counters_by_value(x: F32 at sample) -> F32 at sample {
 @export
 pub flow guards_from_the_top(x: F32 at sample) -> F32 at sample {
   let k: I32 = if x > 0.5 { 3 } else if x > 0.0 { 1 } else { -1 }
-  match~ k {
+  match k {
     n if n < 0 => acc~(1.0),
-    n if 100 / n > 5 => acc~(10.0),
+    n if 100 / n > 50 => acc~(10.0),
     _ => 3.0,
   }
 }
 
 @export
-pub flow option_payload_default(x: F32 at sample) -> F32 at sample {
+pub flow option_payload(x: F32 at sample) -> F32 at sample {
   let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
-  match~ o {
+  match o {
     Some(v) => acc~(v + 1.0),
     None => 0.0,
   }
@@ -96,34 +95,25 @@ pub flow option_payload_default(x: F32 at sample) -> F32 at sample {
 @export
 pub flow a_binding_whose_guard_fails(x: F32 at sample) -> F32 at sample {
   let k: I32 = if x > 0.5 { 5 } else { 1 }
-  match~ k {
+  match k {
     n if n > 2 => acc~(F32.from(n)),
     _ => 0.0,
   }
 }
 
 @export
-pub flow derived_struct_default(x: F32 at sample) -> F32 at sample {
+pub flow struct_binding(x: F32 at sample) -> F32 at sample {
   let t = Gate { open: x > 0.0, level: x, tag: 2 }
-  match~ t {
+  match t {
     g if g.open => acc~(g.level + F32.from(g.tag)),
     _ => 0.0,
   }
 }
 
 @export
-pub flow hand_written_default(x: F32 at sample) -> F32 at sample {
-  let t = Pt { x: x, y: x }
-  match~ t {
-    p if p.x > 0.5 => acc~(p.x * 10.0 + p.y),
-    _ => 0.0,
-  }
-}
-
-@export
-pub flow enum_payload_defaults(x: F32 at sample) -> F32 at sample {
+pub flow enum_payloads(x: F32 at sample) -> F32 at sample {
   let m = if x > 0.5 { Mode.Gain(x) } else if x > 0.0 { Mode.Mix(x, 1.0) } else { Mode.Off }
-  match~ m {
+  match m {
     Mode.Gain(g) => acc~(g + 1.0),
     Mode.Mix(a, b) => acc~(a * 10.0 + b),
     Mode.Off => 0.0,
@@ -133,7 +123,7 @@ pub flow enum_payload_defaults(x: F32 at sample) -> F32 at sample {
 @export
 pub flow block_binding_in_an_arm(x: F32 at sample, @param(min: 0, max: 7, default: 2) k: U32 at param) -> F32 at sample {
   let o: Option[U32] = if k > 0 { Some(k) } else { None }
-  match~ o {
+  match o {
     Some(n) => gsum~(x, make_w(n)),
     None => acc~(x),
   }
@@ -141,7 +131,7 @@ pub flow block_binding_in_an_arm(x: F32 at sample, @param(min: 0, max: 7, defaul
 
 @export
 pub flow block_binding_after_a_guard(x: F32 at sample, @param(min: 0, max: 7, default: 3) k: U32 at param) -> F32 at sample {
-  match~ k {
+  match k {
     n if n > 2 => gsum~(x, make_w(n)),
     m => gsum~(x, make_w(m) * 4.0),
   }
@@ -149,31 +139,40 @@ pub flow block_binding_after_a_guard(x: F32 at sample, @param(min: 0, max: 7, de
 
 @export
 pub flow init_binding_in_an_arm(x: F32 at sample, n: U32 at init) -> F32 at sample {
-  match~ n {
-    m => shift~(x, m + 1),
+  match n {
+    m => from_init~(x, m + 1),
   }
 }
 
 @export
-pub flow a_match_tilde_in_an_arm(x: F32 at sample) -> F32 at sample {
+pub flow a_match_in_an_arm(x: F32 at sample) -> F32 at sample {
   let a: U32 = if x > 0.0 { 0 } else { 1 }
   let b: U32 = if x > 0.5 { 0 } else { 1 }
-  match~ a {
-    0 => match~ b {
+  match a {
+    0 => match b {
       0 => acc~(1.0),
       _ => acc~(10.0),
     },
-    _ => if~ x < -0.5 { acc~(100.0) } else { acc~(1000.0) },
+    _ => if x < -0.5 { acc~(100.0) } else { acc~(1000.0) },
   }
 }
 
 @export
-pub flow binding_saved_in_each_replica(x: F32 at sample) -> [F32; 3] at sample {
+pub flow a_match_in_each_replica(x: F32 at sample) -> [F32; 3] at sample {
   let k: U32 = if x > 0.0 { 3 } else { 5 }
   par i in 0 ..< 3 {
-    match~ k + i {
-      0 => 0.0,
-      n => prev~(F32.from(n)),
+    match k + i {
+      4 => -1.0,
+      n => acc~(F32.from(n)),
     }
+  }
+}
+
+@export
+pub flow events_made_in_an_arm(x: F32 at sample) -> U32 at sample {
+  let mode: U32 = if x > 0.0 { 0 } else { 1 }
+  match mode {
+    0 => tally~(det~(x > 0.5)),
+    _ => 100,
   }
 }

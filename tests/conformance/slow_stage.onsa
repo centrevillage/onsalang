@@ -67,5 +67,5 @@ pub flow rate_and_time() -> F32 at sample { rate~() + F32.from(tk~()) }
 @export
 pub flow slow_branch(@param(min: 0, max: 1, default: 1) k: U32 at param, x: F32 at sample) -> F32 at sample {
   let on = k > 0
-  if~ on { lag~(x) } else { x }
+  if on { lag~(x) } else { x }
 }

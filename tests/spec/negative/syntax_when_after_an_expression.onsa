@@ -6,7 +6,7 @@
 // S-1082 (§2.2: "後置の節（`saw~(f0) when c`）は構文の段の誤りで、note で連鎖の形を示す"): a `when` or a `reset_if`
 // after an expression is a postfix clause, the E0002 of the syntax stage with the chain of the modifiers as its note
 // (`.when~(c)`, `.reset_if~(r)`), and no candidate; not the E0200 of a reserved word. After a value, after an
-// instance in parentheses, after a chain, after `par` and `if~`, and at the head of the next line, in a function too.
+// instance in parentheses, after a chain, after `par` and `if`, and at the head of the next line, in a function too.
 // The forms right after `f~(…)` are in syntax_postfix_when.onsa; the note is read by the CLI test
 // derived_clock_syntax.rs. One error in each unit.
 
@@ -35,7 +35,7 @@ pub flow after_par(x: F32 at sample, c: Bool at sample) -> F32 at sample {
 }
 
 pub flow after_if(x: F32 at sample, c: Bool at sample, r: Bool at sample) -> F32 at sample {
-  if~ c { lp~(x) } else { 0.0 } reset_if r          //~ E0002
+  if c { lp~(x) } else { 0.0 } reset_if r          //~ E0002
 }
 
 pub flow at_the_next_line(x: F32 at sample, c: Bool at sample) -> F32 at sample {

@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§0.2", "§3.1", "§7", "§11.5"]
 
-// A block-like expression (`if`, `if~`, `match`, `match~`, a block expression, an anonymous function,
+// A block-like expression (`if`, `match`, a block expression, an anonymous function,
 // `unsafe`, `handle`, `par`) written with no parentheses where it is the whole of the place and no operand
 // of an operator (W3-13, S-537; spec §3.1): a statement, the value of a `let` and of an assignment, an
 // argument, an element, the value of a field, the value of an arm, the value of a `return`, the whole of a

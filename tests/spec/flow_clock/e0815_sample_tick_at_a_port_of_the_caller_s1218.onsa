@@ -62,7 +62,7 @@ pub flow in_a_par_tilde() -> U32 at sample {
 }
 
 pub flow in_an_if_tilde_arm(c: Bool at sample) -> U32 at sample {
-  if~ c { g2~(sample_tick()) } else { 0 }                         //~ E0815
+  if c { g2~(sample_tick()) } else { 0 }                         //~ E0815
 }
 
 // ---------------------------------------------------------------- the head of a chain

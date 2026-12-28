@@ -914,7 +914,7 @@ fn when_and_reset_if_out_of_a_modifier_are_syntax_errors() {
             "reset_if",
             None,
         ),
-        ("flow f(c: Bool at sample) -> F32 at sample {\n  if~ c { g~(1.0) } else { 0.0 } when c\n}\n", "when", None),
+        ("flow f(c: Bool at sample) -> F32 at sample {\n  if c { g~(1.0) } else { 0.0 } when c\n}\n", "when", None),
     ] {
         let p = parse(src);
         let [d] = p.diagnostics.as_slice() else { panic!("{src}: {:?}", p.diagnostics) };

@@ -21,5 +21,5 @@ pub flow straight_to_an_input_of_a_slow_tick_of_a_module(x: F32 at sample) -> U3
 }
 
 pub flow a_flow_of_a_module_in_a_branch(c: Bool at sample, x: F32 at sample) -> F32 at sample {
-  if~ c { ticks.timed~(x) } else { x }
+  if c { ticks.timed~(x) } else { x }
 }

@@ -3,7 +3,7 @@
 // spec = ["§11.3", "§11.5", "§11.11", "§18.1"]
 
 // W7-11 U1b/t, S-1158 (c), S-1210 (spec §11.3: "条件のどれかが他の段（`param`、別の刻み、`sample`）で決まる位置には書けない（E0815。刻みごとに計算するなら前の `let` に出し、届いたときに計算するなら読む名前に `at` を書く）"): a part computed from an event
-// value (`vel(m) * 2.0`, no `sample` operand) is of the tick of its event, so where an `if` branch, a `match` arm or guard, an `if~` condition after the first, or the right of `&&` / `||` is selected by a condition decided at `sample`, at `param` or at the
+// value (`vel(m) * 2.0`, no `sample` operand) is of the tick of its event, so where an `if` branch, a `match` arm or guard, an `if` condition after the first, or the right of `&&` / `||` is selected by a condition decided at `sample`, at `param` or at the
 // tick of another event, it is E0815 at the part. No candidate is promised. The accepted forms are in event_condition_positions_accepted.onsa. One error per flow (P-01). `m` and `n` are events, `x`, `g` and `k` are `sample` inputs, `p` is `param`.
 
 pub struct Note: Default {
@@ -59,7 +59,7 @@ pub flow right_of_or(m: Note at event, x: F32 at sample, g: Bool at sample) -> F
   if g || vel(m) > 1.0 { x } else { 0.0 }                     //~ E0815
 }
 
-// ---------------------------------------------------------------- `match`: an arm and a guard; `if~`: a condition after the first
+// ---------------------------------------------------------------- `match`: an arm and a guard; `if`: a condition after the first
 
 pub flow arm_of_a_match_on_a_sample(m: Note at event, x: F32 at sample, k: U32 at sample) -> F32 at sample {
   match k {
@@ -89,7 +89,7 @@ pub flow scrutinee_of_a_match_on_a_sample_condition(m: Note at event, x: F32 at 
 }
 
 pub flow second_condition_of_if_tilde(m: Note at event, x: F32 at sample, g: Bool at sample) -> F32 at sample {
-  if~ g { lp~(x) } else if vel(m) > 1.0 { 1.0 } else { 0.0 } //~ E0815
+  if g { lp~(x) } else if vel(m) > 1.0 { 1.0 } else { 0.0 } //~ E0815
 }
 
 // S-1231: the part `(v at (sample / 4)) at sample` of a value of a tick is not a name read; it is E0815 here as `sample_tick()` is (a temporary reading).

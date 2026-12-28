@@ -657,11 +657,11 @@ fn the_lets_of_a_loop_that_sample_enters_are_clocked_in_the_order_they_are_writt
 
 #[test]
 fn a_call_in_what_a_delay_saves_reads_its_arguments_with_the_bindings_of_the_arm_it_is_in() {
-    // §11.4, §11.5: a delay stores what its argument is in the second phase, and a call in it is read there: `match~ sample_tick() { n => pass~(n) }` binds `n` to the counter of the frame as the arm is evaluated,
+    // §11.4, §11.5: a delay stores what its argument is in the second phase, and a call in it is read there: `match sample_tick() { n => pass~(n) }` binds `n` to the counter of the frame as the arm is evaluated,
     // and the call reads it. `d` is the stored value of the frame before: 0 (init), then the counter of the frame before: 0 0 1 2 3, whatever the calls of `process` are cut at.
     let src = "flow pass(x: U32 at sample) -> U32 at sample { x }
 flow arm_in_save() -> U32 at sample {
-  let d = prev~(match~ sample_tick() { n => pass~(n) }, 0)
+  let d = prev~(match sample_tick() { n => pass~(n) }, 0)
   d
 }";
     let got = with_checked(src, true, |a| {

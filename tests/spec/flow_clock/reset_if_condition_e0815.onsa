@@ -4,7 +4,7 @@
 
 // W7-10 U2b/t, S-559, S-1196, S-1209 (spec §11.10: "W より速い周期のクロックの条件は E0815 である（`x.down~(4).reset_if~(r)` と `x.reset_if~(r).down~(4)` の `sample` の `r`。下げる変換は利用者の flow で書く）"; W is the output clock
 // of the part when it is slower than the place of the modifier P, and P otherwise, as for a `.when~`). The condition of a `.reset_if~` ticks at its own clock (an `at` included), and a tick that is faster than W is E0815 whatever the form
-// of the part is (a conversion flow, `.down~` before or after the modifier, a second modifier, a `.when~` before it), at the condition, in a `let`, in an argument, in an arm of `if~`, in a `par`. The notes and the column are not
+// of the part is (a conversion flow, `.down~` before or after the modifier, a second modifier, a `.when~` before it), at the condition, in a `let`, in an argument, in an arm of `if`, in a `par`. The notes and the column are not
 // fixed. What is read at W or slower is accepted: reset_if_forms_accepted.onsa (also `c at (sample / 4)` where W is `sample`, which is a slower tick). One error per flow (P-01), so each form is a flow of its own.
 // `x` and `c` are `sample` inputs, `p` is a `param` input, `l` is `sample / 4`, `m` is `sample / 8`, `b` is a `param` Bool.
 
@@ -63,7 +63,7 @@ pub flow in_an_argument(x: F32 at sample, c: Bool at sample) -> F32 at sample {
 }
 
 pub flow in_an_arm_of_if_tilde(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if~ c { dws4~(x).reset_if~(c) at sample } else { x }        //~ E0815
+  if c { dws4~(x).reset_if~(c) at sample } else { x }        //~ E0815
 }
 
 pub flow in_a_par_body(x: F32 at sample, c: Bool at sample) -> F32 at sample {

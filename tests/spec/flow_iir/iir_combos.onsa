@@ -4,7 +4,7 @@
 // spec = ["§11.9", "§11.10", "§11.5", "§11.3", "§13.4"]
 
 // M5-03 U2/t, S-1433, S-568 (the doc of `iir_up2`: "Nest the pair for 4x and above"; §11.10: `reset_if~`, "範囲は受け手の … 生成する `reset` と同じ部分木 … 入れ子のインスタンス、遅延の値と書き込み位置"; §11.5: `par` has its own state in each
-// replica, `if~` runs all arms): the std flows `iir_up2` and `iir_down2` in the shapes of a use.
+// replica, `if` runs the selected arm): the std flows `iir_up2` and `iir_down2` in the shapes of a use.
 //   1. 4x by nesting (the shape of a use: `iir_down2~(drive2~(iir_up2~(x)).up~(2))` with the identity as the shaper): the round trip is flat, |H| = 1, at 1 kHz, 10 kHz and 20 kHz (48 kHz). The tolerance is 1e-4.
 //   2. `reset_if~` on the up, on the down and on a user flow that holds both: the response after the reset (with a state full of a noise before it) is the response from the start, bit for bit. The pulse is at n = 100 and
 //      the condition is true at the tick 100 only (`sample_tick() == 100`: the tick is 0 at the first sample, §11.4); the reset comes before the step of the tick, so the pulse sees the state 0. Without it the response differs
@@ -15,7 +15,7 @@
 //      at 1, 5, 10, 15, 18 kHz (48 kHz) it is 0.99430 0.85523 0.39515 0.39977 0.89617 (dry 0) and 0.99971 0.99399 0.98959 0.99983 0.94744 (dry 2), exact (calc2.py); the tolerance is 2e-4. (The doc comment of the std flows says
 //      that without the 2 samples the 10 kHz is about -8 dB: 0.395 is -8.06 dB.)
 //   5. A NaN in the input stays in the states until a reset (the doc comment of the std flows says it; a NaN in a state gives a NaN in every later value of the recursion, §13.4), and `reset_if~` clears it.
-//   6. `if~ c { round_trip~(x) } else { x }` with `c` a `param` input: all arms run; `c` true gives the round trip, false gives the input, to the bit.
+//   6. `if c { round_trip~(x) } else { x }` with `c` a `param` input: `c` true gives the round trip, false gives the input, to the bit.
 
 use std.dsp.{iir_up2, iir_down2}
 use std.dsp.test.{assert_near, impulse, magnitude_at}
@@ -78,7 +78,7 @@ flow mix_dry_2(x: F32 at sample) -> F32 at sample {
 }
 
 flow chosen(x: F32 at sample, c: Bool at param) -> F32 at sample {
-  if~ c { round_trip~(x) } else { x }
+  if c { round_trip~(x) } else { x }
 }
 
 // a noise in (-1, 1) of n samples, the generator of the std style tests (a linear congruence of U32)

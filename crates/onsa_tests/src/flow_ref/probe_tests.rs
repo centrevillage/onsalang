@@ -85,10 +85,6 @@ fn probe(case: &str) -> Vec<Row> {
     })
 }
 
-/// The cases whose E0200 comes from the stage of the flow, after the body
-/// (R-329), so every body is complete.
-const COMPLETE_ONLY_AFTER_THE_BODY: [&str; 2] = ["par_branch.onsa", "branches_tilde.onsa"];
-
 /// The cases with no E0200 left in their flows: `par_tilde_closed_range`
 /// stopped at the E0200 of `par ..=` until W7-14 U3, `par_lookback` (where
 /// the check of the body stopped) and `lookback_nesting` at the E0200 of
@@ -102,13 +98,14 @@ const COMPLETE: [&str; 4] =
 #[test]
 fn the_complete_flows_have_a_type_for_every_value() {
     let mut complete_flows = 0;
-    for case in COMPLETE.into_iter().chain(COMPLETE_ONLY_AFTER_THE_BODY) {
+    for case in COMPLETE {
         for r in probe(case).iter().filter(|r| r.complete) {
             complete_flows += 1;
             assert_eq!(r.unresolved, 0, "{case}: {r:?}");
             assert!(r.holes.is_empty(), "{case}: {r:?}");
         }
     }
-    // Six, two, eleven and four of the complete cases; 2 and 11 of the others.
-    assert_eq!(complete_flows, 6 + 2 + 11 + 4 + 2 + 11);
+    // Six, two, eleven and four of the complete cases (the two cases of the E0200 after the body,
+    // R-329, wrote `if~` and went with it, M11-10 U10).
+    assert_eq!(complete_flows, 6 + 2 + 11 + 4);
 }

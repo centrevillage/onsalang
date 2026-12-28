@@ -1606,7 +1606,7 @@ fn lists_in_a_closure_a_generic_call_a_loop_and_a_par() {
         flow_body(
             "a branch with a block in each side",
             &[
-                "  if~ p > 0.0 {",
+                "  if p > 0.0 {",
                 "    mix(",
                 "      x,",
                 "      p",
@@ -1619,7 +1619,7 @@ fn lists_in_a_closure_a_generic_call_a_loop_and_a_par() {
                 "  }",
             ],
             &[
-                "  if~ p > 0.0 {",
+                "  if p > 0.0 {",
                 "    mix(",
                 "      x,",
                 "      p,",

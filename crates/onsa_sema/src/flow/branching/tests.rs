@@ -27,7 +27,7 @@ fn texts(xs: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_chain_is_read_to_its_last_else() {
-    let (conds, last) = read("if~ a { 1 } else if b { 2 } else if c { 3 } else { 4 }");
+    let (conds, last) = read("if a { 1 } else if b { 2 } else if c { 3 } else { 4 }");
     assert_eq!((conds, last.as_deref()), (texts(&["a", "b", "c"]), Some("{ 4 }")));
     let (conds, last) = read("if a { 1 } else if b { 2 } else { 3 }");
     assert_eq!((conds, last.as_deref()), (texts(&["a", "b"]), Some("{ 3 }")));
@@ -37,7 +37,7 @@ fn a_chain_is_read_to_its_last_else() {
 /// condition is evaluated as a part of the branch).
 #[test]
 fn an_if_in_an_else_block_is_the_branch() {
-    let (conds, last) = read("if~ a { 1 } else { if b { 2 } else { 3 } }");
+    let (conds, last) = read("if a { 1 } else { if b { 2 } else { 3 } }");
     assert_eq!((conds, last.as_deref()), (texts(&["a"]), Some("{ if b { 2 } else { 3 } }")));
     let (conds, last) = read("if a { 1 }");
     assert_eq!((conds, last), (texts(&["a"]), None));

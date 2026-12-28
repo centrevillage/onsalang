@@ -185,7 +185,7 @@ pub fn the_rest_of_the_line_goes_with_the_if(c: Bool, d: Bool) -> I32 {
 }
 
 pub flow tilde_in_a_flow(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
+  if c {
     1.0
   } else
   if d {                                            //~ E0003
@@ -196,7 +196,7 @@ pub flow tilde_in_a_flow(c: Bool at sample, d: Bool at sample) -> F32 at sample 
 }
 
 pub flow tilde_one_line(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  let a = if~ c { 1.0 } else
+  let a = if c { 1.0 } else
   if d { 2.0 } else { 3.0 }                         //~ E0003
   a
 }

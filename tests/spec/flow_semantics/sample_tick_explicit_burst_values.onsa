@@ -9,7 +9,7 @@
 // 2 k and 2 k + 1 of the frame (the time of the `sample * 2` of its body, `tk~().up~(2)` has the same values); `hold2` holds the value of the frame for the 2 elements, `[k, k]`, and `hold2~(sample_tick() *% 2)`
 // is `[2 k, 2 k]`. `gw` takes the element 0 times 1000 plus the element 1, so each element is told from the other: `mkt` is 1000 (2 k) + 2 k + 1 = 2002 k + 1: 1, 2003, 4005, 6007; `hold2` is 1001 k: 0, 1001,
 // 2002, 3003; the doubled one is 2002 k: 0, 2002, 4004, 6006. A slow port reads it at its tick with the time of the caller, not of the tick: `hold4~(sample_tick())` is 0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8
-// (§11.4: the number of the frames of the caller, "`sample / N` の段で読んでも同じ数"). `par` and `if~` read the time of the frame in each of their bodies.
+// (§11.4: the number of the frames of the caller, "`sample / N` の段で読んでも同じ数"). `par` and `if` read the time of the frame in each of their bodies.
 
 flow gw(x: U32 at (sample * 2)) -> U32 at sample {
   x[0] *% 1000 +% x[1]
@@ -50,10 +50,10 @@ pub flow held_time_in_a_par() -> U32 at sample {
   ys[0] +% ys[1]
 }
 
-// The arm is taken where the frame c is odd (`c` is the time of the caller): the frames 1 and 3 give the held time, the frames 0 and 2 the 7 (the arm that is not taken goes on, §11.5, and the time is the
-// time of the frame in both).
+// The arm is taken where the frame c is odd (`c` is the time of the caller): the frames 1 and 3 give the held time, the frames 0 and 2 7.
+// Only the selected arm runs (§11.5).
 pub flow held_time_in_an_if_tilde_arm() -> U32 at sample {
-  if~ sample_tick() % 2 == 1 { gw~(hold2~(sample_tick())) } else { 7 }
+  if sample_tick() % 2 == 1 { gw~(hold2~(sample_tick())) } else { 7 }
 }
 
 test "a bundle of the time is the elements 2 k and 2 k + 1 of the frame k, and a held time is k twice" {

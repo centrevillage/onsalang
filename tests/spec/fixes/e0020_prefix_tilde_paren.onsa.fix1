@@ -62,7 +62,7 @@ pub flow adjacent_in_a_flow(m: U32 at sample) -> U32 at sample {
 }
 
 pub flow adjacent_in_a_flow_branch(m: U32 at sample, c: Bool at sample) -> U32 at sample {
-  let n = if~ c { !(m) } else { m }                 //~ E0020 @19
+  let n = if c { !(m) } else { m }                  //~ E0020 @18
   n
 }
 

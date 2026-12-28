@@ -12,7 +12,7 @@
 // 2. A part of the event clock that holds a `^name`, `((^d * 2 + 1) at sample)`, is a hidden field that is `T.default()` (0) before the first event, not what its expression gives for the `d` of that time (1). The twin writes
 //    it as a `let tc: U32 = ((d * 2 + 1) at sample)` below the producer and reads it with a `^tc`, which is the value of the end of the stage.
 // 3. A delay of a bare `^name` written inside an expression, `prev~(^d)`, is the delay of the clock of `d` (§11.4), the same as `let p = prev~(^d)`: it ticks at the events of `d`, not at `sample`.
-// 4. A guard that reads a `^name` of a `match~` whose object is a constant (§11.3: the guard is a place chosen by the `^name` of the end of the stage; §11.5: every arm is evaluated, the one a guard chooses is the value), with an arm
+// 4. A guard that reads a `^name` of a `match` whose object is a constant (§11.3: the guard is a place chosen by the `^name` of the end of the stage; §11.5: only the selected arm runs), with an arm
 //    that reads the binding of its pattern and an event.
 
 flow gen2(y: U32 at sample) -> U32 at event { if y % 2 == 1 { Some(y + 1) } else { None } }
@@ -203,14 +203,15 @@ test "a delay of a bare ^name in an expression ticks at the events, with a modif
   }
 }
 
-// ---- 4. a `^name` in the guard of a `match~` with a constant object
+// ---- 4. a `^name` in the guard of a `match` with a constant object
 
 const K2: U32 = 2
 
-// The object is `K2` (2): the arm `0` does not match, the arm `v` does with v = 2 when its guard `^k == 0` holds (k is x % 2 of the end of the stage: x even), and the arm `_` gives 1 otherwise. The arm `0` holds a delay so that the
-// `match~` has a state (E0812 without). The stored value is x + 2 for x even and 1 for x odd: for GS = 1 .. 9 it is 1 4 1 6 1 8 1 10 1, and the delay gives it one sample after: 0 1 4 1 6 1 8 1 10.
+// The object is `K2` (2): the arm `0` does not match, the arm `v` does with v = 2 when its guard `^k == 0` holds (k is x % 2 of the end of the stage: x even), and the arm `_` gives 1 otherwise. The delay runs before the `match`.
+// The stored value is x + 2 for x even and 1 for x odd: for GS = 1 .. 9 it is 1 4 1 6 1 8 1 10 1, and the delay gives it one sample after: 0 1 4 1 6 1 8 1 10.
 pub flow caret_guard(x: U32 at sample) -> U32 at sample {
-  let q = prev~(match~ K2 { 0 => prev~(x), v if (^k == 0) => (x + v), _ => 1 })
+  let prev_0 = prev~(x)
+  let q = prev~(match K2 { 0 => prev_0, v if (^k == 0) => (x + v), _ => 1 })
   let k: U32 = x % 2
   q
 }
@@ -219,7 +220,8 @@ pub flow caret_guard(x: U32 at sample) -> U32 at sample {
 // x = 4 (PB 1): 3, x = 6 (PB 4): 6, x = 8 (PB 5): 7, and 1 for x odd: 1 2 1 3 1 6 1 7 1, one sample after: 0 1 2 1 3 1 6 1 7.
 pub flow caret_guard_event(x: U32 at sample) -> U32 at sample {
   let p: U32 = prev~(^d)
-  let q = prev~(match~ K2 { 0 => prev~(x), v if (^k == 0) => ((p at sample) + v), _ => 1 })
+  let prev_0 = prev~(x)
+  let q = prev~(match K2 { 0 => prev_0, v if (^k == 0) => ((p at sample) + v), _ => 1 })
   let k: U32 = x % 2
   let d: U32 = gen~(x)
   q
@@ -228,7 +230,8 @@ pub flow caret_guard_event(x: U32 at sample) -> U32 at sample {
 pub flow caret_guard_event_let(x: U32 at sample) -> U32 at sample {
   let p: U32 = prev~(^d)
   let t = p at sample
-  let q = prev~(match~ K2 { 0 => prev~(x), v if (^k == 0) => (t + v), _ => 1 })
+  let prev_0 = prev~(x)
+  let q = prev~(match K2 { 0 => prev_0, v if (^k == 0) => (t + v), _ => 1 })
   let k: U32 = x % 2
   let d: U32 = gen~(x)
   q

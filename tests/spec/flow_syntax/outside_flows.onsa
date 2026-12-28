@@ -29,8 +29,8 @@ pub fn clock_in_a_fn(x: F32) -> F32 {
 }
 
 pub fn branches_in_a_fn(x: F32, c: Bool) -> F32 {
-  let a = if~ c { x } else { 0.5 }
-  match~ c {
+  let a = if c { x } else { 0.5 }
+  match c {
     true => a,
     false => 0.5,
   }

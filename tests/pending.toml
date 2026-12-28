@@ -199,8 +199,36 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
 
 [[pending]]
-kind = "spec-example"
-target = "§11.5 e19dff35: // f の入力は param、d は param、x と gate は sample"
-reasons = ["S-1546", "S-1555"]
+kind = "test-case"
+target = "tests/spec/fixes/e0020_newline_if_tilde.onsa"
+reasons = ["S-1546"]
 until = "M11-10"
-note = "M11-10 U10: the new example of section 11.5 (the guard of the init and param stages, the constant parts) is a fragment; its copy under tests/spec, with the flows and NEVER around it, is written by the test unit of U10."
+note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/fixes/e0020_if_tilde_adjacent.onsa"
+reasons = ["S-1546"]
+until = "M11-10"
+note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/fixes/e0020_if_tilde_touching.onsa"
+reasons = ["S-1546"]
+until = "M11-10"
+note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/fixes/e0020_if_tilde_outside_flow.onsa"
+reasons = ["S-1546"]
+until = "M11-10"
+note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/fixes/paren_range_if_match_tilde.onsa"
+reasons = ["S-1546"]
+until = "M11-10"
+note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."

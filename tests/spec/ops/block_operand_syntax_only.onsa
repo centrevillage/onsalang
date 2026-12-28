@@ -4,7 +4,7 @@
 // spec = ["§0.2", "§3.1", "§6.1", "§8.3", "§11.3", "§11.5"]
 
 // The block-like expressions that the later stages of this version do not run (an anonymous function called
-// with `.(`, `unsafe`, `handle`, `if~`, `match~`: E0200 or E0806), read by the syntax stage only
+// with `.(`, `unsafe`, `handle`, `if`, `match`: E0200 or E0806), read by the syntax stage only
 // (W3-13, S-537; spec §3.1). Parenthesized, each is an operand of an operator without an error; with no
 // operator, each is the whole of its place without an error. The names (`h`, `fc_new`) are not declared: the
 // case reads the syntax and no name is looked up. The runnable forms are in block_operand_parenthesized.onsa
@@ -101,36 +101,36 @@ pub fn handle_in_place_as_the_end() -> I32 {
   handle { load() } with Ask { fn ask() -> I32 { 5 } }
 }
 
-// ---------------------------------------------------------------- if~, match~ and par in a flow
+// ---------------------------------------------------------------- if, match and par in a flow
 
 pub flow if_tilde_in_a_product(x: F32 at sample) -> F32 at sample {
-  (if~ x > 0.0 { prev~(x) } else { x }) * 2.0
+  (if x > 0.0 { prev~(x) } else { x }) * 2.0
 }
 
 pub flow if_tilde_as_a_value(x: F32 at sample) -> F32 at sample {
-  let y = if~ x > 0.0 { prev~(x) } else { x }
+  let y = if x > 0.0 { prev~(x) } else { x }
   y
 }
 
 pub flow if_tilde_with_an_else_if(x: F32 at sample) -> F32 at sample {
-  (if~ x > 1.0 { prev~(x) } else if x > 0.0 { x } else { 0.0 }) + 1.0
+  (if x > 1.0 { prev~(x) } else if x > 0.0 { x } else { 0.0 }) + 1.0
 }
 
 pub flow match_tilde_in_a_sum(x: F32 at sample) -> F32 at sample {
-  (match~ x > 0.0 { true => prev~(x), false => x }) + 1.0
+  (match x > 0.0 { true => prev~(x), false => x }) + 1.0
 }
 
 pub flow match_tilde_as_a_value(x: F32 at sample) -> F32 at sample {
-  let y = match~ x > 0.0 { true => prev~(x), false => x }
+  let y = match x > 0.0 { true => prev~(x), false => x }
   y
 }
 
 pub flow if_tilde_at(x: F32 at sample) -> F32 at sample {
-  (if~ x > 0.0 { prev~(x) } else { x }) at sample
+  (if x > 0.0 { prev~(x) } else { x }) at sample
 }
 
 pub flow if_tilde_on_the_right(x: F32 at sample) -> F32 at sample {
-  1.0 + (if~ x > 0.0 { prev~(x) } else { x })
+  1.0 + (if x > 0.0 { prev~(x) } else { x })
 }
 
 pub flow par_in_a_sum(x: F32 at sample) -> F32 at sample {
@@ -143,6 +143,6 @@ pub flow par_as_a_value(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_with_if_tilde_inside(x: F32 at sample) -> F32 at sample {
-  let a = par i in 0 ..< 2 { (if~ x > 0.0 { prev~(x) } else { x }) * F32.from(i + 1) }
+  let a = par i in 0 ..< 2 { (if x > 0.0 { prev~(x) } else { x }) * F32.from(i + 1) }
   a[1]
 }

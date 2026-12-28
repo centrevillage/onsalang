@@ -1134,7 +1134,7 @@ flow f(s: Two at param, w: Deep at param, x: F32 at sample, c: Bool at sample) -
   let late = prev~(call)
   let faster = s at sample
   let pick = if c { lit } else { func }
-  let step = if~ c { mk~(x) } else { lit }
+  let step = if c { mk~(x) } else { lit }
   let note: Two = lit
   same.r + lit.r + call.r + func.r + inner.r + all.n + late.r + faster.r + pick.r + step.r + note.r
 }

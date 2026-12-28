@@ -22,7 +22,7 @@ pub flow two_lines(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if~ c {
+  let a = if c {
     @mem(bulk) @mem(bulk) let y = delay~(x, 4)   //~ E0005
     y
   } else {

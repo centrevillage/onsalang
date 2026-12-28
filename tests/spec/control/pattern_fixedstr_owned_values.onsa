@@ -13,7 +13,6 @@
 // Every function here is a valid program. The test of the literal is the only test of an arm that is not an atom (it is a comparison of a length and bytes), and the tag
 // facts of the Core did not reach the `If` that it makes, so the check of the Core (V-11) stopped with an internal error before the fix of R-590 (W8-06, c2ea0177).
 // The borrowed `match` of the same forms is in pattern_choice_outer_variants_net.onsa.
-// `match~` cannot write these forms: its subject is a signal value, and a signal value is Copy (§11.5, E0810), so it cannot hold a `Buf`.
 //
 // Sections ("// ---- name") are one function and its test each, so that a section can be run alone.
 

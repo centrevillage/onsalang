@@ -51,7 +51,7 @@ pub flow nested_as_the_tail(x: F32 at sample) -> [F32; 3] at sample {
 
 pub flow beside_the_branches(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   let ys = par i in 0 ..< 4 { x * F32.from(i) }
-  if~ c {
+  if c {
     lp~(total(ys))
   } else {
     x

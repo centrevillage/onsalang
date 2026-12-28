@@ -19,8 +19,8 @@
 // conformance = true
 
 // Conformance (W9-12 B5'/t2, S-146; §11.3, §11.4, §11.5, §13.4): the interpreter and C give the same values where an expression of the constant clock is evaluated at compile time and put in the one static place
-// (§11.3: "値は状態に置かず、静的な領域に一つだけ置く"). The binding of an arm of a `match~` whose subject is a constant is a constant (§11.5), so the part of an arm body that reads it (`(n * 10 + 1)`) has the value that the
-// evaluator gives and that C reads; the arm that is not taken has the binding 0. The initial value of a delay (§11.4) is the value that the evaluator gives too, an aggregate of `F32` among them (`0.5 + 0.25` is the
+// (§11.3: "値は状態に置かず、静的な領域に一つだけ置く"). The binding of an arm of a `match` whose subject is a constant is a constant (§11.5), so the part of an arm body that reads it (`(n * 10 + 1)`) has the value that the
+// evaluator gives and that C reads. The initial value of a delay (§11.4) is the value that the evaluator gives too, an aggregate of `F32` among them (`0.5 + 0.25` is the
 // `F32` 0.75, rounded as the `F32` operation of the interpreter and of C is, §3.4, §13.4), for `prev~`, `delay~` and `vdelay~`, a replica of a `par` and a delay of its own name, and a `reset` puts it back. Every value is worked
 // out by hand: with the input [1, 2, 3] the output of the frame t of a flow whose delay holds the input is C, 1 + C, 2 + C where C is what the constant gives.
 
@@ -37,29 +37,37 @@ const GAIN: F32 = 0.25
 
 @export
 pub flow cm_taken(x: U32 at sample) -> U32 at sample {
-  match~ MODE {
-    n if n > 5 => prev~(x) + (n * 2),
-    n => prev~(x) + (n * 10 + 1),
+  let prev_0 = prev~(x)
+  let prev_1 = prev~(x)
+  match MODE {
+    n if n > 5 => prev_0 + (n * 2),
+    n => prev_1 + (n * 10 + 1),
   }
 }
 
 @export
 pub flow cm_enum(x: U32 at sample) -> U32 at sample {
-  match~ MIX {
-    Mode.Off => prev~(x) + 1000,
-    Mode.Gain(g) => prev~(x) + (g * 100),
-    Mode.Mix(a, b) => prev~(x) + (a * 10 + b),
+  let prev_0 = prev~(x)
+  let prev_1 = prev~(x)
+  let prev_2 = prev~(x)
+  match MIX {
+    Mode.Off => prev_0 + 1000,
+    Mode.Gain(g) => prev_1 + (g * 100),
+    Mode.Mix(a, b) => prev_2 + (a * 10 + b),
   }
 }
 
 @export
 pub flow cm_nested(x: U32 at sample) -> U32 at sample {
-  match~ OPT_SOME {
-    Some(a) => match~ a + 1 {
-      0 => prev~(x),
-      b => prev~(x) + (a * 100 + b),
+  let prev_0 = prev~(x)
+  let prev_1 = prev~(x)
+  let prev_2 = prev~(x)
+  match OPT_SOME {
+    Some(a) => match a + 1 {
+      0 => prev_0,
+      b => prev_1 + (a * 100 + b),
     },
-    None => prev~(x),
+    None => prev_2,
   }
 }
 

@@ -4,40 +4,20 @@
 // spec = ["§2.2", "§2.6", "§11.3", "§11.5"]
 
 // The right forms that lie next to the errors of S-354 to S-358 and S-363 (the errors are in
-// fixes/e0020_if_tilde_gap.onsa, fixes/e0020_else_if_tilde.onsa, fixes/e0020_clock_in_types.onsa,
-// fixes/e0020_prefix_tilde_contrast.onsa, negative/syntax_if_tilde_no_else.onsa,
-// negative/syntax_caret_not_a_name.onsa and negative/member_keyword_names.onsa). The syntax stage
-// reads them, so the file is read only (mode = "parse"); it is written the way `onsa fmt` writes it
-// (spec/tools.md §3.2).
-
-// `if~` and `match~`: the `~` right after the keyword, one `~` on the head of a chain, and an `else`
-// that ends it. A plain `if` after `else` has no `~`.
-pub flow tilde_forms(x: F32 at sample, c: Bool at sample, d: Bool at sample, k: U32 at sample) -> F32 at sample {
-  let a = if~ c { lp~(x) } else { x }
-  let b = if~ c {
-    lp~(x)
-  } else if d {
-    hp~(x)
-  } else {
-    x
-  }
-  let e = match~ k {
-    0 => lp~(x),
-    _ => x,
-  }
-  a + b + e
-}
+// fixes/e0020_if_tilde_gap.onsa, fixes/e0020_if_tilde_adjacent.onsa, fixes/e0020_clock_in_types.onsa,
+// fixes/e0020_prefix_tilde_contrast.onsa, negative/syntax_caret_not_a_name.onsa and
+// negative/member_keyword_names.onsa). The syntax stage reads them, so the file is read only (mode = "parse"); it is
+// written the way `onsa fmt` writes it (spec/tools.md §3.2).
 
 // The prefix operators next to `if` / `match`, the bit negation of a value, and the `~` of a prefix
-// is the `!` (§2.6): none of these is a `~` on the keyword.
+// is the `!` (§2.6).
 pub flow prefix_operators(c: Bool at sample, k: U32 at sample, x: F32 at sample) -> F32 at sample {
   let a = if !c { x } else { 0.5 }
-  let b = if~ !c { lp~(x) } else { x }
   let e = match !k {
     0 => 1.0,
     _ => 2.0,
   }
-  a + b + e
+  a + e
 }
 
 pub fn bit_negation(m: U32, c: Bool) -> U32 {

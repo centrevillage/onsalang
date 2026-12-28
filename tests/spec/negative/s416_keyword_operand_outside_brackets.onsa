@@ -74,12 +74,12 @@ pub struct Pt {
 }
 
 pub flow tilde_condition(c: Bool at sample) -> F32 at sample {
-  if~                                               //~ E0002
+  if                                               //~ E0002
     c { 1.0 } else { 2.0 }
 }
 
 pub flow tilde_match_subject(k: U32 at sample) -> F32 at sample {
-  match~                                            //~ E0002
+  match                                            //~ E0002
     k {
     0 => 1.0,
     _ => 2.0,

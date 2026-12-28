@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.3", "§11.10"]
 
-// W7-17 L5/b, S-1247 (1) (spec §11.3: "腕の束縛（`match~` のガードの中の束縛も）を根にする読みは、外の条件によらず、その腕のパターンが合う刻みに読む"): seven
+// W7-17 L5/b, S-1247 (1) (spec §11.3: "腕の束縛を根にする読みは、外の条件によらず、その腕のパターンが合う刻みに読む"): seven
 // flows the generator of the break side made (`gen2.py`, the seeds 2000, 2001, 2008, 2016, 2025, 2026 and 2029, each named by its seed), of the forms
 // the dev before L5 gave other values: a read rooted at a binding of an arm under a condition at `sample` (`if g`, `if (g && h)`, `let a = if h { … }`),
 // in a nested `match`, a tuple element, beside `(q1.k at sample)` and `(v at sample)`, and with a `reset_if~`. The values are those of the model of the

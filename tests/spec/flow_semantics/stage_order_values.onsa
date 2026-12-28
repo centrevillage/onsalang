@@ -6,11 +6,11 @@
 // W7-11 U2b/t, S-1233, S-1206, S-1159, S-1126, S-1128 (spec §11.3: the table of the order in one stage: "本体の `let` と出力の式 | 上から、最後に出力の式"; "インスタンスの呼び出し（利用者の flow。修飾子の連鎖を含み、組込みの遅延の第 1 引数の中のものとその引数も）がその段に持つ仕事 | 出力をその段で読むかによらず、
 // 呼び出しを書いた位置（式の評価の順の中の位置）"; "順が見えるのは、二つの式が panic するときの報告 … だけで、イベントの無い flow の値は
 // 順によらない"): the values of a flow with no event do not depend on the order inside a stage, so these cases hold before and after the lowering of the stage is written in the order of the text. They are the
-// forms where a call is not at the top of a `let`: in the arm of a `match~` and in a `par` inside the first argument of a delay, a call with an output at `sample / 4` there, children of the `init`
+// forms where a call is not at the top of a `let`: in the arm of a `match` and in a `par` inside the first argument of a delay, a call with an output at `sample / 4` there, children of the `init`
 // and `param` stages beside a hoisted part, and children that nothing reads (their state moves all the same, seen by the panic of the division that their delay makes). Every value is worked out by hand.
 // Which of two panics comes first is not here: it is in the CLI test `stage_order_commands.rs`.
 
-// ---- a call in the arm of a `match~` in the first argument of a delay, outside and inside a `par`
+// ---- a call in the arm of a `match` in the first argument of a delay, outside and inside a `par`
 
 enum V {
   A(U32),
@@ -25,12 +25,12 @@ flow gp(x: U32 at sample, p: U32 at param) -> U32 at sample {
 
 pub flow enum_arm_in_delay(k: U32 at sample, p: U32 at param) -> U32 at sample {
   let v = if k > 2 { V.A(k) } else { V.B }
-  prev~(match~ v { V.A(b) => gp~(b, p), V.B => 0 })
+  prev~(match v { V.A(b) => gp~(b, p), V.B => 0 })
 }
 
 pub flow enum_arm_in_delay_par(k: U32 at sample, p: U32 at param) -> U32 at sample {
   let v = if k > 2 { V.A(k) } else { V.B }
-  let ys = par i in 0 ..< 2 { prev~(match~ v { V.A(b) => gp~(b * (i + 1), p), V.B => 0 }) }
+  let ys = par i in 0 ..< 2 { prev~(match v { V.A(b) => gp~(b * (i + 1), p), V.B => 0 }) }
   ys[0] + ys[1]
 }
 

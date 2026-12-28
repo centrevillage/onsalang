@@ -6,7 +6,7 @@
 // M5-03 U4/t, S-1433, S-568, S-1449 (the doc of `fir_up2`: "Nest the pair for 4x and above"; "Choose FIR to mix with dry audio or to line up delays exactly: the delay is six samples of the base rate at every frequency, so a round trip
 // is 12 samples of the outer rate (18 for 4x, 21 for 8x). Delay the dry signal by as many with `delay~`"; "In a feedback loop the round trip adds 12 samples to the loop"; §11.9 (the example of 4x, taken from the text that
 // S-1433 puts there): `fir_down2~(fir_down2~(shape~(fir_up2~(fir_up2~(x)).up~(2)).up~(4)).up~(2))`; §11.10: `reset_if~`, "範囲は受け手の … 生成する `reset` と同じ部分木 … 入れ子のインスタンス、遅延の値と書き込み位置"; §11.5: `par`
-// has its own state in each replica, `if~` runs all arms): the std flows `fir_up2` and `fir_down2` in the shapes of a use.
+// has its own state in each replica, `if` runs the selected arm): the std flows `fir_up2` and `fir_down2` in the shapes of a use.
 //   1. The example of §11.9 (4x, a cube between, the up at the inner rate under `.up~(2)`, the shaper under `.up~(4)`, the downs under `.up~(2)` and plain): the bits of 16 values then zeros, from the F32 model of calc.py
 //      (the up and the down run one after the other on the interleaved streams, os4 in calc.py); a constant of a power of two comes out as its cube to the bit (1.0, 2.0, -1.0 give 1.0, 8.0, -1.0), settled at the sample 34.
 //   2. The mix with the dry signal delayed as many samples as the round trip: 0.5 x[n - d] + 0.5 y is |0.5 + 0.5 A| with the real amplitude A of the linear phase response (d = 12, 18, 21 for 2x, 4x, 8x), for 2x flat to 0.58 %
@@ -19,7 +19,7 @@
 //      second is exactly twice the one of the first, and the first is the round trip alone, to the bit.
 //   5. A loop through the round trip: y = x + 0.5 * rt(y delayed by one): the pulse comes back at the sample 13 (12 + the delay of one) with 0.5 * 0.94796 = 0.47386 and again at 26 with 0.22881 (the exact recursion from the
 //      exact response, nums.py), and nothing larger than 0.05 before the first.
-//   6. `if~ c { round_trip~(x) } else { x }` with `c` a `param` input: all arms run; `c` true gives the round trip, false gives the input, to the bit.
+//   6. `if c { round_trip~(x) } else { x }` with `c` a `param` input: `c` true gives the round trip, false gives the input, to the bit.
 
 use std.dsp.{fir_up2, fir_down2}
 use std.dsp.test.{assert_near, impulse, magnitude_at}
@@ -112,7 +112,7 @@ flow echo(x: F32 at sample) -> F32 at sample {
 }
 
 flow chosen(x: F32 at sample, c: Bool at param) -> F32 at sample {
-  if~ c { round_trip~(x) } else { x }
+  if c { round_trip~(x) } else { x }
 }
 
 const FS: [F32; 6] = [1000.0, 5000.0, 10000.0, 15000.0, 19200.0, 22000.0]

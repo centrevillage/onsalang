@@ -936,7 +936,7 @@ fn flow(stmts: &str) -> String {
 fn a_delay_cut_at_the_end_of_the_file() {
     // A file that ends right after the `@` (no line break): a diagnostic,
     // no internal error (the reads of the cursor past the `Eof`).
-    for cut in ["  x@", "  twice~(x@", "  (x@", "  if~ c { x@", "  let y = x@"] {
+    for cut in ["  x@", "  twice~(x@", "  (x@", "  if c { x@", "  let y = x@"] {
         assert!(codes(&flow(cut)).contains(&Code::E0002), "{cut}");
     }
 }
@@ -946,7 +946,7 @@ fn the_compositions_of_faust_stand_as_statements() {
     // S-485: the value of a `let` and a statement of a flow's body or a
     // branch; not in brackets, heads or a block of its own.
     let compose = "there are no operators that compose signals";
-    for yes in ["  let a = x : x\n  a\n}\n", "  x <: x\n}\n", "  let a = if~ c { x :> x } else { x }\n  a\n}\n"] {
+    for yes in ["  let a = x : x\n  a\n}\n", "  x <: x\n}\n", "  let a = if c { x :> x } else { x }\n  a\n}\n"] {
         assert!(messages(&flow(yes)).iter().any(|m| m == compose), "{yes}");
     }
     for no in [

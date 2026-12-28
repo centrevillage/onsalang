@@ -190,10 +190,10 @@ fn a_call_in_a_branch_an_arm_a_par_or_a_block_in_the_first_argument_of_a_delay_i
 #[test]
 fn a_call_beside_a_name_below_in_the_first_argument_of_a_delay_is_done_where_the_delay_is_written() {
     // x = 0: `prev~(kx~(x) + ^m)` has a `^m` beside the call (the name of a `let` below), and the call does its work where the delay is written (`^name` is no place of an instance, E0801): `100 / x` before the
-    // `200 / x` of the output. In a `match~` of the first argument too.
+    // `200 / x` of the output. In a `match` of the first argument too.
     let beside =
         "flow f(x: I32 at sample) -> I32 at sample {\n  let p = prev~(kx~(x) + ^m)\n  let m = x + 3\n  p + 200 / x\n}";
-    let arm = "flow f(x: I32 at sample) -> I32 at sample {\n  let p = prev~(match~ x { b => kx~(b) + ^m })\n  let m = x + 3\n  p + 200 / x\n}";
+    let arm = "flow f(x: I32 at sample) -> I32 at sample {\n  let p = prev~(match x { b => kx~(b) + ^m })\n  let m = x + 3\n  p + 200 / x\n}";
     assert_eq!(first(beside, &[], &[], i32v(0)), "(100 / x)");
     assert_eq!(first(arm, &[], &[], i32v(0)), "(100 / x)");
 }

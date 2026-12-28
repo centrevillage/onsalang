@@ -4,7 +4,7 @@
 // fixes = 0
 
 // W4-12 U3, R-269, S-267, S-816: a flow called without the `~` outside a flow is E0821 whatever the `~`
-// is (§2.6: "flow の外では、flow の呼び出しと `if~` / `match~` は `~` の有無によらず E0821（§11.1）";
+// is (§2.6: "flow の外では、flow の呼び出しは `~` の有無によらず E0821（§11.1）";
 // §11.1: "`~` 無しの flow の呼び出し … を書くと E0821 で、修正候補は付けない"), in the body of an `fn`, in
 // a `test` and in the initializer of a `const`. It is the error of the names stage that finds the callee
 // to be a flow (the callee is looked up here, unlike the `f~(...)` of e0821_callee_not_looked_up.onsa),

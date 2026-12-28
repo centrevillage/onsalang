@@ -177,7 +177,8 @@ rt fn blend(a: F32, b: F32, mix: F32) -> F32 {
 
 /// 揺れのための時計（秒）。再生の開始で曲の位置に合わせる。
 flow song_clock(start: Bool at sample, position: F64 at param) -> F64 at sample {
-  let t = if~ start { position } else { prev~(^t) + 1.0 / (sample_rate() as F64) }
+  let prev_0 = prev~(^t)
+  let t = if start { position } else { prev_0 + 1.0 / (sample_rate() as F64) }
   t
 }
 
@@ -206,7 +207,9 @@ flow wobble(
   let deep = WOW_SEC * (glide~(wow, 0.05) as F64) * slow + FLUTTER_SEC * (glide~(flutter, 0.05) as F64) * fast
   let raw = F32.from(deep)
   let jump = abs(t - prev~(t) - dt) > 0.5 * dt
-  let gap = if~ jump { prev~(^y) - raw } else { prev~(^gap) * exp(-1.0 / (0.06 * sample_rate())) }
+  let prev_0 = prev~(^y)
+  let prev_1 = prev~(^gap)
+  let gap = if jump { prev_0 - raw } else { prev_1 * exp(-1.0 / (0.06 * sample_rate())) }
   let y = raw + gap
   y * move_
 }

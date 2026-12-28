@@ -9,7 +9,7 @@
 //!
 //! The cases: five parts at which the names stage stops with no error (a name of a `use` that failed, a
 //! method called on it, an associated function of an alias of a missing type, `unsafe`, `handle`) put in
-//! seven forms (`at`, `par`, `if~`, `match~`, `f~(`, `f(x)` of a flow, an anonymous function with a
+//! seven forms (`at`, `par`, `if`, `match`, `f~(`, `f(x)` of a flow, an anonymous function with a
 //! clock) in three places (an operand of `+`, a `let`, an argument). Which variant of a form and which
 //! side of the `+` comes from a fixed seed, so that a failing case can be written again from it.
 //!
@@ -37,8 +37,8 @@ const HELD: [&str; 5] = ["thing", "thing.go(x)", "Al.new(x)", "(unsafe { x })", 
 const FORMS: [&[&str]; 7] = [
     &["({H} at sample)", "(({H}) at param)", "({H}.m() at sample)", "({H} + 1.0 at sample)"],
     &["(par i in 0 ..< 2 { {H} })", "(par i in 0 ..< {H} { x })"],
-    &["(if~ {H} { x } else { x })", "(if~ c { {H} } else { x })"],
-    &["(match~ {H} { _ => x })", "(match~ c { _ => {H} })"],
+    &["(if {H} { x } else { x })", "(if c { {H} } else { x })"],
+    &["(match {H} { _ => x })", "(match c { _ => {H} })"],
     &["lp~({H})", "lp~(x, {H})", "prev~({H}, 0.0)"],
     &["lp({H})"],
     &[

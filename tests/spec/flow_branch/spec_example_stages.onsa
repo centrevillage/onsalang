@@ -1,0 +1,26 @@
+// onsa.toml
+// [test]
+// mode = "parse"
+// spec = ["§11.5"]
+// canonical = false
+
+// M11-10 U10t2: the copy of the code example of §11.5 on the `init` and `param` stages of a part in a branch and on the constant parts of a
+// choosing side. The example lists forms one to a line, each an expression of the same inputs, and is not one flow body, so the file is
+// only parsed; the flows and `NEVER` around it are not of the example. The values of these forms are in
+// tests/spec/flow_branch/stage_param.onsa, stage_init.onsa and never_state.onsa.
+
+const NEVER: Bool = false
+
+flow f(k: I32 at param) -> F32 at sample {
+  F32.from(k)
+}
+
+pub flow the_forms_of_the_example(x: F32 at sample, gate: Bool at sample, d: I32 at param) -> F32 at sample {
+  // f の入力は param、d は param、x と gate は sample
+  if d != 0 { f~(100 / d) } else { x }                          // d が 0 の間は 100 / d も f も動かない（f の init の段は除く）
+  if x > 0.0 { f~(100 / d) } else { x }                         // f の param の段は選びによらず動き、d が 0 なら panic する
+  if gate { if d != 0 { f~(100 / d) } else { x } } else { x }   // 同じく panic する。守るには if d != 0 を外側に書く
+  if d != 0 { if gate { f~(100 / d) } else { x } } else { x }   // d が 0 の間は 100 / d も f も動かない（f の init の段は除く）。d が 0 でない間、f の param の段は gate によらず動く
+  let c = gate && NEVER                                         // NEVER は false の定数
+  if c { f~(100 / d) } else { x }                               // f は init の段も含めてどの段も動かず、d が 0 でも panic しない
+}

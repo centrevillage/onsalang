@@ -3,7 +3,8 @@
 // mode = "none"
 // spec = ["§2.5", "§2.6", "§18.2"]
 
-// The file ends inside or right after the construct below (with no newline unless one is shown).
+// The file ends inside or right after the construct below (with no newline unless one is shown). The `~` after the
+// keyword is E0020 (§2.6, S-1546) and the file ends right after it: the syntax stage looks past the `~` and finds the end.
 
 pub flow f(x: F32 at sample) -> F32 at sample {
   match~

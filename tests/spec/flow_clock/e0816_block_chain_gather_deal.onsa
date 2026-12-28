@@ -104,7 +104,7 @@ pub flow gather_of_a_slow_port_lifted_and_down_two(c: Char at param, x: F32 at s
 }
 
 pub flow gather_in_an_arm_of_if_tilde(c: Char at param, b: Bool at sample, x: F32 at sample) -> F32 at sample {
-  if~ b { take_char~(c).up~(2).down~(2) } else { x } //~ E0816
+  if b { take_char~(c).up~(2).down~(2) } else { x } //~ E0816
 }
 
 pub flow gather_in_a_par(c: Char at param, x: F32 at sample) -> F32 at sample {

@@ -60,7 +60,8 @@ pub flow subj_caret(x: U32 at sample, k: U32 at init) -> U32 at sample {
 
 pub flow tilde_obj(x: U32 at sample, k: U32 at init) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(match~ ^h { v if v > 0 => (p * v) at sample, _ => (p at sample) + prev~(x) * 0 })
+  let prev_0 = prev~(x)
+  let q = prev~(match ^h { v if v > 0 => (p * v) at sample, _ => (p at sample) + prev_0 * 0 })
   let d = gen_ev~(x)
   let h: U32 = k
   q
@@ -68,7 +69,8 @@ pub flow tilde_obj(x: U32 at sample, k: U32 at init) -> U32 at sample {
 
 pub flow tilde_guard_obj(x: U32 at sample, k: U32 at init, j: U32 at init) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(match~ k { v if v > ^h => (p * v) at sample, _ => (p at sample) + prev~(x) * 0 })
+  let prev_0 = prev~(x)
+  let q = prev~(match k { v if v > ^h => (p * v) at sample, _ => (p at sample) + prev_0 * 0 })
   let d = gen_ev~(x)
   let h: U32 = j
   q

@@ -11,7 +11,7 @@
 // delay, an argument of an instance of a flow, a promoted value (`at`), the body of `par`, an
 // argument of a generic function, and it is read the same inside a flow that is itself an instance of
 // another flow. `let` does not change "評価の段と結果" (§11.3). The expected values are worked out by
-// hand. `if~` (not supported yet) is in flow_const_alias_if_tilde.onsa.
+// hand.
 
 const K: I32 = 2
 const K2: I32 = K * 2

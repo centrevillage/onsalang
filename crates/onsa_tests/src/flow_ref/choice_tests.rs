@@ -514,11 +514,11 @@ flow reps(gate: Bool at sample, x: U32 at sample) -> U32 at sample {
 }
 
 #[test]
-fn a_later_condition_of_an_if_tilde_chain_is_not_evaluated_where_an_earlier_one_holds() {
-    // §11.5: the conditions of an `if~` chain are read from the top up to the first true one, "後ろの条件とガードは評価しない"; §11.3: a `param` part under `k == 0` is evaluated only where that condition is
-    // false. So k = 0 never divides. All the branches run at every frame: the inner `acc~(x)` holds the running sum of x.
-    // x = 1 -1 2 with k = 0: the chain gives x, and the outer `acc~` gives 1 0 2. With k = 5 (10 / 5 = 2 < 3) and x = 1 2 -1, the second condition holds where x > 0: the inner sum is 1 3 2, the chain gives 1 3 -1, the outer sum 1 4 3.
-    let chain = "if~ k == 0 { x } else if 10 / k < 3 && x > 0.0 { acc~(x) } else { x }";
+fn a_later_condition_of_an_if_chain_is_not_evaluated_where_an_earlier_one_holds() {
+    // §11.5: the conditions of an `if` chain are read from the top up to the first true one, "後ろの条件とガードは評価しない"; §11.3: a `param` part under `k == 0` is evaluated only where that condition is
+    // false. So k = 0 never divides. The inner `acc~(x)` sums x on frames that take the second branch.
+    // x = 1 -1 2 with k = 0: the chain gives x, and the outer `acc~` gives 1 0 2. With k = 5 (10 / 5 = 2 < 3) and x = 1 2 -1, the second condition holds where x > 0: the inner sum is 1 3 and then stops, the chain gives 1 3 -1, the outer sum 1 4 3.
+    let chain = "if k == 0 { x } else if 10 / k < 3 && x > 0.0 { acc~(x) } else { x }";
     let run = |body: &str, k: i128, xs: &[f32]| {
         let src = format!("flow f(x: F32 at sample, k: I32 at param) -> F32 at sample {{\n{body}\n}}");
         outs(go(&src, "f", vec![("k", int(IntKind::I32, k))], vec![("x", floats(xs))]))
@@ -526,8 +526,8 @@ fn a_later_condition_of_an_if_tilde_chain_is_not_evaluated_where_an_earlier_one_
     for (body, at_0, at_5) in [
         (chain.to_string(), [1.0, -1.0, 2.0], [1.0, 3.0, -1.0]),
         (format!("acc~({chain})"), [1.0, 0.0, 2.0], [1.0, 4.0, 3.0]),
-        (format!("acc~(if~ x > 100.0 {{ x }} else {{ {chain} }})"), [1.0, 0.0, 2.0], [1.0, 4.0, 3.0]),
-        (format!("acc~(match~ k > 100 {{ true => acc~(x), false => {chain} }})"), [1.0, 0.0, 2.0], [1.0, 4.0, 3.0]),
+        (format!("acc~(if x > 100.0 {{ x }} else {{ {chain} }})"), [1.0, 0.0, 2.0], [1.0, 4.0, 3.0]),
+        (format!("acc~(match k > 100 {{ true => acc~(x), false => {chain} }})"), [1.0, 0.0, 2.0], [1.0, 4.0, 3.0]),
     ] {
         same(&run(&body, 0, &[1.0, -1.0, 2.0]), &at_0);
         same(&run(&body, 5, &[1.0, 2.0, -1.0]), &at_5);

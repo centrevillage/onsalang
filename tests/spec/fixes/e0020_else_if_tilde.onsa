@@ -3,16 +3,13 @@
 // spec = ["§2.6", "§11.5", "§18.1"]
 // fixes = 2
 
-// E0020 for a `~` on a later `if` of a chain (`else if~`, §11.5, S-355): the `~` is written once, on
-// the first `if`, and covers the whole chain. The one candidate depends on the head of the chain:
-// when the head has the `~`, the later `~` is removed; when it does not, the `~` moves to the head
-// `if` (and leaves the later one). A space after the `if` (`else if ~ d`) is this error and not the
-// error of a space (S-354): the space-removing candidate would write `else if~ d` again, so it is not
-// offered. When the `~` touches its operand (`else if ~d`), the prefix `~` reading gives a second
-// candidate, `else if !d` (S-354), in the first form of the chain (the head is left as written).
-// One error per declaration unit.
+// M11-10 U10t1, S-1546 (§2.6: "`if` / `match` / `par` の後の `~`（`if~ c`、`match~ x`、`else if~`…）は E0020 で、修正候補は
+// `~` を除く形"): a `~` after the `if` of an `else if`. The candidate removes it, whether the head of the chain has a `~`
+// or not (the head is not touched). When the `~` touches its operand (`else if ~d`, `else if~d`), the prefix `~` reading
+// gives the second candidate `else if !d`. The main position is the `~` (S-1554). One error per declaration unit. A chain
+// with more than one `~` is e0020_else_if_tilde_chain.onsa; the forms with a line break are e0020_newline_if_tilde.onsa.
 
-pub flow head_plain(c: Bool at sample, d: Bool at sample) -> F32 at sample {
+pub flow after_the_keyword(c: Bool at sample, d: Bool at sample) -> F32 at sample {
   if c {
     1.0
   } else if~ d {                                    //~ E0020
@@ -22,17 +19,7 @@ pub flow head_plain(c: Bool at sample, d: Bool at sample) -> F32 at sample {
   }
 }
 
-pub flow head_with_tilde(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
-    1.0
-  } else if~ d {                                    //~ E0020
-    2.0
-  } else {
-    3.0
-  }
-}
-
-pub flow spaced_head_plain(c: Bool at sample, d: Bool at sample) -> F32 at sample {
+pub flow spaced(c: Bool at sample, d: Bool at sample) -> F32 at sample {
   if c {
     1.0
   } else if ~ d {                                   //~ E0020
@@ -42,17 +29,7 @@ pub flow spaced_head_plain(c: Bool at sample, d: Bool at sample) -> F32 at sampl
   }
 }
 
-pub flow spaced_head_with_tilde(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
-    1.0
-  } else if ~ d {                                   //~ E0020
-    2.0
-  } else {
-    3.0
-  }
-}
-
-pub flow adjacent_head_plain(c: Bool at sample, d: Bool at sample) -> F32 at sample {
+pub flow touching_the_operand(c: Bool at sample, d: Bool at sample) -> F32 at sample {
   if c {
     1.0
   } else if ~d {                                    //~ E0020
@@ -62,10 +39,10 @@ pub flow adjacent_head_plain(c: Bool at sample, d: Bool at sample) -> F32 at sam
   }
 }
 
-pub flow adjacent_head_with_tilde(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
+pub flow touching_both(c: Bool at sample, d: Bool at sample) -> F32 at sample {
+  if c {
     1.0
-  } else if ~d {                                    //~ E0020
+  } else if~d {                                     //~ E0020
     2.0
   } else {
     3.0
@@ -84,20 +61,8 @@ pub flow third_link(c: Bool at sample, d: Bool at sample, e: Bool at sample) -> 
   }
 }
 
-pub flow third_link_head_with_tilde(c: Bool at sample, d: Bool at sample, e: Bool at sample) -> F32 at sample {
-  if~ c {
-    1.0
-  } else if d {
-    2.0
-  } else if~ e {                                    //~ E0020
-    3.0
-  } else {
-    4.0
-  }
-}
-
-pub flow in_an_arm(a: Bool at sample, b: Bool at sample, c: Bool at sample) -> F32 at sample {
-  if~ a {
+pub flow in_an_arm_of_an_if(a: Bool at sample, b: Bool at sample, c: Bool at sample) -> F32 at sample {
+  if a {
     if b {
       1.0
     } else if~ c {                                  //~ E0020

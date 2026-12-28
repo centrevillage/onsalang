@@ -5,7 +5,6 @@ file arm_field_reads_wrapped_s1247.tsv rows=33 tests=10 evaluated=10 unavailable
 file back_name_in_a_slower_part_s1244.tsv rows=30 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file branches_plain.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file branches_plain_match.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
-file branches_tilde.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file bursts_values.tsv rows=227 tests=13 evaluated=12 unavailable=0 skipped=1 waiting=0
 file caret_binding_nested_delays_r595.tsv rows=16 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file caret_chosen_panic_place.tsv rows=115 tests=38 evaluated=38 unavailable=0 skipped=0 waiting=0
@@ -116,7 +115,6 @@ file flow_const_delay_init.tsv rows=141 tests=20 evaluated=20 unavailable=0 skip
 file flow_const_let_shapes.tsv rows=28 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file flow_const_let_stages.tsv rows=28 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file flow_const_match_tilde_bindings.tsv rows=49 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
-file generated_late_arm_calls_s1245.tsv rows=97 tests=32 evaluated=32 unavailable=0 skipped=0 waiting=0
 file generated_mixed_stages_seed7201.tsv rows=469 tests=156 evaluated=156 unavailable=0 skipped=0 waiting=0
 file guard_inner_match_binding_field.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file hoist_at_computed.tsv rows=23 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
@@ -150,15 +148,12 @@ file hoist_par_values.tsv rows=82 tests=20 evaluated=20 unavailable=0 skipped=0 
 file hoist_values.tsv rows=28 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file hoisting.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file host_inputs_run.tsv rows=18 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
-file if_tilde_all_branches.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file if_tilde_hoist.tsv rows=46 tests=13 evaluated=13 unavailable=0 skipped=0 waiting=0
-file if_tilde_select_order.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
+file if_tilde_select_order.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file in_out_field_receiver.tsv rows=7 tests=6 evaluated=0 unavailable=0 skipped=6 waiting=0
 file infer_generic.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file inplace_struct_output.tsv rows=9 tests=8 evaluated=0 unavailable=0 skipped=8 waiting=0
 file instances.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
-file late_arm_calls_order_s1245.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
-file late_arm_nested_branches_s1245.tsv rows=46 tests=15 evaluated=15 unavailable=0 skipped=0 waiting=0
 file late_part_saves_order_s1154.tsv rows=31 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file late_part_values_s1244.tsv rows=25 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file latency_no_effect.tsv rows=14 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
@@ -177,17 +172,10 @@ file lookback_vdelay.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 wai
 file loop_without_outer_values.tsv rows=13 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file match_binding_field_beside_a_part_in_a_branch.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file match_guard_only_caret_values.tsv rows=20 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
-file match_tilde_all_arms.tsv rows=39 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
-file match_tilde_binding_stage.tsv rows=86 tests=19 evaluated=19 unavailable=0 skipped=0 waiting=0
-file match_tilde_caret_guard_stage.tsv rows=76 tests=25 evaluated=25 unavailable=0 skipped=0 waiting=0
-file match_tilde_const_default_s1368_mixed.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
-file match_tilde_const_default_s1368_values.tsv rows=36 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
-file match_tilde_default_bindings.tsv rows=37 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file match_tilde_event_delay_values.tsv rows=22 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
-file match_tilde_guard_reads_binding.tsv rows=259 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
-file match_tilde_many_arms.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file match_tilde_many_arms.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file match_tilde_par_store.tsv rows=24 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
-file match_tilde_select_order.tsv rows=62 tests=18 evaluated=18 unavailable=0 skipped=0 waiting=0
+file match_tilde_select_order.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file match_value_caret_guard.tsv rows=22 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file match_value_flow.tsv rows=125 tests=38 evaluated=38 unavailable=0 skipped=0 waiting=0
 file mem_bulk_values.tsv rows=22 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
@@ -208,7 +196,6 @@ file never_shared_leaves.tsv rows=25 tests=2 evaluated=2 unavailable=0 skipped=0
 file never_skipped_leaves.tsv rows=47 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file never_state.tsv rows=24 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file order_aggregates_flow.tsv rows=39 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-file par_branch.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file par_closed_continuation.tsv rows=11 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_closed_edges.tsv rows=29 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file par_closed_forms.tsv rows=17 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
@@ -297,9 +284,7 @@ file stage_init.tsv rows=19 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=
 file stage_order_values.tsv rows=32 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file stage_outer_param.tsv rows=67 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file stage_param.tsv rows=41 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
-file stage_plain_if_in_tilde_chain.tsv rows=26 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file stage_tilde_match_binding_field_scrutinee.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
-file stage_tilde_match_binding_in_argument.tsv rows=54 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file stage_tilde_match_binding_in_condition.tsv rows=23 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file stage_undecided_inside.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file state_field_bounds_panic.tsv rows=135 tests=31 evaluated=31 unavailable=0 skipped=0 waiting=0
@@ -322,4 +307,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=323 rows=13732 tests=2597 evaluated=2514 unavailable=3 skipped=80 waiting=0
+total files=308 rows=12792 tests=2396 evaluated=2313 unavailable=3 skipped=80 waiting=0

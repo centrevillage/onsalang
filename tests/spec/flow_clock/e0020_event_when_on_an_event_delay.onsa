@@ -43,8 +43,9 @@ pub flow in_a_par(m: U32 at event, c: Bool at sample) -> [U32; 2] at sample {
 }
 
 pub flow in_an_if_arm(m: U32 at event, c: Bool at sample) -> U32 at sample {
-  if~ c {
-    prev~(m).when~(c)                                         //~ E0020
+  let prev_0 = prev~(m).when~(c)                              //~ E0020
+  if c {
+    prev_0
   } else {
     0
   }

@@ -47,7 +47,7 @@ pub fn then_an_if_of_a_flow(a: I32) -> I32 {
   match a {
     1 => 0,
     1 => dup(),                                     //~ E0503
-    2 => if~ a == 1 { 1 } else { 2 },
+    2 => if a == 1 { 1 } else { 2 },
     _ => 3,
   }
 }
@@ -76,7 +76,7 @@ pub fn after_a_return_then_an_if_of_a_flow(a: I32) -> I32 {
     return 1
     dup()                                           //~ E0503
   }
-  if~ a == 1 { 1 } else { 2 }
+  if a == 1 { 1 } else { 2 }
 }
 
 pub fn after_an_initializer_that_diverges_then_a_call_with_type_arguments(a: I32) -> I32 {

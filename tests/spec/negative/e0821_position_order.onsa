@@ -7,7 +7,7 @@
 // range (§18.1: "残った診断のうち、`diagnostics` の並べ方（… 開始の位置 …）で最初のもの"; a later
 // name error is not reported before an E0821 that starts earlier, and an E0821 that starts later does not
 // hide a name error). Where an E0821 starts: a call at its first character (the callee, or the path of the
-// callee: `lp~(x)`, `lp(x)`, `nope~(x)`), the rate `at` at the `at`, the reference `^name` at the `^`, `if~` and `match~` at the `if` and the `match`. The column of the marks of the first part is
+// callee: `lp~(x)`, `lp(x)`, `nope~(x)`), the rate `at` at the `at`, the reference `^name` at the `^`. The column of the marks of the first part is
 // checked, and the lines of the others. The stages around it: a unit with an error of the syntax stage
 // reports it only (the names are not read), and a type error or an unused binding in the same unit is not
 // reported (the type stage is after the names stage, and E0309 is reported for a unit that has no other
@@ -52,19 +52,6 @@ pub fn start_of_a_delay(x: F32) -> F32 {
 
 pub fn start_of_a_reference(x: F32) -> F32 {
   let y = 0.5 * ^x                                  //~ E0821 @17
-  x
-}
-
-pub fn start_of_an_if_tilde(c: Bool, x: F32) -> F32 {
-  let y = if~ c { x } else { 0.5 }                  //~ E0821 @11
-  x
-}
-
-pub fn start_of_a_match_tilde(c: Bool, x: F32) -> F32 {
-  let y = match~ c {                                //~ E0821 @11
-    true => x,
-    false => 0.5,
-  }
   x
 }
 

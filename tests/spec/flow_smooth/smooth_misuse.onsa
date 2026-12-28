@@ -227,5 +227,5 @@ pub flow the_smooth_before_the_condition(x: F32 at sample, t: F32 at param, c: B
 }
 
 pub flow if_tilde_runs_all_arms(x: F32 at sample, t: F32 at param, c: Bool at param) -> F32 at sample {
-  if~ c { smooth~(x, t) } else { x }
+  if c { smooth~(x, t) } else { x }
 }

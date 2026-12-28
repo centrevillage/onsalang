@@ -1224,7 +1224,7 @@ fn the_forms_of_the_bodies_of_a_declaration_and_of_a_match_are_the_block_form() 
             "the arms of a match on tilde in a flow",
             &[
                 "flow g(k: U32 at sample) -> F32 at sample {",
-                "  match~ k {",
+                "  match k {",
                 "    0 => saw~(1.0),",
                 "    _ => saw~(2.0)",
                 "  }",
@@ -1232,7 +1232,7 @@ fn the_forms_of_the_bodies_of_a_declaration_and_of_a_match_are_the_block_form() 
             ],
             &[
                 "flow g(k: U32 at sample) -> F32 at sample {",
-                "  match~ k {",
+                "  match k {",
                 "    0 => saw~(1.0),",
                 "    _ => saw~(2.0),",
                 "  }",
@@ -1668,7 +1668,7 @@ fn else_and_with_stay_on_the_line_of_the_closing_brace() {
             "else on tilde in a flow",
             &[
                 "flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {",
-                "  if~ c {",
+                "  if c {",
                 "    lp~(x)",
                 "  }  else  {",
                 "    x",
@@ -1677,7 +1677,7 @@ fn else_and_with_stay_on_the_line_of_the_closing_brace() {
             ],
             &[
                 "flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {",
-                "  if~ c {",
+                "  if c {",
                 "    lp~(x)",
                 "  } else {",
                 "    x",

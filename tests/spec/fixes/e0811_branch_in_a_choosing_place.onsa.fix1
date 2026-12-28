@@ -5,7 +5,7 @@
 
 // M11-10 U3/t, S-1546, S-1188 (§11.5: "組込みの遅延（E0811）…" for a branch, "`match` のガード、`if` の連鎖の二つ目からの条件…、`&&` / `||` の右辺には、
 // 状態を持つものを書けない（ガードと条件は E0811、右辺は E0806）"): a thing with state in a branch of an `if` that is itself in a guard of a `match`, a
-// later condition of an `if` chain or of an `if~` chain, or the right of `&&` / `||`. The error is of the innermost place that forbids the thing: a
+// later condition of an `if` chain, or the right of `&&` / `||`. The error is of the innermost place that forbids the thing: a
 // built-in delay is the E0811 of the branch; a flow call may be in the branch, so it is the error of the outer place (E0811 in a guard or a later
 // condition, E0806 on the right). The one candidate is the lift into a `let` before the statement, which leaves nothing (`fixes = 1`). One error
 // per flow (P-01); the marker is on the line of the offending construct, and the spec does not fix its column.
@@ -52,5 +52,5 @@ pub flow branch_in_a_later_condition(x: F32 at sample, c: Bool at sample, d: Boo
 
 pub flow branch_in_a_later_condition_of_if_tilde(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
   let prev_0 = prev~(x)
-  if~ c { acc~(x) } else if (if d { prev_0 > 0.0 } else { false }) { 2.0 } else { 0.0 } //~ E0811
+  if c { acc~(x) } else if (if d { prev_0 > 0.0 } else { false }) { 2.0 } else { 0.0 } //~ E0811
 }

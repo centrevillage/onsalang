@@ -7,7 +7,7 @@
 // a prefix `~` does not change them. A `~` that touches its operand (`~m`, `~(m)`) is the E0020 of the bit negation with
 // the candidate `!`. The FAUST feedback `x + ~ _` (S-486) is the E0020 with the candidate `prev~(^y)`, whose `~` is
 // followed by a `_`, which is not an operand. A `~` after `if` / `match` is the E0020 of §2.6 whose candidate takes
-// the space out (`if~ c`), and a `!` form is not set beside it because the `~` does not touch its operand. The main position
+// the `~` out (`if c`), and a `!` form is not set beside it because the `~` does not touch its operand. The main position
 // is the `~` of each form. One error per declaration unit (P-01).
 
 pub fn touching_a_name(m: U32) -> U32 {

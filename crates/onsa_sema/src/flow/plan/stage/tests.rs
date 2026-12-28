@@ -99,7 +99,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
   y
 }
 pub flow fa(x: F32 at sample, n: U32 at init) -> F32 at sample {
-  match~ n {
+  match n {
     b2 if b2 < 2 && x > 0.0 => acc~(x),
     _ => 0.5,
   }
@@ -158,7 +158,7 @@ pub flow nest(x: F32 at sample, a: Bool at init) -> F32 at sample {
     let chained = ["_tick", "_out.thru_0", "_out.thru_0._gather_1_0", "_out.thru_0._deal_1"];
     assert_eq!(later("chained"), want(&[&chained[..], &fixed].concat(), &[]));
     // Under the conditions of `init` (of an `if`, a `match`, the guard of a
-    // `match~` under its arm); of arms only a tick or an event (`Choose::place`).
+    // `match` under its arm); of arms only a tick or an event (`Choose::place`).
     assert_eq!(later("fa"), want(&[&["n", "_out.acc_0"][..], &fixed].concat(), &["_out._hoist_0"]));
     assert_eq!(later("arm"), want(&[&["o"][..], &fixed].concat(), &["_out._hoist_0"]));
     assert_eq!(later("bare"), want(&[&["v", "_out._hoist_0"][..], &fixed].concat(), &[]));

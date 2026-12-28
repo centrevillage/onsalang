@@ -113,11 +113,11 @@ fn a_caller_of_an_input_at_sample_times_with_no_chain_is_lowered_by_build_dump_c
 }
 
 /// A bundle that an `.up~(N)` makes is read by a port at `sample * N` (W7-16 U6b3; it was E0200 until then; §11.9: "`.up~(N)` の出力は `sample * N` の値"): the call of `fast2` with the argument `thru~(p).up~(2)`, the
-/// same in a `let` and in `if~`, are read by `check` with no diagnostic and lowered with the flow `ok` beside them, and the test of the package runs.
+/// same in a `let` and in `if`, are read by `check` with no diagnostic and lowered with the flow `ok` beside them, and the test of the package runs.
 #[test]
 fn a_bundle_made_by_an_up_is_lowered_by_build_dump_core_and_test() {
     let src = format!(
-        "{CALLEES}\nflow thru(x: F32 at sample) -> F32 at sample {{\n  x\n}}\n\npub flow ok(p: F32 at param) -> F32 at sample {{\n  slow4~(p)\n}}\n\npub flow direct(p: F32 at param) -> F32 at sample {{\n  fast2~(thru~(p).up~(2))\n}}\n\npub flow in_let(p: F32 at param) -> F32 at sample {{\n  let u = thru~(p).up~(2)\n  fast2~(u)\n}}\n\npub flow in_if(p: F32 at param) -> F32 at sample {{\n  if~ (p > 0.0) {{ fast2~(thru~(p).up~(2)) }} else {{ 0.0 }}\n}}\n"
+        "{CALLEES}\nflow thru(x: F32 at sample) -> F32 at sample {{\n  x\n}}\n\npub flow ok(p: F32 at param) -> F32 at sample {{\n  slow4~(p)\n}}\n\npub flow direct(p: F32 at param) -> F32 at sample {{\n  fast2~(thru~(p).up~(2))\n}}\n\npub flow in_let(p: F32 at param) -> F32 at sample {{\n  let u = thru~(p).up~(2)\n  fast2~(u)\n}}\n\npub flow in_if(p: F32 at param) -> F32 at sample {{\n  if (p > 0.0) {{ fast2~(thru~(p).up~(2)) }} else {{ 0.0 }}\n}}\n"
     );
     assert_lowers("conversion_core_up_burst", &src, &[]);
 }

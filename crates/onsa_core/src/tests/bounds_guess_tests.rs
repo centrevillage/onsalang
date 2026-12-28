@@ -188,15 +188,15 @@ fn the_counters_of_the_parts_of_a_flow() {
 
 /// Uses of the counter `c` in the other forms of a body.
 const FORMS: [&str; 4] = [
-    "pub flow f(g: Bool at sample, len: U32 at param) -> U32 at sample {\n  if~ g { c~(len) } else { c~(len) + 9 }\n}",
-    "pub flow f(x: U32 at sample, len: U32 at param) -> U32 at sample {\n  match~ x { 0 => c~(len), _ => c~(len) + 9 }\n}",
+    "pub flow f(g: Bool at sample, len: U32 at param) -> U32 at sample {\n  if g { c~(len) } else { c~(len) + 9 }\n}",
+    "pub flow f(x: U32 at sample, len: U32 at param) -> U32 at sample {\n  match x { 0 => c~(len), _ => c~(len) + 9 }\n}",
     "pub flow f(len: U32 at param) -> U32 at sample {\n  c~(len).down~(4) at sample\n}",
     "pub flow f(e: U32 at event) -> U32 at sample {\n  let n: U32 = prev~(^next)\n  \
      let next = if n + 1 >= e { 0 } else { n + 1 }\n  n at sample\n}",
 ];
 
 /// The counter written in the other stages and forms of a body: the stage of an
-/// event, a `.down~`, an arm of an `if~` and of a `match~`. No sum of its
+/// event, a `.down~`, an arm of an `if` and of a `match`. No sum of its
 /// condition is checked.
 #[test]
 fn the_counters_of_the_other_forms() {

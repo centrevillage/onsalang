@@ -294,24 +294,24 @@ pub flow in_a_let_of_a_flow(x: F32 at sample, k: U32 at param) -> F32 at sample 
   x * w
 }
 
-// ---- `match~` has the patterns and the guards of `match` (§11.5)
+// ---- patterns and guards of `match` (§11.5)
 
 pub flow tilde(k: U32 at sample, j: U32 at sample) -> F32 at sample {
-  match~ (k, j) {
+  match (k, j) {
     (n, _) | (_, n) if n > 5 => acc~(F32.from(n)),   //~ E0504 @24
     _ => acc~(0.0),
   }
 }
 
 pub flow tilde_with_a_literal(k: U32 at sample, j: U32 at sample) -> F32 at sample {
-  match~ (k, j, 1) {
+  match (k, j, 1) {
     (n, _, 1) | (_, n, 1) if n > 5 => acc~(F32.from(n)),   //~ E0504 @30
     _ => acc~(0.0),
   }
 }
 
 pub flow tilde_in_a_later_arm(k: U32 at sample, j: U32 at sample) -> F32 at sample {
-  match~ (k, j) {
+  match (k, j) {
     (1, n) | (2, n) if n > 9 => acc~(F32.from(n)),
     (n, _) | (_, n) if n > 5 => acc~(F32.from(n) + 1.0),   //~ E0504 @24
     _ => acc~(0.0),

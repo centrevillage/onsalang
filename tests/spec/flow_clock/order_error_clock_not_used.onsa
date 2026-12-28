@@ -52,7 +52,7 @@
 
 // A part that could not be read is an error and the part that uses it gets no diagnostic of its own
 // (§18.1): the result of a delay whose first argument is not at a clock of ticks (E0813) has
-// the clock of an error (the clock of a stateful part in a branch, E0811 since W7-06 U1, is a gap that the spec does not close, and is not in this file, nor is the clock of an E0812 `if~` / `match~`, S-1192). The check
+// the clock of an error (the clock of a stateful part in a branch, E0811 since W7-06 U1, is a gap that the spec does not close, and is not in this file). The check
 // that would read that clock (an `at` that makes it slower, a delay that needs its first argument at
 // `sample`, an input of an instance that is at `param`) does not report even where it starts before
 // the error; only the error is reported, though by its position the outer one is first. The other

@@ -33,9 +33,11 @@ const FOLDED: I32 = match MIX {
 }
 
 pub flow tilde(x: I32 at sample) -> I32 at sample {
-  match~ MIX {
-    Mode.Gain(g) | Mode.Mix(g, _) => prev~(x) + g * 10,
-    Mode.Off => prev~(x),
+  let prev_0 = prev~(x)
+  let prev_1 = prev~(x)
+  match MIX {
+    Mode.Gain(g) | Mode.Mix(g, _) => prev_0 + g * 10,
+    Mode.Off => prev_1,
   }
 }
 

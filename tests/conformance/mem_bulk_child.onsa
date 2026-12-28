@@ -26,7 +26,7 @@
 // mode = "test"
 // conformance = true
 
-// W9-06 U1/t (§12.4, §11.5): a child with a `@mem(bulk)` delay (3) is used twice in a parent, once in an arm of `if~`, both exported; `host` has the bulk area, `plain` has none (the same values).
+// W9-06 U1/t (§12.4, §11.5): a child with a `@mem(bulk)` delay (3) is used twice in a parent, once in an arm of `if`, both exported; `host` has the bulk area, `plain` has none (the same values).
 // No E0819 (S-1375: the code the entries reach): a `test`, a struct and helpers only it uses, an unexported `pub fn`, and `poly_ok` (exported; states of a flow with no bulk).
 
 flow counter() -> F32 at sample {
@@ -44,7 +44,7 @@ pub flow tap(x: F32 at sample) -> F32 at sample {
 pub flow two() -> F32 at sample {
   let n = counter~()
   let a = tap~(n)
-  let b = if~ n > 2.5 { tap~(n * 2.0) } else { 0.0 }
+  let b = if n > 2.5 { tap~(n * 2.0) } else { 0.0 }
   a + b * 10.0
 }
 

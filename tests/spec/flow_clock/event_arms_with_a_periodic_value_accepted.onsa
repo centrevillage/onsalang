@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.3", "§11.5", "§11.11"]
 
-// W7-11 U2c/t, S-1239 (spec §11.11: "別の呼び出しを配列の要素か `if~`・`match~` の腕に並べた形は、条件・対象・ガードか要素・腕のどれかが周期の刻みのクロックの値（`at` で付けたクロックを含む）なら、§11.3 のとおり周期のクロックの式で、要素と腕はその位置までの最後の値"; §11.3: "周期の刻みのクロックの被演算子は揃っていること、刻まない値とイベントの値は自由に混ざること"): the forms
+// W7-11 U2c/t, S-1239 (spec §11.11: "別の呼び出しを配列の要素か `if`・`match` の腕に並べた形は、条件・対象・ガードか要素・腕のどれかが周期の刻みのクロックの値（`at` で付けたクロックを含む）なら、§11.3 のとおり周期のクロックの式で、要素と腕はその位置までの最後の値"; §11.3: "周期の刻みのクロックの被演算子は揃っていること、刻まない値とイベントの値は自由に混ざること"): the forms
 // that have a periodic operand among the events of calls, or whose arms are not the events of calls, and so were accepted before S-1239 and stay so: an arm of a periodic clock, an array of calls with a periodic value in it, a call
 // in the arms with a sum of a periodic value, a plain `if` / `match` on the events of two inputs, the calls moved to a `let` before a plain `if`, a condition that is an event while another arm is periodic. `check` reads the file with no
 // diagnostic. The forms of the arms that S-1239 opens are in event_arms_periodic_condition_s1239.onsa, and the errors in e0815_event_arms_without_a_periodic_clock.onsa. `x` is `sample`, `a` and `b` are `param`, `m` and `n` are
@@ -15,23 +15,23 @@ pub flow det(x: F32 at sample, limit: F32 at param) -> F32 at event {
 // ---------------------------------------------------------------- a periodic value among the operands
 
 pub flow a_periodic_arm(x: F32 at sample, a: F32 at param, kb: Bool at param) -> F32 at sample {
-  if~ kb { det~(x, a) } else { x }
+  if kb { det~(x, a) } else { x }
 }
 
 pub flow a_periodic_arm_after_an_else_if(x: F32 at sample, a: F32 at param, b: F32 at param, kb: Bool at param, k2: Bool at param) -> F32 at sample {
-  if~ kb { det~(x, a) } else if k2 { x } else { det~(x, b) }
+  if kb { det~(x, a) } else if k2 { x } else { det~(x, b) }
 }
 
 pub flow a_periodic_arm_of_a_match(x: F32 at sample, a: F32 at param, b: F32 at param, k: U32 at param) -> F32 at sample {
-  match~ k { 0 => det~(x, a), 1 => x, _ => det~(x, b) }
+  match k { 0 => det~(x, a), 1 => x, _ => det~(x, b) }
 }
 
 pub flow a_sum_in_each_arm(x: F32 at sample, a: F32 at param, b: F32 at param, kb: Bool at param) -> F32 at sample {
-  if~ kb { det~(x, a) + x } else { det~(x, b) + x }
+  if kb { det~(x, a) + x } else { det~(x, b) + x }
 }
 
 pub flow an_event_condition_with_a_periodic_arm(x: F32 at sample, a: F32 at param, m: F32 at event) -> F32 at sample {
-  if~ m > 0.5 { det~(x, a) } else { x }
+  if m > 0.5 { det~(x, a) } else { x }
 }
 
 pub flow an_array_with_a_periodic_value(x: F32 at sample, a: F32 at param, b: F32 at param) -> [F32; 3] at sample {

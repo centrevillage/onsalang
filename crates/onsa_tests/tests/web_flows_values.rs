@@ -500,7 +500,7 @@ fn the_reads_of_indices() {
     });
 }
 
-/// `par`, `if~` and `match~` are `expr`; the calls inside are boxes; the index of `par` and the
+/// `par`, `if` and `match` are `expr`; the calls inside are boxes; the index of `par` and the
 /// binding of an arm are no inputs and no `let`s.
 #[test]
 fn replication_and_choice_are_expressions() {
@@ -509,9 +509,9 @@ fn replication_and_choice_are_expressions() {
             "flow f(x: F32 at sample, c: Bool at sample, g: F32 at param) -> F32 at sample {
   let p = par i in 0 ..< 4 { inner~(x * F32.from(i), g) }
   let q = par i in 0 ..< 4 { x * F32.from(i) }
-  let r = if~ c { thru~(x) } else { x }
+  let r = if c { thru~(x) } else { x }
   let m = if c { Some(x) } else { None }
-  let s = match~ m { Some(v) => thru~(v), None => 0.0 }
+  let s = match m { Some(v) => thru~(v), None => 0.0 }
   p[0] + q[0] + r + s
 }
 ",

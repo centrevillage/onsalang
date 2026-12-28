@@ -6,8 +6,8 @@
 // of a repeat array outside a flow, with `at` after the array. The names stage reads the operand of `at` before its
 // clock, and stops at the failed name with no diagnostic (§18.1: its uses are errors with no diagnostic), so the
 // `at` outside a flow (E0821, §11.1), which comes after it, is not reported; nothing else is. The same after a
-// statement whose length has the failed name, and for the other forms that only a flow body holds (`^`,
-// `if~`; S-1551: a `par` is no flow-only form any more). The names of a list
+// statement whose length has the failed name, for `^` and for an `if` after the failed name.
+// The names of a list
 // with an element that is no name are failed names too (S-696): cut.onsa.
 use util.{Point}                                    //~ E0302
 
@@ -29,5 +29,5 @@ pub fn feedback_after() -> F32 {
 
 pub fn branches_after(c: Bool) -> F32 {
   let a = [10.0; Point.N]
-  if~ c { 1.0 } else { 2.0 }
+  if c { 1.0 } else { 2.0 }
 }

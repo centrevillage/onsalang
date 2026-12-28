@@ -154,18 +154,20 @@ test "a read selected by a condition with ^k is the value where it is written, a
   }
 }
 
-// ---- `match~` and `if~` with the event read in its condition
+// ---- `match` and `if` with the event read in its condition
 
 pub flow saved_match_tilde(x: U32 at sample) -> U32 at sample {
   let p: U32 = prev~(^d)
-  let q = prev~(match~ (p at sample) { 0 => prev~(x), v => v + 1 })
+  let prev_0 = prev~(x)
+  let q = prev~(match (p at sample) { 0 => prev_0, v => v + 1 })
   let d: U32 = gen~(x)
   q
 }
 
 pub flow saved_match_tilde_let(x: U32 at sample) -> U32 at sample {
   let p: U32 = prev~(^d)
-  let s = match~ (p at sample) { 0 => prev~(x), v => v + 1 }
+  let prev_0 = prev~(x)
+  let s = match (p at sample) { 0 => prev_0, v => v + 1 }
   let q = prev~(s)
   let d: U32 = gen~(x)
   q
@@ -173,7 +175,8 @@ pub flow saved_match_tilde_let(x: U32 at sample) -> U32 at sample {
 
 pub flow saved_if_tilde(x: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(if~ (p at sample) > 2 { prev~(x) } else { 100 })
+  let prev_0 = prev~(x)
+  let q = prev~(if (p at sample) > 2 { prev_0 } else { 100 })
   let d: U32 = gen~(x)
   q
 }
@@ -181,15 +184,16 @@ pub flow saved_if_tilde(x: U32 at sample) -> U32 at sample {
 pub flow saved_if_tilde_let(x: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
   let c = (p at sample) > 2
-  let q = prev~(if~ c { prev~(x) } else { 100 })
+  let prev_0 = prev~(x)
+  let q = prev~(if c { prev_0 } else { 100 })
   let d: U32 = gen~(x)
   q
 }
 
 test "a match~ and an if~ that read the event in the scrutinee or the condition choose by the value before the event of the sample" {
-  // match~ (the arm 0 gives the delay of x, which is the x of the sample before, 0 1 2 .. 8): PB = 0 0 1 1 2 4 4 5 7 gives 0 1 2 2 3 5 5 6 8, shifted.
+  // match (the arm 0 gives the delay of x, which is the x of the sample before, 0 1 2 .. 8): PB = 0 0 1 1 2 4 4 5 7 gives 0 1 2 2 3 5 5 6 8, shifted.
   let m: [U32; 9] = [0, 0, 1, 2, 2, 3, 5, 5, 6]
-  // if~ (PB > 2 is true from the sample 5, the branch gives the delay of x, the x before): 100 100 100 100 100 5 6 7 8, shifted.
+  // if (PB > 2 is true from the sample 5, the branch gives the delay of x, the x before): 100 100 100 100 100 5 6 7 8, shifted.
   let c: [U32; 9] = [0, 100, 100, 100, 100, 100, 5, 6, 7]
   let a = saved_match_tilde.render(GS, 8.0)
   let a2 = saved_match_tilde_let.render(GS, 8.0)

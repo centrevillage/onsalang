@@ -122,7 +122,7 @@ pub flow no_attribute(x: F32 at sample, gain: F32 at param) -> F32 at sample {
 priv const TAPS: [F32; 3] = [1.0, 2.0, 3.0]
 
 pub flow in_a_branch(x: F32 at sample, on: Bool at param) -> F32 at sample {
-  if~ on { floats~(x, 0.5) } else { x }
+  if on { floats~(x, 0.5) } else { x }
 }
 
 pub flow in_par(x: F32 at sample) -> F32 at sample {

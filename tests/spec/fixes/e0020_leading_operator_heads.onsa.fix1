@@ -5,7 +5,7 @@
 
 // E0020: an operator that is used only as a binary operator, at the start of a line, in the heads and the
 // statements that tests/spec/fixes/e0020_leading_operator.onsa does not have (spec §2.5, S-124, S-370; spec/
-// foreign-forms.toml row `leading_operator`): the head of a `match`, of an `if~` and a `match~`, the heads
+// foreign-forms.toml row `leading_operator`): the heads of `if` and `match`, the heads
 // of a `for` and a `par` with an operator that is no range symbol, the operand of an `assert`, a `return`
 // and a `const`, an `if` that is the value of a `let`, and the argument of a handler. A line ends where it ends,
 // so the line that starts with the operator is a new statement that has no reading; the writer's
@@ -57,7 +57,7 @@ pub fn if_with_a_comment_line(a: Bool, b: Bool) -> I32 {
 }
 
 pub flow if_tilde_head(c: Bool at param, x: F32 at sample) -> F32 at sample {
-  if~ c &&
+  if c &&
   c {                                            //~ E0020
     x
   } else {
@@ -66,7 +66,7 @@ pub flow if_tilde_head(c: Bool at param, x: F32 at sample) -> F32 at sample {
 }
 
 pub flow match_tilde_head(c: Bool at param, x: F32 at sample) -> F32 at sample {
-  match~ c ||
+  match c ||
   c {                                            //~ E0020
     true => x,
     false => x,

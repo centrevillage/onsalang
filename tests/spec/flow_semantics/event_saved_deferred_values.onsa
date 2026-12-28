@@ -18,14 +18,15 @@ flow gen(x: U32 at sample) -> U32 at event {
   if x % 3 != 0 { Some(x) } else { None }
 }
 
-// ---- F2: the arm of a `match~` that `^k` chooses (the binding is the value of the end of the stage, the `p` in the arm is where it is written)
+// ---- F2: the arm of a `match` that `^k` chooses (the binding is the value of the end of the stage, the `p` in the arm is where it is written)
 
 // k is 0 1 0 2 3 0 0 4 5.
 const YM: [U32; 9] = [0, 1, 0, 2, 3, 0, 0, 4, 5]
 
 pub flow match_arm(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(match~ ^k { 0 => prev~(x), v => v + (p at sample) })
+  let prev_0 = prev~(x)
+  let q = prev~(match ^k { 0 => prev_0, v => v + (p at sample) })
   let k: U32 = y
   let d = gen~(x)
   q
@@ -34,7 +35,8 @@ pub flow match_arm(x: U32 at sample, y: U32 at sample) -> U32 at sample {
 pub flow match_arm_let(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
   let t = p at sample
-  let q = prev~(match~ ^k { 0 => prev~(x), v => v + t })
+  let prev_0 = prev~(x)
+  let q = prev~(match ^k { 0 => prev_0, v => v + t })
   let k: U32 = y
   let d = gen~(x)
   q
@@ -42,7 +44,8 @@ pub flow match_arm_let(x: U32 at sample, y: U32 at sample) -> U32 at sample {
 
 pub flow match_arm_end(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(match~ ^k { 0 => prev~(x), v => v + ^t })
+  let prev_0 = prev~(x)
+  let q = prev~(match ^k { 0 => prev_0, v => v + ^t })
   let k: U32 = y
   let d = gen~(x)
   let t = p at sample
@@ -63,14 +66,15 @@ test "the arm of a match~ that ^k chooses reads the event where it is written, a
   }
 }
 
-// ---- F3: the branch of an `if~` that `^k` chooses
+// ---- F3: the branch of an `if` that `^k` chooses
 
 // k is true, false, true, true, false, true, true, false, false (the same as the condition of `event_saved_values.onsa`).
 const YS: [U32; 9] = [1, 0, 1, 1, 0, 1, 1, 0, 0]
 
 pub flow if_tilde_branch(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(if~ ^k > 0 { prev~(x) + (p at sample) } else { x })
+  let prev_0 = prev~(x)
+  let q = prev~(if ^k > 0 { prev_0 + (p at sample) } else { x })
   let k: U32 = y
   let d = gen~(x)
   q
@@ -79,7 +83,8 @@ pub flow if_tilde_branch(x: U32 at sample, y: U32 at sample) -> U32 at sample {
 pub flow if_tilde_branch_let(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
   let t = p at sample
-  let q = prev~(if~ ^k > 0 { prev~(x) + t } else { x })
+  let prev_0 = prev~(x)
+  let q = prev~(if ^k > 0 { prev_0 + t } else { x })
   let k: U32 = y
   let d = gen~(x)
   q
@@ -87,7 +92,8 @@ pub flow if_tilde_branch_let(x: U32 at sample, y: U32 at sample) -> U32 at sampl
 
 pub flow if_tilde_branch_end(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(if~ ^k > 0 { prev~(x) + ^t } else { x })
+  let prev_0 = prev~(x)
+  let q = prev~(if ^k > 0 { prev_0 + ^t } else { x })
   let k: U32 = y
   let d = gen~(x)
   let t = p at sample
@@ -156,14 +162,15 @@ test "the condition of an if with ^k and the branch both read the event where it
 }
 
 // ---- F5: the guard after a guard with `^k`, and its arm
-// (`match~`, whose guards are positions of a condition as those of a `match` are; `prev~(x) * 0` is the state a `match~` needs, 0 in the value.)
+// The delay runs before the `match` and contributes zero.
 
 // k is 0 0 0 0 0 9 9 9 9: the first arm (x % 3 == 0 and k > 5) gives 100 at the samples 5 and 8.
 const Y5: [U32; 9] = [0, 0, 0, 0, 0, 9, 9, 9, 9]
 
 pub flow guard_after_guard(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(match~ x % 3 { 0 if ^k > 5 => 100 + prev~(x) * 0, 1 if (p at sample) > 1 => p at sample, _ => x })
+  let prev_0 = prev~(x)
+  let q = prev~(match x % 3 { 0 if ^k > 5 => 100 + prev_0 * 0, 1 if (p at sample) > 1 => p at sample, _ => x })
   let k: U32 = y
   let d = gen~(x)
   q
@@ -172,7 +179,8 @@ pub flow guard_after_guard(x: U32 at sample, y: U32 at sample) -> U32 at sample 
 pub flow guard_after_guard_let(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
   let t = p at sample
-  let q = prev~(match~ x % 3 { 0 if ^k > 5 => 100 + prev~(x) * 0, 1 if t > 1 => t, _ => x })
+  let prev_0 = prev~(x)
+  let q = prev~(match x % 3 { 0 if ^k > 5 => 100 + prev_0 * 0, 1 if t > 1 => t, _ => x })
   let k: U32 = y
   let d = gen~(x)
   q
@@ -180,7 +188,8 @@ pub flow guard_after_guard_let(x: U32 at sample, y: U32 at sample) -> U32 at sam
 
 pub flow guard_after_guard_end(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(match~ x % 3 { 0 if ^k > 5 => 100 + prev~(x) * 0, 1 if ^t > 1 => ^t, _ => x })
+  let prev_0 = prev~(x)
+  let q = prev~(match x % 3 { 0 if ^k > 5 => 100 + prev_0 * 0, 1 if ^t > 1 => ^t, _ => x })
   let k: U32 = y
   let d = gen~(x)
   let t = p at sample
@@ -244,14 +253,15 @@ test "the right side of && with ^k on the left reads the event where it is writt
   }
 }
 
-// ---- the later condition of an `if~` chain that `^k` in the first chooses
+// ---- the later condition of an `if` chain that `^k` in the first chooses
 
 // k is 9 0 0 9 0 0 9 0 0: the first link (k > 5) is true at the samples 0 3 6.
 const Y6: [U32; 9] = [9, 0, 0, 9, 0, 0, 9, 0, 0]
 
 pub flow chain_condition(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(if~ ^k > 5 { prev~(x) } else if (p at sample) > 2 { x * 10 } else { 7 })
+  let prev_0 = prev~(x)
+  let q = prev~(if ^k > 5 { prev_0 } else if (p at sample) > 2 { x * 10 } else { 7 })
   let k: U32 = y
   let d = gen~(x)
   q
@@ -260,7 +270,8 @@ pub flow chain_condition(x: U32 at sample, y: U32 at sample) -> U32 at sample {
 pub flow chain_condition_let(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
   let c = (p at sample) > 2
-  let q = prev~(if~ ^k > 5 { prev~(x) } else if c { x * 10 } else { 7 })
+  let prev_0 = prev~(x)
+  let q = prev~(if ^k > 5 { prev_0 } else if c { x * 10 } else { 7 })
   let k: U32 = y
   let d = gen~(x)
   q
@@ -268,7 +279,8 @@ pub flow chain_condition_let(x: U32 at sample, y: U32 at sample) -> U32 at sampl
 
 pub flow chain_condition_end(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(if~ ^k > 5 { prev~(x) } else if ^c { x * 10 } else { 7 })
+  let prev_0 = prev~(x)
+  let q = prev~(if ^k > 5 { prev_0 } else if ^c { x * 10 } else { 7 })
   let k: U32 = y
   let d = gen~(x)
   let c = (p at sample) > 2

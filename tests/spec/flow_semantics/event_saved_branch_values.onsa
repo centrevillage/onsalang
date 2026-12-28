@@ -3,8 +3,8 @@
 // mode = "test"
 // spec = ["§11.3", "§11.4", "§11.5", "§11.11"]
 
-// W7-11 U2/t2, S-1240, S-1244, S-1245: the forms of `event_saved_values.onsa` (the event that a delay stores, read above its producer) that are in a `par` or in the scrutinee or the guard of a `match~`.
-// They are apart from that file because the table of what U2 runs puts a `par` and a `match~` with an event inside among the forms that stay E0200 (W7-17) and a guard is a position of a condition (U3, S-1158):
+// W7-11 U2/t2, S-1240, S-1244, S-1245: the forms of `event_saved_values.onsa` (the event that a delay stores, read above its producer) that are in a `par` or in the scrutinee or the guard of a `match`.
+// They are apart from that file because the table of what U2 runs puts a `par` and a `match` with an event inside among the forms that stay E0200 (W7-17) and a guard is a position of a condition (U3, S-1158):
 // if U2 does not run them, they are moved to the case of the work that does. The input and the table of the values (`PB`, `PA`) are those of that file: `GS = 1 .. 9`, the event `x` when `x % 3 != 0`, `p = prev~(^d)`,
 // PB = 0 0 1 1 2 4 4 5 7 (p before the event of the sample), PA = 0 1 1 2 4 4 5 7 7 (after), and the last event value DA = 1 2 2 4 5 5 7 8 8 (after the sample).
 
@@ -41,11 +41,12 @@ test "each replica of a par stores the event as at its place" {
   }
 }
 
-// ---- the guard of a `match~` reads the event; the binding of a `match~` chosen by `^d`
+// ---- the guard of a `match` reads the event; the binding of a `match` chosen by `^d`
 
 pub flow saved_guard(x: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
-  let q = prev~(match~ x { v if v > (p at sample) + 2 => v, _ => prev~(x) + 100 })
+  let prev_0 = prev~(x)
+  let q = prev~(match x { v if v > (p at sample) + 2 => v, _ => prev_0 + 100 })
   let d = gen~(x)
   q
 }
@@ -53,14 +54,16 @@ pub flow saved_guard(x: U32 at sample) -> U32 at sample {
 pub flow saved_guard_let(x: U32 at sample) -> U32 at sample {
   let p = prev~(^d)
   let t = (p at sample) + 2
-  let q = prev~(match~ x { v if v > t => v, _ => prev~(x) + 100 })
+  let prev_0 = prev~(x)
+  let q = prev~(match x { v if v > t => v, _ => prev_0 + 100 })
   let d = gen~(x)
   q
 }
 
 // The binding is chosen by `^d`, so it is the value of the end of the stage: the twin has the `let` below the producer and reads `^s`.
 pub flow saved_binding(x: U32 at sample) -> U32 at sample {
-  let q = prev~(match~ (^d at sample) { 1 => prev~(x) + 100, v => v + 1 })
+  let prev_0 = prev~(x)
+  let q = prev~(match (^d at sample) { 1 => prev_0 + 100, v => v + 1 })
   let d: U32 = gen~(x)
   q
 }
@@ -68,7 +71,8 @@ pub flow saved_binding(x: U32 at sample) -> U32 at sample {
 pub flow saved_binding_let(x: U32 at sample) -> U32 at sample {
   let q = prev~(^s)
   let d: U32 = gen~(x)
-  let s = match~ (d at sample) { 1 => prev~(x) + 100, v => v + 1 }
+  let prev_0 = prev~(x)
+  let s = match (d at sample) { 1 => prev_0 + 100, v => v + 1 }
   q
 }
 

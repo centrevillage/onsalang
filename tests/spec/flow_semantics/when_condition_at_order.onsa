@@ -70,13 +70,13 @@ pub flow tuple_left(p: Bool at param, k: Bool at param) -> F32 at sample {
 }
 
 pub flow arm_plain(p: Bool at param, k: Bool at param) -> F32 at sample {
-  match~ p {
+  match p {
     a => cnt~().when~(a).up~(2).down~(2),
   }
 }
 
 pub flow arm_at(p: Bool at param, k: Bool at param) -> F32 at sample {
-  match~ (p at sample) {
+  match (p at sample) {
     a => cnt~().when~(a).up~(2).down~(2),
   }
 }

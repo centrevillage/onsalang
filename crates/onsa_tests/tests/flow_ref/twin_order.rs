@@ -1,6 +1,6 @@
 //! The order of the work of a stage, by the divisions that panic (W7-11 U2b-e, S-1233): a flow of two to four of the places a division by zero can be in (a `let`, the
-//! output, a call that is read and one that is not, calls one in the other, the first argument and the `init` of a delay, a condition of a modifier, a `par`, an arm of `if~` and
-//! `match~`, a child that divides in its `init`, its `param` or a stage of `sample / 4`, and a division of `sample`), each divisor one of the inputs of `init`, `param` and `sample`.
+//! output, a call that is read and one that is not, calls one in the other, the first argument and the `init` of a delay, a condition of a modifier, a `par`, an arm of `if` and
+//! `match`, a child that divides in its `init`, its `param` or a stage of `sample / 4`, and a division of `sample`), each divisor one of the inputs of `init`, `param` and `sample`.
 //! Which division is reported first is what the order says (§11.3, §3.5), so two things are held: the evaluator and the interpreter panic at the same stage and place
 //! (`compare_case`, the place of the innermost flow), and the program written with each term of its output in a `let` of its own (a move that changes no stage, §11.3: "値は `let` に分けても分けなくても同じ")
 //! has the same first division on the evaluator. A seed makes the program; the seeds of the gate are fixed, and a program that no scene panics in is not counted.
@@ -34,10 +34,10 @@ pub const PLACES: &[(&str, &str, &str)] = &[
     ("nested", "", "kb~(kb~(x, {U}), {V})"), ("delay_arg", "", "prev~(x * F32.from({N} / {D}))"),
     ("delay_call", "", "prev~(kb~(x, {U}))"), ("delay_init", "", "prev~(x, F32.from({N} / n))"),
     ("cond", "", "kb~(x, {U}).reset_if~({N} / {V} > 3)"), ("par", "", "sum2(par j{i} in 0 ..< 2 { kb~(x, {U}) })"),
-    ("if", "", "if~ x > 0.0 { kb~(x, {U}) } else { x * F32.from({N} / {D}) }"),
-    ("match", "", "match~ ku { 0 => kb~(x, {U}), _ => x * F32.from({N} / {D}) }"),
+    ("if", "", "if x > 0.0 { kb~(x, {U}) } else { x * F32.from({N} / {D}) }"),
+    ("match", "", "match ku { 0 => kb~(x, {U}), _ => x * F32.from({N} / {D}) }"),
     ("child_init", "", "kn~(x, n)"), ("slow", "let s{i} = ks~(x, {U})", "s{i}"), ("sample", "", "x * F32.from({N} / ku)"),
-    ("delay_if", "", "prev~(if~ x > 0.0 { kb~(x, {U}) } else { x })"), ("delay_match", "", "prev~(match~ ku { 0 => kb~(x, {U}), _ => x })"),
+    ("delay_if", "", "prev~(if x > 0.0 { kb~(x, {U}) } else { x })"), ("delay_match", "", "prev~(match ku { 0 => kb~(x, {U}), _ => x })"),
     ("delay_par", "", "sum2(prev~(par j{i} in 0 ..< 2 { kb~(x, {U}) }))"),
 ];
 
