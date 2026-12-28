@@ -1,0 +1,12 @@
+// onsa.toml
+// [test]
+// spec = ["§2.5", "§2.6", "§18.1"]
+// fixes = 0
+
+// S-1578, R-698. Outside parentheses the line ends after `par~`.
+// Removing the `~` would leave the same E0002 at the newline.
+pub flow par_tilde_then_a_line_break(x: F32 at sample) -> [F32; 2] at sample {
+  let ys = par~                                     //~ E0002
+    i in 0 ..< 2 { x }
+  ys
+}

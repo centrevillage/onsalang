@@ -101,7 +101,7 @@ impl Walk<'_> {
                 Some(k)
             }
             Ok(_) => c,
-            // SPEC-GAP(S-1566): events alone choose the arm and have no fastest clock: E0815, as a join with no largest (§11.3).
+            // S-1566. When only distinct input events select the arm, there is no fastest clock (§11.3, E0815).
             Err(x) => {
                 if self.checking() {
                     self.report_clash(e, x, false);

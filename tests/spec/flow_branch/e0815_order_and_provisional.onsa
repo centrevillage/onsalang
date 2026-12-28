@@ -5,7 +5,7 @@
 // M11-10 U4/t, three groups.
 // (1) One call that meets two conditions of E0815 in a branch has one diagnostic (§11.5: "一つの呼び出しに二つ以上当たれば、
 //     次の順で最初の一つ"): 2 and 3, and 1 (two times) with 2. The other pairs are in events_e0815_one_per_call.onsa.
-// (2) Provisional, until the gaps are decided: S-1565 and S-1566 (the comments at the flows).
+// (2) Event values in a branch (S-1565, provisional) and arm bindings with no fastest clock (S-1566).
 // (3) A call that gives events can run before the branch. Condition 3 then does not apply.
 
 flow det(x: U32 at sample) -> U32 at event { if x != 0 { Some(x) } else { None } }
@@ -53,13 +53,13 @@ pub flow computed_from_a_part_of_an_arm(x: U32 at sample, k: U32 at sample) -> U
   v at sample
 }
 
-// SPEC-GAP(S-1566): the choosing sides of the arm are two other events, so the binding has no fastest clock; provisionally
-// E0815 where the part reads it.
+// S-1566. Two distinct input events select the arm, so the binding has no fastest clock.
+// The part gets E0815 where it reads the binding.
 pub flow a_binding_of_two_events(m: F32 at event, b: Bool at event) -> F32 at sample {
   match m { v if b => lp~(v), _ => 0.0 } //~ E0815
 }
 
-// SPEC-GAP(S-1566): the same for a condition of `when~`.
+// S-1566. The same holds for a condition of `when~`.
 pub flow a_binding_of_two_events_in_when(m: Bool at event, b: Bool at event) -> F32 at sample {
   match m { v if b => count~().when~(v), _ => 0.0 } //~ E0815
 }

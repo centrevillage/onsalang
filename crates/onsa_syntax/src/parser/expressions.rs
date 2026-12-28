@@ -526,7 +526,7 @@ impl<'a> Parser<'a> {
             TokenKind::KwMatch => {
                 let m = self.start(NodeKind::MatchExpr)?;
                 self.bump();
-                self.keyword_tilde(TokenKind::KwMatch);
+                self.keyword_tilde();
                 if self.at(TokenKind::KwMove) {
                     // `match move x` consumes the value (§7, S-21).
                     self.parse_move(MoveAs::Node, |p, mv| {
@@ -612,7 +612,7 @@ impl<'a> Parser<'a> {
             TokenKind::KwPar => {
                 let m = self.start(NodeKind::ParExpr)?;
                 self.bump();
-                self.keyword_tilde(TokenKind::KwPar);
+                self.keyword_tilde();
                 self.parse_name(Declared::Variable, "replication index")?;
                 self.parse_binding_clock()?;
                 self.expect(TokenKind::KwIn)?;
@@ -766,7 +766,7 @@ impl<'a> Parser<'a> {
     fn parse_if(&mut self) -> PResult<Completed> {
         let m = self.start(NodeKind::IfExpr)?;
         self.expect(TokenKind::KwIf)?;
-        self.keyword_tilde(TokenKind::KwIf);
+        self.keyword_tilde();
         self.parse_head_expr(false)?;
         self.parse_body()?;
         // `else` is on the line of the `}`, and the `if` after it on its line (E0003).
@@ -782,13 +782,10 @@ impl<'a> Parser<'a> {
     }
 
     /// Read past the E0020 of a `~` after `if`, `match` or `par` (§2.6).
-    fn keyword_tilde(&mut self, keyword: TokenKind) {
+    fn keyword_tilde(&mut self) {
         if self.at(TokenKind::Tilde) {
-            // SPEC-GAP(S-1578): at the end of a line outside brackets, leave
-            // the missing condition to the E0002 at the newline.
-            if (keyword == TokenKind::KwPar || self.peek2().kind != TokenKind::Newline)
-                && !self.read_form(self.peek_index(), None, None)
-            {
+            // S-1578. At the end of a line outside brackets, report only E0002 at the newline.
+            if self.peek2().kind != TokenKind::Newline && !self.read_form(self.peek_index(), None, None) {
                 onsa_diag::internal::bug(Some(self.peek().span), "a `~` after a keyword that no row reads");
             }
             self.bump();

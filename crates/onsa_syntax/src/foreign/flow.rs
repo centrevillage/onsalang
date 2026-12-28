@@ -21,7 +21,7 @@ pub(super) fn tilde_after_keyword(c: &Cursor) -> Option<Hit> {
     let mut fixes = vec![Fix::new("remove the `~`", vec![Edit::delete(s)])];
     match c.kind(c.sig_before(c.at)?) {
         TokenKind::KwIf | TokenKind::KwMatch => {
-            // SPEC-GAP(S-1579): as for a prefix `~!x`, no `!!x` candidate.
+            // S-1579. For `if ~!c` the only candidate removes the `~`.
             if crate::starts::starts_operand(c.kind(c.at + 1)) {
                 fixes.extend(bit_not(c).unwrap_or_default());
             }
