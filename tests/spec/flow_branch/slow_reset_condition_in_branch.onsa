@@ -2,8 +2,8 @@
 // [test]
 // spec = ["§11.3", "§11.5", "§11.10"]
 
-// M11-10 U7/t2, R-682: the forms of e0815_modifier_slow_condition.onsa with no E0815 whose lowering waits for the slow
-// `reset_if~` in a branch (M11-10 U8; an E0200 today, tests/pending.toml). Only a name is read (§11.3: "名前と、そのフィールド・組の
+// M11-10 U7/t2, R-682: the forms of e0815_modifier_slow_condition.onsa with no E0815 of a slow `reset_if~` in a
+// branch (lowered since M11-10 U8). Only a name is read (§11.3: "名前と、そのフィールド・組の
 // 要素の連なりを取り出すだけの式…は、刻みで読んでも届いたときに読んでも同じ値で…panic しないので、書ける"), or every condition that
 // chooses the place is a constant or decided at `init`.
 
