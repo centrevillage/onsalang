@@ -1,0 +1,245 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§9.2"]
+
+// M11-10 U11b/t: the panics of parts in branches that no case had: a side of `init` around the `param` stage, a division of
+// a body beside a part, the binding of an outer arm read inside an inner branch of `sample`, and arms chosen from the outside
+// in. §11.5: "部品の `init`・`param` の段と、その段で読む引数は、囲む枝のうち、選ぶ側の全てがその段までに決まる（§11.3）
+// ものが取られないときは動かず、ほかは、…選びによらず動く", and "状態を持つものが読む腕の束縛のクロックは、その束縛の腕の選ぶ側の
+// クロックのうち最も速いものである".
+
+flow acc(x: I32 at sample) -> I32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  let y = x + prev~(^y)
+  y + g
+}
+
+pub flow init_side(x: I32 at sample, n: I32 at init, d: I32 at param) -> I32 at sample {
+  if n != 0 { add~(x, 100 / d) } else { x }
+}
+
+pub flow init_side_arm(x: I32 at sample, n: I32 at init, d: I32 at param) -> I32 at sample {
+  match n {
+    0 => x,
+    _ => add~(x, 100 / d),
+  }
+}
+
+// The inner side of `sample` guards nothing; the outer side of `init` does.
+pub flow init_side_over_sample(x: I32 at sample, n: I32 at init, d: I32 at param) -> I32 at sample {
+  if n != 0 { if x > 0 { add~(x, 100 / d) } else { x } } else { x }
+}
+
+// The division of the body is a position of a condition of `sample`; the argument of the part is read at `param`.
+pub flow body_beside_a_part(x: I32 at sample, d: I32 at param, e: I32 at param) -> I32 at sample {
+  if x > 0 { 50 / e + add~(x, 100 / d) } else { x }
+}
+
+// The part in the inner arm reads the binding `b` of the outer arm: its `param` stage is under the outer arm only.
+pub flow outer_binding_in_an_argument(x: I32 at sample, k: I32 at param) -> I32 at sample {
+  match k {
+    0 => x,
+    b => match x {
+      v if v > 0 => acc~(x),
+      _ => add~(x, 100 / (b * (b - 3))),
+    },
+  }
+}
+
+// The guard of the inner arm reads the binding of the outer arm; the inner `match` is of `sample`.
+pub flow outer_binding_in_a_guard(x: I32 at sample, k: I32 at param) -> I32 at sample {
+  match k {
+    0 => x,
+    b => match x {
+      v if v > 100 / (b - 3) => acc~(x),
+      _ => x,
+    },
+  }
+}
+
+// The arms are chosen from the outside in: with k = 0 the arm `b0` is not taken, so nothing inside it runs.
+pub flow arms_from_the_outside(x: I32 at sample, k: I32 at param) -> I32 at sample {
+  match k {
+    0 => acc~(x),
+    b0 => match b0 {
+      0 => x,
+      b1 => add~(x, 100 / b1),
+    },
+  }
+}
+
+// The arm of a literal pattern of `sample`.
+pub flow literal_arm_of_sample(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match x {
+    7 => add~(x, 100 / d),
+    _ => x,
+  }
+}
+
+// The index of a `par` chooses the part of each replica.
+pub flow part_of_a_replica(x: I32 at sample, d: I32 at param) -> [I32; 2] at sample {
+  par i in 0 ..< 2 { if i != 0 { add~(x, 100 / d) } else { x } }
+}
+
+test "a side of init that chooses panics at param, not at init" {
+  let one: [I32; 1] = [1]
+  // n = 0, d = 0: no panic in `init`, in a call of 0 frames or in the frames.
+  let zs: [I32; 3] = [1, 2, 3]
+  var quiet: [I32; 1] = [7]
+  var off = init_side.init(init_side.Config { n: 0 }, 8.0)
+  init_side.process(inout off, init_side.Params { d: 0 }, zs.slice(0, 0), inout quiet.slice(0, 0))
+  assert quiet[0] == 7
+  let a = init_side.render(init_side.Config { n: 0 }, init_side.Params { d: 0 }, zs, 8.0)
+  let b = init_side_arm.render(init_side_arm.Config { n: 0 }, init_side_arm.Params { d: 0 }, zs, 8.0)
+  let c = init_side_over_sample.render(
+    init_side_over_sample.Config { n: 0 },
+    init_side_over_sample.Params { d: 0 },
+    zs,
+    8.0,
+  )
+  for i in 0 ..< 3 {
+    assert a.out[i] == zs[i]
+    assert b.out[i] == zs[i]
+    assert c.out[i] == zs[i]
+  }
+  // n = 1, d = 5: the sum plus 20; over a side of sample, the sum of the frames with x > 0.
+  let e = init_side.render(init_side.Config { n: 1 }, init_side.Params { d: 5 }, zs, 8.0)
+  assert e.out[0] == 21
+  assert e.out[2] == 26
+  let ys: [I32; 3] = [1, -2, 3]
+  let f = init_side_over_sample.render(
+    init_side_over_sample.Config { n: 1 },
+    init_side_over_sample.Params { d: 5 },
+    ys,
+    8.0,
+  )
+  assert f.out[0] == 21
+  assert f.out[1] == -2
+  assert f.out[2] == 24
+  var none: [I32; 1] = [7]
+  var st = init_side.init(init_side.Config { n: 1 }, 8.0)
+  init_side.process(inout st, init_side.Params { d: 0 }, one.slice(0, 0), inout none.slice(0, 0)) //~ PANIC "a side of init that chooses panics at param, not at init"
+  assert none[0] == 7
+}
+
+test "a side of init that chooses an arm panics at param" {
+  let one: [I32; 1] = [1]
+  var st = init_side_arm.init(init_side_arm.Config { n: 1 }, 8.0)
+  var none: [I32; 1] = [7]
+  init_side_arm.process(inout st, init_side_arm.Params { d: 0 }, one.slice(0, 0), inout none.slice(0, 0)) //~ PANIC "a side of init that chooses an arm panics at param"
+  assert none[0] == 7
+}
+
+test "a side of sample under a chosen side of init does not guard the param stage" {
+  let one: [I32; 1] = [1]
+  var st = init_side_over_sample.init(init_side_over_sample.Config { n: 1 }, 8.0)
+  var none: [I32; 1] = [7]
+  init_side_over_sample.process(inout st, init_side_over_sample.Params { d: 0 }, one.slice(0, 0), inout none.slice(0, 0)) //~ PANIC "a side of sample under a chosen side of init does not guard the param stage"
+  assert none[0] == 7
+}
+
+test "a division of a body beside a part is evaluated by the frame that takes the branch" {
+  // d = 5, e = 10: 50 / 10 = 5 and the sum of the taken frames plus 20: 26, -2, 29. e = 0: the body divides in a taken frame only.
+  let xs: [I32; 3] = [1, -2, 3]
+  let a = body_beside_a_part.render(body_beside_a_part.Params { d: 5, e: 10 }, xs, 8.0)
+  assert a.out[0] == 26
+  assert a.out[1] == -2
+  assert a.out[2] == 29
+  let ns: [I32; 2] = [-1, 1]
+  var out: [I32; 2] = [0; 2]
+  var st = body_beside_a_part.init(8.0)
+  body_beside_a_part.process(inout st, body_beside_a_part.Params { d: 5, e: 0 }, ns.slice(0, 0), inout out.slice(0, 0))
+  body_beside_a_part.process(inout st, body_beside_a_part.Params { d: 5, e: 0 }, ns.slice(0, 1), inout out.slice(0, 1))
+  assert out[0] == -1
+  body_beside_a_part.process(inout st, body_beside_a_part.Params { d: 5, e: 0 }, ns.slice(1, 2), inout out.slice(1, 2)) //~ PANIC "a division of a body beside a part is evaluated by the frame that takes the branch"
+  assert out[1] == 0
+}
+
+test "the argument of the part beside it panics at param before any frame" {
+  let one: [I32; 1] = [1]
+  var st = body_beside_a_part.init(8.0)
+  var none: [I32; 1] = [7]
+  body_beside_a_part.process(inout st, body_beside_a_part.Params { d: 0, e: 0 }, one.slice(0, 0), inout none.slice(0, 0)) //~ PANIC "the argument of the part beside it panics at param before any frame"
+  assert none[0] == 7
+}
+
+test "the binding of an outer arm is read by the part of an inner branch of sample" {
+  let one: [I32; 1] = [1]
+  // k = 0: x, nothing of the inner branches runs. k = 4: 100 / 4 = 25; x > 0 sums 1, 4; x = -2 sums -2 and adds 25.
+  let xs: [I32; 3] = [1, -2, 3]
+  let a = outer_binding_in_an_argument.render(outer_binding_in_an_argument.Params { k: 0 }, xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == -2
+  let b = outer_binding_in_an_argument.render(outer_binding_in_an_argument.Params { k: 4 }, xs, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 23
+  assert b.out[2] == 4
+  // k = 3: the argument divides by 0 at `param`, in a call of 0 frames.
+  var none: [I32; 1] = [7]
+  var st = outer_binding_in_an_argument.init(8.0)
+  outer_binding_in_an_argument.process(inout st, outer_binding_in_an_argument.Params { k: 3 }, one.slice(0, 0), inout none.slice(0, 0)) //~ PANIC "the binding of an outer arm is read by the part of an inner branch of sample"
+  assert none[0] == 7
+}
+
+test "a guard of an inner match of sample that reads the binding of an outer arm is evaluated by the frame" {
+  // k = 4: 100 / 1 = 100: x = 1 gives x, x = 200 starts the sum. k = 3: a call of 0 frames does not divide.
+  let xs: [I32; 2] = [1, 200]
+  let a = outer_binding_in_a_guard.render(outer_binding_in_a_guard.Params { k: 4 }, xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 200
+  var out: [I32; 1] = [7]
+  var st = outer_binding_in_a_guard.init(8.0)
+  outer_binding_in_a_guard.process(inout st, outer_binding_in_a_guard.Params { k: 3 }, xs.slice(0, 0), inout out.slice(0, 0))
+  assert out[0] == 7
+  outer_binding_in_a_guard.process(inout st, outer_binding_in_a_guard.Params { k: 3 }, xs.slice(0, 1), inout out) //~ PANIC "a guard of an inner match of sample that reads the binding of an outer arm is evaluated by the frame"
+  assert out[0] == 7
+}
+
+test "the inner arms are not chosen where the outer arm is not taken" {
+  // k = 0: the sum 1, 3, 6; no division by the binding of an arm that is not taken, in a call of 0 frames too.
+  // k = 5: 100 / 5 = 20 and the sum plus 20.
+  let xs: [I32; 3] = [1, 2, 3]
+  var none: [I32; 1] = [7]
+  var st = arms_from_the_outside.init(8.0)
+  arms_from_the_outside.process(inout st, arms_from_the_outside.Params { k: 0 }, xs.slice(0, 0), inout none.slice(0, 0))
+  assert none[0] == 7
+  let a = arms_from_the_outside.render(arms_from_the_outside.Params { k: 0 }, xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[2] == 6
+  let b = arms_from_the_outside.render(arms_from_the_outside.Params { k: 5 }, xs, 8.0)
+  assert b.out[0] == 21
+  assert b.out[2] == 26
+}
+
+test "the param stage of a part in a literal arm of sample runs though no frame takes it" {
+  let one: [I32; 1] = [1]
+  // d = 5: x = 7, 1, 7 gives 27, 1, 34 (the sum of 7 and 7, plus 20). d = 0 panics in a call of 0 frames.
+  let xs: [I32; 3] = [7, 1, 7]
+  let a = literal_arm_of_sample.render(literal_arm_of_sample.Params { d: 5 }, xs, 8.0)
+  assert a.out[0] == 27
+  assert a.out[1] == 1
+  assert a.out[2] == 34
+  var none: [I32; 1] = [7]
+  var st = literal_arm_of_sample.init(8.0)
+  literal_arm_of_sample.process(inout st, literal_arm_of_sample.Params { d: 0 }, one.slice(0, 0), inout none.slice(0, 0)) //~ PANIC "the param stage of a part in a literal arm of sample runs though no frame takes it"
+  assert none[0] == 7
+}
+
+test "the part of a replica that its index chooses panics at param" {
+  // d = 5: the replica 0 is x, the replica 1 the sum plus 20.
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = part_of_a_replica.render(part_of_a_replica.Params { d: 5 }, xs, 8.0)
+  assert a.out[0][2] == 3
+  assert a.out[1][0] == 21
+  assert a.out[1][2] == 26
+  var o0: [I32; 1] = [7]
+  var o1: [I32; 1] = [7]
+  var st = part_of_a_replica.init(8.0)
+  part_of_a_replica.process(inout st, part_of_a_replica.Params { d: 0 }, xs.slice(0, 0), inout [o0.slice(0, 0), o1.slice(0, 0)]) //~ PANIC "the part of a replica that its index chooses panics at param"
+  assert o0[0] == 7
+}
