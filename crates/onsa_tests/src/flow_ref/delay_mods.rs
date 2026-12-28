@@ -34,8 +34,7 @@ pub(super) struct Mod {
 }
 
 /// What a chain on a delay keeps besides the cell of the delay: K, the modifiers innermost first with a `Gate` for each (a `when~` holds its output and counts the frames its part ran), and the
-/// time of the caller it last ticked at with what it gave: a frame may evaluate the chain twice (the object of a `match~` whose binding a ring gathers, `Frame::commit` evaluates again with
-/// `eval_in_arms`), and the second gives the same and moves nothing, as `Inst::done` runs a stage of an instance once a frame.
+/// time of the caller it last ticked at with what it gave. A second evaluation in the same frame returns the same value without advancing the chain.
 #[derive(Clone, Debug)]
 pub(super) struct DelayMods {
     k: i32,

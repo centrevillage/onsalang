@@ -42,10 +42,10 @@ pub(super) fn reads_late(body: &Body, x: ExprId, chosen: &[LocalId]) -> bool {
     caret(body, x) || reads_any(body, x, chosen)
 }
 
-/// The bindings of the arms of the `match`es and `match~`es in `e` that a `^name` chooses (S-1249): the object or a guard of any arm has a `^name`, or reads a binding that one chooses (the outer match comes first).
+/// The bindings of `match` arms in `e` that a `^name` chooses (S-1249), including through bindings of enclosing arms.
 pub(super) fn chosen_bindings(body: &Body, e: ExprId, chosen: &mut Vec<LocalId>) {
     if let ExprKind::Match { scrutinee, arms, .. } = &body.ast.expr(e).kind {
-        // §11.3 and §11.2 (S-1323): a plain `match` whose object or guard of any arm reads the `^name` chooses the bindings of all its arms, as a `match~` does.
+        // §11.3 and §11.2 (S-1323): a `^name` in the object or any guard chooses the bindings of all arms.
         if reads_late(body, *scrutinee, chosen)
             || arms.iter().any(|a| a.guard.is_some_and(|g| reads_late(body, g, chosen)))
         {
@@ -77,7 +77,7 @@ pub(super) fn call_src(e: ExprId) -> Clock {
 fn event_part(body: &Body, known: &Known, root: ExprId, (e, guard): (ExprId, Clock)) -> Result<Option<Clock>, Fault> {
     let clock = stage_of(body, known, root, e)?;
     let free = field_of(body, e).is_some_and(|n| match body.target(n) {
-        Ok(Target::Local(l)) => !body.bound_within(*l, root) || arm_rooted(body, root, e, *l),
+        Ok(Target::Local(l)) => !body.bound_within(*l, root) || arm_rooted(body, root, *l),
         _ => true,
     });
     let clock = made_at(body, e, (clock, if free { Clock::Const } else { guard }));
@@ -346,8 +346,7 @@ impl<'a> Frame<'a> {
     }
 
     /// The reads of the names of an event in `expr` and what they are now (S-1240): for a delay that saves `expr`, and for a part of a slower clock that reads a `^name` and is made at the end of its stage (S-1249: the `p` of `(p at (sample / 4)) * 2 + ^k`).
-    /// The locals of the `par`s and the arms the evaluation is in are in the run's scope, not in the clocks of the steps. The index of a `par` is of `init` (§11.5); the binding of an arm of a `match~` has the clock its object and guards gave it, which the
-    /// run does not keep, and is given `init` as well (not its clock when the object is an event's; no case reads the difference).
+    /// The run keeps indices of `par` and arm bindings in scope without their clocks. Missing clocks are treated as `init` here.
     pub(super) fn event_reads(&mut self, expr: ExprId) -> Result<Vec<Snap>, Stop> {
         let known = self.run.as_ref().and_then(|r| r.steps.clone()).and_then(|s| s.first().map(|s| s.known.clone()));
         let scope: Vec<LocalId> =

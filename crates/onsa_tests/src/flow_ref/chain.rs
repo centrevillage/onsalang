@@ -129,7 +129,7 @@ impl<'a> Frame<'a> {
     }
 
     /// The arguments of the ports of the head that this frame reads at the stage `sx` of this one (the inputs of the head and the conditions a boundary gathers, `rate::port_exprs`): those the last boundary does not gather, at
-    /// the clock `q` they have in the call (at its stage, `sample` for `q > 0`, S-1131: the bindings of an arm they read are those of the stage). A burst is `2^q` values for `q > 0` (a tickless value is each of them).
+    /// the clock `q` they have in the call (`sample` for `q > 0`). A burst is `2^q` values for `q > 0` (a tickless value is each of them).
     fn feed(&mut self, key: &NodeKey, decl: &'a FlowDef, levels: &[Level], sx: i32) -> Result<(), Stop> {
         let at = self.body.ast.expr(key.call).span;
         let here = |fault| Stop { fault, at };
@@ -139,7 +139,7 @@ impl<'a> Frame<'a> {
             let Some(q) = top.ins[n].filter(|q| (*q).min(0) == sx && !top.gathers.contains(&n)) else {
                 continue;
             };
-            let v = match self.eval_staged(key.call, a, Stage::Tick(sx))? {
+            let v = match self.eval(a)? {
                 Value::Burst(es) => counted(&es, q).map(|()| Value::Burst(es)).map_err(here)?,
                 // The elements are made after the limit has been asked: `x: F32 at (sample * 2147483648)` of a tickless value is not 2^31 of them.
                 v if q > 0 => self.holds_burst(q, at).map(|()| Value::Burst(vec![v; n_of(q) as usize]))?,
@@ -261,7 +261,7 @@ impl<'a> Frame<'a> {
         let at = self.body.ast.expr(key.call).span;
         for (b, when) in levels.iter().enumerate().filter_map(|(b, lv)| lv.guard.map(|w| (b, w))) {
             if when.at == sx && when.port.is_none() && !when.ev {
-                let v = self.eval_staged(key.call, when.cond, Stage::Tick(sx))?;
+                let v = self.eval(when.cond)?;
                 self.gate(key, b, at)?.cond = v;
             }
         }

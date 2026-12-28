@@ -340,7 +340,7 @@ pub struct Inst {
     /// The event an entry of this instance gave (§11.11), taken by whoever ran the entry (`Frame::fire_emitted`).
     pub(super) emitted: Vec<Value>,
     pub(super) state: InstState,
-    /// The index of each `par` around the call that made it, which the arguments of its `param` stage and what a ring gathers of them may read (the bindings of an arm they read are made by `Frame::eval_in_arms`).
+    /// The bindings in scope when the call made this instance, including the index of each enclosing `par`.
     pub(super) scope: Vec<(LocalId, Value)>,
 }
 

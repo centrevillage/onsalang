@@ -18,7 +18,6 @@ use onsa_syntax::ast::{Arg, CallKind, ExprId, ExprKind};
 use super::call::parts;
 use super::chain::Gate;
 use super::delay_mods::DelayMods;
-use super::events::{chosen_bindings, reads_late};
 use super::expr::{Eval, Frame, LOW_STACK, Stop, evaluates};
 use super::flow::{Clock, Ctx, Inst, Known, Plans, enter};
 use super::hoist::{Late, caret, gather_args};
@@ -110,14 +109,11 @@ impl InstState {
     }
 }
 
-/// What a delay saves this tick: where, the expression whose value it is, and the bindings it is read under (the index
-/// of each `par` it is in and the locals an arm of a `match~` binds: they are not what they were when it is stored).
+/// What a delay saves this tick, with the bindings in scope when the delay was read.
 pub(super) struct Save {
     key: NodeKey,
     expr: ExprId,
     scope: Vec<(LocalId, Value)>,
-    /// The call whose ring it is (a gather): its argument is read with the bindings of the arms around the call, as the call reads it at a stage (`eval_in_arms`).
-    call: Option<ExprId>,
     /// The clock `q` of the stream a ring gathers (`sample * 2^q`): the value is a burst of `2^q` elements, or one of the tickless clocks that is each of them; 0 for a delay, the one value.
     q: i32,
     /// Is it stored? Not where a `when~` stops the delay: the value is evaluated all the same (§11.10, `delay_mods.rs`).
@@ -151,7 +147,7 @@ pub struct Run {
     pub(super) plans: Plans,
     /// The stages its caller reads the inputs of this body in (S-1286): which plan of the flow is this body's.
     pub(super) stages: Stages,
-    /// The replica of each `par` the evaluation is inside of, and the bindings of those (`i`, an arm of a `match~`).
+    /// The replica of each `par` the evaluation is inside of, and the bindings of indices and selected arms.
     pub(super) replicas: Vec<u32>,
     pub(super) scope: Vec<(LocalId, Value)>,
     /// The event stage of a maker inside `par`s, run in the middle of the stage of its replica: the call and the replica of each `par` around it. A `par` that holds the call is walked for that replica alone (§11.5, §11.11: the events of a
@@ -294,7 +290,7 @@ impl<'a> Frame<'a> {
     }
 
     /// `go` inside the replicas `replicas` of the `par`s (after the ones it is already in) with the bindings `binds` (the index
-    /// of a `par`, the locals of an arm of a `match~`) made and kept in the run, so that a delay called in it saves them with
+    /// of a `par`, the locals of a selected `match` arm) made and kept in the run, so that a delay called in it saves them with
     /// what it stores and the second phase reads that under them (§11.4); they are taken off the run after, the one door of both.
     pub(super) fn with_bindings<R>(
         &mut self,
@@ -349,7 +345,6 @@ impl<'a> Frame<'a> {
             key,
             expr,
             scope: run.scope.clone(),
-            call: None,
             q: 0,
             keep: true,
             field: None,
@@ -379,7 +374,6 @@ impl<'a> Frame<'a> {
                 key,
                 expr: e,
                 scope,
-                call: None,
                 q: 0,
                 keep: true,
                 field: Some(here),
@@ -400,41 +394,27 @@ impl<'a> Frame<'a> {
     }
 
     /// What of the first argument of a delay is done where the delay is written (S-1241, §11.3): the calls of instances in it, in the order written, and the conditions and the resets of the delays with modifiers in it, at any depth (the
-    /// ones in the first argument of a delay in it too); the rest of it (the operators, the names, a delay with none) is evaluated where it is saved. In a `match~` the side that selects goes first and then each arm (an
-    /// arm not taken with `T.default()` for its bindings), in a `par` each replica, and a block holds one expression (E0806), which the rest of the walk goes into (S-1233).
+    /// ones in the first argument of a delay in it too). The rest (operators, names and unmodified delays) is evaluated when saved.
+    /// The walk visits each replica of a `par` and the single expression of a block (E0806, S-1233).
     pub(super) fn early_calls(&mut self, e: ExprId) -> Result<(), Stop> {
-        let mut chosen = Vec::new();
-        if has_state(&self.body, e) {
-            chosen_bindings(&self.body, e, &mut chosen);
-        }
-        self.early_in(e, &chosen)
-    }
-
-    /// `early_calls` where `chosen` are the bindings that a `^name` chooses in the expression it started from (a condition, an object or a guard that reads one is as late as one that reads a `^name`).
-    fn early_in(&mut self, e: ExprId, chosen: &[LocalId]) -> Result<(), Stop> {
         let body = self.body;
         if !has_state(&body, e) {
             return Ok(());
         }
-        let (at, here) = (body.ast.expr(e).span, |fault| Stop { fault, at: body.ast.expr(e).span });
+        let here = |fault| Stop { fault, at: body.ast.expr(e).span };
         match &body.ast.expr(e).kind {
             // What chooses, then the calls of the branch it takes where the delay is written (§11.5); a choice that reads a `^name` has no state in its branches (E0811).
-            ExprKind::If { cond: choice, .. } | ExprKind::Match { scrutinee: choice, tilde: None, .. } => {
-                self.early_in(*choice, chosen)?;
+            ExprKind::If { cond: choice, .. } | ExprKind::Match { scrutinee: choice, .. } => {
+                self.early_calls(*choice)?;
                 let in_branches = body.ast.sub_exprs(e).into_iter().any(|x| x != *choice && has_state(&body, x));
-                return if in_branches { self.chosen_branch(e, |f, x| f.early_in(x, chosen)) } else { Ok(()) };
+                return if in_branches { self.chosen_branch(e, |f, x| f.early_calls(x)) } else { Ok(()) };
             }
-            // S-1245: a `^name` in the object or a guard of a `match~` has no value here, and no call of an arm reads a binding of it (E0801): the calls of the arms go where they are written (§11.3), in the order of the arms, with no binding.
-            ExprKind::Match { arms, tilde: Some(_), .. } if self.selects_late(e, chosen) => {
-                return arms.iter().try_for_each(|a| self.early_in(a.body, chosen));
-            }
-            ExprKind::Match { .. } => return self.through_arms(e, at, |f, x| f.early_in(x, chosen)).map(drop),
             ExprKind::Par { body: inner, .. } => {
-                return self.replicate(e, |_: &()| 0, |f| f.early_in(*inner, chosen)).map(drop);
+                return self.replicate(e, |_: &()| 0, |f| f.early_calls(*inner)).map(drop);
             }
             ExprKind::Call { kind: CallKind::Flow, args, .. } if chain_of(&body, e).map_err(here)?.is_none() => {
                 if let Called::Builtin(FlowBuiltin::Delay(_)) = body.called(e).map_err(here)? {
-                    return args.get(Delay::SAVED).map_or(Ok(()), |a| self.early_in(a.expr, chosen));
+                    return args.get(Delay::SAVED).map_or(Ok(()), |a| self.early_calls(a.expr));
                 }
                 self.eval(e)?;
                 return Ok(());
@@ -450,7 +430,7 @@ impl<'a> Frame<'a> {
                 }
                 .filter(|d| caret(&body, *d));
                 if let Some(first) = late_d.and(args_of(&body, chain.head).get(Delay::SAVED).copied()) {
-                    self.early_in(first, chosen)?;
+                    self.early_calls(first)?;
                     return chain.conds().try_for_each(|c| self.eval(c).map(drop));
                 }
                 self.eval(e)?;
@@ -458,18 +438,7 @@ impl<'a> Frame<'a> {
             }
             _ => {}
         }
-        body.ast.sub_exprs(e).into_iter().try_for_each(|x| self.early_in(x, chosen))
-    }
-
-    /// Does what selects in the `match~` `e` (the object and the guards) read a `^name`, or a binding that one chooses (`chosen`)? The end of the stage decides it, so the side that selects has no value here.
-    fn selects_late(&self, e: ExprId, chosen: &[LocalId]) -> bool {
-        let (body, late) = (self.body, |x: ExprId| reads_late(&self.body, x, chosen));
-        match &body.ast.expr(e).kind {
-            ExprKind::Match { scrutinee, arms, .. } => {
-                late(*scrutinee) || arms.iter().any(|a| a.guard.is_some_and(late))
-            }
-            _ => false,
-        }
+        body.ast.sub_exprs(e).into_iter().try_for_each(|x| self.early_calls(x))
     }
 
     /// The second phase of a tick: what the delays saved (and the delays inside them), then every one stored.
@@ -484,7 +453,7 @@ impl<'a> Frame<'a> {
         let (mut stores, mut once, mut back) = (Vec::new(), BTreeSet::new(), Vec::new());
         for next in from.. {
             let Some(save) = self.run.as_ref().ok_or(here(Internal("no run")))?.saves.get(next) else { break };
-            let (key, expr, scope, call, q) = (save.key.clone(), save.expr, save.scope.clone(), save.call, save.q);
+            let (key, expr, scope, q) = (save.key.clone(), save.expr, save.scope.clone(), save.q);
             let (keep, field, parts_snap, reset) = (save.keep, save.field, save.snap_parts.clone(), save.reset);
             let (inner, late) = (save.resets.clone(), save.late.clone());
             // The value the part had is stale: it is made again.
@@ -503,10 +472,9 @@ impl<'a> Frame<'a> {
             for (e, rel, v) in parts_snap {
                 self.hoisted.entry(e).or_insert((Clock::Const, HashMap::new())).1.insert(at_key(&rel), v);
             }
-            let value = self.with_bindings(&key.replicas, scope, |f| match (&late, call) {
-                (Some(l), _) => f.late_part(l, expr),
-                (None, Some(call)) => f.eval_in_arms(call, expr).map(Some),
-                (None, None) => f.eval(expr).map(Some),
+            let value = self.with_bindings(&key.replicas, scope, |f| match &late {
+                Some(l) => f.late_part(l, expr),
+                None => f.eval(expr).map(Some),
             });
             made.iter().for_each(|e| drop(self.hoisted.remove(e)));
             for (e, at, was) in was_parts {
@@ -531,7 +499,7 @@ impl<'a> Frame<'a> {
                 continue;
             }
             let value = value.ok_or(here(Internal("a save that is not made")))?;
-            // A delay is stored once for a frame: a delay in the object of an arm that `eval_in_arms` evaluates again here saved its value in the frame already, the same one.
+            // Store each delay once per frame.
             if reset {
                 back.push(key.clone());
             }
@@ -764,7 +732,7 @@ impl<'a> Frame<'a> {
         let arg = args.get(d.init_index()).map(|a| a.expr);
         let late = arg.filter(|a| caret(&self.body, *a));
         let given = match arg {
-            Some(a) if late.is_none() => Some(self.eval_staged(e, a, Stage::Init)?),
+            Some(a) if late.is_none() => Some(self.eval(a)?),
             _ => None,
         };
         let shape = match given {
@@ -994,7 +962,7 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// The arguments of the call at `key` that are inputs of `decl` at `stage` (`init` or `param`: the tickless clocks), by input name, evaluated here from the left (S-1131: the bindings of an arm they read are those of the stage).
+    /// The arguments of the call at `key` that are inputs of `decl` at `stage` (`init` or `param`: the tickless clocks), by input name, evaluated here from the left.
     /// The inputs at a tick are read by `feed`, and what a boundary gathers is its ring (`ring`).
     pub(super) fn param_inputs(
         &mut self,
@@ -1007,7 +975,7 @@ impl<'a> Frame<'a> {
         let mut mine = Vec::new();
         for (n, (i, a)) in decl.inputs.iter().zip(args).enumerate() {
             if input_stage_in(decl, stages, n).map_err(here)? == stage {
-                mine.push((i.name.as_str(), self.eval_staged(key.call, a.expr, stage)?));
+                mine.push((i.name.as_str(), self.eval(a.expr)?));
             }
         }
         Ok(mine)
@@ -1075,7 +1043,6 @@ impl<'a> Frame<'a> {
                     key: key.role(role),
                     expr: args[n],
                     scope: scope.clone(),
-                    call: Some(key.call),
                     q,
                     keep: true,
                     field: None,

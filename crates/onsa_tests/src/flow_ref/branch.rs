@@ -1,16 +1,11 @@
-//! The forms that make several of one thing or take one of several, of a flow body (§11.5): `par` makes a replica of its
-//! body for each value of its index, with the state of each its own (a node of the state is by the call and the replica
-//! of each `par` around it), and `match~` evaluates every arm, so that what has state in each moves, and takes
-//! the value of one. The bindings a replica or an arm makes are kept in the `scope` of the run while it is evaluated,
-//! so that what a delay saves in it (read in the second phase of the tick, after it) is read under them.
+//! `par` (§11.5) makes a replica of its body for each value of its index. Each replica has its own state.
+//! The run keeps the index and the bindings of selected `match` arms in scope for the second phase of the tick.
 
-use onsa_diag::Span;
-use onsa_sema::{LocalId, Target};
-use onsa_syntax::ast::{ExprId, ExprKind, MatchArm, PatId, RangeEnd};
+use onsa_sema::LocalId;
+use onsa_syntax::ast::{ExprId, ExprKind, PatId, RangeEnd};
 
 use super::expr::{Eval, Frame, Stop};
-use super::scalar::Fault::{self, Internal, Unavailable};
-use super::sema_view::Body;
+use super::scalar::Fault::{Internal, Unavailable};
 use super::value::{IntKind, Value};
 
 impl<'a> Frame<'a> {
@@ -67,163 +62,10 @@ impl<'a> Frame<'a> {
         Ok(Value::Array(self.replicate(e, Value::places, |f| f.eval(*body))?))
     }
 
-    /// `match~` (§11.5): the arm taken is chosen as `match` does (the pattern and the guard, from the top), then the body of
-    /// every arm is evaluated in the order written, an arm not taken with the locals of its pattern at `T.default()`.
-    // The guards of the arms after the one taken are not evaluated, as in a `match` (S-1094 (1): the side that selects stops
-    // at the first arm that matches); the bodies of all the arms come after it.
-    #[inline(never)]
-    pub(super) fn select_all(&mut self, e: ExprId, at: Span) -> Eval {
-        self.through_arms(e, at, |f, x| f.eval(x))
-    }
-
-    /// `go` on the body of each arm of the `match~` `e` in the order written, with the bindings of its pattern: the result of the one taken (`select_all`; `early_calls`).
-    pub(super) fn through_arms<R>(
-        &mut self,
-        e: ExprId,
-        at: Span,
-        mut go: impl FnMut(&mut Self, ExprId) -> Result<R, Stop>,
-    ) -> Result<R, Stop> {
-        let (ast, here) = (self.body.ast, |fault| Stop { fault, at });
-        let ExprKind::Match { scrutinee, arms, .. } = &ast.expr(e).kind else {
-            return Err(here(Internal("not a match~")));
-        };
-        let (v, ty) = (self.eval(*scrutinee)?, self.body.ty(*scrutinee).map_err(here)?);
-        let mut taken = None;
-        for (n, arm) in arms.iter().enumerate() {
-            if taken.is_none() && self.arm(arm.pat, &v, ty, arm.guard, at)? {
-                taken = Some(n);
-            }
-        }
-        let mut value = None;
-        for (n, arm) in arms.iter().enumerate() {
-            let bound = if Some(n) == taken { self.pat_values(arm.pat)? } else { self.default_values(arm, at)? };
-            let result = self.with_bindings(&[], bound, |f| go(f, arm.body))?;
-            if Some(n) == taken {
-                value = Some(result);
-            }
-        }
-        value.ok_or(here(Internal("no arm of a match~ is taken")))
-    }
-
     /// The values the locals of the pattern `pat` have now (the arm it is of has just matched).
     pub(super) fn pat_values(&self, pat: PatId) -> Result<Vec<(LocalId, Value)>, Stop> {
         let at = self.body.ast.pat(pat).span;
         let locals = self.body.pat_locals(pat).map_err(|fault| Stop { fault, at })?;
         Ok(locals.into_iter().filter_map(|l| self.locals.get(&l).map(|v| (l, v.clone()))).collect())
     }
-
-    /// The locals of the pattern of `arm` at `T.default()` of their types, as those of an arm that is not taken have them (§11.5):
-    /// of those its body reads, since a default no body reads is not made, and does not panic (S-1368).
-    pub(super) fn default_values(&mut self, arm: &MatchArm, at: Span) -> Result<Vec<(LocalId, Value)>, Stop> {
-        let here = |fault| Stop { fault, at };
-        let mut out = Vec::new();
-        for l in self.body.pat_locals(arm.pat).map_err(here)? {
-            if !reads_local(&self.body, arm.body, l) {
-                continue;
-            }
-            let default = self.shape(self.body.local_ty(l).map_err(here)?, at)?.default_value();
-            out.push((l, default.ok_or(here(Unavailable("a binding of a type with no default")))?));
-        }
-        Ok(out)
-    }
-
-    /// The bindings of the arm `arm` of the `match~` `m` at the stage this evaluation is of (`init` or `param`): the parts of the object where the
-    /// arm is the first that the pattern and the guard choose, `T.default()` where it is not (S-1131). The object and the guards of the arms
-    /// up to it are evaluated from the top, and the arms after it are not.
-    fn arm_values(&mut self, m: ExprId, arm: usize) -> Result<Vec<(LocalId, Value)>, Stop> {
-        let (ast, at) = (self.body.ast, self.body.ast.expr(m).span);
-        let here = |fault| Stop { fault, at };
-        let ExprKind::Match { scrutinee, arms, .. } = &ast.expr(m).kind else {
-            return Err(here(Internal("not a match~")));
-        };
-        let (v, ty) = (self.eval(*scrutinee)?, self.body.ty(*scrutinee).map_err(here)?);
-        for (n, a) in arms.iter().enumerate().take(arm + 1) {
-            if self.arm(a.pat, &v, ty, a.guard, at)? {
-                return if n == arm { self.pat_values(a.pat) } else { self.default_values(&arms[arm], at) };
-            }
-        }
-        self.default_values(&arms[arm], at)
-    }
-
-    /// `go` with the bindings of the arms (outermost first) that hold the call as the stage gives them.
-    fn with_arms<R>(
-        &mut self,
-        arms: &[(ExprId, usize)],
-        go: impl FnOnce(&mut Self) -> Result<R, Stop>,
-    ) -> Result<R, Stop> {
-        match arms.split_first() {
-            None => go(self),
-            Some((&(m, arm), rest)) => {
-                let binds = self.arm_values(m, arm)?;
-                self.with_bindings(&[], binds, |f| f.with_arms(rest, go))
-            }
-        }
-    }
-
-    /// The argument `arg` of the call `call`, evaluated for the stage `stage` of the input it is for: at `init` and `param` a binding of an
-    /// arm that it reads has the value that stage gives it (`with_arms`), whether the arm is taken or not (S-1131); at `sample` it is live.
-    pub(super) fn eval_staged(
-        &mut self,
-        call: ExprId,
-        arg: ExprId,
-        stage: super::sema_view::Stage,
-    ) -> Result<Value, Stop> {
-        match stage {
-            super::sema_view::Stage::Sample => self.eval(arg),
-            _ => self.eval_in_arms(call, arg),
-        }
-    }
-
-    /// The argument `arg` of the call `call` with the bindings of the arms of the `match~`s around the call that it reads, as `eval_staged` has them at a stage that is not `sample`: what a frame of a `par` with an arm
-    /// binding in it is, which the locals the last replica left do not say (a ring that gathers `arg` saves it so, `Frame::commit`).
-    pub(super) fn eval_in_arms(&mut self, call: ExprId, arg: ExprId) -> Result<Value, Stop> {
-        if !self.body.reads_arm_binding(arg, arg) {
-            return self.eval(arg);
-        }
-        let at = self.body.ast.expr(call).span;
-        let arms = arms_of(&self.body, call).map_err(|fault| Stop { fault, at })?;
-        // Only the arms whose bindings `arg` reads give them here: an arm that binds a name it does not read (or none) may have a guard or an
-        // object of `sample`, which this stage cannot evaluate (a binding of that clock is not read at this stage, S-1131).
-        let mut read = Vec::new();
-        for (m, n) in arms {
-            let ExprKind::Match { arms: all, .. } = &self.body.ast.expr(m).kind else { continue };
-            let locals = self.body.pat_locals(all[n].pat).map_err(|fault| Stop { fault, at })?;
-            if locals.iter().any(|l| reads_local(&self.body, arg, *l)) {
-                read.push((m, n));
-            }
-        }
-        self.with_arms(&read, |f| f.eval(arg))
-    }
-}
-
-/// Does `e` read the local `l`?
-fn reads_local(body: &Body, e: ExprId, l: LocalId) -> bool {
-    matches!(body.target(e), Ok(Target::Local(x)) if *x == l)
-        || body.ast.sub_exprs(e).into_iter().any(|x| reads_local(body, x, l))
-}
-
-/// The arms of the `match~`s that hold `call`, outermost first, with the number of each arm: the bindings its arguments may read.
-pub(super) fn arms_of(body: &Body, call: ExprId) -> Result<Vec<(ExprId, usize)>, Fault> {
-    fn find(body: &Body, e: ExprId, call: ExprId, path: &mut Vec<(ExprId, usize)>) -> bool {
-        if e == call {
-            return true;
-        }
-        if let ExprKind::Match { scrutinee, arms, tilde: Some(_) } = &body.ast.expr(e).kind {
-            if find(body, *scrutinee, call, path) {
-                return true;
-            }
-            for (n, arm) in arms.iter().enumerate() {
-                path.push((e, n));
-                if find(body, arm.body, call, path) {
-                    return true;
-                }
-                path.pop();
-            }
-            return false;
-        }
-        body.ast.sub_exprs(e).into_iter().any(|x| find(body, x, call, path))
-    }
-    let root = body.view.flow(body.def)?.body;
-    let mut path = Vec::new();
-    find(body, root, call, &mut path).then_some(path).ok_or(Internal("a call that is not in the body of its flow"))
 }

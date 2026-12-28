@@ -246,8 +246,7 @@ impl<'a> Frame<'a> {
             | ExprKind::Repeat { .. }
             | ExprKind::Struct { .. } => return self.aggregate(e, at),
             ExprKind::Call { callee, args, kind: CallKind::Plain } => return self.call(e, *callee, args, at),
-            ExprKind::Match { tilde: None, .. } => return self.select(e, at),
-            ExprKind::Match { .. } => return self.select_all(e, at),
+            ExprKind::Match { .. } => return self.select(e, at),
             ExprKind::Par { .. } => return self.par(e),
             ExprKind::Unary { op: UnOp::Neg, .. } if self.body.ast.negated_literal(e).is_some() => {
                 return self.negated(e, at);
