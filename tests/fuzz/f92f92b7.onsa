@@ -1,0 +1,10 @@
+flow det(x: F32 at sample, limit: F32 at param) -> F32 at event {
+if x > limit { Some(x) } else { None }
+}
+pub flow only_the_else(x: F32 at sample, a: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if c4 {
+    0.0
+  } else { det~(x, a) //~ 5
+  }
+  y at sample
+}
