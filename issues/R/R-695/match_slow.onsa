@@ -1,0 +1,8 @@
+pub flow det(x: F32 at sample, limit: F32 at param) -> F32 at event {
+  if x > limit { Some(x) } else { None }
+}
+
+pub flow f(x: F32 at sample, a: F32 at param, b: F32 at param, k4: U32 at (sample / 4)) -> F32 at sample {
+  let y = match k4 { 0 => det~(x, a), _ => det~(x, b) }
+  y at sample
+}

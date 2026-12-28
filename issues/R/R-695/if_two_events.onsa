@@ -1,0 +1,8 @@
+pub flow det(x: F32 at sample, limit: F32 at param) -> F32 at event {
+  if x > limit { Some(x) } else { None }
+}
+
+pub flow slow_condition(x: F32 at sample, a: F32 at param, b: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if c4 { det~(x, a) } else { det~(x, b) }
+  y at sample
+}
