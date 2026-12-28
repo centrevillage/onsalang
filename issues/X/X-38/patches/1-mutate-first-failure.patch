@@ -1,0 +1,87 @@
+diff --git a/crates/onsa_tests/src/run/all.rs b/crates/onsa_tests/src/run/all.rs
+index f74e5eae5..615af3ade 100644
+--- a/crates/onsa_tests/src/run/all.rs
++++ b/crates/onsa_tests/src/run/all.rs
+@@ -53,7 +53,14 @@ pub fn run_all_with(root: &Path, update: Update) -> Report {
+         }
+     }
+     let golden_of = |c: &Case| if listed_whole.contains(c.path.as_str()) { Update::Off } else { update };
+-    let runs = run_each(root, &cases, golden_of, HostSteps::Run);
++    let options = |c: &Case| RunOptions { golden: golden_of(c), host_steps: HostSteps::Run };
++    let runs = match std::env::var("ONSA_CASES_FIRST_FAILURE") {
++        Ok(first) => match until_a_failure(&cases, &first, &list, |c| run_case(root, c, options(c))) {
++            Ok(runs) => runs,
++            Err(failed) => return reconcile(vec![*failed], &Pending::default()),
++        },
++        Err(_) => run_parallel(&cases, |c| run_case(root, c, options(c))),
++    };
+     let mut report = reconcile(runs, &list);
+     if let Some(e) = list_error {
+         report.failures.push(e);
+@@ -190,6 +197,41 @@ pub fn runs_json(runs: &[CaseRun], errors: &[String]) -> serde_json::Value {
+     serde_json::json!({ "cases": cases, "errors": errors })
+ }
+ 
++/// `ONSA_CASES_FIRST_FAILURE` (the mutants of `tools/mutate.py`, X-37): every run, or the first with a problem of a
++/// case no entry of the list is about, at which the rest is not run. The value names directories under `tests/` to run
++/// first (`,` between, all of them if it names none): only the order, a run with no failure runs every case.
++fn until_a_failure(
++    cases: &[Case],
++    first: &str,
++    list: &Pending,
++    f: impl Fn(&Case) -> CaseRun + Sync,
++) -> Result<Vec<CaseRun>, Box<CaseRun>> {
++    let dirs: Vec<String> =
++        first.split(',').filter(|d| d.contains('/')).map(|d| format!("{}/", d.trim_end_matches('/'))).collect();
++    let mut order: Vec<usize> = (0..cases.len()).collect();
++    order.sort_by_key(|&i| !dirs.iter().any(|d| cases[i].path.starts_with(d.as_str())));
++    let sorted: Vec<Case> = order.iter().map(|&i| cases[i].clone()).collect();
++    let failed: Mutex<Option<Box<CaseRun>>> = Mutex::new(None);
++    let runs = run_parallel(&sorted, |c| {
++        if failed.lock().expect("failed").is_some() {
++            return CaseRun::default();
++        }
++        let run = f(c);
++        if !run.problems.is_empty() && !list.pending.iter().any(|e| e.target.starts_with(&c.path)) {
++            failed.lock().expect("failed").get_or_insert_with(|| Box::new(run.clone()));
++        }
++        run
++    });
++    match failed.into_inner().expect("failed") {
++        Some(run) => Err(run),
++        None => {
++            let mut runs: Vec<(usize, CaseRun)> = order.into_iter().zip(runs).collect();
++            runs.sort_by_key(|r| r.0);
++            Ok(runs.into_iter().map(|r| r.1).collect())
++        }
++    }
++}
++
+ fn run_parallel(cases: &[Case], f: impl Fn(&Case) -> CaseRun + Sync) -> Vec<CaseRun> {
+     let next = AtomicUsize::new(0);
+     let results: Mutex<Vec<Option<CaseRun>>> = Mutex::new(vec![None; cases.len()]);
+diff --git a/tools/mutate.py b/tools/mutate.py
+index 4c7febd8a..8d3de8eca 100644
+--- a/tools/mutate.py
++++ b/tools/mutate.py
+@@ -24,6 +24,9 @@ anything is written.
+     after = "a <= b"
+ 
+ Each command gets the name of the mutant as `MUTANT` in its environment (over `env`; X-31 F7).
++Without `--all` each also gets `ONSA_CASES_FIRST_FAILURE=1` (under `env`): the runner of the cases (`--test cases`) then
++stops at the first case that fails. An `env` with directories of cases in it (`"tests/spec/flow_branch,tests/run"`) has
++those run first, the ones a mutant of that work should fail.
+ 
+ `run` prints a line a mutant: its name, its result, the seconds. The results:
+     LIVED                 every command passed
+@@ -229,7 +232,9 @@ def try_mutant(tree, commands, texts, name, timeout, run_all):
+         signal.pthread_sigmask(signal.SIG_UNBLOCK, STOPS)
+         first, shown = None, []
+         for label, argv, env in commands:
+-            code, out = run_command(tree, argv, {**env, "MUTANT": name}, timeout)
++            # Without `--all` the first failure decides, so the case runner stops at it too (X-37).
++            first_failure = {} if run_all else {"ONSA_CASES_FIRST_FAILURE": "1"}
++            code, out = run_command(tree, argv, {**first_failure, **env, "MUTANT": name}, timeout)
+             failure = command_failure(label, code, out)
+             first = first or failure
+             if run_all:
