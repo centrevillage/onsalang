@@ -425,8 +425,9 @@ impl FlowInfo {
         self.checks.get(&e).copied()
     }
 
-    /// Whether `e` holds a guarded field (of no arm, S-1157) or a check of
-    /// the stage `s`, of the work of [`FlowInfo::late`] or not (`late`): the
+    /// Whether `e` holds a guarded field (of no arm, S-1157), a check or
+    /// the work of a part in a branch ([`FlowInfo::part_under`]) of the
+    /// stage `s`, of the work of [`FlowInfo::late`] or not (`late`): the
     /// writes under a conditional position the lowering puts under its
     /// conditions ([`writes`], made of the body in `ast` when first asked).
     pub fn writes_under(&self, ast: &Ast, e: ExprId, s: ClockStage, late: bool) -> bool {

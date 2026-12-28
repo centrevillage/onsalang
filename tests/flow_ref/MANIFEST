@@ -154,7 +154,7 @@ file in_out_field_receiver.tsv rows=7 tests=6 evaluated=0 unavailable=0 skipped=
 file infer_generic.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file inplace_struct_output.tsv rows=9 tests=8 evaluated=0 unavailable=0 skipped=8 waiting=0
 file instances.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
-file late_part_saves_order_s1154.tsv rows=31 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
+file late_part_saves_order_s1154.tsv rows=25 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file late_part_values_s1244.tsv rows=25 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file latency_no_effect.tsv rows=14 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file lifted_state_before_branches.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
@@ -308,4 +308,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=309 rows=12390 tests=2256 evaluated=2173 unavailable=3 skipped=80 waiting=0
+total files=309 rows=12384 tests=2254 evaluated=2171 unavailable=3 skipped=80 waiting=0

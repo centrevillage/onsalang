@@ -485,19 +485,20 @@ pub flow f(m: M at event, x: F32 at sample, g: Bool at sample, k: I32 at init) -
     assert_eq!(of("match m { n if g => x + n.q, n => n.p.a + x }"), [free(0, "n.q"), free(1, "n.p.a")]);
 }
 
-/// What the lowering asked before `FlowInfo::writes_under` (the Core's
-/// `has_writes`): a guarded field of no arm or a check of the stage `s` in
-/// the subtree of `e`, of `late` or not, walked again at each question.
+/// Walk the subtree anew for guarded fields of no arm, checks and the
+/// work of each part in a branch. Even in a delay's first argument a
+/// part runs where written, never at the end of the stage (§11.3).
 fn writes_walked(f: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, s: ClockStage, late: bool) -> bool {
     let guarded = f.hoist_of(e).map(|h| f.hoist(h)).filter(|h| h.guarded && h.arms.is_empty());
     let here = guarded.map(|h| h.stage).or(f.check_of(e));
     (here == Some(s) && f.late.contains(&e) == late)
+        || (!late && f.part_at(ast, e, s))
         || ast.sub_exprs(e).into_iter().any(|x| writes_walked(f, ast, x, s, late))
 }
 
 /// That `FlowInfo::writes_under` answers as [`writes_walked`] of every
 /// expression of the `let`s and the output of each complete flow of the
-/// module `text`, at each stage of their fields and checks, of `late` and
+/// module `text`, at each stage of their fields, checks and parts, of `late` and
 /// not: the number of the flows and that of the true answers.
 fn writes_agree(name: &str, text: &str) -> (usize, usize) {
     let p = crate::tests::pkg(&[("main", text)]);
@@ -508,7 +509,9 @@ fn writes_agree(name: &str, text: &str) -> (usize, usize) {
         crate::tests::own_plans(&a).filter(|(id, f)| f.complete && a.def(id.flow).name_span.file == p.modules[0].file)
     {
         flows += 1;
-        let stages: BTreeSet<ClockStage> = f.hoists.iter().map(|h| h.stage).chain(f.checks.values().copied()).collect();
+        let fields = f.hoists.iter().map(|h| h.stage).chain(f.checks.values().copied());
+        let entries = f.nodes.iter().flat_map(|n| n.entries.iter().map(|x| x.caller));
+        let stages: BTreeSet<_> = fields.chain(super::GUARDED).chain(entries).collect();
         let mut todo: Vec<ExprId> = f.lets.iter().map(|l| l.init).chain(f.output).collect();
         while let Some(e) = todo.pop() {
             for (&s, late) in stages.iter().flat_map(|s| [(s, false), (s, true)]) {
