@@ -305,9 +305,9 @@ await step('moveState bulk and unsigned bounds', async (expect) => {
   old.setBigUint64(a.bulk + 8, 1n << 63n, true);
   old.setUint8(a.state, 7);
   const map = { from: a.id, to: b.id, copies: [
-    { old_bulk: true, old: 0, new_bulk: true, new: 8, size: 8, below: 258 },
-    { old_bulk: true, old: 8, new_bulk: false, new: 16, size: 8, below: 258 },
-    { old_bulk: false, old: 0, new_bulk: true, new: 0, size: 1, below: null },
+    { old_bulk: true, old: 0, new_bulk: true, new: 8, size: 8, below: 258, ready: [] },
+    { old_bulk: true, old: 8, new_bulk: false, new: 16, size: 8, below: 258, ready: [] },
+    { old_bulk: false, old: 0, new_bulk: true, new: 0, size: 1, below: null, ready: [] },
   ] };
   expect(moveState(a, b, map) === true, 'move');
   const next = new DataView(b.memory.buffer);

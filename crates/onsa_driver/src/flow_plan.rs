@@ -42,7 +42,7 @@ impl FlowPlan {
             }
             stack.push((i, true));
             let body = &self.bodies[i];
-            let mut counts = vec![(0, 0); body.rows.len()];
+            let mut counts = vec![(0, 0, 0); body.rows.len()];
             for (j, row) in body.rows.iter().enumerate() {
                 if let Some((s, n)) = row.text
                     && s.checked_add(n).is_none_or(|end| end > body.tokens.len())
@@ -53,12 +53,15 @@ impl FlowPlan {
                     if let Some((k, _)) = row.kind.child() {
                         stack.push((k, false));
                     }
-                    let guards = links.iter().filter(|l| matches!(l, Link::When(_))).count();
+                    let guards = links.iter().filter(|l| matches!(l, Link::When(_) | Link::Branch(_))).count();
                     let bounds = links.iter().filter(|l| matches!(l, Link::Boundary { .. })).count();
-                    counts[j] = (guards, bounds);
+                    let width = links.iter().filter(|l| !matches!(l, Link::Branch(_))).count();
+                    counts[j] = (guards, bounds, width);
                     for link in links {
                         match link {
-                            Link::When(k) if *k as usize >= guards => return Err("guard index out of range"),
+                            Link::When(k) | Link::Branch(k) if *k as usize >= guards => {
+                                return Err("guard index out of range");
+                            }
                             Link::Boundary { bound, .. } if *bound as usize >= bounds => {
                                 return Err("boundary index out of range");
                             }
@@ -69,17 +72,17 @@ impl FlowPlan {
             }
             for row in &body.rows {
                 let Kind::Piece(j, part) = row.kind else { continue };
-                let Some(Kind::Node(head, links)) = body.rows.get(j).map(|r| &r.kind) else {
+                let Some(Kind::Node(head, _)) = body.rows.get(j).map(|r| &r.kind) else {
                     return Err("invalid head index");
                 };
-                let (guards, bounds) = counts[j];
+                let (guards, bounds, width) = counts[j];
                 let valid = match part {
                     Part::On(k) | Part::Count(k) | Part::Held(k) => (k as usize) < guards,
-                    Part::Back(k) => (k as usize) < links.len(),
+                    Part::Back(k) => (k as usize) < width,
                     Part::Deal(k) => (k as usize) < bounds,
                     Part::Gather { bound, port } => {
                         let width = match (port, head) {
-                            (Port::Cond(_), _) => links.len(),
+                            (Port::Cond(_), _) => width,
                             (Port::Input(_), Head::Child(k)) => self.bodies.get(*k).map_or(0, |b| b.inputs.len()),
                             _ => 0,
                         };
@@ -104,6 +107,7 @@ pub struct Body {
     pub flow: Option<String>,
     pub inputs: Vec<Stage>,
     pub counter: Counter,
+    pub(crate) has_counts: bool,
     /// Widths of one instance in the two regions, including padding.
     pub fast: u32,
     pub bulk: u32,
@@ -134,6 +138,9 @@ pub struct Row {
     /// The second region of a split child or replica array.
     #[serde(deserialize_with = "Option::deserialize")]
     pub bulk_offset: Option<u32>,
+    /// Child's _initialized byte in this body's fast region, if init can skip it.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub ready: Option<u32>,
     /// Exclusive upper bound. The width of the unsigned value is `size`.
     #[serde(deserialize_with = "Option::deserialize")]
     pub below: Option<u32>,
@@ -182,6 +189,7 @@ pub enum Head {
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Link {
     When(u32),
+    Branch(u32),
     Boundary { bound: u32, modifier: Modifier, ratio: Ratio },
     ResetIf,
 }
@@ -191,6 +199,8 @@ fn chain(node: &PlanNode) -> Vec<Link> {
     for (i, guard) in (0..).zip(&node.guards) {
         if guard.cond.is_some() {
             links[guard.at as usize] = Link::When(i);
+        } else {
+            links.push(Link::Branch(i));
         }
     }
     for (i, b) in (0..).zip(&node.bounds) {
@@ -259,15 +269,16 @@ pub fn with_probes(
         let mut sources = HashMap::new();
         let mut positions = HashMap::new();
         let mut shapes = HashMap::new();
+        let mut initialized = HashMap::new();
         while let Some(&(ty, id, replica)) = pending.work.get(bodies.len()) {
             let a = &analyzed.analysis;
             let info = a.plan(id).expect("lowered flow");
             let types = StateTypes { a, module: a.def(id.flow).module };
-            let src = sources.entry(types.module).or_insert_with(|| {
+            let (src, ast) = sources.entry(types.module).or_insert_with(|| {
                 let m = a
                     .ast(&analyzed.pkg, types.module)
                     .unwrap_or_else(|| onsa_diag::internal::bug(Some(a.def(id.flow).span), "missing flow source"));
-                Source::new(m)
+                (Source::new(m), &m.parsed.ast)
             });
             let sites = positions.entry(id).or_insert_with(|| Sites::new(src, a, info));
             let (flow, inputs, counter) = match replica {
@@ -286,6 +297,7 @@ pub fn with_probes(
                 let p = &slot.layout;
                 let of = field.of;
                 let mut name = None;
+                let mut ready = None;
                 let kind = match of {
                     FieldOf::SampleRate | FieldOf::Latency | FieldOf::Poisoned | FieldOf::Initialized => continue,
                     FieldOf::Tick => Kind::Tick,
@@ -300,6 +312,16 @@ pub fn with_probes(
                     FieldOf::Node(n, Part::Own | Part::Buf) => {
                         head = Some(rows.len());
                         let node = info.node(n);
+                        if let PlanKind::Instance { callee, .. } = node.kind
+                            && info.part_at(ast, node.expr, ClockStage::Init)
+                        {
+                            let offset = initialized.entry(slot.ty).or_insert_with(|| {
+                                let child = a.plan(callee).expect("lowered flow");
+                                let i = child.field_at(FieldOf::Initialized).expect("initialized field");
+                                module.layouts().state_fields(module, slot.ty).1[i as usize].layout.offset
+                            });
+                            ready = Some(p.offset + *offset);
+                        }
                         let mut delay = || {
                             let (field, ty) = types.delay(node);
                             name = Some(field);
@@ -336,6 +358,7 @@ pub fn with_probes(
                     offset: p.offset,
                     size: p.size,
                     bulk_offset: p.peer.map(|b| b.0),
+                    ready,
                     below: bounds.get(&slot.slot).copied(),
                 };
                 sites.set(info, of, &mut row);
@@ -349,7 +372,24 @@ pub fn with_probes(
             let tokens = src.tokens(&mut rows);
             let fast = size_align(module, ty).0;
             let bulk = bulk_size_align(module, ty).0;
-            bodies.push(Body { flow, inputs, counter, fast, bulk, tokens, rows });
+            bodies.push(Body { flow, inputs, counter, fast, bulk, tokens, rows, has_counts: false });
+        }
+        // Propagate counts to all parents, including shared bodies and replicas.
+        let mut parents = vec![vec![]; bodies.len()];
+        let mut counted = vec![];
+        for (i, b) in bodies.iter().enumerate() {
+            if b.counter == Counter::Tick || b.rows.iter().any(|r| matches!(r.kind, Kind::Piece(_, Part::Count(_)))) {
+                counted.push(i);
+            }
+            for (k, _) in b.rows.iter().filter_map(|r| r.kind.child()).filter(|&(_, n)| n > 0) {
+                parents[k].push(i);
+            }
+        }
+        while let Some(i) = counted.pop() {
+            if !bodies[i].has_counts {
+                bodies[i].has_counts = true;
+                counted.extend(&parents[i]);
+            }
         }
         (FlowPlan { id: plan_id(&bodies), bodies }, table)
     })
@@ -360,16 +400,16 @@ pub fn with_probes(
 fn plan_id(bodies: &[Body]) -> String {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hash = DefaultHasher::new();
-    for Body { flow, inputs, counter, fast, bulk, tokens, rows } in bodies {
+    for Body { flow, inputs, counter, fast, bulk, tokens, rows, .. } in bodies {
         let mut fields: Vec<_> = rows
             .iter()
             .map(|r| {
-                let Row { name, kind, key, path, text, shape, ty, bulk, offset, size, bulk_offset, below } = r;
+                let Row { name, kind, key, path, text, shape, ty, bulk, offset, size, bulk_offset, ready, below } = r;
                 let head = match kind {
                     Kind::Piece(i, p) => (None, Some((&rows[*i].name, p))),
                     _ => (Some(kind), None),
                 };
-                (name, head, key, path, text, shape, ty, bulk, offset, size, bulk_offset, below)
+                (name, head, key, path, text, shape, ty, bulk, offset, size, bulk_offset, ready, below)
             })
             .collect();
         fields.sort_unstable_by_key(|f| f.0);
@@ -476,6 +516,13 @@ fn definition(a: &onsa_sema::Analysis, m: &Module, root: CTy) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slow_ticks_in_branch() {
+        let src = include_str!("../../../tests/spec/flow_branch/slow_ticks_in_branch_values.onsa");
+        let mut loaded = crate::Loaded::from_input(crate::PackageInput::single_file("m.onsa", src)).unwrap();
+        plan_loaded(&mut loaded, "quarter_in_a_branch").unwrap().unwrap().check_indices().unwrap();
+    }
 
     #[test]
     fn id_ignores_row_order() {

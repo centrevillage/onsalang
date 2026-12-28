@@ -15,9 +15,18 @@ struct Leaf {
 }
 
 type Leaves = BTreeMap<Address, Leaf>;
+type Marks = BTreeMap<u32, String>;
 
-fn leaves(m: &Module, plan: &FlowPlan, root: CTy) -> Leaves {
+fn display_path(mut path: String) -> String {
+    while let Some(start) = path.find('[') {
+        path.replace_range(start..=path.find(']').unwrap(), "");
+    }
+    path
+}
+
+fn leaves(m: &Module, plan: &FlowPlan, root: CTy) -> (Leaves, Marks) {
     let mut out = Leaves::new();
+    let mut marks = Marks::new();
     let mut stack = vec![(root, 0, String::new(), [0, 0])];
     while let Some((ty, id, prefix, base)) = stack.pop() {
         let (_, fields) = m.layouts().state_fields(m, ty);
@@ -29,6 +38,12 @@ fn leaves(m: &Module, plan: &FlowPlan, root: CTy) -> Leaves {
             let p = &field.layout;
             assert_eq!((row.bulk, row.offset, row.size), (p.bulk, p.offset, p.size));
             let mut name = format!("{prefix}{}", p.name);
+            if let Some(at) = row.ready {
+                let (_, child) = m.layouts().state_fields(m, field.ty);
+                let flag = child.iter().find(|f| f.layout.name == "_initialized").unwrap();
+                assert_eq!(at, p.offset + flag.layout.offset);
+                assert!(marks.insert(base[0] + at, display_path(name.clone())).is_none());
+            }
             let offset = base[usize::from(p.bulk)] + p.offset;
             let bulk = base[1] + p.peer.map_or(0, |peer| peer.0);
             match row.kind {
@@ -56,10 +71,10 @@ fn leaves(m: &Module, plan: &FlowPlan, root: CTy) -> Leaves {
         }
         assert!(fields.next().is_none());
     }
-    out
+    (out, marks)
 }
 
-fn plan(common: &str, src: &str) -> (FlowPlan, Leaves) {
+fn plan(common: &str, src: &str) -> (FlowPlan, (Leaves, Marks)) {
     let input = PackageInput::single_file("m.onsa", format!("{common}\n{src}"));
     let mut loaded = Loaded::from_input(input).unwrap();
     let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
@@ -75,11 +90,11 @@ fn plan(common: &str, src: &str) -> (FlowPlan, Leaves) {
 fn check(common: &str, case: &Table) {
     let get = |k: &str| case[k].as_str().unwrap();
     eprintln!("{} ({})", get("name"), get("from"));
-    let (old, src) = plan(common, get("old"));
-    let (new, dst) = plan(common, get("new"));
+    let (old, (src, marks)) = plan(common, get("old"));
+    let (new, (dst, _)) = plan(common, get("new"));
     let table = onsa_driver::state_map(&old, &new);
     if case.get("none").is_some_and(|n| n.as_bool().unwrap()) {
-        assert!(!case.contains_key("moves") && !case.contains_key("init"));
+        assert!(["moves", "init", "ready"].iter().all(|k| !case.contains_key(k)));
         assert!(table.is_none(), "{table:?}");
         return;
     }
@@ -91,19 +106,26 @@ fn check(common: &str, case: &Table) {
         let addr = (copy.new_bulk, copy.new);
         let b = dst.get(&addr).unwrap_or_else(|| panic!("missing destination {copy:?}"));
         assert_eq!((a.size, b.size, b.below, a.write_index), (copy.size, copy.size, copy.below, b.write_index));
-        assert!(sources.insert(addr, &a.name).is_none(), "duplicate destination {}", b.name);
+        assert!(sources.insert(addr, (&a.name, copy.ready)).is_none(), "duplicate destination {}", b.name);
     }
     let mut names = BTreeMap::new();
     for (addr, leaf) in &dst {
-        let from = sources.get(addr).copied();
+        let from = sources.get(addr);
         if let Some(previous) = names.insert(&leaf.name, from) {
             assert_eq!(previous, from, "inconsistent ring {}", leaf.name);
         }
     }
     let mut moves = vec![];
     let mut init = vec![];
+    let mut ready = vec![];
     for (to, from) in names {
-        match from {
+        if let Some((_, flags)) = from
+            && !flags.is_empty()
+        {
+            let parts: Vec<_> = flags.iter().map(|at| marks[at].as_str()).collect();
+            ready.push(format!("{to} if {}", parts.join(", ")));
+        }
+        match from.map(|x| x.0) {
             Some(s) if s == to => moves.push(s.clone()),
             Some(s) => moves.push(format!("{s} -> {to}")),
             None => init.push(to.clone()),
@@ -114,16 +136,7 @@ fn check(common: &str, case: &Table) {
     let covers =
         |name: &str, leaf: &str| leaf.strip_prefix(name).is_some_and(|s| s.is_empty() || s.starts_with(['.', '[']));
     for (i, name) in table.init.iter().enumerate() {
-        assert!(
-            init.iter().any(|leaf| {
-                let mut path = leaf.clone();
-                while let Some(start) = path.find('[') {
-                    path.replace_range(start..=path.find(']').unwrap(), "");
-                }
-                covers(name, &path)
-            }),
-            "{name} outside {init:?}"
-        );
+        assert!(init.iter().any(|leaf| covers(name, &display_path(leaf.clone()))), "{name} outside {init:?}");
         assert!(!table.init.iter().enumerate().any(|(j, other)| i != j && covers(other, name)));
     }
     match get("name") {
@@ -135,7 +148,11 @@ fn check(common: &str, case: &Table) {
         "upstream_constant_edited" | "mod_when_added" => assert!(table.init.is_empty()),
         _ => {}
     }
-    for (key, mut actual) in [("moves", moves), ("init", init)] {
+    for (key, mut actual) in [("moves", moves), ("init", init), ("ready", ready)] {
+        if !case.contains_key(key) && key == "ready" {
+            assert!(actual.is_empty(), "{} {key}: {actual:?}", get("name"));
+            continue;
+        }
         let mut expected: Vec<_> = case[key].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
         actual.sort();
         expected.sort();

@@ -11,8 +11,10 @@
 export function moveState(from, to, map) {
   if (map === null || map.from !== from.id || map.to !== to.id) return false;
   const src = new Uint8Array(from.memory.buffer);
+  const ready = offset => src[from.state + offset] !== 0;
   const dst = new Uint8Array(to.memory.buffer);
   for (const c of map.copies) {
+    if (!c.ready.every(ready)) continue;
     const start = (c.old_bulk ? from.bulk : from.state) + c.old;
     const bytes = src.subarray(start, start + c.size);
     if (c.below !== null) {

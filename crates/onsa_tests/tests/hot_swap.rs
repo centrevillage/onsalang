@@ -34,6 +34,7 @@ struct Case {
 #[serde(rename_all = "lowercase")]
 enum Expect {
     Same,
+    Fresh,
     Counts,
     None,
 }
@@ -62,9 +63,17 @@ fn table(case: &Case, a: &FlowPlan, b: &FlowPlan, errors: &mut Vec<String>) -> O
     map
 }
 
+#[derive(Clone, Copy)]
+enum Count {
+    Exact(u64),
+    Elapsed(u64), // No root tick. A guard may have counted frames before the swap.
+    Multiple(u64),
+}
+
 // Walk from outside in (Core lower/flow/chain.rs). A when counts only the
 // frames it let through. A replica has no tick of its own, so pass the driver on.
-fn counts(p: &FlowPlan, body: usize, base: u32, state: &[u8], driver: Option<u64>, ran: &mut Vec<usize>) {
+fn counts(p: &FlowPlan, body: usize, base: u32, state: &[u8], driver: Option<Count>, ran: &mut Vec<usize>) {
+    use Count::{Elapsed, Exact, Multiple};
     let b = &p.bodies[body];
     let read = |kind| {
         let at = (base + b.rows.iter().find(|r| r.kind == kind)?.offset) as usize;
@@ -74,15 +83,21 @@ fn counts(p: &FlowPlan, body: usize, base: u32, state: &[u8], driver: Option<u64
     if b.counter == Counter::Tick || (body == 0 && b.counter == Counter::Process) {
         let tick = read(Kind::Tick).unwrap();
         if body != 0 {
-            assert_eq!(Some(tick), driver, "body {body} at byte {base}");
+            match driver.expect("missing driver count") {
+                Exact(n) | Elapsed(n) => assert_eq!(tick, n, "body {body} at byte {base}"),
+                Multiple(n) => assert_eq!(tick % n, 0, "body {body} at byte {base}"),
+            }
         }
-        parent = Some(tick);
+        parent = Some(Exact(tick));
     }
     for (i, row) in b.rows.iter().enumerate() {
         if matches!(row.kind, Kind::Piece(_, Part::Ran)) {
             ran.extend((0..row.size).map(|i| (base + row.offset + i) as usize));
         }
         let Kind::Node(head, chain) = &row.kind else { continue };
+        if row.ready.is_some_and(|at| state[(base + at) as usize] == 0) {
+            continue;
+        }
         let (child, n) = match head {
             Head::Child(id) => (*id, 1),
             Head::Par { body, count, .. } => (*body, *count),
@@ -91,11 +106,28 @@ fn counts(p: &FlowPlan, body: usize, base: u32, state: &[u8], driver: Option<u64
         let mut t = parent;
         for link in chain.iter().rev() {
             match link {
-                Link::When(g) => t = read(Kind::Piece(i, Part::Count(*g))),
+                // An uncounted branch can pause. Only the phase at a sample boundary is known.
+                Link::When(g) | Link::Branch(g) => {
+                    t = match read(Kind::Piece(i, Part::Count(*g))) {
+                        Some(n) => {
+                            if let Some(Exact(limit)) = t {
+                                assert!(n <= limit, "body {body} at byte {base}, guard {g}: {n} > {limit}");
+                            }
+                            Some(Exact(n))
+                        }
+                        None if matches!(link, Link::Branch(_)) => Some(Multiple(1)),
+                        None => t.filter(|c| matches!(c, Multiple(_))),
+                    };
+                }
                 Link::Boundary { ratio, .. } => {
                     let r = ratio.n().unwrap();
                     // Phase zero runs too (lower/flow/phases.rs, drive).
-                    t = t.map(|v| if ratio.slower_than_body() { v.div_ceil(r) } else { v * r });
+                    let scale = |v: u64| if ratio.slower_than_body() { v.div_ceil(r) } else { v * r };
+                    t = t.map(|v| match v {
+                        Exact(n) => Exact(scale(n)),
+                        Elapsed(n) => Elapsed(scale(n)),
+                        Multiple(n) => Multiple(scale(n)),
+                    });
                 }
                 Link::ResetIf => {}
             }
@@ -121,7 +153,7 @@ fn snapshot<'a>(trace: &mut &'a [u8], plan: &FlowPlan, elapsed: u64, ran: &mut V
     let bytes = take(trace, plan.bodies[0].fast as usize);
     // With no root tick (e.g. up(4) around down(4)), the outer count
     // starts at init and is just the number of frames processed since.
-    counts(plan, 0, 0, bytes, Some(elapsed), ran);
+    counts(plan, 0, 0, bytes, Some(Count::Elapsed(elapsed)), ran);
     bytes
 }
 
@@ -149,13 +181,21 @@ fn check(cases: &[Case], plans: &[Pair], mut trace: &[u8]) {
                     assert!(x == y || ran.contains(&i), "state at {n}, byte {i}: {x} != {y}");
                 }
             }
+            let mut swapped = vec![];
             for t in n..n + 40 {
                 let a = sample(&mut trace, old, t + 1);
                 let b = sample(&mut trace, new, t + 1 - n);
                 if case.expect == Expect::Same {
                     assert_eq!(a, b, "swap at {n}, sample {t}");
                     compared += 1;
+                } else if case.expect == Expect::Fresh {
+                    swapped.push(b);
                 }
+            }
+            for (i, b) in swapped.into_iter().enumerate() {
+                let fresh = sample(&mut trace, new, i as u64 + 1);
+                assert_eq!(fresh, b, "fresh at {n}, sample {i}");
+                compared += 1;
             }
         }
     }
@@ -178,10 +218,14 @@ fn build(form: AuditionForm, common: &str, source: &str) -> (FlowPlan, Files) {
 
 fn c_map(map: Option<StateMap>) -> String {
     let Some(m) = map else { return "(Map){0}".into() };
+    let ready = |flags: &[u32]| {
+        let offsets = flags.iter().map(|x| format!(",{x}")).collect::<String>();
+        format!("(unsigned[]){{{}{offsets}}}", flags.len())
+    };
     let mut rows = String::new();
     for c in &m.copies {
         let bound = c.below.map_or(-1, i64::from);
-        write!(rows, "{{{},{},{},{bound}}},", c.old, c.new, c.size).unwrap();
+        write!(rows, "{{{},{},{},{bound},{}}},", c.old, c.new, c.size, ready(&c.ready)).unwrap();
     }
     format!("(Map){{\"{}\",\"{}\",(Copy[]){{{rows}{{0}}}},{}}}", m.from, m.to, m.copies.len())
 }
@@ -222,7 +266,7 @@ fn run_c(dir: &Path, cases: &Cases) -> Vec<String> {
         let old = version(&format!("a{i}"), &case.old);
         let new = version(&format!("b{i}"), case.new.as_ref().unwrap_or(&case.old));
         let map = c_map(table(case, &old, &new, &mut errors));
-        writeln!(main, " trial(a{i}, b{i}, {map});").unwrap();
+        writeln!(main, " trial(a{i}, b{i}, {map}, {});", u8::from(case.expect == Expect::Fresh)).unwrap();
         plans.push(Pair { old, new });
     }
     fs::write(dir.join("headers.h"), headers).unwrap();
@@ -248,7 +292,8 @@ fn run_wasm(cases: &Cases) -> Vec<String> {
     for case in &cases.case {
         let (old, a) = version(&case.old);
         let (new, b) = version(case.new.as_ref().unwrap_or(&case.old));
-        trials.push(json!({"old": a, "new": b, "map": table(case, &old, &new, &mut errors)}));
+        let fresh = case.expect == Expect::Fresh;
+        trials.push(json!({"old": a, "new": b, "map": table(case, &old, &new, &mut errors), "fresh": fresh}));
         plans.push(Pair { old, new });
     }
     let mut node = Command::new("node")

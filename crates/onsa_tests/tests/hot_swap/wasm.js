@@ -13,7 +13,7 @@ function guards() {
   bytes(a).set([7, 8]);
   bytes(b).set([1, 2]);
   const map = {from: 'stale', to: 'B', copies: [0, 1].map(i =>
-    ({old_bulk: false, new_bulk: false, old: i, new: i, size: 1, below: 8}))};
+    ({old_bulk: false, new_bulk: false, old: i, new: i, size: 1, below: 8, ready: []}))};
   assert.equal(moveState(a, b, map), false);
   assert.deepEqual([...bytes(b)], [1, 2]);
   map.from = 'A';
@@ -36,7 +36,10 @@ function open({id, wasm}) {
     out.push(Buffer.from(state));
     if (n === 1) out.push(Buffer.from(new Uint8Array(w.memory.buffer, y, 4)));
   }
-  const init = () => assert.equal(w.play_f_init(base, 0, 48000), 0);
+  function init() {
+    state.fill(0xa5);
+    assert.equal(w.play_f_init(base, 0, 48000), 0);
+  }
   return {id, memory: w.memory, state: base, bulk: 0, bytes: state, run, init};
 }
 
@@ -54,6 +57,10 @@ for (const c of cases) {
     for (let t = n; t < n + 40; t++) {
       a.run(t, 1);
       b.run(t, 1);
+    }
+    if (c.fresh) {
+      b.init();
+      for (let t = n; t < n + 40; t++) b.run(t, 1);
     }
   }
 }

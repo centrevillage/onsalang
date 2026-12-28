@@ -805,3 +805,590 @@ flow f(x: F32 at sample) -> F32 at sample {
 }
 '''
 expect = "same"
+
+# M11-10 U8r/t: 枝の中の部品（tools §2 の「前の版で init の段が動かなかった部品を含む」、§11.5）。
+[[case]]
+name = "fresh_init_branch_part_newly_taken"
+from = "tools §2 照合できなかった部分（前の版で init の段が動かなかった部品を含む）: 新しい版の init の値で始める（出力は時刻を読まない）"
+old = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = if sample_rate() < 1000.0 { acc1~(x) } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = if sample_rate() > 1000.0 { acc1~(x) } else { 0.0 }
+  a
+}
+'''
+expect = "fresh"
+
+[[case]]
+name = "same_slow_part_in_sample_branch"
+from = "tools §2 修飾子: 枝の中の呼び出しが持つ動いた刻みの数えは、新旧とも枝の中なら対応付ける（§11.5、§11.9 の格子は動いた刻み）"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { q~() } else { -1.0 }
+  a
+}
+'''
+expect = "same"
+
+[[case]]
+name = "slow_out_to_in"
+from = "tools §2 修飾子。枝へ移った呼び出しとその子は旧の親の数えを引き継ぐ。新しい根には数えが無い"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = q~()
+  a + x
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+const ON: Bool = true
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a + x
+}
+'''
+expect = "same"
+
+[[case]]
+name = "out_to_in_nonroot"
+from = "tools §2 修飾子。入れ子で枝へ移った呼び出しにも根の時刻を引き継ぐ"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+flow w(x: F32 at sample) -> F32 at sample {
+  let a = q~()
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = w~(x)
+  a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+flow w(x: F32 at sample) -> F32 at sample {
+  let a = if x > -5.0 { q~() } else { 0.0 }
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = w~(x)
+  a
+}
+'''
+expect = "same"
+
+[[case]]
+name = "two_bounded_arms_same_program"
+from = "tools §2 照合できなかった部分。新旧とも init が動かない腕の境の中の数えは不要で、選ばれた腕と z は続く"
+old = '''
+flow wd() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+flow wd2() -> F32 at sample {
+  let a = slow~().down~(8) at sample
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = acc~(x)
+  let a = if sample_rate() < 1000.0 { wd~() } else { wd2~() }
+  a + z
+}
+'''
+expect = "same"
+
+[[case]]
+name = "callee_gains_slow_in_branch_with_root_tick"
+from = "tools §2 修飾子。遅い段を足して初めて要る枝の数えは動かす側の数えから作る"
+old = '''
+flow qa() -> F32 at sample {
+  let k: F32 = prev~(^k) + 1.0
+  k
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = slow~()
+  let a = if x > 0.0 { qa~() } else { -1.0 }
+  a + z
+}
+'''
+new = '''
+flow qa() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = slow~()
+  let a = if x > 0.0 { qa~() } else { -1.0 }
+  a + z
+}
+'''
+expect = "counts"
+
+[[case]]
+name = "up_part_in_sample_branch"
+from = "tools §2、S-1522 の 1。枝に数えが無いときは親が動かす。同じ境の中の数えと状態は続く"
+old = '''
+flow sl() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = pass4~(n).down~(4)
+  n + 100.0 * b
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { cut4~(sl~().up~(4)) } else { -1.0 }
+  a
+}
+'''
+expect = "same"
+
+[[case]]
+name = "bounded_init_branch_newly_taken"
+from = "tools §2 照合できなかった部分。旧で init が動かなかった a の wd は足した b の wd と同じく init から始まり、z は続く"
+old = '''
+flow wd() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = acc~(x)
+  let a = if sample_rate() < 1000.0 { wd~() } else { 0.0 }
+  a + z
+}
+'''
+new = '''
+flow wd() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = acc~(x)
+  let a = if sample_rate() > 1000.0 { wd~() } else { 0.0 }
+  let b = if sample_rate() > 1000.0 { wd~() } else { 0.0 }
+  a - b + z
+}
+'''
+expect = "same"
+
+[[case]]
+name = "added_br"
+from = "tools §2 照合できなかった部分。足した br の二つの q はともに親の数えから始まる"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  z + x
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow br() -> F32 at sample {
+  let z = q~()
+  let a = if ON { q~() } else { -1.0 }
+  z - a
+}
+const ON: Bool = true
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let v = br~()
+  z + x + v
+}
+'''
+expect = "same"
+
+[[case]]
+name = "par_grow_br"
+from = "tools §2 複製。増えた複製の br の中でも枝の数えは親の数えから作る"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow br() -> F32 at sample {
+  let z = q~()
+  let a = if ON { q~() } else { -1.0 }
+  z - a
+}
+const ON: Bool = true
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let v = par i in 0..<2 { br~() }
+  z + x + v[0] + v[1]
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow br() -> F32 at sample {
+  let z = q~()
+  let a = if ON { q~() } else { -1.0 }
+  z - a
+}
+const ON: Bool = true
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let v = par i in 0..<3 { br~() }
+  z + x + v[0] + v[1] + v[2]
+}
+'''
+expect = "same"
+
+[[case]]
+name = "init_uncounted_up_flip"
+from = "tools §2 照合できなかった部分。数えの欄が無い枝の境の中は init から始まり、z は続く"
+old = '''
+flow sl() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = pass4~(n).down~(4)
+  n + 100.0 * b
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = prev~(^z) + x
+  let a = if sample_rate() < 1000.0 { cut4~(sl~().up~(4)) } else { -1.0 }
+  0.0 * a + z
+}
+'''
+new = '''
+flow sl() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = pass4~(n).down~(4)
+  n + 100.0 * b
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = prev~(^z) + x
+  let a = if sample_rate() > 1000.0 { cut4~(sl~().up~(4)) } else { -1.0 }
+  0.0 * a + z
+}
+'''
+expect = "same"
+
+[[case]]
+name = "v_inner_only_move"
+from = "tools §2。up~ の内の _tick を、常に動く枝の数えと子の _tick に引き継ぐ"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow inner() -> F32 at sample {
+  let a = q~()
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut4~(inner~().up~(4))
+  b + z
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut4~(inner~().up~(4))
+  b + z
+}
+'''
+expect = "same"
+
+[[case]]
+name = "down_inner_move_in"
+from = "tools §2。down~ の内の _tick を、常に動く枝の数えと子の _tick に引き継ぐ"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow inner() -> F32 at sample {
+  let a = q~()
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = inner~().down~(4) at sample
+  b + z
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = inner~().down~(4) at sample
+  b + z
+}
+'''
+expect = "same"
+
+[[case]]
+name = "br_add_in_up"
+from = "S-1522 の 1。足した枝の数えを作るための up~ の内の _tick が旧に無い"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut4~(inner~().up~(4))
+  b + z
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  let c = if ON { q~() } else { -1.0 }
+  a + 100.0 * (a - c)
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut4~(inner~().up~(4))
+  b + z
+}
+'''
+expect = "none"
+
+[[case]]
+name = "br_only_add_plain_in_up"
+from = "S-1522 の 1。up~ が直に動かす inner に初めて _tick が要る"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut4~(inner~().up~(4))
+  b + z
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let k = q~()
+  let a = if ON { q~() } else { -1.0 }
+  a + 0.0 * k
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut4~(inner~().up~(4))
+  b + z
+}
+'''
+expect = "none"
+
+[[case]]
+name = "ratio_branch"
+from = "S-1522 の 1。境の比が変わると、内の枝の数えを引き継げない"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut4~(inner~().up~(4))
+  b + z + 0.0 * x
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut2~(inner~().up~(2))
+  b + z + 0.0 * x
+}
+'''
+expect = "none"
+
+[[case]]
+name = "ratio_when"
+from = "S-1522 の 1。境の比が変わると、内の when~ の数えを引き継げない"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = q~().when~(ON)
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut4~(inner~().up~(4))
+  b + z + 0.0 * x
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = q~().when~(ON)
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = cut2~(inner~().up~(2))
+  b + z + 0.0 * x
+}
+'''
+expect = "none"
+
+[[case]]
+name = "du_same_program"
+from = "S-1522 の 1。二つの境の間の mid に _tick が無く、同じ版でも内の境の元を確かめられない"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow inner() -> F32 at sample {
+  let a = q~()
+  a
+}
+flow mid() -> F32 at sample {
+  let a = cut4~(inner~().up~(4))
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = mid~().down~(4) at sample
+  b + z + 0.0 * x
+}
+'''
+expect = "none"
+
+[[case]]
+name = "du_plain_to_branch"
+from = "S-1522 の 1。二つの境の間の mid に _tick が無く、内の境を渡って枝の数えを作れない"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow inner() -> F32 at sample {
+  let a = q~()
+  a
+}
+flow mid() -> F32 at sample {
+  let a = cut4~(inner~().up~(4))
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = mid~().down~(4) at sample
+  b + z + 0.0 * x
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+flow mid() -> F32 at sample {
+  let a = cut4~(inner~().up~(4))
+  a
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = mid~().down~(4) at sample
+  b + z + 0.0 * x
+}
+'''
+expect = "none"

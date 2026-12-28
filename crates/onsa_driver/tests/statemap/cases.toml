@@ -2203,3 +2203,729 @@ flow f(x: F32 at sample) -> F32 at sample {
 '''
 moves = ["a.s.prev_0 -> a.res_0.s.prev_0"]
 init = ["a.res_0.k", "a.y.prev_0"]
+
+# M11-10 U8r/t: 枝の中の部品の照合（tools §2 の二つの句、§11.5、S-1546・S-1507・S-1522）。
+# ready: 前の版で init の段が動いたかで写すかが決まる写しの全て（条件の部品は外から）。
+[[case]]
+name = "init_branch_part_copied_only_if_run"
+from = "tools §2 照合できなかった部分（前の版で init の段が動かなかった部品を含む）。§11.5: init で決まる枝が取られない部品の状態は初期化せず読まない（if と match の腕）"
+old = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample, n: U32 at init) -> F32 at sample {
+  let a = if sample_rate() > 1000.0 { acc1~(x) } else { 0.0 }
+  let b = match n { 0 => 0.0, _ => acc1~(x * 2.0) }
+  let d = acc1~(x * 3.0)
+  a + b + d
+}
+'''
+new = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample, n: U32 at init) -> F32 at sample {
+  let a = if sample_rate() > 1000.0 { acc1~(x) } else { 0.0 }
+  let b = match n { 0 => 0.0, _ => acc1~(x * 2.0) }
+  let d = acc1~(x * 3.0)
+  a + b + d
+}
+'''
+moves = ["a.acc1_0.y.prev_0", "b.acc1_0.y.prev_0", "d.y.prev_0"]
+init = ["a._hoist_0", "n"]
+ready = ["a.acc1_0.y.prev_0 if a.acc1_0", "b.acc1_0.y.prev_0 if b.acc1_0"]
+
+[[case]]
+name = "init_branch_no_condition_unless_all_choosing_sides_are_init"
+from = "§11.5: init の段が動かないのは、選ぶ側の全てがその段までに決まる囲む枝が取られないときだけ。param の枝と、sample の枝の中の init の枝は条件が付かず、init の枝の中の sample の枝は外の枝の条件が付く"
+old = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init, @param(default: false) p: Bool at param) -> F32 at sample {
+  let a = if p { acc1~(x) } else { 0.0 }
+  let b = if x > 0.0 { if k { acc1~(x * 2.0) } else { 0.0 } } else { 0.0 }
+  let c = if k { if x > 0.0 { acc1~(x * 3.0) } else { 0.0 } } else { 0.0 }
+  a + b + c
+}
+'''
+new = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init, @param(default: false) p: Bool at param) -> F32 at sample {
+  let a = if p { acc1~(x) } else { 0.0 }
+  let b = if x > 0.0 { if k { acc1~(x * 2.0) } else { 0.0 } } else { 0.0 }
+  let c = if k { if x > 0.0 { acc1~(x * 3.0) } else { 0.0 } } else { 0.0 }
+  a + b + c
+}
+'''
+moves = ["a.acc1_0.y.prev_0", "b.acc1_0.y.prev_0", "c.acc1_0.y.prev_0"]
+init = ["k", "p"]
+ready = ["c.acc1_0.y.prev_0 if c.acc1_0"]
+
+[[case]]
+name = "constant_false_branch_becomes_taken"
+from = "tools §2 照合できなかった部分（前の版で init の段が動かなかった部品を含む）。§11.5: 定数の部分だけで取らないと決まる枝の部品はどの段も動かない"
+old = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if false { acc1~(x) } else { 0.0 }
+  let b = acc1~(x * 2.0)
+  a + b
+}
+'''
+new = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if true { acc1~(x) } else { 0.0 }
+  let b = acc1~(x * 2.0)
+  a + b
+}
+'''
+# 親（U8r）: 実行時の結果は同じなので、定数の枝も init の枝と同じ一つの判断で条件付きの写しにする（rules/leader.md 5.10）。
+# 取らない部品の欄を型から除く（S-1555 の未決の細部）と決まれば、写しは無くなり init の一覧に載る。
+moves = ["a.acc1_0.y.prev_0", "b.y.prev_0"]
+init = []
+ready = ["a.acc1_0.y.prev_0 if a.acc1_0"]
+
+[[case]]
+name = "init_branch_part_inside_init_branch_part"
+from = "tools §2 照合できなかった部分。§11.5: 外の部品の init が動かなければ内の部品も動かない（内の部品の写しは外と内の二つの部品の条件）"
+old = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+flow outer(x: F32 at sample, m: Bool at init) -> F32 at sample {
+  let s = prev~(^s, 1.0) + x
+  let z = if m { acc1~(x) } else { 0.0 }
+  s + z
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init, m: Bool at init) -> F32 at sample {
+  let a = if k { outer~(x, m) } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+flow outer(x: F32 at sample, m: Bool at init) -> F32 at sample {
+  let s = prev~(^s, 1.0) + x
+  let z = if m { acc1~(x) } else { 0.0 }
+  s + z
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init, m: Bool at init) -> F32 at sample {
+  let a = if k { outer~(x, m) } else { 0.0 }
+  a
+}
+'''
+moves = ["a.outer_0.s.prev_0", "a.outer_0.z.acc1_0.y.prev_0"]
+init = ["k", "a.outer_0.m"]
+ready = ["a.outer_0.s.prev_0 if a.outer_0", "a.outer_0.z.acc1_0.y.prev_0 if a.outer_0, a.outer_0.z.acc1_0"]
+
+[[case]]
+name = "init_branch_part_inside_par"
+from = "tools §2 照合できなかった部分と複製（番号ごと）。§11.5: 枝の中の呼び出しは init の段で決まる選びで動く（条件の部品の経路は §11.6 の表示で、複製の番号を持たない）"
+old = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
+  let w = par i in 0 ..< 2 { if k { acc1~(x * F32.from(i + 1)) } else { 0.0 } }
+  w[0] + w[1]
+}
+'''
+new = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
+  let w = par i in 0 ..< 2 { if k { acc1~(x * F32.from(i + 1)) } else { 0.0 } }
+  w[0] + w[1]
+}
+'''
+moves = ["w[0].acc1_0.y.prev_0", "w[1].acc1_0.y.prev_0"]
+init = ["k", "w[0]._hoist_0", "w[1]._hoist_0"]
+ready = ["w[0].acc1_0.y.prev_0 if w.acc1_0", "w[1].acc1_0.y.prev_0 if w.acc1_0"]
+
+[[case]]
+name = "init_branch_part_with_bounded_child_that_has_counts"
+from = "tools §2: 旧で wrap の init が動かなければ境の中の数えも init から。親にある枝の数えは続く"
+old = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow wrap() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
+  let a = if k { wrap~() } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+flow wrap() -> F32 at sample {
+  let a = slow~().down~(4) at sample
+  a
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
+  let a = if k { wrap~() } else { 0.0 }
+  a
+}
+'''
+moves = ["a.wrap_0._tick_0", "a.wrap_0._tick_0 -> a.wrap_0._tick", "a.wrap_0.a._hoist_0", "a.wrap_0.a.slow_0._tick", "a.wrap_0.a.slow_0.n.prev_0", "a.wrap_0.a.slow_0.b._gather_0_0", "a.wrap_0.a.slow_0.b._deal_0"]
+init = ["k"]
+# 親（U8r）: 票の約束どおり、部品の中から読む写しは全て ready に載る（親の本体の _tick_0 から作る二つは条件なし）。
+ready = ["a.wrap_0.a._hoist_0 if a.wrap_0", "a.wrap_0.a.slow_0._tick if a.wrap_0", "a.wrap_0.a.slow_0.b._deal_0 if a.wrap_0", "a.wrap_0.a.slow_0.b._gather_0_0 if a.wrap_0", "a.wrap_0.a.slow_0.n.prev_0 if a.wrap_0"]
+
+[[case]]
+name = "init_branch_part_with_slow_stage_counts_continue"
+from = "tools §2: 時刻と刻みの数えは前の版にあれば続き、部品の中の数えは動かす側の数えから作る（条件が付くのは部品の状態の欄だけ）"
+old = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
+  let a = if k { slow~() } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow blk(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
+  [x[0], x[1], x[2], x[3]]
+}
+flow slow() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  let b = blk~(n).down~(4)
+  n + b
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
+  let a = if k { slow~() } else { 0.0 }
+  a
+}
+'''
+moves = ["a.slow_0._tick_0", "a.slow_0._tick_0 -> a.slow_0._tick", "a.slow_0.n.prev_0", "a.slow_0.b._gather_0_0", "a.slow_0.b._deal_0"]
+init = ["k"]
+ready = ["a.slow_0.n.prev_0 if a.slow_0", "a.slow_0.b._gather_0_0 if a.slow_0", "a.slow_0.b._deal_0 if a.slow_0"]
+
+[[case]]
+name = "branch_count_matches_in_both_branches"
+from = "tools §2 修飾子: 枝の中の呼び出しが持つ動いた刻みの数えは、新旧とも枝の中なら対応付ける。部品の中の数えは動かす側（その数え）から"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { q~() } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.5 { q~() } else { 0.0 }
+  a
+}
+'''
+moves = ["a.q_0._tick_0", "a.q_0._tick_0 -> a.q_0._tick", "a.q_0.m", "a.q_0.m.prev_0", "a.q_0.k.prev_0"]
+init = []
+
+[[case]]
+name = "branch_count_made_from_the_driver_when_moved_into_a_branch"
+from = "tools §2 修飾子: 枝の外から中へ移した呼び出しの動いた刻みの数えは、動かす側の数え（親の _tick）から作る"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = q~()
+  let a = q~()
+  k + a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = q~()
+  let a = if x > 0.0 { q~() } else { 0.0 }
+  k + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "k.m", "k.m.prev_0", "k.k.prev_0", "_tick -> a.q_0._tick_0", "_tick -> a.q_0._tick", "a.m -> a.q_0.m", "a.m.prev_0 -> a.q_0.m.prev_0", "a.k.prev_0 -> a.q_0.k.prev_0"]
+init = []
+
+[[case]]
+name = "branch_count_dropped_when_moved_out_of_a_branch"
+from = "tools §2 修飾子: 枝の中から外へ移した呼び出しの中の数えは、動かす側の数え（親の _tick）から作る（旧の枝の数えは使わない）"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = q~()
+  let a = if x > 0.0 { q~() } else { 0.0 }
+  k + a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let k = q~()
+  let a = q~()
+  k + a
+}
+'''
+moves = ["_tick", "_tick -> k._tick", "k.m", "k.m.prev_0", "k.k.prev_0", "_tick -> a._tick", "a.q_0.m -> a.m", "a.q_0.m.prev_0 -> a.m.prev_0", "a.q_0.k.prev_0 -> a.k.prev_0"]
+init = []
+
+[[case]]
+name = "branch_count_is_not_a_modifier_count_when_when_is_added"
+from = "tools §2 修飾子: 枝の数えは修飾子の数に含めない。新旧とも枝の中なら枝の数えは続き、足した when~ の保持した出力は init"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { q~() } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { q~().when~(x > 1.0) } else { 0.0 }
+  a
+}
+'''
+# 親（U8r）: when~ が中の遅い段を動かすので枝の数えの欄は出ず、_tick_0 は足した when~ の数え。修飾子の数が違うので 0 から（count_when_added と同じ）。
+moves = ["a.q_0.m", "a.q_0.m.prev_0", "a.q_0.k.prev_0"]
+init = ["a.q_0._tick", "a.q_0._tick_0", "a.q_0.held"]
+
+[[case]]
+name = "branch_count_is_not_a_modifier_count_when_when_is_removed"
+from = "tools §2 修飾子: 枝の数えは修飾子の数に含めない。旧に枝の数えが無ければ動かす側の数えから作る"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { q~().when~(x > 1.0 && sample_tick() > 0) } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { q~() } else { 0.0 }
+  a
+}
+'''
+# 親（U8r）: 前の版は when~ が中の遅い段を動かし、枝の数えの欄が無い。新しい版の枝の数えと子の _tick は旧の親の _tick から（細部 S-1574 の仮の扱い (2)）。
+moves = ["_tick -> a.q_0._tick_0", "_tick -> a.q_0._tick", "a.q_0.m", "a.q_0.m.prev_0", "a.q_0.k.prev_0"]
+init = []
+
+[[case]]
+name = "when_part_moved_into_branch_keeps_its_when_count"
+from = "tools §2 修飾子: 修飾子の数えは同じ種類の数が新旧で同じときに連鎖の順に対応付ける。枝の数えは修飾子の数に含めない（親、U8r。テストの担当の挙げた形）"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = q~().when~(x > 1.0)
+  a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { q~().when~(x > 1.0) } else { 0.0 }
+  a
+}
+'''
+moves = ["a._tick_0 -> a.q_0._tick", "a._tick_0 -> a.q_0._tick_0", "a.held -> a.q_0.held", "a.k.prev_0 -> a.q_0.k.prev_0", "a.m -> a.q_0.m", "a.m.prev_0 -> a.q_0.m.prev_0"]
+init = []
+
+[[case]]
+name = "branch_count_paired_across_when_removal"
+from = "tools §2 修飾子。外の遅い reset_if~ を動かす枝の数えは when~ の数が変わっても枝どうしで対応付ける"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  let r = s % 3 == 0
+  let a = if x > 0.0 { q~().when~(x > 1.0).reset_if~(r) } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  let r = s % 3 == 0
+  let a = if x > 0.0 { q~().reset_if~(r) } else { 0.0 }
+  a
+}
+'''
+moves = ["_tick", "r", "a.q_0._tick_1 -> a.q_0._tick_0", "a.q_0._tick_1 -> a.q_0._tick", "a.q_0.m", "a.q_0.m.prev_0"]
+init = []
+
+[[case]]
+name = "new_branch_count_uses_only_flags_enclosing_its_source"
+from = "tools §2 照合できなかった部分。w の中の値にだけ印を付ける。足した枝の数えと子の数えは w の外の数えから作る"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow w(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let a = q~()
+  z + a
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
+  let v = if k { w~(x) } else { 0.0 }
+  v
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow w(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let a = if x > 0.0 { q~() } else { 0.0 }
+  z + a
+}
+@export
+pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
+  let v = if k { w~(x) } else { 0.0 }
+  v
+}
+'''
+moves = ["v.w_0._tick_0", "v.w_0._tick_0 -> v.w_0._tick", "v.w_0._tick_0 -> v.w_0.z._tick", "v.w_0._tick_0 -> v.w_0.a.q_0._tick_0", "v.w_0._tick_0 -> v.w_0.a.q_0._tick", "v.w_0.z.m", "v.w_0.z.m.prev_0", "v.w_0.a.m -> v.w_0.a.q_0.m", "v.w_0.a.m.prev_0 -> v.w_0.a.q_0.m.prev_0"]
+init = ["k"]
+ready = ["v.w_0.z.m if v.w_0", "v.w_0.z.m.prev_0 if v.w_0", "v.w_0.a.q_0.m if v.w_0", "v.w_0.a.q_0.m.prev_0 if v.w_0"]
+
+[[case]]
+name = "when_added_branch_moved_in"
+from = "tools §2、S-1522 の補い。足した when~ の数えとその中の新しい枝の数えは 0 から"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+flow w() -> F32 at sample {
+  let a = q~()
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let v = w~()
+  v + z + x
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+const ON: Bool = true
+flow w() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let v = w~().when~(x > 0.0)
+  v + z + x
+}
+'''
+moves = ["_tick", "_tick -> z._tick", "z.m", "z.m.prev_0", "z.k.prev_0", "v.a.m -> v.a.q_0.m", "v.a.m.prev_0 -> v.a.q_0.m.prev_0", "v.a.k.prev_0 -> v.a.q_0.k.prev_0"]
+init = ["v.held", "v.a.q_0._tick_0", "v.a.q_0._tick"]
+
+[[case]]
+name = "when_removed_branch_moved_in"
+from = "tools §2、S-1522 の補い。when~ を外した部品の中の新しい枝の数えは根の _tick から"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+flow w() -> F32 at sample {
+  let a = q~()
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let v = w~().when~(x > 0.0)
+  v + z + x
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  let k: F32 = prev~(^k) + 1.0
+  (m at sample) * 100.0 + k
+}
+const ON: Bool = true
+flow w() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let v = w~()
+  v + z + x
+}
+'''
+moves = ["_tick", "_tick -> z._tick", "z.m", "z.m.prev_0", "z.k.prev_0", "v.a.m -> v.a.q_0.m", "v.a.m.prev_0 -> v.a.q_0.m.prev_0", "v.a.k.prev_0 -> v.a.q_0.k.prev_0", "_tick -> v.a.q_0._tick_0", "_tick -> v.a.q_0._tick"]
+init = []
+
+[[case]]
+name = "uncounted_branch_up_changed"
+from = "tools §2、S-1522 の補い。数えの欄の無い枝でも境の比が変わるときは、根に数えが無いので子の数えは 0 から"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 2))
+  m at sample
+}
+flow cut(x: F32 at (sample * 4)) -> F32 at sample {
+  x[0]
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { cut~(q~().up~(4)) } else { 0.0 }
+  a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 2))
+  m at sample
+}
+flow cut(x: F32 at (sample * 2)) -> F32 at sample {
+  x[0]
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { cut~(q~().up~(2)) } else { 0.0 }
+  a
+}
+'''
+moves = ["a.q_0.m", "a.q_0.m.prev_0"]
+init = ["a.q_0._tick"]
+
+[[case]]
+name = "uncounted_branch_up_moved_in"
+from = "tools §2、S-1522 の補い。数えの欄の無い枝に初めて入るときは、根に数えが無いので子の数えは 0 から"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 2))
+  m at sample
+}
+flow cut(x: F32 at (sample * 2)) -> F32 at sample {
+  x[0]
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = cut~(q~().up~(2))
+  a
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 2))
+  m at sample
+}
+flow cut(x: F32 at (sample * 2)) -> F32 at sample {
+  x[0]
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { cut~(q~().up~(2)) } else { 0.0 }
+  a
+}
+'''
+moves = ["a.q_0.m", "a.q_0.m.prev_0"]
+init = ["a.q_0._tick"]
+
+[[case]]
+name = "down_inner_move_out"
+from = "S-1522 の 1。枝を外すと down~ が直に動かす inner に初めて _tick が要る"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+const ON: Bool = true
+flow inner() -> F32 at sample {
+  let a = if ON { q~() } else { -1.0 }
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = inner~().down~(4) at sample
+  b + z
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+flow inner() -> F32 at sample {
+  let a = q~()
+  a
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let b = inner~().down~(4) at sample
+  b + z
+}
+'''
+none = true
+
+[[case]]
+name = "par_grow_branch_without_new_root_tick"
+from = "tools §2 複製。新しい根の _tick が無くても増えた複製の枝の数えは旧の根から"
+old = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = q~()
+  let v = par i in 0..<1 { if x > 0.0 { q~() } else { -1.0 } }
+  v[0] + z
+}
+'''
+new = '''
+flow q() -> F32 at sample {
+  let m: F32 = prev~(^m) + (1.0 at (sample / 4))
+  m at sample
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let v = par i in 0..<2 { if x > 0.0 { q~() } else { -1.0 } }
+  v[0] + v[1]
+}
+'''
+moves = ["v[0].q_0._tick_0", "v[0].q_0._tick_0 -> v[0].q_0._tick", "v[0].q_0.m", "v[0].q_0.m.prev_0", "_tick -> v[1].q_0._tick_0", "_tick -> v[1].q_0._tick"]
+init = ["v[1].q_0.m", "v[1].q_0.m.prev_0"]

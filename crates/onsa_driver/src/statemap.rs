@@ -25,11 +25,14 @@ pub struct StateMap {
     pub to: String,
     pub copies: Vec<StateCopy>,
     /// Outermost unmatched parts in source order (§11.6), for display only.
+    /// This list is static. More parts may start fresh at run time.
     pub init: Vec<String>,
 }
 
 #[derive(Debug, serde::Serialize)]
 pub struct StateCopy {
+    /// Copy only if all these bytes in the old fast region are nonzero.
+    pub ready: Vec<u32>,
     pub old_bulk: bool,
     pub old: u32,
     pub new_bulk: bool,
@@ -146,18 +149,25 @@ struct Links {
     positions: HashMap<u32, u32>,
     bounds: HashMap<u32, u32>,
     guards: bool,
+    branch: (Option<u32>, Option<u32>),
+}
+
+fn branch(chain: &[Link]) -> Option<u32> {
+    if let Some(Link::Branch(g)) = chain.last() { Some(*g) } else { None }
 }
 
 fn links(a: &[Link], b: &[Link]) -> Links {
     let kind = |l: &Link| match l {
-        Link::When(_) => Modifier::When,
-        Link::Boundary { modifier, .. } => *modifier,
-        Link::ResetIf => Modifier::ResetIf,
+        Link::When(_) => Some(Modifier::When),
+        Link::Boundary { modifier, .. } => Some(*modifier),
+        Link::ResetIf => Some(Modifier::ResetIf),
+        Link::Branch(_) => None,
     };
-    let mut map = Links { positions: HashMap::new(), bounds: HashMap::new(), guards: false };
+    let branch = (branch(b), branch(a));
+    let mut map = Links { positions: HashMap::new(), bounds: HashMap::new(), guards: false, branch };
     for m in Modifier::ALL {
         let indices =
-            |chain: &[Link]| (0u32..).zip(chain).filter(|(_, l)| kind(l) == m).map(|(i, _)| i).collect::<Vec<_>>();
+            |c: &[Link]| (0u32..).zip(c).filter(|(_, l)| kind(l) == Some(m)).map(|(i, _)| i).collect::<Vec<_>>();
         let (old, new) = (indices(a), indices(b));
         if old.len() != new.len() {
             continue;
@@ -180,6 +190,7 @@ impl Links {
     fn part(&self, p: Part) -> Option<Part> {
         Some(match p {
             Part::W => p,
+            Part::Count(i) if Some(i) == self.branch.0 => Part::Count(self.branch.1?),
             Part::On(_) | Part::Count(_) | Part::Held(_) if self.guards => p,
             Part::Deal(i) => Part::Deal(*self.bounds.get(&i)?),
             Part::Gather { bound, port } => {
@@ -211,22 +222,27 @@ struct Visit<'a> {
     before: Driver,
     after: Driver,
     same_chain: bool,
+    branch: Option<(Part, &'a Row, Option<u32>)>,
 }
 
 #[derive(Default)]
 struct Driver {
-    // Innermost when, if any, and the old source of its count.
-    guard: Option<Option<u32>>,
+    // Innermost when or branch, and the old source of its count.
+    guard: Option<Part>,
+    offset: Option<u32>,
     boundary: bool,
+    uncounted_branch: bool,
 }
 
 impl Driver {
-    fn new(chain: &[Link]) -> Self {
-        let mut driver = Self::default();
+    fn new(chain: &[Link], body: &Body, i: usize) -> Self {
+        let uncounted_branch = branch(chain).is_some_and(|g| !pieces(body, i).any(|(p, _)| p == Part::Count(g)));
+        let mut driver = Self { uncounted_branch, ..Self::default() };
         for link in chain {
             match link {
-                Link::When(_) => {
-                    driver.guard = Some(None);
+                Link::Branch(_) if uncounted_branch => continue,
+                Link::When(g) | Link::Branch(g) => {
+                    driver.guard = Some(Part::Count(*g));
                     break;
                 }
                 Link::Boundary { .. } => driver.boundary = true,
@@ -238,7 +254,7 @@ impl Driver {
 
     fn source(&self, parent: Option<u32>, src: Base) -> Option<u32> {
         match self.guard {
-            Some(g) => g.map(|offset| src[0] + offset),
+            Some(_) => self.offset.map(|offset| src[0] + offset),
             None => parent,
         }
     }
@@ -268,8 +284,10 @@ fn compare<'a>(old: &'a FlowPlan, a: Option<&'a Body>, new: &'a FlowPlan, b: &'a
             }
             continue;
         };
-        let mut visit =
-            Visit { old: None, new: y, before: Driver::default(), after: Driver::new(chain), same_chain: false };
+        let after = Driver::new(chain, b, j);
+        let branch =
+            branch(chain).and_then(|g| pieces(b, j).find(|(p, _)| *p == Part::Count(g)).map(|(p, y)| (p, y, None)));
+        let mut visit = Visit { old: None, new: y, before: Driver::default(), after, same_chain: false, branch };
         if let Some((a, i, x)) = src.map(|(a, i)| (a, i, &a.rows[i]))
             && let Kind::Node(other, prev) = &x.kind
             && role(old, x) == role(new, y)
@@ -280,21 +298,25 @@ fn compare<'a>(old: &'a FlowPlan, a: Option<&'a Body>, new: &'a FlowPlan, b: &'a
             }
             visit.old = Some(x);
             // Adding a trailing reset does not move any boundary.
-            let frames = |links: &[Link]| links.iter().rposition(|l| !matches!(l, Link::ResetIf)).map_or(0, |i| i + 1);
+            let frames = |links: &[Link]| {
+                links.iter().rposition(|l| !matches!(l, Link::ResetIf | Link::Branch(_))).map_or(0, |i| i + 1)
+            };
             visit.same_chain = prev[..frames(prev)] == chain[..frames(chain)];
             let mapping = links(prev, chain);
             let fields: HashMap<_, _> = pieces(a, i).collect();
-            visit.before = Driver::new(prev);
-            if let Some(count) = fields.get(&Part::Count(0)) {
-                visit.before.guard = Some(Some(count.offset));
-            }
+            visit.before = Driver::new(prev, a, i);
+            visit.before.offset = visit.before.guard.and_then(|p| fields.get(&p)).map(|r| r.offset);
             for (p, t) in pieces(b, j) {
                 if let Some(s) = mapping.part(p).and_then(|k| fields.get(&k))
                     && same(s, t)
                 {
+                    if Some(p) == mapping.branch.0.map(Part::Count) {
+                        visit.branch = Some((p, t, Some(s.offset)));
+                        continue;
+                    }
                     out.values.push((s, t));
-                    if p == Part::Count(0) {
-                        visit.after.guard = Some(Some(s.offset));
+                    if Some(p) == visit.after.guard {
+                        visit.after.offset = Some(s.offset);
                     }
                 }
             }
@@ -347,7 +369,7 @@ fn base(parent: Base, r: &Row) -> Base {
     [parent[0] + r.offset, parent[1] + r.bulk_offset.unwrap_or(0)]
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
 struct Run {
     old: Option<usize>,
     new: usize,
@@ -356,6 +378,9 @@ struct Run {
     count: u32,
     old_clock: Option<u32>,
     clock: Option<u32>,
+    time: Option<Option<u32>>, // None starts at zero. Some(None) needs a boundary calculation.
+    ready: Vec<u32>,
+    clock_depth: usize, // Prefix of ready enclosing the clock source.
 }
 
 fn tick(b: &Body) -> Option<&Row> {
@@ -363,11 +388,12 @@ fn tick(b: &Body) -> Option<&Row> {
 }
 
 impl StateMap {
-    fn push(&mut self, old_bulk: bool, old: u32, y: &Row, dst: Base) -> Option<()> {
+    fn push(&mut self, old_bulk: bool, old: u32, y: &Row, dst: Base, ready: &[u32]) -> Option<()> {
         if self.copies.len() >= MAX_COPIES {
             return None;
         }
         self.copies.push(StateCopy {
+            ready: ready.to_vec(),
             old_bulk,
             old,
             new_bulk: y.bulk,
@@ -392,7 +418,9 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
         dst: [0; 2],
         count: 1,
         old_clock,
+        time: old_clock.map(Some),
         clock: old_clock.filter(|_| tick(&new.bodies[0]).is_some()),
+        ..Run::default()
     };
     let mut work = vec![(root, None)];
     while let Some((run, before)) = work.pop() {
@@ -402,7 +430,7 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
             continue;
         }
         let start = map.copies.len();
-        let Run { old: id, new: j, src, dst, count, old_clock, clock } = run;
+        let Run { old: id, new: j, src, dst, count, old_clock, clock, time, ref ready, clock_depth } = run;
         let a = id.map(|i| &old.bodies[i]);
         let b = &new.bodies[j];
         let matches = cache.entry((id, j)).or_insert_with(|| compare(old, a, new, b));
@@ -411,17 +439,17 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
             && let Some(x) = old.bodies[0].rows.get(1).filter(|r| r.kind == Kind::TickHi)
             && let Some(y) = b.rows.get(1).filter(|r| r.kind == Kind::TickHi)
         {
-            map.push(false, x.offset, y, dst)?;
+            map.push(false, x.offset, y, dst, &[])?;
         }
         if (j == 0 || b.counter == Counter::Tick)
             && let (Some(offset), Some(y)) = (clock, tick(b))
         {
-            map.push(false, offset, y, dst)?;
+            map.push(false, offset, y, dst, &ready[..clock_depth])?;
         }
         // Advance in both regions independently. Never queue an array's
         // worth of work before consulting the limit.
         if count > 1 {
-            let mut next = Run { count: count - 1, ..run };
+            let mut next = Run { count: count - 1, ..run.clone() };
             if let Some(a) = a {
                 next.src = [src[0] + a.fast, src[1] + a.bulk];
             }
@@ -429,7 +457,7 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
             work.push((next, Some(start)));
         }
         for &(x, y) in &matches.values {
-            map.push(x.bulk, src[x.bulk as usize] + x.offset, y, dst)?;
+            map.push(x.bulk, src[x.bulk as usize] + x.offset, y, dst, ready)?;
         }
         for v in &matches.children {
             let (k, n) = v.new.kind.child()?;
@@ -440,6 +468,19 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
             let target = &new.bodies[k];
             // (i) Inherit the driver's new source, including an initial zero.
             let mut drive = v.after.source(clock, src);
+            let mut clock_depth = if v.after.guard.is_some() { ready.len() } else { clock_depth };
+            if let Some((p, y, source)) = v.branch {
+                let (offset, depth) = source.map_or((time, run.clock_depth), |x| (Some(Some(src[0] + x)), ready.len()));
+                let offset = if let Some(t) = offset { Some(t?) } else { None };
+                if let Some(offset) = offset {
+                    map.push(false, offset, y, dst, &ready[..depth])?;
+                }
+                if Some(p) == v.after.guard {
+                    (drive, clock_depth) = (offset, depth);
+                }
+            }
+            let mut ready = ready.clone();
+            ready.extend(v.old.and_then(|r| r.ready).map(|a| src[0] + a));
             let old_drive = v.before.source(old_clock, src);
             let old_inner = if v.before.boundary {
                 prev.map(|(i, _)| &old.bodies[i])
@@ -451,11 +492,19 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
             };
             // (ii) The same boundary must still run from the same old
             // count. An initial zero instead starts both sides at zero.
-            if v.after.boundary && target.counter == Counter::Tick && drive.is_some() {
-                if !v.same_chain || drive != old_drive {
+            // An uncounted branch pauses independently of its parent.
+            let resume = v.before.uncounted_branch && v.after.uncounted_branch && v.same_chain && old_inner.is_some();
+            let mut time = if v.after.guard.is_some() { drive.map(Some) } else { drive.map(Some).or(time) };
+            if v.after.boundary && target.has_counts && (time.is_some() || resume) {
+                let needs_tick = target.counter == Counter::Tick && (drive.is_some() || resume);
+                let same_driver = resume || (v.same_chain && time == old_drive.map(Some));
+                if time == Some(None) || (drive.is_some() && !same_driver) {
                     return None;
                 }
-                drive = Some(old_inner?);
+                let inner = old_inner.filter(|_| same_driver);
+                drive = if needs_tick { Some(inner?) } else { None };
+                time = Some(inner);
+                clock_depth = ready.len();
             }
             if common > 0 {
                 work.push((
@@ -466,15 +515,18 @@ pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
                         dst: to,
                         count: common,
                         old_clock: old_inner,
+                        time,
                         clock: drive,
+                        ready: ready.clone(),
+                        clock_depth,
                     },
                     None,
                 ));
             }
-            if common < n && drive.is_some() {
+            if common < n && time.is_some() {
                 let dst = [to[0] + common * target.fast, to[1] + common * target.bulk];
                 work.push((
-                    Run { old: None, new: k, src: [0; 2], dst, count: n - common, old_clock: None, clock: drive },
+                    Run { new: k, dst, count: n - common, clock: drive, time, ready, clock_depth, ..Run::default() },
                     None,
                 ));
             }
