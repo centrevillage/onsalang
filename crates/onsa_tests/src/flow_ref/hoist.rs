@@ -35,7 +35,7 @@ use super::stage::{Kid, Way, arm_clocks, cond_clock_in, has_state, kept, kids, o
 use super::state::NodeKey;
 use super::value::Value;
 
-/// Does `e` hold a `^name` that counts (§11.3, S-1249: "対象とガードの中の、入れ子の遅延の第 1 引数の中の `^名前` は、その遅延の出力なので数えない")? The `^name` in the first argument of a delay inside `e` is the output of that delay, not read by `e`:
+/// Does `e` hold a `^name` that counts (§11.2, S-1249: "条件、対象、ガードの中の、入れ子の遅延の第 1 引数の中の `^名前` は、その遅延の出力なので数えない")? The `^name` in the first argument of a delay inside `e` is the output of that delay, not read by `e`:
 /// `prev~(^d)` is a delay of the clock of `d` and holds no `^name` that moves what it is in. (`feedback` is every `^name`, which the loops of the clocks follow.)
 pub(super) fn caret(body: &Body, e: ExprId) -> bool {
     if matches!(body.ast.expr(e).kind, ExprKind::Feedback(_)) {

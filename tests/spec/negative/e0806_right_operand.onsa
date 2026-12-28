@@ -3,13 +3,13 @@
 // spec = ["§2.6", "§11.5", "§18.1"]
 // fixes = 1
 
-// W7-06 U1/t, S-110, S-1172, S-1173 (§11.5: "`&&` / `||` の右辺には、状態を持つものを書けない（E0806。修正候補は前の `let` に
-// 出すこと）"): the right operand of `&&` and `||` is evaluated only when the left one does not decide the result, so a thing
+// W7-06 U1/t, S-110, S-1172, S-1173 (§11.5: "`&&` / `||` の右辺には、状態を持つものを書けない（ガードと条件は E0811、右辺は E0806。修正候補は前の
+// `let` に出す形）"): the right operand of `&&` and `||` is evaluated only when the left one does not decide the result, so a thing
 // with state (an instance, a built-in delay, a `par`) in it would advance on some samples only. The place does not
 // matter (the condition of an `if`, the scrutinee of a `match`, a `let`, an argument, a nest of operators); the left
 // operand and a `par` without state are no error (the last flows). The one candidate is the lift into a `let` before the
-// expression (`fixes = 1`: there is no `~` candidate for an operand). The flow check stage reports it (S-1173, the
-// provisional reading). One error per flow (P-01); the marker is on the line of the offending construct, and the spec
+// expression (`fixes = 1`: there is no `~` candidate for an operand). The flow check stage reports it (S-1173; §18.1:
+// "`&&` / `||` の右辺の状態を持つものの E0806 は flow の検査の段である"). One error per flow (P-01); the marker is on the line of the offending construct, and the spec
 // does not fix its column.
 
 pub flow acc(x: F32 at sample) -> F32 at sample {

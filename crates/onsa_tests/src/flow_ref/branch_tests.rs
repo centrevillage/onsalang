@@ -289,7 +289,7 @@ fn panic_text(src: &'static str, name: &'static str, cols: Vec<(&'static str, Va
 
 #[test]
 fn the_conditions_of_an_if_chain_stop_at_the_first_true_one() {
-    // §11.5: "`c1` が真なら `c2` を評価しない". `if c { 1 } else if 100 / d > 5 { 2 } else { 3 }` with d = 0: the second condition
+    // §11.5: "条件、対象、パターンとガードは上から評価し、取る枝が決まった所で止める". `if c { 1 } else if 100 / d > 5 { 2 } else { 3 }` with d = 0: the second condition
     // divides by zero, and it is evaluated only when `c` is false. The branches are plain here: the panic is the one of the condition.
     let src = "flow chain(c: Bool at sample, d: I32 at sample) -> I32 at sample { if c { 1 } else if 100 / d > 5 { 2 } else { 3 } }";
     assert_eq!(panic_text(src, "chain", vec![("c", Value::Bool(true)), ("d", i32v(0))]), "");

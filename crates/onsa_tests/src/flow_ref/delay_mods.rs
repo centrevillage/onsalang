@@ -4,7 +4,7 @@
 //! `reset_if~` whose condition holds at its tick R (the clock of the condition, `at` included, or K for a tickless value and `sample_tick()`) puts the values and the write
 //! position of the delay back to its `init` (the copy made at `init`, which keeps a value of the kind `init`) and the output each `when~` inside it holds to `T.default()`, before the delay
 //! reads. R is not faster than K (E0815): a slower one is on the grid of the part it wraps, which is the caller's outside every `when~` (§11.9: the tick of R comes first at its position,
-//! and the delay has no other work there) and, inside one, the frames the part ran ("`when~` の中の格子は動いた刻みで数える"; a run at K is 2^-K frames of `sample`). A `when~` whose condition
+//! and the delay has no other work there) and, inside one, the frames the part ran ("`when~` の中と枝で止まる部品（§11.5）の中の格子は動いた刻みで数える"; a run at K is 2^-K frames of `sample`). A `when~` whose condition
 //! does not hold stops the part: the delay neither reads nor stores, and the caller reads the last output it held, `T.default()` if it never ran, whatever `init` the delay has ("一度も動いていなければ
 //! `T.default()`"); "受け手の本体の `sample` は動いた刻みを指し（…`prev~` と遅延の長さはそこから数え…）". The arguments of the delay are the caller's ("頭の引数…は呼び出し側のもので、止まっている間も評価する"): the `d` of a `vdelay~` is evaluated at each
 //! tick, and the value it stores in the second phase too, which stores it only where the delay ran. The conditions are read at each tick from the outermost in, a `reset_if~`'s outside

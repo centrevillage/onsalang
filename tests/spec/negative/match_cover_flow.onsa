@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§7", "§11.5", "§18.1"]
 
-// M11-10 U10t3, S-1546 (§11.5: "`if c { a } else { b }` と `match` は点ごとの選択で、fn と同じく取る枝だけを評価する"; "腕は `match` と同じく、パターンとガードで選ぶ"; §7: "`match` は網羅的（E0501）"): a `match` in the body of a flow is
+// M11-10 U10t3, S-1546 (§11.5: "`if c { a } else { b }` と `match` は点ごとの選択で、fn と同じく取る枝だけを評価する"; "条件、対象、パターンとガードは上から評価し、取る枝が決まった所で止める"; §7: "`match` は網羅的（E0501）"): a `match` in the body of a flow is
 // exhaustive by the same rules as one in a fn: the literal arms are not counted, nor are the missing `false`, `None` and variant; and a flow call in an arm does not change it (the arm is
 // picked only where the pattern matches, so there is no branch for the other values). The inputs of the flows are scalars (E0810 otherwise, §11.3), so the `Option` and the enum are made in
 // the body. One error per flow (P-01).

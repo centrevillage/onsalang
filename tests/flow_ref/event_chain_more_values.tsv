@@ -24,7 +24,7 @@ out[1]=[45 4567 456789]
 render event_chain_more_values.p_wrapped sr=0x41000000 frames=3
 out[0]=[1 123 12345]
 out[1]=[45 4567 456789]
-@ a block in an arm of an if runs whether the arm is chosen: its two events at each even frame are in the state when the arm is first read
+@ a block in a let before an if runs whether the arm is chosen: its two events at each even frame are in the state when the arm is first read
 render event_chain_more_values.a_block sr=0x41000000 in c=[false false false false true true true true]
 out=[7 7 7 7 12345 12345 1234567 1234567]
 @ when~ with a param condition that changes between calls: the events of a stopped receiver are in its sum, a stopped maker gives none

@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5"]
 
-// W7-06 U0/t, S-1177 (§11.5: "`par` は状態を持つものでないので、普通の `if` / `match` の枝とガード、`&&` / `||` の右辺に
+// W7-06 U0/t, S-1177 (§11.5: "状態を持たない `par` は、`if` / `match` の枝とガード、`&&` / `||` の右辺に
 // も書け、取られたときだけ評価する"; §11.3: "条件のどれかが `init`・`param` より後の段（イベント、`sample / N`、`sample`）で決まるなら巻き上げず、評価が届いたときに評価する"と、
 // "その位置を選ぶ条件…が全て `init`・`param` の段で決まるなら、式の段と条件の段のうち最も速い段で、条件が成り立つときだけ評価する"): a `par` without state in a
 // branch of a plain `if`, in an arm of a `match` on an enum, on the right of `&&` / `||`, and nested in another `par`.

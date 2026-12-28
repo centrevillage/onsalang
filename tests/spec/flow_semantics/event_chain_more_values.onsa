@@ -6,7 +6,7 @@
 // Events under the modifiers, in the forms the other files of this family do not have (W7-17 U4/t3; S-562, S-1186, S-1209, S-1217, S-1229, S-1232 .. S-1236, S-1249, S-1250; spec §11.4: `sample_tick()` of a body is, from the outermost modifier in,
 // N times it plus the step under `.up~(N)` and cut by N under `.down~(N)`, the caller's under `when~`, and "`.up~(N)` の本体の、外から来たイベントの段では、何歩目かを 0 とする"; §11.11: "境界が渡したイベントは、`.up~` の中でも、その位置の最初の刻みの前に動く"; "入力の
 // イベントごとの出力も出る"; "出したイベントの刻みは、呼び出し側が作り手に行わせた刻み一つ（`.up~` を付けた作り手では走り一回）の仕事の全体（保存まで）が済んだ直後に"; §11.10: "イベントの条件は…その刻みで初期化する"; "`x.when~(c).reset_if~(r)` は…保持した出力も `T.default()` に戻る"; §11.3: a reset that
-// comes after the write of a delay and before its store takes effect after the store (S-1250); §11.5: "全ての枝を評価する"). The outermost flows have ports at `sample` (or `param`) and are run by `render` or `process`. Every value is worked out by hand
+// comes after the write of a delay and before its store takes effect after the store (S-1250); §11.3: "`if`・`match` の枝の中の呼び出しは、前の `let` に出すと選びによらず動く（§11.5）", as the block of `a_block` is). The outermost flows have ports at `sample` (or `param`) and are run by `render` or `process`. Every value is worked out by hand
 // from the text. `gen(x)` gives the event x at each frame, `pulse(y)` gives y where y > 0, `fwd` gives back what it gets, `jv` gives `sample_tick()`, `jk(k)` gives k plus it, `acc` sums the events and `ord` appends them as digits (both read at `sample`),
 // `stamp` reads the time of its event stage (`t`) and of its stage of `sample`: 100 t + the time of the run, `nv` reads a `let` of an event at `sample`.
 
@@ -147,7 +147,7 @@ test "down, when, down: the event has the time of the caller cut by 4 also while
   }
 }
 
-// ---- a maker that gives two events a frame in a replica of a par, directly and wrapped, and a block in the arm of an if
+// ---- a maker that gives two events a frame in a replica of a par, directly and wrapped, and a block in a `let` before an if, read by one arm of it
 
 pub flow p_direct() -> [U32; 2] at sample {
   par i in 0 ..< 2 {
@@ -182,8 +182,8 @@ test "a maker under .up~(2) in a par gives two events a frame to the receiver of
   }
 }
 
-test "a block in an arm of an if runs whether the arm is chosen: its two events at each even frame are in the state when the arm is first read" {
-  // c = F F F F T T T T. The maker of the block gives 2 events at the frames 0 2 4 6 (the time c and c + 1), appended as digits by the receiver of the arm, which is not chosen at the frames 0 .. 3 (7). At the frame 4 the receiver has the events of 0 .. 5: 12345.
+test "a block in a let before an if runs whether the arm is chosen: its two events at each even frame are in the state when the arm is first read" {
+  // c = F F F F T T T T. The maker of the block gives 2 events at the frames 0 2 4 6 (the time c and c + 1), appended as digits by the receiver `ord` in the `let` before the `if`, whose value the arm reads; the arm is not chosen at the frames 0 .. 3 (7). At the frame 4 the receiver has the events of 0 .. 5: 12345.
   let a = a_block.render([false, false, false, false, true, true, true, true], 8.0)
   let w_a: [U32; 8] = [7, 7, 7, 7, 12345, 12345, 1234567, 1234567]
   for i in 0 ..< 8 {

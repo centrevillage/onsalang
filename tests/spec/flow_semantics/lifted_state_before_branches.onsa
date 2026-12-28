@@ -3,12 +3,13 @@
 // mode = "test"
 // spec = ["§11.5", "§3.5"]
 
-// W7-06 U1/t, S-1172 (§11.5: "前の `let` に出す修正候補は、条件の位置 … の中で最も外の状態を持つものの式を … 直前の新しい `let` に
-// 移し、元の位置をその名前に置き換える"; "本体の `let` の値と出力の式も、読まれるか、どこで読まれるかによらず、その段で評価する"):
-// the program that the lift into a `let` makes out of an E0811 (a thing with state in a branch, in the second condition of a chain) and of an E0806 (on the
-// right of `&&`), written out by hand with the names of the author. The value is the value of the branch that is taken, and the thing
-// with state advances on every sample, also on the samples where its branch is not taken (it is evaluated before the
-// branch). `acc~(1.0)` is the count of the samples since the start (1, 2, 3, ...), and `prev~(x, 0.0)` is the sample before.
+// W7-06 U1/t, S-1172 (§11.5: "前の `let` に出す修正候補は、書けないもの…のうち最も外の式（中の呼び出しと修飾子の連鎖を含む全体）を、
+// それを含む本体の直下の `let`（か出力の式）の直前の新しい `let` に移し、元の位置をその名前に置き換える"; "本体の `let` の値と出力の式も、読まれるか、どこで読まれるかによらず、その段で評価する"):
+// the program that the lift into a `let` makes out of an E0811 (a thing with state in the second condition of a chain) and of an E0806 (on the
+// right of `&&`), and the same lift of an instance out of a branch (where it is no error and the instance stops while the branch is not taken,
+// §11.5), written out by hand with the names of the author. The value is the value of the branch that is taken, and the thing
+// with state advances on every sample, also on the samples where its branch is not taken (it is in a `let` before the
+// branch, §11.3: "前の `let` に出すと選びによらず動く"). `acc~(1.0)` is the count of the samples since the start (1, 2, 3, ...), and `prev~(x, 0.0)` is the sample before.
 // The values are worked out by hand.
 
 pub flow acc(x: F32 at sample) -> F32 at sample {

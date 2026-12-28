@@ -3,8 +3,8 @@
 // spec = ["§2.2", "§19.1", "§18.1"]
 
 // W4-20 U1/t, S-745: `ser~ i in a ..< b { e }` is E0200 in this version (§19.1: "キーワード `ser` は
-// 予約済みで、今は `ser`・`ser~` とも E0200"; §2.2: "`ser` は flow の直列の複製 `ser~`（§19.1）のために予約して
-// いる … 構文として受け付けない（現れた位置で E0200、機能名を添える）"). The error is at the `ser`, whatever
+// 予約済みで、今は E0200（§2.2）"; §2.5: "`ser~` は `ser` と同じ §19.1 の E0200 である（S-1553）"; §2.2: "`ser` は flow の直列の複製（§19.1）のために、
+// … 構文として受け付けない（現れた位置で E0200、機能名を添える）"). The error is at the `ser`, whatever
 // the body is (with state or without), the range is (`..<`, `..=`), and the place is (a `let`, the tail, an
 // argument, in the body of a `par`, around a `par`). The `~` does not change it: the spelling without
 // it is in e0200_ser_plain.onsa. One error per flow (P-01). M11-10 U0b: the `~` after `ser` stays this E0200 and is not

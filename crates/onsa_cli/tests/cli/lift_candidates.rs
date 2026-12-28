@@ -3,8 +3,8 @@
 //!
 //! What the case files in `tests/spec/` cannot pin (the runner compares a text after a candidate only through the copy `.fixK`, which
 //! the implementation writes, and the spec does not fix the name of the new `let`): the shape of the lift into a `let`
-//! (§11.5: "最も外の状態を持つものの式 … を、それを含む本体の直下の `let`（か出力の式）の直前の新しい `let` に移し、元の位置を
-//! その名前に置き換える。名前は本体のどの名前とも重ねない"), and that the candidates applied one after the other stop.
+//! (§11.5: "のうち最も外の式（中の呼び出しと修飾子の連鎖を含む全体）を、それを含む本体の直下の `let`（か出力の式）の直前の
+//! 新しい `let` に移し、元の位置をその名前に置き換える"、"名前は本体のどの名前とも重ねない"), and that the candidates applied one after the other stop.
 //!
 //! Every test uses the diagnostics and candidates of the check in this process (`check_file`), with no file written. The name of the
 //! new `let` is read from the text after the candidate; no test fixes it.

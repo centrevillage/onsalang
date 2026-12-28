@@ -4,7 +4,7 @@
 // spec = ["§11.4", "§11.3", "§11.9", "§11.10"]
 
 // The forms where a `sample_tick()` alone in the condition of a modifier reads the time of the frame of the tick, which S-1230 (G) does not change (W7-10 S1230/t; sample_tick_condition_grid_values.onsa has the forms that it changes). §11.4:
-// the time is "`reset` からの時間を、書いた場所の `sample_rate()` の刻みの数で表したもの" and "`when~` の中は外と同じ（止まっている間も進む）", and a condition that reads W "で、書いた本体の刻み" is the same as the one with the `at` of W (§11.3). So the time
+// the time is "`reset` からの時間を、書いた場所の `sample_rate()` の刻みの数で表したもの" and "`when~` の中と枝で止まる部品（§11.5）の中は外と同じ（止まっている間も進む）", and a condition that reads W "で、書いた本体の刻み" is the same as the one with the `at` of W (§11.3). So the time
 // is the frame itself where (1) the condition is written inside the part that a `when~` outside stops (the body that wrote it is the part: its tick is the tick of the part, at the frame it is, and `sample_tick()` there is the time of the
 // caller), (2) W is `sample` (the body that wrote it ticks at each frame and the part's tick is at a frame that ran), (3) W is `sample * N` (read as `sample`, §11.4), (4) no `when~` stops the part (its ticks are the ticks of the body),
 // (5) the condition is a head argument (the clock of the port, `sample`), and (6) the time is named with its `at` (`let t2 = sample_tick() at (sample / 2)`, which is (G) written out). Every vector is worked out by hand from the rules of the
