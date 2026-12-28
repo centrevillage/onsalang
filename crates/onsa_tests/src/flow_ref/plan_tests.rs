@@ -33,10 +33,10 @@ fn stages(body: &Body, plan: &Plan) -> BTreeSet<Clock> {
     stages
 }
 
-/// Is a step of the path a position where no call is allowed (a right side, a guard, a later condition of a chain)? A branch of `if` or an arm of `match` holds calls (§11.5), `Binds` chooses nothing.
+/// Is a step of the path a position where no call is allowed (a right side or a guard)? A branch of `if` or an arm of `match` holds calls (§11.5).
 fn conditional(p: &StagePlan, path: Option<usize>) -> bool {
     std::iter::successors(path, |i| p.ways[*i].up)
-        .any(|i| matches!(p.ways[i].way, Way::Short { .. } | Way::Guard { .. } | Way::Link { .. }))
+        .any(|i| matches!(p.ways[i].way, Way::Short { .. } | Way::Guard { .. }))
 }
 
 /// Does `e` hold a call of an instance of a flow (not a delay)?
@@ -74,10 +74,8 @@ fn show(plan: &StagePlan, items: &[Item], text: &dyn Fn(ExprId) -> String, keeps
             .map(|i| match plan.ways[i].way {
                 Way::If { want, .. } => format!("If{}", if want { '+' } else { '-' }),
                 Way::Short { want, .. } => format!("Short{}", if want { '+' } else { '-' }),
-                Way::Link { n, .. } => format!("Link{n}"),
                 Way::Guard { n, .. } => format!("Guard{n}"),
                 Way::Arm { n, .. } => format!("Arm{n}"),
-                Way::Binds { n, .. } => format!("Binds{n}"),
             })
             .collect();
         out.reverse();
@@ -87,7 +85,6 @@ fn show(plan: &StagePlan, items: &[Item], text: &dyn Fn(ExprId) -> String, keeps
         Site::Cond(_) => "cond".to_string(),
         Site::Object(_) => "object".to_string(),
         Site::Arm { n, .. } => format!("arm{n}"),
-        Site::Link { n, .. } => format!("link{n}"),
     };
     let shown = |i: &Item| {
         Some(match i {

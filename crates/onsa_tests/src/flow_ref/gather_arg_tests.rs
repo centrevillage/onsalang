@@ -143,3 +143,15 @@ fn each_replica_of_a_par_has_its_own_ring_and_its_own_delay() {
     same(&column(0), &[0.0, 0.0, 0.0, 0.0, 33.0, 33.0, 66.0, 66.0]);
     same(&column(1), &[0.0, 0.0, 11.0, 11.0, 44.0, 44.0, 77.0, 77.0]);
 }
+
+#[test]
+fn a_match_directly_in_a_gathered_argument_binds_the_delayed_sample() {
+    // R-697, §11.5, §11.9: v is the previous sample, so the pairs read at ticks 0, 2, 4 and 6 are [0, 0], [0, 1], [2, 3] and [4, 5].
+    let src = "flow g2(a: F32 at (sample * 2)) -> F32 at sample { a[0] * 10.0 + a[1] }
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let y = x + 0.0
+  g2~(match prev~(y).when~(true) { v => v }).down~(2) at sample
+}";
+    let got = f32s(&run(src, "f", vec![(vec![], 8)], &[("x", ramp(8))], &[]));
+    same(&got, &[0.0, 0.0, 1.0, 1.0, 23.0, 23.0, 45.0, 45.0]);
+}

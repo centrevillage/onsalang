@@ -32,7 +32,7 @@
 //!   each way a `|` lets a pattern match).
 //! - [`flow`]: an instance of a flow: the clock of each `let`, the stages `init`, `param` and the ticks (`sample / N`, `sample`) of `process` run them in, `reset`,
 //!   and `render` and `Outcome` (a panic with the stage it is at: `init`, `param`, the frame `n`).
-//! - [`branch`]: `par` (a replica of its body for each value of its index, a state for each) and `if~` and `match~`
+//! - [`branch`]: `par` (a replica of its body for each value of its index, a state for each) and `match~`
 //!   (every branch is evaluated, one is taken, an arm not taken has the default of its bindings).
 //! - [`boundary`]: an exported flow as the C API has it (§9.2, §14.2): `init`, `process` and `reset` with the status, a panic that
 //!   zeroes the outputs of a call and poisons the instance, and one that leaves it uninitialized.

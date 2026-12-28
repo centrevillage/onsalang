@@ -258,8 +258,7 @@ impl<'a> Frame<'a> {
             }
             ExprKind::Binary { op, lhs, rhs, .. } => return self.binary(*op, *lhs, *rhs, at),
             ExprKind::Cast { expr: x, .. } => return self.cast(e, *x, at),
-            ExprKind::If { cond, then, else_, tilde: None } => return self.branch(*cond, *then, *else_, at),
-            ExprKind::If { .. } => return self.all_branches(e, at),
+            ExprKind::If { cond, then, else_, .. } => return self.branch(*cond, *then, *else_, at),
             ExprKind::Block(b) => return self.block(b, at),
             ExprKind::Feedback(_) | ExprKind::Call { kind: CallKind::Flow, .. } => return self.stateful(e, at),
             _ => return Err(here(Fault::Internal("a form of the list with no arm"))),

@@ -400,7 +400,7 @@ impl<'a> Frame<'a> {
     }
 
     /// What of the first argument of a delay is done where the delay is written (S-1241, §11.3): the calls of instances in it, in the order written, and the conditions and the resets of the delays with modifiers in it, at any depth (the
-    /// ones in the first argument of a delay in it too); the rest of it (the operators, the names, a delay with none) is evaluated where it is saved. In an `if~` or a `match~` the side that selects goes first and then each branch or arm (an
+    /// ones in the first argument of a delay in it too); the rest of it (the operators, the names, a delay with none) is evaluated where it is saved. In a `match~` the side that selects goes first and then each arm (an
     /// arm not taken with `T.default()` for its bindings), in a `par` each replica, and a block holds one expression (E0806), which the rest of the walk goes into (S-1233).
     pub(super) fn early_calls(&mut self, e: ExprId) -> Result<(), Stop> {
         let mut chosen = Vec::new();
@@ -419,25 +419,11 @@ impl<'a> Frame<'a> {
         let (at, here) = (body.ast.expr(e).span, |fault| Stop { fault, at: body.ast.expr(e).span });
         match &body.ast.expr(e).kind {
             // What chooses, then the calls of the branch it takes where the delay is written (§11.5); a choice that reads a `^name` has no state in its branches (E0811).
-            ExprKind::If { cond: choice, tilde: None, .. } | ExprKind::Match { scrutinee: choice, tilde: None, .. } => {
+            ExprKind::If { cond: choice, .. } | ExprKind::Match { scrutinee: choice, tilde: None, .. } => {
                 self.early_in(*choice, chosen)?;
                 let in_branches = body.ast.sub_exprs(e).into_iter().any(|x| x != *choice && has_state(&body, x));
                 return if in_branches { self.chosen_branch(e, |f, x| f.early_in(x, chosen)) } else { Ok(()) };
             }
-            // A condition that reads a `^name` has no value yet where the call is written: the branches are all evaluated whatever it is, so their calls go in the order written without it.
-            ExprKind::If { .. } if self.selects_late(e, chosen) => {
-                let mut link = e;
-                while let ExprKind::If { then, else_, .. } = &body.ast.expr(link).kind {
-                    self.early_in(*then, chosen)?;
-                    match else_ {
-                        Some(rest) if matches!(body.ast.expr(*rest).kind, ExprKind::If { .. }) => link = *rest,
-                        Some(rest) => return self.early_in(*rest, chosen),
-                        None => break,
-                    }
-                }
-                return Ok(());
-            }
-            ExprKind::If { .. } => return self.through_branches(e, at, |f, x| f.early_in(x, chosen)).map(drop),
             // S-1245: a `^name` in the object or a guard of a `match~` has no value here, and no call of an arm reads a binding of it (E0801): the calls of the arms go where they are written (§11.3), in the order of the arms, with no binding.
             ExprKind::Match { arms, tilde: Some(_), .. } if self.selects_late(e, chosen) => {
                 return arms.iter().try_for_each(|a| self.early_in(a.body, chosen));
@@ -475,16 +461,10 @@ impl<'a> Frame<'a> {
         body.ast.sub_exprs(e).into_iter().try_for_each(|x| self.early_in(x, chosen))
     }
 
-    /// Does what selects in the `if~` or `match~` `e` (the conditions of the chain, the object and the guards) read a `^name`, or a binding that one chooses (`chosen`)? The end of the stage decides it, so the side that selects has no value here.
+    /// Does what selects in the `match~` `e` (the object and the guards) read a `^name`, or a binding that one chooses (`chosen`)? The end of the stage decides it, so the side that selects has no value here.
     fn selects_late(&self, e: ExprId, chosen: &[LocalId]) -> bool {
         let (body, late) = (self.body, |x: ExprId| reads_late(&self.body, x, chosen));
         match &body.ast.expr(e).kind {
-            ExprKind::If { cond, else_, .. } => {
-                late(*cond)
-                    || else_.is_some_and(|r| {
-                        matches!(body.ast.expr(r).kind, ExprKind::If { .. }) && self.selects_late(r, chosen)
-                    })
-            }
             ExprKind::Match { scrutinee, arms, .. } => {
                 late(*scrutinee) || arms.iter().any(|a| a.guard.is_some_and(late))
             }

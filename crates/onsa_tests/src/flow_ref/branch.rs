@@ -1,6 +1,6 @@
 //! The forms that make several of one thing or take one of several, of a flow body (§11.5): `par` makes a replica of its
 //! body for each value of its index, with the state of each its own (a node of the state is by the call and the replica
-//! of each `par` around it), and `if~` and `match~` evaluate every branch, so that what has state in each moves, and take
+//! of each `par` around it), and `match~` evaluates every arm, so that what has state in each moves, and takes
 //! the value of one. The bindings a replica or an arm makes are kept in the `scope` of the run while it is evaluated,
 //! so that what a delay saves in it (read in the second phase of the tick, after it) is read under them.
 
@@ -65,53 +65,6 @@ impl<'a> Frame<'a> {
             return Err(Stop { fault: Internal("not a `par`"), at: self.body.ast.expr(e).span });
         };
         Ok(Value::Array(self.replicate(e, Value::places, |f| f.eval(*body))?))
-    }
-
-    /// `if~` (§11.5): the side that selects goes first: the conditions of the chain from the top, up to the first that is true (the
-    /// nested `if`s of an `else if` are part of the chain, and the conditions after it are not evaluated), then every branch in the
-    /// order written, and the value is that of the branch whose condition was the first true, else the `else` (S-1094 (1)).
-    // The condition of an `else { if~ … }` is in a branch, so it is evaluated whatever the conditions before it are; the `~` is on
-    // the whole chain, and the parts with no state of every branch are all evaluated too (§11.5).
-    #[inline(never)]
-    pub(super) fn all_branches(&mut self, e: ExprId, at: Span) -> Eval {
-        self.through_branches(e, at, |f, x| f.eval(x))
-    }
-
-    /// `go` on each branch of the `if~` `e` in the order written, after the side that selects: the result of the one that is taken (`all_branches`; `early_calls`).
-    pub(super) fn through_branches<R>(
-        &mut self,
-        e: ExprId,
-        at: Span,
-        mut go: impl FnMut(&mut Self, ExprId) -> Result<R, Stop>,
-    ) -> Result<R, Stop> {
-        let (ast, mut chain, mut links) = (self.body.ast, e, Vec::new());
-        let last = loop {
-            let ExprKind::If { cond, then, else_, .. } = &ast.expr(chain).kind else {
-                return Err(Stop { fault: Internal("not an `if~`"), at });
-            };
-            links.push((*cond, *then));
-            let Some(rest) = *else_ else { return Err(Stop { fault: Internal("an `if~` with no `else`"), at }) };
-            if !matches!(ast.expr(rest).kind, ExprKind::If { .. }) {
-                break rest;
-            }
-            chain = rest;
-        };
-        let mut chosen = links.len();
-        for (n, (cond, _)) in links.iter().enumerate() {
-            if self.truth(*cond, at)? {
-                chosen = n;
-                break;
-            }
-        }
-        let mut taken = None;
-        for (n, (_, then)) in links.iter().enumerate() {
-            let value = go(self, *then)?;
-            if n == chosen {
-                taken = Some(value);
-            }
-        }
-        let rest = go(self, last)?;
-        Ok(taken.unwrap_or(rest))
     }
 
     /// `match~` (§11.5): the arm taken is chosen as `match` does (the pattern and the guard, from the top), then the body of

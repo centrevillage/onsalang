@@ -98,7 +98,7 @@ fn reads_unknown(body: &Body, known: &Known, part: ExprId, x: ExprId) -> bool {
 /// The stage `e` is made in (§11.3, S-1196): that of its values when they are of the tickless clocks alone (a constant, `init`, `param`),
 /// whatever clock an `at` in it gives (`at` and a parenthesis are seen through, and so are the names of a `let` of such a value); the
 /// clock of the expression when it reads a value of a tick (a delay, the output of an instance, a `sample` input: `(lf at sample) * 2.0`
-/// is of `sample`). A conditional form (`if`, `match`, `&&` / `||`, and `if~` / `match~`) is made at the stage of the clock of its conditions
+/// is of `sample`). A conditional form (`if`, `match`, `&&` / `||`) is made at the stage of the clock of its conditions
 /// too, `at` counted ("条件に `at` を書いた式は、全体が刻まない値でも、条件が決まる段で選ぶ"), but a condition is made at its own stage:
 /// `d != 0` of `(d != 0) at sample` is a part of `param`, and what `sample` decides is the choice.
 pub(super) fn stage_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Clock, Fault> {
@@ -169,24 +169,11 @@ fn stage_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
     }
 }
 
-/// The conditions of a conditional form (those that choose a position, and the first one of a chain of `if~`): the condition of an `if`,
-/// the conditions of the chain of an `if~`, the left side of `&&` / `||`, the object and the guards of a `match` / `match~`.
+/// What chooses a branch, an arm or the right side of a short-circuit operator.
 fn conditions(body: &Body, e: ExprId) -> Vec<ExprId> {
     use ExprKind as K;
     match &body.ast.expr(e).kind {
-        K::If { cond, tilde: None, .. } => vec![*cond],
-        K::If { tilde: Some(_), .. } => {
-            let mut out = Vec::new();
-            let mut at = e;
-            while let K::If { cond, else_, .. } = &body.ast.expr(at).kind {
-                out.push(*cond);
-                match else_ {
-                    Some(rest) if matches!(body.ast.expr(*rest).kind, K::If { .. }) => at = *rest,
-                    _ => break,
-                }
-            }
-            out
-        }
+        K::If { cond, .. } => vec![*cond],
         K::Binary { op: BinOp::And | BinOp::Or, lhs, .. } => vec![*lhs],
         K::Match { scrutinee, arms, .. } => {
             std::iter::once(*scrutinee).chain(arms.iter().filter_map(|a| a.guard)).collect()
@@ -225,7 +212,7 @@ pub(super) fn made_at(body: &Body, e: ExprId, (clock, guard): (Clock, Clock)) ->
 }
 
 /// The operands that are in a position that is not a condition: the parts the plan goes on into (the conditional forms and the block
-/// expression are walked by themselves; `if`, `if~`, `match` and `match~` are not here).
+/// expression are walked by themselves; `if` and `match` are not here).
 pub(super) fn operands(body: &Body, e: ExprId) -> Vec<ExprId> {
     use ExprKind as K;
     let ast = body.ast;
@@ -275,7 +262,7 @@ pub(super) fn kept(body: &Body, known: &Known, e: ExprId) -> Result<bool, Fault>
     Ok(copy && (!atom(body, e) || slow_event) && !read_in_place && !reads_unknown(body, known, e, e))
 }
 
-/// Is the call `call` in a branch of an `if` or an arm of a `match` of its flow (§11.5)? What chooses (a condition, an object, a guard) is not in one, and the branches of an `if~` and the arms of a `match~` are all made.
+/// Is the call `call` in a branch of an `if` or an arm of a `match` of its flow (§11.5)? What chooses (a condition, an object, a guard) is not in one.
 pub(super) fn in_branch(body: &Body, call: ExprId) -> Result<bool, Fault> {
     fn find(body: &Body, e: ExprId, call: ExprId, inside: bool) -> Option<bool> {
         if e == call {
@@ -283,11 +270,10 @@ pub(super) fn in_branch(body: &Body, call: ExprId) -> Result<bool, Fault> {
         }
         let go = |x: ExprId, inside: bool| find(body, x, call, inside);
         match &body.ast.expr(e).kind {
-            ExprKind::If { tilde: Some(_), .. } => chain_exprs(body, e).into_iter().find_map(|x| go(x, inside)),
-            ExprKind::If { cond, then, else_, tilde: None } => {
+            ExprKind::If { cond, then, else_, .. } => {
                 go(*cond, inside).or_else(|| go(*then, true)).or_else(|| else_.and_then(|x| go(x, true)))
             }
-            ExprKind::Match { scrutinee, arms, tilde: None } => go(*scrutinee, inside)
+            ExprKind::Match { scrutinee, arms, .. } => go(*scrutinee, inside)
                 .or_else(|| arms.iter().find_map(|a| a.guard.and_then(|g| go(g, inside)).or_else(|| go(a.body, true)))),
             _ => body.ast.sub_exprs(e).into_iter().find_map(|x| go(x, inside)),
         }
@@ -334,57 +320,18 @@ pub(super) fn with_index(body: &Body, known: &Known, at: Span) -> Result<Known, 
     Ok(inside)
 }
 
-/// The conditions and branches of the `if~` `head` in the order written (the `else` last). The `if` of an `else if` of the chain carries no `~` and is no `if` of its own: a walk over the sub-expressions that takes a plain `if` for a branch
-/// goes through these.
-pub(super) fn chain_exprs(body: &Body, head: ExprId) -> Vec<ExprId> {
-    let (mut out, mut at) = (Vec::new(), head);
-    while let ExprKind::If { cond, then, else_, .. } = &body.ast.expr(at).kind {
-        out.extend([*cond, *then]);
-        match else_ {
-            Some(rest) if matches!(body.ast.expr(*rest).kind, ExprKind::If { .. }) => at = *rest,
-            rest => {
-                out.extend(*rest);
-                break;
-            }
-        }
-    }
-    out
-}
-
-/// The chain of an `if~` (`tilde` is on the head only; the later `if`s of `else if` are in it): the `(condition, branch)` of each link
-/// in the order written and the `else`. The condition of a link is of the select side (the later ones only until a true one, S-1094
-/// (1)); the branches are all evaluated, so they are not under a condition (§11.3).
-pub(super) fn tilde_chain(body: &Body, head: ExprId) -> Result<(Vec<(ExprId, ExprId)>, ExprId), Fault> {
-    let (ast, mut at, mut links) = (body.ast, head, Vec::new());
-    loop {
-        let ExprKind::If { cond, then, else_, .. } = &ast.expr(at).kind else {
-            return Err(Fault::Internal("not an `if~`"));
-        };
-        links.push((*cond, *then));
-        let Some(rest) = *else_ else { return Err(Fault::Internal("an `if~` with no `else`")) };
-        if !matches!(ast.expr(rest).kind, ExprKind::If { .. }) {
-            return Ok((links, rest));
-        }
-        at = rest;
-    }
-}
-
 /// How a child is chosen (§11.3, S-1131): the condition that holds on the way to it, which the child is under when it is not an operand. A condition that is not itself under one (the condition of an `if`, the left side of `&&`, the object of a
-/// `match`, the first condition of an `if~`) and what is not under a condition (a branch of an `if~`) have none.
+/// `match`) has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Way {
     /// The branch of the `if` `cond` that is taken when `cond` is `want`.
     If { cond: ExprId, want: bool },
     /// The right side of the `&&` (`want`) or `||` (not `want`) whose left side is `lhs`: it is evaluated when `lhs` is `want`.
     Short { lhs: ExprId, want: bool },
-    /// The condition `n` (from 1) of the `if~` `head`: it is chosen when the conditions before it are all false.
-    Link { head: ExprId, n: usize },
-    /// The guard of the arm `n` of the `match` or `match~` `m`: no arm before is taken and the pattern `n` matches (§11.5).
+    /// The guard of the arm `n` of the `match` `m`: no arm before is taken and the pattern `n` matches (§11.5).
     Guard { m: ExprId, n: usize },
     /// The body of the arm `n` of the `match` `m`: that arm is taken.
     Arm { m: ExprId, n: usize },
-    /// The body of the arm `n` of the `match~` `m`, which is no condition position: its binding is the object where the arm is taken and `T.default()` where it is not (S-1131).
-    Binds { m: ExprId, n: usize },
 }
 
 /// A child of an expression: the clocks of the names in scope there, the guard on the way to it, and how it is chosen.
@@ -415,23 +362,11 @@ pub(super) fn kids_in(
     let kid = |expr, known: &Known, guard, way| Kid { expr, known: known.clone(), guard, way };
     let own = |xs: Vec<ExprId>| xs.into_iter().map(|x| kid(x, known, guard, None)).collect::<Vec<_>>();
     Ok(match &body.ast.expr(e).kind {
-        K::If { cond, then, else_, tilde: None } => {
+        K::If { cond, then, else_, .. } => {
             let g = after(guard, cond_clock_in(asked, body, known, root, *cond)?);
             let mut out = own(vec![*cond]);
             out.push(kid(*then, known, g, Some(Way::If { cond: *cond, want: true })));
             out.extend(else_.map(|x| kid(x, known, g, Some(Way::If { cond: *cond, want: false }))));
-            out
-        }
-        K::If { tilde: Some(_), .. } => {
-            // The first condition and every branch are not under a condition; each later condition is under those before it.
-            let (links, last) = tilde_chain(body, e)?;
-            let (mut out, mut g) = (Vec::new(), guard);
-            for (n, (c, then)) in links.into_iter().enumerate() {
-                out.push(kid(c, known, g, (n > 0).then_some(Way::Link { head: e, n })));
-                out.push(kid(then, known, guard, None));
-                g = after(g, cond_clock_in(asked, body, known, root, c)?);
-            }
-            out.push(kid(last, known, guard, None));
             out
         }
         K::Binary { op: op @ (BinOp::And | BinOp::Or), lhs, rhs, .. } => {
@@ -441,7 +376,7 @@ pub(super) fn kids_in(
                 kid(*rhs, known, g, Some(Way::Short { lhs: *lhs, want: *op == BinOp::And })),
             ]
         }
-        K::Match { scrutinee, arms, tilde: None } => {
+        K::Match { scrutinee, arms, .. } => {
             let sc = seen_of_in(asked, body, known, root, *scrutinee)?;
             let mut acc = after(guard, cond_clock_in(asked, body, known, root, *scrutinee)?);
             let mut out = own(vec![*scrutinee]);
@@ -457,30 +392,6 @@ pub(super) fn kids_in(
                 }
                 out.push(kid(arm.body, &inner, at_body, Some(Way::Arm { m: e, n })));
                 acc = at_body;
-            }
-            out
-        }
-        K::Match { scrutinee, arms, tilde: Some(_) } => {
-            // The side that selects goes first, under the object and the guards before it; the bodies are not under a condition (the arms of a
-            // `match~` are not condition positions, §11.3). The guard sees the clock of the object; the body binds the clock of the object
-            // and of the guards from the first arm to its own, the fastest of them (S-1131).
-            // (A binding is of the clock the choice is decided by, here: `at` in the object or a guard makes the binding of that clock, the
-            // stage included, which is more than S-1196 asks for a `match~`; no case reads the difference.)
-            let sc = seen_of_in(asked, body, known, root, *scrutinee)?;
-            let mut acc = after(guard, cond_clock_in(asked, body, known, root, *scrutinee)?);
-            let (mut out, mut bound) = (own(vec![*scrutinee]), clock_in(asked, body, known, root, *scrutinee)?);
-            for (n, arm) in arms.iter().enumerate() {
-                let locals = body.pat_locals(arm.pat)?;
-                if let Some(g) = arm.guard {
-                    let mut seen = known.clone();
-                    seen.extend(locals.iter().map(|l| (*l, sc)));
-                    out.push(kid(g, &seen, acc, Some(Way::Guard { m: e, n })));
-                    let gc = cond_clock_in(asked, body, &seen, root, g)?;
-                    (acc, bound) = (after(acc, gc), bound.max(gc));
-                }
-                let mut inner = known.clone();
-                inner.extend(locals.iter().map(|l| (*l, Seen::both(bound))));
-                out.push(kid(arm.body, &inner, guard, Some(Way::Binds { m: e, n })));
             }
             out
         }
