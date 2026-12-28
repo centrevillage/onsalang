@@ -32,7 +32,7 @@ class RealSteps(unittest.TestCase):
         by_name = {s.name: s for s in gate_steps.STEPS}
         self.assertTrue(by_name["golden"].info)
         # every test binary runs, the ones after a failing one too (X9-70)
-        self.assertEqual(by_name["test"].argv, ("cargo", "test", "--workspace", "--no-fail-fast"))
+        self.assertEqual(by_name["test"].argv, (*gate_steps.PY, str(gate_steps.TOOLS / "tests.py")))
         self.assertTrue(by_name["spec-coverage"].info)
         # the convergence of the fix candidates fails on a cycle or the limit, a known one listed by case (S-475)
         fix_loop = by_name["fix-loop"]

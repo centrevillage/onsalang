@@ -141,7 +141,7 @@ const PARTS: usize = 4;
 /// The cases of the part `part` (below `PARTS`) that are tests (path, name, input), and how many cases of the roots all
 /// the parts have.
 fn cases_of(part: usize) -> (Vec<(String, String, PackageInput)>, usize) {
-    let (cases, errors) = case::collect(&repo_root());
+    let (cases, errors) = case::all();
     assert!(errors.is_empty(), "{errors:?}");
     let mine = cases.iter().filter(|c| ROOTS.iter().any(|r| c.path.starts_with(r)) && !HELD.contains(&c.path.as_str()));
     let tests = |c: &&case::Case| c.setup.as_ref().is_ok_and(|s| s.test.mode == Mode::Test);
@@ -155,7 +155,7 @@ fn cases_of(part: usize) -> (Vec<(String, String, PackageInput)>, usize) {
 #[test]
 fn the_cases_held_are_still_not_read() {
     onsa_diag::stack::run(|| {
-        let (cases, errors) = case::collect(&repo_root());
+        let (cases, errors) = case::all();
         assert!(errors.is_empty(), "{errors:?}");
         let wrappers = Wrappers::default();
         for path in HELD {

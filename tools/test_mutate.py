@@ -147,6 +147,16 @@ class Mutate(unittest.TestCase):
         else:
             self.fail("the child of the command is left")
 
+    def test_the_first_failure_of_the_cases(self):
+        # X-37: without `--all` every command gets ONSA_CASES_FIRST_FAILURE=1 (the list's env over it); with it, none
+        first = "ONSA_CASES_FIRST_FAILURE"
+        text = (command("one", f'test "${first}" = 1') + command("two", f'test "${first}" = tests/a', {first: "tests/a"})
+                + mutant("le", "a.rs", "x < y", "x <= y"))  # fmt: skip
+        self.assertEqual(self.lines(self.run_tool(text)[1]), {"le": "LIVED"})
+        code, out = self.run_tool(text.replace("= 1", "= ''"), "--all")
+        self.assertEqual((code, self.lines(out)), (0, {"le": "LIVED one | LIVED two"}))
+        self.assertBack()
+
     def test_multi_line_and_more_places(self):
         # (f): a `before` and an `after` of several lines, and two files of one mutant
         before, after = "fn a() {\n    x < y\n", "fn a() {\n    y > x\n    // two lines\n"

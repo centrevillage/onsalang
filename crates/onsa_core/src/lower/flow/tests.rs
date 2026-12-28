@@ -122,7 +122,7 @@ fn wide(n: usize) -> String {
 /// [`wide`] of `n`: the least of three, apart from a pause of the machine.
 fn lowering_time(n: usize) -> Duration {
     let (_, pkg) = crate::tests::package(&wide(n));
-    let a = onsa_sema::analyze(&pkg);
+    let a = crate::tests::analyze(&pkg);
     assert!(a.diagnostics.is_empty(), "{} diagnostics", a.diagnostics.len());
     let once = |_| {
         let start = Instant::now();
@@ -734,7 +734,7 @@ fn a_delay_a_guard_stops_with_no_field_of_its_run_is_an_internal_error() {
   a + b
 }";
     let (sources, pkg) = crate::tests::package(src);
-    let mut a = onsa_sema::analyze(&pkg);
+    let mut a = crate::tests::analyze(&pkg);
     assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&sources, &a.diagnostics));
     let lowered = crate::dump::dump(&crate::lower::lower(&pkg, &a).expect("the lowering"));
     assert!(lowered.contains("a._ran: Bool") && !lowered.contains("b._ran"), "{lowered}");
@@ -762,7 +762,7 @@ fn the_scope_of_a_replica_is_popped_after_its_body_and_an_empty_body_makes_no_lo
   a[0] + a[1]
 }";
     let (_, pkg) = crate::tests::package(src);
-    let a = onsa_sema::analyze(&pkg);
+    let a = crate::tests::analyze(&pkg);
     let (flow, info) = plan_of(&pkg, &a, "f");
     let par = (0..info.nodes.len() as u32).map(NodeId).find(|&p| matches!(info.node(p).kind, PlanKind::Par { .. }));
     let (par, span) = (par.expect("the `par`"), a.def(flow).span);

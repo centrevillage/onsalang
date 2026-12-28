@@ -363,7 +363,7 @@ mod tests {
              pub fn blocked() -> S { S.default() }\n\
              pub fn right() -> U32 { shared(2) }\n",
         );
-        let a = onsa_sema::analyze(&pkg);
+        let a = crate::tests::analyze(&pkg);
         let held = a.held();
         let blocked = crate::tests::own_def(&a, "blocked");
         assert!(!held.defs.contains(&blocked));

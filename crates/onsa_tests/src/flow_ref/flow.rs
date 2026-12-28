@@ -188,6 +188,10 @@ pub(super) struct Asked {
 impl Asked {
     /// The names of `known` that are bound inside `root` (the arms and the indices the walk has gone through).
     pub(super) fn scope(body: &Body, known: &Known, root: ExprId) -> Vec<LocalId> {
+        // A name or a literal binds nothing: no walk of every local for each `let l5 = l4` of a long body.
+        if matches!(body.ast.expr(root).kind, ExprKind::Path(_) | ExprKind::Lit(_)) {
+            return Vec::new();
+        }
         let mut inside: Vec<LocalId> = known.keys().copied().filter(|l| body.bound_within(*l, root)).collect();
         inside.sort_unstable();
         inside

@@ -37,9 +37,11 @@
 //! catches the fatal signals into [`SIGNAL_EXIT`] on an alternate stack, and
 //! the sanitizers stop with an exit code ([`sanitizer_env`]), never by `abort`.
 
+use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The warnings every compile of generated C uses (spec §13.4: no warning
@@ -137,6 +139,39 @@ pub fn compile_driver(
     write_files(dir, &out.files)?;
     let sources: Vec<_> = sources(out)?.iter().map(|s| dir.join(s)).collect();
     link(t, out, (dir, &sources), (dir, driver_file, driver), (panic_handler, extra), sorted)
+}
+
+/// [`compile_driver`], or the program an earlier compile of the same texts made (target/host_programs, X-38): the name of
+/// a kept program is the hash of the compiler's version, its command, the files of the build and the driver, all it
+/// reads but the system's headers. Only a compile with no message keeps one; the program is run every time.
+pub fn compile_driver_kept(
+    t: &Toolchain,
+    out: &onsa_driver::BuildOutput,
+    dir: &Path,
+    driver_file: &str,
+    driver: &str,
+    panic_handler: &str,
+) -> Result<std::path::PathBuf, String> {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let command = driver_command(t, out, Path::new("."), panic_handler, &[]);
+    let key = |salt: u8| {
+        let mut h = DefaultHasher::new();
+        (salt, require(t.cc), format!("{command:?}"), &out.files, driver_file, driver).hash(&mut h);
+        h.finish()
+    };
+    let kept = crate::case::repo_root().join("target/host_programs");
+    let at = kept.join(format!("{:016x}{:016x}", key(0), key(1)));
+    let exe = dir.join("run");
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // A link and never a copy: a program this process has open to write while another test starts one of its own cannot run
+    // ("text file busy").
+    if std::fs::hard_link(&at, &exe).is_ok() {
+        return Ok(exe);
+    }
+    let exe = compile_driver(t, out, dir, driver_file, driver, panic_handler, &[], None)?;
+    // The link is made whole or not at all; a failure to keep the program costs a compile.
+    let _ = std::fs::create_dir_all(&kept).and_then(|()| std::fs::hard_link(&exe, &at));
+    Ok(exe)
 }
 
 /// Compile the C sources of the build `out` (written into `dir`) to objects once, as [`compile_driver`]
@@ -597,6 +632,13 @@ pub fn item(name: &str) -> Option<&'static Item> {
 
 /// The first line of `<program> --version`, or why it could not run.
 pub fn require(program: &str) -> Result<String, String> {
+    // Once a process: the case runner asks before each target with host steps.
+    static ASKED: Mutex<BTreeMap<String, Result<String, String>>> = Mutex::new(BTreeMap::new());
+    let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    asked.entry(program.into()).or_insert_with(|| ask(program)).clone()
+}
+
+fn ask(program: &str) -> Result<String, String> {
     // `arch` takes no `--version`; alone, it prints the machine's architecture.
     let args: &[&str] = if program == "arch" { &[] } else { &["--version"] };
     match Command::new(program).args(args).output() {

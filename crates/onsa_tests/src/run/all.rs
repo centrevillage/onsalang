@@ -20,7 +20,8 @@ use super::{CaseRun, HostSteps, RunOptions, internal_problem, run_case};
 /// pending list and check the golden files (collisions, orphans), rewriting
 /// them as `UPDATE_GOLDEN` says ([`Update::from_env`]).
 pub fn run_all(root: &Path) -> Report {
-    run_all_with(root, Update::from_env())
+    // Read here and not in `run_all_with`: the tests of made-up repositories never stop at a failure.
+    run_cases(root, Update::from_env(), std::env::var("ONSA_CASES_FIRST_FAILURE").ok())
 }
 
 /// Every case of `tests/heavy` (X-24), as [`run_all`] runs a case. None may be
@@ -36,6 +37,11 @@ pub fn run_heavy(root: &Path) -> Report {
 
 /// [`run_all`], rewriting as `update` says (the cases listed as a whole never).
 pub fn run_all_with(root: &Path, update: Update) -> Report {
+    run_cases(root, update, None)
+}
+
+/// [`run_all_with`], or with `first` [`until_a_failure`].
+fn run_cases(root: &Path, update: Update, first: Option<String>) -> Report {
     let (cases, scan_errors) = case::collect(root);
     let (list, list_error) = match Pending::load(root) {
         Ok(l) => (l, None),
@@ -53,7 +59,14 @@ pub fn run_all_with(root: &Path, update: Update) -> Report {
         }
     }
     let golden_of = |c: &Case| if listed_whole.contains(c.path.as_str()) { Update::Off } else { update };
-    let runs = run_each(root, &cases, golden_of, HostSteps::Run);
+    let options = |c: &Case| RunOptions { golden: golden_of(c), host_steps: HostSteps::Run };
+    let runs = match first {
+        Some(first) => match until_a_failure(&cases, &first, &list, |c| run_case(root, c, options(c))) {
+            Ok(runs) => runs,
+            Err(failed) => return reconcile(vec![*failed], &Pending::default()),
+        },
+        None => run_parallel(&cases, |c| run_case(root, c, options(c))),
+    };
     let mut report = reconcile(runs, &list);
     if let Some(e) = list_error {
         report.failures.push(e);
@@ -190,6 +203,41 @@ pub fn runs_json(runs: &[CaseRun], errors: &[String]) -> serde_json::Value {
     serde_json::json!({ "cases": cases, "errors": errors })
 }
 
+/// `ONSA_CASES_FIRST_FAILURE` (the mutants of `tools/mutate.py`, X-37): every run, or the first with a problem of a
+/// case no entry of the list is about, at which the rest is not run. The value names directories under `tests/` to run
+/// first (`,` between, all of them if it names none): only the order, a run with no failure runs every case.
+fn until_a_failure(
+    cases: &[Case],
+    first: &str,
+    list: &Pending,
+    f: impl Fn(&Case) -> CaseRun + Sync,
+) -> Result<Vec<CaseRun>, Box<CaseRun>> {
+    let dirs: Vec<String> =
+        first.split(',').filter(|d| d.contains('/')).map(|d| format!("{}/", d.trim_end_matches('/'))).collect();
+    let mut order: Vec<usize> = (0..cases.len()).collect();
+    order.sort_by_key(|&i| !dirs.iter().any(|d| cases[i].path.starts_with(d.as_str())));
+    let sorted: Vec<Case> = order.iter().map(|&i| cases[i].clone()).collect();
+    let failed: Mutex<Option<Box<CaseRun>>> = Mutex::new(None);
+    let runs = run_parallel(&sorted, |c| {
+        if failed.lock().expect("failed").is_some() {
+            return CaseRun::default();
+        }
+        let run = f(c);
+        if !run.problems.is_empty() && !list.pending.iter().any(|e| e.target.starts_with(&c.path)) {
+            failed.lock().expect("failed").get_or_insert_with(|| Box::new(run.clone()));
+        }
+        run
+    });
+    match failed.into_inner().expect("failed") {
+        Some(run) => Err(run),
+        None => {
+            let mut runs: Vec<(usize, CaseRun)> = order.into_iter().zip(runs).collect();
+            runs.sort_by_key(|r| r.0);
+            Ok(runs.into_iter().map(|r| r.1).collect())
+        }
+    }
+}
+
 fn run_parallel(cases: &[Case], f: impl Fn(&Case) -> CaseRun + Sync) -> Vec<CaseRun> {
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<Option<CaseRun>>> = Mutex::new(vec![None; cases.len()]);
@@ -214,4 +262,76 @@ fn run_parallel(cases: &[Case], f: impl Fn(&Case) -> CaseRun + Sync) -> Vec<Case
         }
     });
     results.into_inner().expect("results").into_iter().map(|r| r.expect("every case ran")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::case::CaseKind;
+    use crate::run::Problem;
+
+    fn cases(paths: &[String]) -> Vec<Case> {
+        let case =
+            |p: &String| Case { path: p.clone(), kind: CaseKind::File, name: "x".into(), setup: Err("-".into()) };
+        paths.iter().map(case).collect()
+    }
+
+    fn paths(n: usize, dir: &str) -> Vec<String> {
+        (0..n).map(|i| format!("tests/{dir}/{i}.onsa")).collect()
+    }
+
+    /// A run of `c` that fails when `failing` names it, counted in `ran`.
+    fn run_of(c: &Case, failing: &str, ran: &AtomicUsize) -> CaseRun {
+        ran.fetch_add(1, Ordering::SeqCst);
+        let problems = if c.path == failing { vec![Problem::Failed("f".into())] } else { Vec::new() };
+        CaseRun { path: c.path.clone(), problems, ..Default::default() }
+    }
+
+    #[test]
+    fn with_no_failure_every_case_runs_and_the_runs_keep_the_order_of_the_cases() {
+        let all = cases(&[paths(3, "a"), paths(3, "b")].concat());
+        for first in ["1", "tests/b", "tests/b/,tests/a"] {
+            let ran = AtomicUsize::new(0);
+            let runs = until_a_failure(&all, first, &Pending::default(), |c| run_of(c, "", &ran)).expect(first);
+            assert_eq!(
+                runs.iter().map(|r| &r.path).collect::<Vec<_>>(),
+                all.iter().map(|c| &c.path).collect::<Vec<_>>()
+            );
+            assert_eq!(ran.into_inner(), all.len(), "{first}");
+        }
+    }
+
+    #[test]
+    fn a_failure_of_a_case_the_list_holds_does_not_stop_the_run() {
+        let all = cases(&paths(4, "a"));
+        let entry = "[[pending]]\nkind = \"test-case\"\ntarget = \"tests/a/1.onsa\"\nreasons = [\"R-80\"]\nuntil = \"W9-01\"\nnote = \"n\"\n";
+        let list = Pending::parse(entry).expect("the list");
+        let ran = AtomicUsize::new(0);
+        let runs = until_a_failure(&all, "1", &list, |c| run_of(c, "tests/a/1.onsa", &ran)).expect("held");
+        assert_eq!(runs.iter().map(|r| r.problems.len()).collect::<Vec<_>>(), [0, 1, 0, 0]);
+        assert_eq!(ran.into_inner(), all.len());
+    }
+
+    #[test]
+    fn the_first_failure_stops_the_run_and_the_directories_named_run_first() {
+        // The failing case is the last of the cases and the first of the order; the others wait until it has run.
+        let all = cases(&[paths(400, "a"), paths(1, "b")].concat());
+        let (ran, started) = (AtomicUsize::new(0), Instant::now());
+        let run = |c: &Case| {
+            while c.path != "tests/b/0.onsa"
+                && ran.load(Ordering::SeqCst) == 0
+                && started.elapsed() < Duration::from_secs(5)
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+            run_of(c, "tests/b/0.onsa", &ran)
+        };
+        let failed = until_a_failure(&all, "tests/b", &Pending::default(), run).expect_err("tests/b/0.onsa fails");
+        assert_eq!(failed.path, "tests/b/0.onsa");
+        let ran = ran.into_inner();
+        assert!(ran < all.len() / 2, "{ran} of {} cases ran after the first failure", all.len());
+    }
 }

@@ -126,8 +126,8 @@ STEPS = [
     Step("save-base", (*PY, str(TOOLS / "gate.py"), "--save-base"), slow=True, sweep=True, sweep_only=True),
     Step("fmt", ("cargo", "fmt", "--all", "--", "--check")),
     Step("clippy", ("cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")),
-    # Every test binary runs, the ones after a failing one too (X9-70).
-    Step("test", ("cargo", "test", "--workspace", "--no-fail-fast")),
+    # Every test binary runs, the ones after a failing one too (X9-70), four side by side (X-38).
+    Step("test", (*PY, str(TOOLS / "tests.py"))),
     # X-24: the tests and the cases too slow for every run, the ignored tests named `heavy_…`. The sweeps run them when
     # what they try changed; a work check leaves them out (190th session: the work check was past its budget, X-20).
     Step("heavy", (*PY, str(TOOLS / "heavy.py")), slow=True, sweep=True, not_in_work=True, shards=2,

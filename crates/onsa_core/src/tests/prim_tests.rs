@@ -110,7 +110,7 @@ fn of_no_form(p: &Prim) -> bool {
 #[test]
 fn every_primitive_has_the_operands_of_its_declaration() {
     let (_, pkg) = super::package("");
-    let a = onsa_sema::analyze(&pkg);
+    let a = crate::tests::analyze(&pkg);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let lists = type_arguments();
     let (mut declarations, mut prims) = (0, 0);

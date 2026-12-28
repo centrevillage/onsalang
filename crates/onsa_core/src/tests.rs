@@ -1,7 +1,9 @@
 //! Unit tests for lowering, monomorphization and the verifier.
 
+use std::sync::{Arc, LazyLock, Mutex};
+
 use onsa_diag::{FileId, SourceMap};
-use onsa_sema::{Module as SModule, Package};
+use onsa_sema::{Base, Module as SModule, Package};
 
 use crate::ir::*;
 use crate::{dump, lower, verify};
@@ -67,25 +69,31 @@ mod views_tests;
 mod walk_tests;
 mod writes_tests;
 
+/// The std of the tests and its one analysis, made once a process: every test continues it ([`analyze`]), as every check
+/// of the driver does.
+static STD: LazyLock<(Arc<Package>, Mutex<Base>)> = LazyLock::new(|| {
+    let module = |(i, m): (usize, &onsa_sema::StdModule)| {
+        let segments = m.segments.iter().map(|s| s.to_string()).collect();
+        SModule::new(segments, FileId(i as u32), m.text.to_string(), onsa_syntax::parse(FileId(i as u32), m.text))
+    };
+    let std = Arc::new(Package::std(onsa_sema::std_modules().iter().enumerate().map(module).collect()));
+    (std.clone(), Mutex::new(Base::new(std)))
+});
+
 pub(crate) fn package(src: &str) -> (SourceMap, Package) {
     let mut sources = SourceMap::default();
-    let std_mods: Vec<SModule> = onsa_sema::std_modules()
-        .iter()
-        .map(|m| {
-            let file = sources.add(format!("std/{}", m.file), m.text);
-            SModule::new(
-                m.segments.iter().map(|s| s.to_string()).collect(),
-                file,
-                m.text.to_string(),
-                onsa_syntax::parse(file, m.text),
-            )
-        })
-        .collect();
-    let std = std::sync::Arc::new(Package::std(std_mods));
+    for m in onsa_sema::std_modules() {
+        sources.add(format!("std/{}", m.file), m.text);
+    }
     let file = sources.add("t.onsa", src);
     let parsed = onsa_syntax::parse(file, src);
     let user = SModule::new(vec!["t".into()], file, src.to_string(), parsed);
-    (sources, Package::new("t", vec![user], vec![std]))
+    (sources, Package::new("t", vec![user], vec![STD.0.clone()]))
+}
+
+/// The analysis of a package of [`package`].
+pub(crate) fn analyze(pkg: &Package) -> onsa_sema::Analysis {
+    onsa_sema::analyze_on(pkg, &STD.1)
 }
 
 /// Lower a one-module package (lowering verifies it); panics on check or
@@ -117,7 +125,7 @@ pub(crate) fn normalized_body(m: &Module, f: &FnDef) -> Result<(Option<Block>, V
 /// checked body.
 pub(crate) fn checked(src: &str) -> (SourceMap, Package, onsa_sema::Analysis) {
     let (sources, pkg) = package(src);
-    let a = onsa_sema::analyze(&pkg);
+    let a = analyze(&pkg);
     let parsed = pkg.modules.iter().flat_map(|m| &m.parsed.diagnostics);
     let check: Vec<_> = parsed.chain(&a.diagnostics).cloned().collect();
     assert!(check.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &check));
@@ -529,7 +537,7 @@ fn a_placeholder_is_no_edge_and_the_e0200_goes_with_the_e0903() {
 #[test]
 fn a_cycle_of_what_lowering_makes_is_not_reported() {
     let (_, pkg) = package("rt fn w() -> U32 {\n  1\n}\n");
-    let a = onsa_sema::analyze(&pkg);
+    let a = analyze(&pkg);
     let flat = onsa_sema::flatten(&pkg);
     let span = onsa_diag::Span::new(FileId(0), 0, 0);
     let call = |to: u32| Expr::new(Types::U32, span, ExprKind::Call { callee: Callee::Fn(FnId(to)), args: Vec::new() });

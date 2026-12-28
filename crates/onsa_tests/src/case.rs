@@ -95,6 +95,13 @@ pub fn collect(root: &Path) -> (Vec<Case>, Vec<String>) {
     (cases, errors)
 }
 
+/// [`collect`] of this repository, once a process: reading every case takes seconds in a debug build, and each part of a
+/// split test asks for them.
+pub fn all() -> &'static (Vec<Case>, Vec<String>) {
+    static ALL: std::sync::OnceLock<(Vec<Case>, Vec<String>)> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| collect(&repo_root()))
+}
+
 /// Every case under `root/tests/heavy`, as [`collect`].
 pub fn collect_heavy(root: &Path) -> (Vec<Case>, Vec<String>) {
     scan(root, &root.join(HEAVY), None)

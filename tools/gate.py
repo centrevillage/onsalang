@@ -81,6 +81,7 @@ import fcntl
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -629,6 +630,9 @@ def main(argv=None, steps=None, root=ROOT, out=sys.stdout):
                 return 2
             form.sweep = (gate_runs.next_shard(rows, gate_steps.SHARDS), gate_steps.SHARDS)
             read_since(steps, form, root, rows)
+        if args.sweep or args.stage_end is not None:
+            # The kept programs of the host steps (`c::compile_driver_kept`) are made anew after each commit (X-38).
+            shutil.rmtree(root / "target" / "host_programs", ignore_errors=True)
         read_diff(steps, form, root)
         before, start = _tree(root, kind), _start(root, kind)
         results = run_steps(steps, listed, cwd=root, out=out, form=form)

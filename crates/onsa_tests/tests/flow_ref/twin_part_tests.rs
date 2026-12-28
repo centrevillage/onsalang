@@ -17,7 +17,7 @@ const CASES: &str = "tests/spec/flow_part/";
 
 /// The cases of `CASES` that are tests: their paths and inputs.
 fn cases() -> Vec<(String, PackageInput)> {
-    let (cases, errors) = case::collect(&repo_root());
+    let (cases, errors) = case::all().clone();
     assert!(errors.is_empty(), "{errors:?}");
     let setup = |c: &case::Case| c.setup.as_ref().unwrap_or_else(|e| panic!("{}: {e}", c.path)).clone();
     let list = onsa_tests::pending::Pending::load(&repo_root()).unwrap();

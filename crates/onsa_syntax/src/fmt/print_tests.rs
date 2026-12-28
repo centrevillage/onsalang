@@ -178,15 +178,37 @@ struct Tally {
     errors: Vec<String>,
 }
 
+/// The parts the files are split in, a test each (every `PARTS`-th file), for the time on several cores.
+const PARTS: usize = 4;
+
 #[test]
-fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file() {
+fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file_part_0() {
+    printer_on_the_files(0);
+}
+
+#[test]
+fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file_part_1() {
+    printer_on_the_files(1);
+}
+
+#[test]
+fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file_part_2() {
+    printer_on_the_files(2);
+}
+
+#[test]
+fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file_part_3() {
+    printer_on_the_files(3);
+}
+
+fn printer_on_the_files(part: usize) {
     let started = Instant::now();
-    let tally = onsa_diag::stack::run(|| {
+    let tally = onsa_diag::stack::run(move || {
         let root = crate::cst_tests::root_dir();
         let mut files = crate::cst_tests::repo_files();
         files.extend(EXTRA.iter().map(|(name, text)| (name.to_string(), text.to_string())));
         let mut tally = Tally::default();
-        for (name, text) in &files {
+        for (name, text) in files.iter().skip(part).step_by(PARTS) {
             let parsed = crate::parse(FileId(0), text);
             if parsed.syntax_errors() {
                 tally.skipped += 1;
@@ -244,9 +266,9 @@ fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_ev
          syntax error not read), {elapsed:?}",
         tally.canonical, tally.jittered, tally.lone_commas, tally.read, tally.skipped
     );
-    assert!(tally.canonical > 250, "only {} canonical files", tally.canonical);
-    assert!(tally.read > 800, "only {} files read", tally.read);
-    assert!(tally.lone_commas > 1000, "only {} `,` moved to lines of their own", tally.lone_commas);
+    assert!(tally.canonical > 250 / PARTS, "only {} canonical files", tally.canonical);
+    assert!(tally.read > 800 / PARTS, "only {} files read", tally.read);
+    assert!(tally.lone_commas > 1000 / PARTS, "only {} `,` moved to lines of their own", tally.lone_commas);
     assert!(tally.errors.is_empty(), "{} failures:\n{}", tally.errors.len(), tally.errors.join("\n"));
     assert!(elapsed < BUDGET, "the self-test took {elapsed:?}");
 }

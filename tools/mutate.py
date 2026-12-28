@@ -24,6 +24,9 @@ anything is written.
     after = "a <= b"
 
 Each command gets the name of the mutant as `MUTANT` in its environment (over `env`; X-31 F7).
+Without `--all` each also gets `ONSA_CASES_FIRST_FAILURE=1` (under `env`): the runner of the cases (`--test cases`) then
+stops at the first case that fails. An `env` with directories of cases in it (`"tests/spec/flow_branch,tests/run"`) has
+those run first, the ones a mutant of that work should fail.
 
 `run` prints a line a mutant: its name, its result, the seconds. The results:
     LIVED                 every command passed
@@ -229,7 +232,9 @@ def try_mutant(tree, commands, texts, name, timeout, run_all):
         signal.pthread_sigmask(signal.SIG_UNBLOCK, STOPS)
         first, shown = None, []
         for label, argv, env in commands:
-            code, out = run_command(tree, argv, {**env, "MUTANT": name}, timeout)
+            # Without `--all` the first failure decides, so the case runner stops at it too (X-37).
+            first_failure = {} if run_all else {"ONSA_CASES_FIRST_FAILURE": "1"}
+            code, out = run_command(tree, argv, {**first_failure, **env, "MUTANT": name}, timeout)
             failure = command_failure(label, code, out)
             first = first or failure
             if run_all:

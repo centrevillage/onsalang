@@ -695,6 +695,14 @@ class GateForms(GateRun):
                 self.assertEqual(run.call_count, 5)
                 self.assertNotIn("ONSA_HEAVY_SHARD", run.call_args_list[0].kwargs["env"])
 
+    def test_a_sweep_and_a_stage_end_drop_the_kept_programs(self):
+        kept = self.root / "target" / "host_programs" / "p"
+        for argv, dropped in ((["--sweep"], True), (["--stage-end", "W3"], True), ([], False), (["--quick"], False)):
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text("x")
+            self.run_main(argv, [fake("a", static=True)])
+            self.assertEqual(kept.exists(), not dropped, argv)
+
     def test_the_sweep(self):
         steps = [fake("sv", sweep=True, sweep_only=True), fake("plain"), fake("b", static=True),
                  fake("fz", narrows=("tools/fuzz.py",), shards=2), fake("st", touches=("tools/",), sweep=True)]  # fmt: skip
