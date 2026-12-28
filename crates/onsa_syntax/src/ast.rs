@@ -1347,15 +1347,13 @@ pub enum ExprKind {
     },
     Block(Block),
     /// `if c { a } else { b }`; `else if` nests another `If` in `else_`.
-    /// `tilde` is the `~` of `if~` (§11.5): only the first `if` of a chain
-    /// has it, and it stands for the whole chain.
     If {
         cond: ExprId,
         then: ExprId,
         else_: Option<ExprId>,
         tilde: Option<Span>,
     },
-    /// `match x { … }`; `tilde` is the `~` of `match~` (§11.5).
+    /// `match x { … }` (§11.5).
     Match {
         scrutinee: ExprId,
         arms: Vec<MatchArm>,

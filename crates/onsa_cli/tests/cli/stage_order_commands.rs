@@ -3,7 +3,7 @@
 //! flow with two divisions by 0 at one position and the one that stops the run (where `failure.span` starts: the division, or the first `(` of the parentheses written around it, §18.1, S-1317).
 //!
 //! The order (§11.3): in a stage the `let`s from above, then the output expression, then what the delays store (in the order their names are written, an inner one after the one that holds it, §11.4).
-//! Inside an expression it is §3.5 (§11.5 for `if~` and `match~`: the side that selects, then the bodies in the order written). A call of an instance does its work of the stage (its `init`, its `param`
+//! Inside an expression it is §3.5. A call of an instance does its work of the stage (its `init`, its `param`
 //! stage, its ticks) where it is written, after its arguments and the conditions of its modifiers in the order written (a chain from the left), whether the output is read at that stage or not; in the first
 //! argument of a built-in delay too, at any depth; what is left of that argument (its operations) is a store, after everything above (S-1126).
 //!
@@ -133,41 +133,18 @@ fn a_call_above_a_division_in_the_slower_tick_param_and_init_stages_stops_first_
     );
 }
 
-// ----------------------------------------------------------------------------- `if~` and `match~`
-
 const KS2: &str = "flow ks2(x: I32 at sample) -> I32 at sample {\n  let n = x + prev~(^n)\n  n\n}\n\n";
 const KT: &str =
     "flow kt(p: I32 at param) -> I32 at sample {\n  let d = prev~(p at sample, 1)\n  let q = 300 / d\n  q\n}\n\n";
 const IDL: &str = "flow idl(x: I32 at sample) -> I32 at sample {\n  x + prev~(x)\n}\n\n";
 
-/// §11.5 "評価の順は、選ぶ側を先に、次に全ての枝と腕の本体を書いた順である": the bodies are all evaluated in the order written, whichever is taken (the second arm of `i_arms_in_order` is taken); the second
-/// condition of a chain is before the first body; a `param` part of a body is after the condition. `match~` too: the binding of an arm that is not taken is `T.default()`, so `100 / (n + e)` divides by `e`.
-/// A call in an arm is run where it is written, before the `let` below it (the stage of a slower tick is in the group of U2b-b).
 #[test]
-#[rustfmt::skip]
-fn the_side_that_selects_is_first_and_then_the_bodies_in_the_order_written_in_if_tilde_and_match_tilde() {
-    let mut cases = rows(&[
-        ("i_select_first", "100 / e", &[KS2, SIG, LET_E, "  let y = if~ (\n    100 / e\n  ) == 1 {\n    ks2~(200 / e)\n  } else {\n    ks2~(300 / e)\n  }\n  y\n}\n"]),
-        ("i_arms_in_order", "100 / e", &[KS2, SIG, LET_E, "  let y = if~ e == 5 {\n    ks2~(100 / e)\n  } else {\n    ks2~(200 / e)\n  }\n  y\n}\n"]),
-        ("i_second_condition", "300 / e", &[KS2, SIG, LET_E, "  let y = if~ e == 7 {\n    ks2~(100 / e)\n  } else if (\n    300 / e) == 1 {\n    ks2~(400 / e)\n  } else {\n    ks2~(500 / e)\n  }\n  y\n}\n"]),
-        ("i_call_in_arm", "100 / d", &[KS, SIG, LET_E, "  let y = if~ e == 5 { kc~(p) } else { 0 }\n  let r = 200 / e\n  y + r\n}\n"]),
-        ("m_arms_in_order", "100 / (n + e)", &[KS2, SIG, LET_E, "  match~ e {\n    n if n > 7 => ks2~(100 / (n + e)),\n    _ => ks2~(200 / e),\n  }\n}\n"]),
-        ("m_target_first", "100 / e", &[KS2, SIG, LET_E, "  match~ (\n    100 / e\n  ) {\n    n if n > 7 => ks2~(200 / e),\n    _ => ks2~(300 / e),\n  }\n}\n"]),
-    ], BLK);
-    cases.extend(rows(&[
-        ("i_block_in_second_condition", "300 / p", &[KS2, "pub flow f(p: I32 at param, b: Bool at param) -> I32 at sample {\n", LET_E, "  let y = if~ b {\n    ks2~(e) + e * (100 / p)\n  } else if (\n    300 / p) == 1 {\n    ks2~(e)\n  } else {\n    ks2~(e)\n  }\n  y\n}\n"]),
-    ], "f.Params { p: 0, b: false }, 5"));
-    assert_first_stops("stage_order_if_match", &cases);
-}
-
-/// S-1233 (table: "`if~` の腕の中の呼び出しの遅い段と下の `let` 親の下の `let` → 呼び出し"): a call in an `if~` arm, in a stage of `sample / 4`, is run where it is written, before the `let` below it.
-#[test]
-fn a_call_in_an_arm_of_a_slower_tick_stops_before_the_let_below_it_u2b_b() {
+fn a_call_in_a_let_of_a_slower_tick_stops_before_the_let_below_it_u2b_b() {
     let src: &[&str] = &[
         KQ,
         SIG,
         LET_E4,
-        "  let y = if~ (e at sample) == 5 { kc~(p) } else { 0 }\n  let r = 200 / e\n  y + (r at sample)\n}\n",
+        "  let t = kc~(p)\n  let y = if (e at sample) == 5 { t } else { 0 }\n  let r = 200 / e\n  y + (r at sample)\n}\n",
     ];
     assert_first_stops("stage_order_arm_slow", &rows(&[("i_call_in_slow_arm", "100 / d", src)], BLK));
 }
@@ -244,22 +221,18 @@ fn a_part_of_param_with_a_name_below_is_evaluated_at_the_end_of_its_stage_u2b_b(
 }
 
 /// S-1244 (§11.2, §11.3): what reads a `^name` in the first argument of a delay is the part it is written in and the parts a plain condition with it selects; a `^name` in the first argument of a delay inside is the
-/// output of that delay and does not count, and an arm of an `if~` is no conditional position. `q4` is a `let` of `sample / 4` below: where the part does not read it, the part is evaluated where it is written (`100 / d4`
+/// output of that delay and does not count. `q4` is a `let` of `sample / 4` below: where the part does not read it, the part is evaluated where it is written (`100 / d4`
 /// before the `let` below), else at the end of its stage (`300 / d4` first). The mutants of the rule that move the part change the line (the break side of W7-11 U2b).
 #[test]
 #[rustfmt::skip]
 fn a_part_waits_for_the_end_of_its_stage_only_where_it_reads_a_name_below() {
-    let g = "flow g(x: I32 at sample) -> I32 at sample {\n  (x + prev~(x)) % 101\n}\n\n";
-    let v = "enum V {\n  A(I32),\n  B,\n}\n\nimpl Default for V {\n  rt fn default() -> Self {\n    V.B\n  }\n}\n\n";
     let d4 = "  let d4 = prev~(p at (sample / 4), 1)\n";
     let below = "  let a = (300 / d4) at sample\n  let q4 = d4 + 1\n  (y + a + (q4 at sample)) % 101\n}\n";
     let cases = rows(&[
         ("b_condition_of_a_delay_inside", "100 / d4", &[SIG, d4, "  let y = prev~((p at sample) + ((if prev~(^q4) > -99 {\n    100 / d4\n  } else { 0 }) at sample))\n", below]),
         ("b_condition_of_the_name", "300 / d4", &[SIG, d4, "  let y = prev~((p at sample) + ((if ^q4 > -99 {\n    100 / d4\n  } else { 0 }) at sample))\n", below]),
         ("b_part_with_the_name", "300 / d4", &[SIG, d4, "  let y = prev~((p at sample) + (((^q4 + (\n    100 / d4)) % 101) at sample))\n", below]),
-        ("b_arm_of_an_if_tilde", "100 / d4", &[g, SIG, d4, "  let y = prev~((p at sample) + (if~ (^q4 at sample) > -99 { g~(p at sample) + ((\n    100 / d4) at sample) } else { 0 }))\n", below]),
         ("b_guard_of_block", "300 / p", &[SIG, "  let y = prev~(if ^k > -99 { (p at sample) + (\n    100 / p) } else { 0 })\n  let a = 300 / p\n  let k = p + 1\n  y + a + k\n}\n"]),
-        ("b_binding_of_an_arm", "300 / p", &[v, g, SIG, "  let y = prev~(match~ ^v { V.A(b) => g~(p at sample) + (\n    100 / (b - b + p)), V.B => 0 })\n  let a = 300 / p\n  let v: V = if p > -99 { V.A(p) } else { V.B }\n  y + a\n}\n"]),
     ], BLK);
     assert_first_stops("stage_order_waiting_parts", &cases);
 }

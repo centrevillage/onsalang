@@ -197,38 +197,3 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 # --- W5-24 U6a: const 引数と型の引数の中の `X::[…]`・`X[a, b]`、入れ子、他言語の数の形の事例と、W5-16 U1d の控えの事例（2026-11-11）
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/fixes/e0020_newline_if_tilde.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/fixes/e0020_if_tilde_adjacent.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/fixes/e0020_if_tilde_touching.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/fixes/e0020_if_tilde_outside_flow.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/fixes/paren_range_if_match_tilde.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U10t1: the E0020 of the ~ after if or match (section 2.6 of the texts of S-1546), its candidate that takes the ~ out; passes when U10s takes the syntax of if~ and match~ out (the binary of now still reads it)."

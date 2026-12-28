@@ -159,28 +159,6 @@ pub flow f(x: F32 at sample, level: F32 at param) -> F32 at sample {
     assert!(!phase(src, "reset").contains("for "), "the replicas have no node");
 }
 
-/// §11.3, S-1094 (1): `ctl` writes the field of a guard of `match~` while
-/// the arms before it are not taken and its pattern matches, and the field
-/// of an arm body under no condition (every arm body is evaluated, R-14).
-#[test]
-fn the_field_of_a_guard_of_match_tilde_is_guarded_and_that_of_a_body_is_not() {
-    let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
-pub flow f(x: F32 at sample, o: Option[I32] at param, n: I32 at param) -> F32 at sample {
-  match~ o {
-    Some(_) if n > 7 => acc~(x),
-    Some(v) if v > 100 / n => acc~(x),
-    Some(_) => acc~(x) * F32.from(200 / n),
-    None => x,
-  }
-}";
-    let ctl = phase(src, "__ctl");
-    let open = "if ((__arm == 4:U32) && (tag(p.0) == 1:U8)) {\n";
-    let first = at(&ctl, &format!("{open}    s.4 = (p.1 > 7:I32)\n"));
-    let second = at(&ctl, &format!("{open}    let v: I32 = payload(p.0, Some, 0)\n    s.5 = (v > (100:I32 / p.1))\n"));
-    let body = at(&ctl, "\n  s.6 = round.I32.F32((200:I32 / p.1))\n");
-    assert!(first < second && second < body, "{ctl}");
-}
-
 /// W7-16 U6a2: a field in an argument a chain of `.down~` gathers, which
 /// the function of the ring lowers and reads, is written by the function
 /// of its stage before the call: in a field of that stage (the call lifted
@@ -265,8 +243,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 /// at the end of its stage, not once of each delay around it: in `init` of a
 /// `let` at `init` (`k`, the `at sample` on the `let` or on the part), in
 /// `__ctl` of one at `param`; so are the late `init` of a delay and the `d` of
-/// a `vdelay~` there. In an arm of `match~`, the binding it reads is chosen
-/// there, before it.
+/// a `vdelay~` there.
 #[test]
 fn a_late_part_in_nested_delays_is_written_once() {
     let flow = |t: &str, q: &str, y: &str| {
@@ -285,9 +262,7 @@ fn a_late_part_in_nested_delays_is_written_once() {
             .to_vec();
         srcs.push(flow("U32", &format!("prev~(x + {open}prev~(x, 100 / ^y){close})"), "k"));
         srcs.push(flow("F32", &format!("prev~(x + {open}vdelay~(x, (100.0 / ^y) at sample, 8){close})"), "bl"));
-        let arm =
-            flow("U32", &format!("prev~(x + (match~ bl {{ v => {open}100 / (v + ^y){close} }}))"), "bl at sample");
-        srcs.push(arm.clone());
+        srcs.push(flow("U32", &format!("prev~(x + {open}match bl {{ v => 100 / (v + ^y) }}{close})"), "bl at sample"));
         for src in &srcs {
             let m = crate::tests::core(src);
             let mut parts = 0;
@@ -299,10 +274,6 @@ fn a_late_part_in_nested_delays_is_written_once() {
                     assert_eq!(lines.iter().filter(|k| *k == l).count(), 1, "`{l}` twice in `{f}` of:\n{src}\n{text}");
                 }
                 parts += lines.iter().filter(|l| l.contains("(100")).count();
-                if *src == arm && f == "__ctl" {
-                    let (bind, part) = (at(&text, "__bind.v = v\n"), at(&text, "(__bind.v + y)"));
-                    assert!(bind < part, "{text}");
-                }
             }
             assert_eq!(parts, 1, "{src}");
         }
@@ -325,8 +296,8 @@ fn numbered_alike(line: &str) -> String {
 }
 
 /// R-595, S-1326 (the same, in more forms): a late part in nested delays is
-/// written once in a `par` (inside a `par`, and beside a `match~`), in the
-/// arms of a `match~` of two arms, in an `if~`, in a delay with `.when~` or
+/// written once in a `par` (inside a `par`, and beside a `match`), before a
+/// `match` of two arms and an `if`, in a delay with `.when~` or
 /// `.reset_if~`, at a slower clock (`at (sample / 4)`) and at the clock of an event
 /// (`^d` of `gen_ev~`): no line
 /// `s.N = …` stands twice in a function of one of the stages.
@@ -349,12 +320,20 @@ fn a_late_part_is_written_once_in_a_par_a_branch_a_modifier_and_a_slow_clock() {
             "prev~(x + ({par} {{ prev~(x + (par k in 0 ..< 2 {{ prev~(prev~(100 / (i + k + ^y + 1))) }})[1]) }})[1])"
         )),
         flow(
-            &format!("  let ps = {par} {{ prev~(x + (match~ bl {{ v => prev~(prev~(100 / (v + i + ^y))) }})) }}\n"),
+            &format!("  let ps = {par} {{ prev~(x + prev~(prev~(match bl {{ v => 100 / (v + i + ^y) }}))) }}\n"),
             "y: U32 = bl at sample",
             "ps[0] + ps[1] + (y - y)",
         ),
-        q("prev~(x + (match~ bl { v if v > 3 => prev~(100 / (v + ^y + 1)), _ => prev~(2 + ^y) }))"),
-        q("prev~(x + (if~ prev~(prev~(100 / (^y + 1))) > 3 { prev~(100 / (^y + 2)) } else { 7 }))"),
+        flow(
+            "  let a = prev~(100 / (bl + ^y + 1))\n  let b = prev~(2 + ^y)\n  let q = prev~(x + (match bl { v if v > 3 => a, _ => b }))\n",
+            "y: U32 = bl at sample",
+            "q + (y - y)",
+        ),
+        flow(
+            "  let a = prev~(100 / (^y + 2))\n  let q = prev~(x + (if prev~(prev~(100 / (^y + 1))) > 3 { a } else { 7 }))\n",
+            "y: U32 = bl at sample",
+            "q + (y - y)",
+        ),
         q("prev~(x + prev~(prev~(100 / (^y + 1)), 3).when~(x > 1))"),
         q("prev~(x + prev~(prev~(100 / (^y + 1)), 3).reset_if~(x == 3))"),
         flow(

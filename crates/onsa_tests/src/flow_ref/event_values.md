@@ -1047,7 +1047,7 @@ flow i5b(m: U32 at event) -> U32 at sample {
 - 注: at を書いた形は経過
 
 
-## (j) `par`・`if~`
+## (j) `par`・`if`
 
 ### j1
 
@@ -1067,7 +1067,8 @@ flow j1(x: [U32; 2] at sample) -> [U32; 2] at sample {
 
 ```onsa
 flow j2(m: U32 at event, c: Bool at sample) -> U32 at sample {
-  if~ c { cnt~(m) } else { 0 }
+  let n = cnt~(m)
+  if c { n } else { 0 }
 }
 ```
 
@@ -1076,7 +1077,7 @@ flow j2(m: U32 at event, c: Bool at sample) -> U32 at sample {
 - フレーム: 4
 - 期待の出力: `0 0 0 11`
 - 模型: 一致
-- 注: if~ は全ての腕を進める（§11.5）。腕が選ばれていない刻みに来たイベントも数える
+- 注: 選ぶ前に cnt~(m) を進める（§11.5）。腕が選ばれていない刻みに来たイベントも数える
 
 
 ## (k) 名前の flow に包んだ双子
@@ -1285,4 +1286,3 @@ flow kg6b(m: U32 at event, r: U32 at event) -> U32 at sample { ws~(m).reset_if~(
 - 期待の出力: `1 1 1 1 3 0 0 0 4 4`
 - 模型: 一致
 - 注: g6 の双子。値が違う。at を部品の本体の中に書くと、その欄は部品の状態で、初期化で T.default() に戻る（位置 5〜7）。§11.9「部品の外に書いた `at` の欄も、次の自分の刻みまで前の値である」、§11.10「刻みで書いて速い段が読むフィールド（…本体の中の `at` の欄…）は `T.default()` に戻る」
-

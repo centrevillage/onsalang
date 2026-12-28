@@ -62,12 +62,12 @@ pub fn assert_lowers(tag: &str, flows: &str, others: &[(&str, &str)]) {
 // ----------------------------------------------------------------------------- what U5a lowers
 
 /// Flows with no modifier and no child, each with a stage of `sample / N` or a `sample_tick()`: a delay read at `sample`, a part computed at a tick and read
-/// at `sample`, two ticks of different ratios where one reads the other, the arms of an `if~` and the replicas of a `par`, `sample_tick()` in a stage of `sample / 4`.
+/// at `sample`, two ticks of different ratios where one reads the other, the arms of an `if` and the replicas of a `par`, `sample_tick()` in a stage of `sample / 4`.
 const LOWERING: [&str; 5] = [
     "pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  let lf = prev~(p at (sample / 4))\n  x * (lf at sample)\n}\n",
     "pub flow f(p: F32 at param, q: F32 at param, x: F32 at sample) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let c = prev~(q at (sample / 4))\n  let b = (a * 2.0) at sample\n  x * b + (c at sample)\n}\n",
     "pub flow f(p: F32 at param) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let b = (a at (sample / 2)) + 1.0\n  b at sample\n}\n",
-    "pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {\n  let y = if~ c { prev~(p at (sample / 4)) } else { prev~((p * 2.0) at (sample / 4)) }\n  let zs = par i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 8)) }\n  (y at sample) + (zs[1] at sample)\n}\n",
+    "pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let b = prev~((p * 2.0) at (sample / 4))\n  let y = if c { a } else { b }\n  let zs = par i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 8)) }\n  (y at sample) + (zs[1] at sample)\n}\n",
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  let t4 = sample_tick() at (sample / 4)\n  x + F32.from(t4 at sample) + F32.from(sample_tick())\n}\n",
 ];
 
@@ -84,7 +84,7 @@ fn a_flow_with_a_stage_of_sample_over_n_is_lowered_by_build_dump_core_and_test()
 const SLOW_CHILD: &str = "flow ch(p: F32 at param) -> F32 at sample {\n  prev~(p at (sample / 4)) at sample\n}\n\n";
 
 /// A child that has a stage of its own, or reads `sample_tick()`, run by a parent with no modifier (S-1088: the stages of the child are the stages of the parent at the place of the call; S-1129 (1):
-/// `sample_tick()` of the child is the time of the parent): the package is read by `check` with no diagnostic and lowered, a grandchild, the arms of an `if~`, the replicas of a `par` and a child of a
+/// `sample_tick()` of the child is the time of the parent): the package is read by `check` with no diagnostic and lowered, a grandchild, the arms of an `if`, the replicas of a `par` and a child of a
 /// module too (U5b2).
 #[test]
 fn a_child_with_a_stage_of_its_own_is_lowered_by_build_dump_core_and_test() {
@@ -99,7 +99,7 @@ fn a_child_with_a_stage_of_its_own_is_lowered_by_build_dump_core_and_test() {
             vec![],
         ),
         (
-            format!("{SLOW_CHILD}pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {{\n  let ys = par i in 0 ..< 2 {{ ch~(p) * F32.from(i + 1) }}\n  let y = if~ c {{ ch~(p) }} else {{ ys[1] }}\n  y + ys[0]\n}}\n"),
+            format!("{SLOW_CHILD}pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {{\n  let ys = par i in 0 ..< 2 {{ ch~(p) * F32.from(i + 1) }}\n  let a = ch~(p)\n  let y = if c {{ a }} else {{ ys[1] }}\n  y + ys[0]\n}}\n"),
             vec![],
         ),
         (
@@ -117,7 +117,7 @@ fn a_child_with_a_stage_of_its_own_is_lowered_by_build_dump_core_and_test() {
 }
 
 /// A flow with an input at `sample / N`, an output at `sample / N`, or both, called with no modifier (§11.9: its `sample` is the one of the caller, so the port is at a stage of the caller): a value of
-/// `param`, `init` or a constant, a value of the caller's own ticks, in the arms of an `if~` and the replicas of a `par`, read at `sample` by `at`. The package is lowered (U5b2). The flows are the
+/// `param`, `init` or a constant, a value of the caller's own ticks, in the arms of an `if` and the replicas of a `par`, read at `sample` by `at`. The package is lowered (U5b2). The flows are the
 /// callees of the case `slow_port_values.onsa`.
 #[test]
 fn a_flow_with_a_slow_port_called_with_no_modifier_is_lowered_by_build_dump_core_and_test() {
@@ -127,7 +127,7 @@ fn a_flow_with_a_slow_port_called_with_no_modifier_is_lowered_by_build_dump_core
         "pub flow f(p: F32 at param) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  lag4~(a) at sample\n}\n",
         "pub flow f(i: F32 at init) -> F32 at sample {\n  (lag4~(lag4~(i)) at sample) + keep4~(1.0)\n}\n",
         "pub flow f() -> U32 at sample {\n  let t = ticks4~()\n  ((t at (sample / 2)) + 1) at sample\n}\n",
-        "pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {\n  let ys = par i in 0 ..< 2 { lag4~(p * F32.from(i + 1)) at sample }\n  if~ c { keep4~(p) } else { ys[1] }\n}\n",
+        "pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {\n  let ys = par i in 0 ..< 2 { lag4~(p * F32.from(i + 1)) at sample }\n  let a = keep4~(p)\n  if c { a } else { ys[1] }\n}\n",
     ];
     for (k, body) in bodies.iter().enumerate() {
         assert_lowers(&format!("slow_stage_ports_{k}"), &format!("{callees}{body}"), &[]);

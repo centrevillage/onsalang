@@ -30,7 +30,7 @@ const FORMS: [(&str, &str); 9] = [
     ("f_tick", "let t = F32.from(sample_tick()) + F32.from(v)\n  (t at sample) * X"),
     ("f_cond", "if ((v != 0) at sample) { X * F32.from(100 / (V - K)) } else { X }"),
     ("f_poison", "X * F32.from(100 / (V - K))"),
-    ("f_match", "match~ V {\n    k => X * F32.from(100 / (k - K)) + prev~(X),\n  }"),
+    ("f_match", "let a = prev~(X)\n  match V {\n    k => X * F32.from(100 / (k - K)) + a,\n  }"),
     ("f_event", "let m = H\n  (F32.from(acci~(m)) + F32.from(V)) * X"),
 ];
 /// The modifiers of the call, with the condition each reads: a signal, a value of `param`.

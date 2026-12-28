@@ -1,7 +1,7 @@
 //! The rows of the forms of FAUST (§2.6, §11.2, §11.4, §18.1; S-48, R-59):
 //! the feedback `~ _`, the delay `x@N` and the operators that compose
 //! signals, which the parser fails at; and the prefix `~` of C, the bitwise
-//! negation, which the rows of `if~` / `match~` read too. The FAUST `x'` is a
+//! negation, which the row of `if~` / `match~` reads too. The FAUST `x'` is a
 //! literal right against a name (the row `string_prefix`, S-466), whose note
 //! [`prime_note`] gives.
 //!
@@ -34,7 +34,6 @@ pub(super) fn faust_feedback(c: &Cursor) -> Option<(RowId, Hit)> {
         || c.gap(wild) == Gap::Newline
         || (c.gap_after(wild) == Gap::None
             && matches!(c.kind(wild + 1), LParen | LBracket | Dot | Tilde | Bang | Question))
-        || c.sig_before(c.at).is_some_and(|p| c.branch(p).is_some())
     {
         return None;
     }
@@ -255,12 +254,12 @@ pub(super) fn faust_bit_not(c: &Cursor) -> Option<Hit> {
 
 /// The cursor is at a prefix `~` that the row [`faust_bit_not`] reads.
 pub(super) fn prefix_tilde(c: &Cursor) -> bool {
-    c.kind(c.at) == TokenKind::Tilde && c.want == Want::Expr && c.sig_before(c.at).is_none_or(|p| c.branch(p).is_none())
+    c.kind(c.at) == TokenKind::Tilde && c.want == Want::Expr
 }
 
 /// The prefix `~` at the cursor read as the bitwise negation of C: its
 /// candidates (none: E0002 with the note), or `None` when it does not touch
-/// an operand. `space_after_branch_keyword` and `else_if_tilde` give the
+/// an operand. `tilde_after_keyword` gives the
 /// same reading as their second candidate (S-354).
 pub(super) fn bit_not(c: &Cursor) -> Option<Vec<Fix>> {
     // It touches its operand only on its line with no blank (S-385).

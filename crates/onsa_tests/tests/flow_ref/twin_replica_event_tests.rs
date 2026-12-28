@@ -1,4 +1,4 @@
-//! The twins of the events in a `par` and the arms of an `if~` (`twin_replica_event.rs`, W7-17 U6a/e): for the programs of fixed seeds, `fa` and `fb` give the same outputs on the evaluator, a twin that is made different is
+//! The twins of the events in a `par` and the arms of an `if` (`twin_replica_event.rs`, W7-17 U6a/e): for the programs of fixed seeds, `fa` and `fb` give the same outputs on the evaluator, a twin that is made different is
 //! caught by its asserts, and the interpreter is compared with the evaluator once the Core lowers the events of a replica and of an arm (S-1096).
 
 use std::collections::BTreeSet;

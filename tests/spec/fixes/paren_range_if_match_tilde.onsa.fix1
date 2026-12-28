@@ -1,28 +1,27 @@
 // onsa.toml
 // [test]
-// spec = ["§2.6", "§11.1", "§11.5", "§18.1"]
+// spec = ["§2.6", "§11.5", "§18.1"]
 // fixes = 1
 
-// W8-18 C4/t, M11-10 U3/t, S-1317 (§18.1: the minimal edit of the tokens that change, no error of the stage left): an `if~` or a `match~` in a pair of
-// parentheses. Without state in the branches (or the arms) it is E0812 and the one candidate takes the `~` off (`(if c { x } else { 0.0 })`); a plain
-// `if` or `match` that has a delay in a branch is E0811, whose one candidate computes the delay in a new `let` before the statement (§11.5); outside a
-// flow the `if~` and `match~` are E0821 whose word is the head, with no candidate (§11.1). The head is the word of the form, the pair around the form
-// is not part of it. The forms without a pair are the same errors. One error per function (P-01).
+// W8-18 C4/t, M11-10 U3/t, U10t1, S-1317, S-1546 (§18.1: the minimal edit of the tokens that change, no error of the stage left): a
+// `~` after `if` / `match` in a pair of parentheses is E0020 with the one candidate that removes the `~` (`(if c { x } else { 0.0 })`,
+// the pair stays, §2.6); a plain `if` or `match` with a delay in a branch is E0811, whose one candidate computes the delay in a new
+// `let` before the statement (§11.5). The forms without a pair are the same errors. One error per function (P-01).
 
-pub flow stateless_if_tilde_plain(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if c { x } else { 0.0 }   //~ E0812
+pub flow if_tilde_plain(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { x } else { 0.0 }   //~ E0020
 }
 
-pub flow stateless_if_tilde_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  (if c { x } else { 0.0 })   //~ E0812
+pub flow if_tilde_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  (if c { x } else { 0.0 })   //~ E0020
 }
 
-pub flow stateless_match_tilde_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  (match c { true => x, false => 0.0 })   //~ E0812
+pub flow match_tilde_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  (match c { true => x, false => 0.0 })   //~ E0020
 }
 
-pub flow stateless_if_tilde_in_two_pairs(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  ((if c { x } else { 0.0 }))   //~ E0812
+pub flow if_tilde_in_two_pairs(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  ((if c { x } else { 0.0 }))   //~ E0020
 }
 
 pub flow stateful_if_plain(x: F32 at sample, c: Bool at sample) -> F32 at sample {
@@ -41,12 +40,4 @@ pub flow stateful_match_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at
   let prev_0 = prev~(x)
   let y = (match c { true => prev_0, false => x })   //~ E0811
   y
-}
-
-pub fn if_tilde_outside_a_flow(c: Bool) -> I32 {
-  (if~ c { 1 } else { 2 })   //~ E0821
-}
-
-pub fn match_tilde_outside_a_flow(c: Bool) -> I32 {
-  (match~ c { true => 1, false => 2 })   //~ E0821
 }

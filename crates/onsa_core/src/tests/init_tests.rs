@@ -25,8 +25,9 @@ flow acc(x: F32 at sample) -> F32 at sample {
   y
 }
 pub flow fa(x: F32 at sample, n: U32 at init) -> F32 at sample {
-  match~ n {
-    b2 if b2 < 2 && x > 0.0 => acc~(x),
+  let y = acc~(x)
+  match n {
+    b2 if b2 < 2 && x > 0.0 => y,
     _ => 0.5,
   }
 }
@@ -146,15 +147,13 @@ fn later<'m>(m: &'m Module, flow: &str) -> Vec<&'m str> {
 }
 
 /// `Later` fields may be left (`_ran`, one hoisted to `init` under the arm
-/// of a `match`, or of a `match~` in its guard) and a field written twice is
+/// of a `match`, or of a `match` in its guard) and a field written twice is
 /// no error.
 #[test]
 fn a_field_written_later_may_be_left_and_one_written_twice_is_no_error() {
     let mut m = crate::tests::core(SRC);
     assert_eq!(later(&m, "f"), ["p._ran", "m._hoist_0"]);
     assert_eq!(later(&m, "fa"), ["_out._hoist_0"]);
-    let init = crate::dump::dump_item(&m, "t.fa.init");
-    assert!(init.contains("if (__arm == 2:U32) {"), "{init}");
     let k = write_of(&m, "f", "_poisoned");
     let stmts = init_stmts(&mut m, "f");
     stmts.insert(k, stmts[k].clone());

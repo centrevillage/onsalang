@@ -16,7 +16,8 @@ fn a_binding_choice_of_a_constant_aggregate() {
     for item in [
         "pub fn f() -> I32 { match K { M.A(g) | M.B(g, _) => g } }",
         "pub flow f(x: I32 at sample) -> I32 at sample {
-            match~ K { M.A(g) | M.B(g, _) => prev~(x) + (g * 2) }
+            let y = prev~(x)
+            match K { M.A(g) | M.B(g, _) => y + (g * 2) }
         }",
         "const O: Option[M] = Some(K)
          pub fn f() -> I32 { match O { Some(M.A(g) | M.B(g, _)) => g, None => 0 } }",

@@ -600,8 +600,6 @@ pub enum RowId {
     PrefixPlus,
     TupleIndexLeadingZero,
     CalleeExpression,
-    SpaceAfterBranchKeyword,
-    ElseIfTilde,
     TildeAfterKeyword,
     ClockOnBinding,
     ClockInType,
@@ -662,7 +660,17 @@ pub fn report_from(stage: Stage, id: RowId, text: &str, span: Span, fixes: Vec<F
 fn diagnostic(text: &str, id: RowId, hit: Hit) -> Diagnostic {
     let row = row(id);
     let code = if hit.fixes.is_empty() { row.code.without_fixes(row.phase.stage()) } else { row.code };
-    let mut d = Diagnostic::new(row.phase.stage(), code, hit.span, row.message);
+    // Only the branching keywords carry the extra note of §2.6. Keep the
+    // original wording for the other form of this row, `par~` (S-1551).
+    let (message, rule) = if id == RowId::TildeAfterKeyword && hit.note.is_none() {
+        (
+            "`par` is written without `~`",
+            "the `~` marks a call of a flow and a modifier only (§2.6); a `par` holds state when its body does (§11.5)",
+        )
+    } else {
+        (row.message, row.rule)
+    };
+    let mut d = Diagnostic::new(row.phase.stage(), code, hit.span, message);
     let found = &text[hit.span.start as usize..hit.span.end as usize];
     if !found.trim().is_empty() {
         d = d.with_found(found);
@@ -670,7 +678,7 @@ fn diagnostic(text: &str, id: RowId, hit: Hit) -> Diagnostic {
     for f in hit.fixes {
         d = d.with_fix(f);
     }
-    d = d.with_rule(row.rule);
+    d = d.with_rule(rule);
     match hit.note {
         Some(note) => d.with_rule(note),
         None => d,

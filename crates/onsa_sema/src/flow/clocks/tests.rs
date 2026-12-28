@@ -363,58 +363,16 @@ fn a_par_with_or_without_state_in_its_body_has_no_diagnostic() {
 }
 
 /// §11.3: an `if` chain is the join of its links, and a later `if` of it
-/// that of its own links; an `if~` too, whose branches hold state (§11.5).
+/// that of its own links.
 #[test]
 fn the_later_ifs_of_a_chain_have_the_clocks_of_their_links() {
     let f = walk_of(
-        "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {\n  let a = if x > 0.0 { x } else if p > 0.0 { p } else { 1.0 }\n  let b = if~ p > 1.0 { prev~(x) } else if p > 0.0 { p } else { prev~(p at sample) }\n  a + b\n}\n",
+        "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {\n  let a = if x > 0.0 { x } else if p > 0.0 { p } else { 1.0 }\n  let u = prev~(x)\n  let v = prev~(p at sample)\n  let b = if p > 1.0 { u } else if p > 0.0 { p } else { v }\n  a + b\n}\n",
         "f",
     );
     assert!(f.complete);
     assert_eq!((f.let_("a"), f.expr("if p > 0.0 { p } else { 1.0 }")), (S, Clock::Param));
-    assert_eq!((f.let_("b"), f.expr("if p > 0.0 { p } else { prev~(p at sample) }")), (S, S));
-}
-
-/// §11.5, S-1177: an `if~` none of whose branches holds state is E0812 at
-/// its `~`, a later condition with state not counted (S-1191).
-#[test]
-fn an_if_tilde_with_no_state_in_its_branches_is_e0812() {
-    let f = walk_of(
-        "pub flow f(x: F32 at sample) -> F32 at sample {\n  if~ x > 0.0 { 1.0 } else if prev~(x) > 0.0 { 2.0 } else { x }\n}\n",
-        "f",
-    );
-    let d = f.walked.diag.as_ref().expect("a diagnostic");
-    assert_eq!((d.code, &f.src[d.span.start as usize..d.span.end as usize]), (onsa_diag::Code::E0812, "~"));
-}
-
-/// S-1131: a binding of an arm of `match~` read in its body has the join of
-/// the clock of the scrutinee and of the guards of the arms to its own; in a
-/// guard, and of a plain `match`, the clock of the scrutinee.
-#[test]
-fn the_bindings_of_a_match_tilde_have_the_clocks_of_the_guards_before_them() {
-    let f = walk_of(
-        "pub flow f(x: F32 at sample, k: U32 at param, s: Bool at sample) -> F32 at sample {\n  let a = match~ k {\n    n if n > 1 => prev~(x) + F32.from(n),\n    m if s => prev~(x) * F32.from(m),\n    j => prev~(x) - F32.from(j),\n  }\n  let b = match k {\n    v if s => F32.from(v),\n    _ => 0.0,\n  }\n  a + b\n}\n",
-        "f",
-    );
-    assert!(f.complete, "{:?}", f.walked.diag);
-    assert_eq!((f.local("n"), f.expr("n > 1")), (Clock::Param, Clock::Param));
-    assert_eq!((f.local("m"), f.local("j"), f.local("v")), (S, S, Clock::Param));
-    assert_eq!(f.expr("F32.from(v)"), Clock::Param);
-}
-
-/// §11.5, S-1177: a `match~` none of whose arm bodies holds state is E0812
-/// at its `~`, a guard with state not counted (S-1191); the candidate keeps
-/// a space before a scrutinee that touches the `~`.
-#[test]
-fn a_match_tilde_with_no_state_in_its_arm_bodies_is_e0812() {
-    let f = walk_of(
-        "pub flow f(x: F32 at sample) -> F32 at sample {\n  match~(x > 0.0) {\n    true if prev~(x) > 0.0 => 1.0,\n    _ => x,\n  }\n}\n",
-        "f",
-    );
-    let d = f.walked.diag.as_ref().expect("a diagnostic");
-    assert_eq!((d.code, &f.src[d.span.start as usize..d.span.end as usize]), (onsa_diag::Code::E0812, "~"));
-    let edits: Vec<&str> = d.fixes[0].edits().iter().map(|e| e.replace.as_str()).collect();
-    assert_eq!(edits, [" "]);
+    assert_eq!((f.let_("b"), f.expr("if p > 0.0 { p } else { v }")), (S, S));
 }
 
 /// M-7, S-1198 (provisional): a loop of two `let`s that two ratios enter is
@@ -948,7 +906,7 @@ fn a_guard_of_another_event_is_no_clash_of_the_match() {
 /// branch has the rule of the two fixes, which both hold; none of a part in
 /// no branch nor of a value that reads a binding of an arm. A part in a
 /// branch is in a field whatever chooses it (§11.5): no E0815, the E0200 of
-/// this version. `if~` keeps its clock (U10).
+/// this version.
 #[test]
 fn the_rule_of_two_fixes_is_of_a_part_in_a_branch() {
     let head = "flow sm(x: U32 at sample) -> U32 at sample {\n  let y = prev~(^y) + x\n  y\n}\n\
@@ -959,7 +917,7 @@ fn the_rule_of_two_fixes_is_of_a_part_in_a_branch() {
         ("sm~(if gate { m + 1 } else { 0 })", Some("m + 1"), false),
         ("match k { 0 => 0, n => if gate { sm~(m + n) } else { 0 } }", Some("m + n"), false),
         ("if k != 0 { det~(x) at sample } else { 0 }", None, false),
-        ("let v = if~ k != 0 { det~(x) } else { 0 }\n  v at sample", None, false),
+        ("let e = det~(x)\n  let v = if k != 0 { e } else { 0 }\n  v at sample", None, false),
         // R-681: of the output of a call, or of no name to write `at` on, none; the fix by `at` holds where it is given.
         ("if gate { sm~(det~(x) + 1) } else { 0 }", Some("det~(x) + 1"), false),
         ("if gate { count~().when~(det~(x) != 0) } else { 0 }", Some("det~(x) != 0"), false),

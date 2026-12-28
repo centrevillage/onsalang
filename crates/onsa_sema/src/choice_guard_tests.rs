@@ -2,7 +2,7 @@
 //! pattern bind to different parts (§7, S-623, `body/choice_guard.rs`): the
 //! examples of the decision, a choice in a choice, constants, the fields of a
 //! struct, variants and literals that differ, a guard that reads no such
-//! name, two names, and the arms of `match~`.
+//! name, two names, and the arms of `match`.
 
 use onsa_diag::{Code, Diagnostic};
 
@@ -177,10 +177,11 @@ fn an_unreached_arm_is_reported_before() {
 }
 
 #[test]
-fn the_arms_of_match_tilde() {
+fn the_arms_of_a_flow_match() {
     let src = "
 flow f(a: I32 at sample, b: I32 at sample) -> I32 at sample {
-  match~ (a, b) { (x, _) | (_, x) if x > 5 => prev~(x), _ => 0 }
+  let p = prev~(a)
+  match (a, b) { (x, _) | (_, x) if x > 5 => p, _ => 0 }
 }
 ";
     let ds = checked(src);

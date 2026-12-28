@@ -1,4 +1,4 @@
-//! The twins of a chain of `when~` and `reset_if~` on a delay that is the object of a `match~` whose binding a slower flow gathers
+//! The twins of a chain of `when~` and `reset_if~` on a delay that is the object of a `match` whose binding a slower flow gathers
 //! (W7-10 close/t; `twin_arm.rs`). The checker passes every program, the interpreter holds the asserts of the twins and a mutant
 //! of each is caught by them, and the evaluator gives what the interpreter gives (`twin::run`). The evaluator once evaluated such a
 //! chain twice in a frame, so a `when~` with a `reset_if~` of a slow tick inside it counted its ticks twice; the seeds of the gate

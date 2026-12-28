@@ -1,146 +1,37 @@
-//! The rows of the flow syntax (W3-09): the `~` of `if~` / `match~`
-//! with a blank (S-354), the `~` on a later `if` of a chain (S-355), the
-//! `~` after `par` (S-1551), and the clocks written on a binding
-//! or in a type (S-102, S-356).
+//! The rows of the flow syntax: the `~` after a keyword (§2.6) and
+//! the clocks written on a binding or in a type (S-102, S-356).
 
 use onsa_diag::{Diagnostic, Edit, Fix, Span, Stage};
 
-use super::{Cursor, Hit, RowId, Want, bit_not, diagnostic, hit};
+use super::{Cursor, Hit, RowId, bit_not, diagnostic};
 use crate::cst::Class;
 use crate::cst::{Cst, NodeId, NodeKind, TokenIdx};
 // The clock written after a type is apart from the token after it (R-205).
 use crate::edits::{Insertions, insert_apart};
-use crate::token::{Gap, TokenKind};
+use crate::token::TokenKind;
 
-// ------------------------------------------------------------ `if~`, `match~`
-
-/// Where an `if` or a `match` stands whose `~` the parser failed at
-/// ([`Cursor::branch`]).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Branch {
-    /// A `match`, or the first `if` of a chain: its `~` is the mark of
-    /// `match~` / `if~` (§2.6), before an expression.
-    First,
-    /// The `if` after an `else`: a later link of the chain of the first `if`
-    /// (§11.5).
-    Later,
-}
-
-impl Cursor<'_> {
-    /// The place of the keyword at token `kw` when the parser failed right
-    /// after it, in the expression it opened: the one judgment of the table
-    /// of whether a `~` after `kw` belongs to `if~` / `match~`
-    /// (S-354, S-355).
-    /// The parser opens the node of an `if` or a `match` at the keyword (the
-    /// `if` of a guard opens none, so it is no branch: its `~` is the prefix
-    /// `~` of `faust_bit_not`), and reads the `if` after an `else` as the
-    /// later link of the same chain (`Parser::parse_if`).
-    pub(super) fn branch(&self, kw: usize) -> Option<Branch> {
-        let k = self.open.len().checked_sub(1)?;
-        let (node, start) = self.open[k];
-        if start != self.span(kw).start {
-            return None;
-        }
-        if node.branch_keyword() != Some(self.kind(kw)) {
-            return None;
-        }
-        Some(match node {
-            NodeKind::IfExpr if self.later_link(k) => Branch::Later,
-            _ => Branch::First,
-        })
-    }
-
-    /// The open `if` node `k` is the `if` after the `else` of the open `if`
-    /// node around it.
-    fn later_link(&self, k: usize) -> bool {
-        k > 0
-            && self.open[k - 1].0 == NodeKind::IfExpr
-            && self.sig_before(self.index_at(self.open[k].1)).is_some_and(|e| self.kind(e) == TokenKind::KwElse)
-    }
-
-    /// The first `if` of the chain of the open `if` node `k`.
-    fn chain_head(&self, mut k: usize) -> usize {
-        while self.later_link(k) {
-            k -= 1;
-        }
-        self.index_at(self.open[k].1)
-    }
-}
-
-/// `if ~ c`, `if ~c`, `match ~ x` (S-354): the `~` of the first `if` of a
-/// chain, or of a `match`, after a blank on the line, or after a line break
-/// in a list or the arms of a `match`, where it is a blank (S-385). The
-/// first candidate takes the blank out (`if~ c`), or moves the `~` up to the
-/// keyword; a `~` that touches its operand (on its line, with no blank) is
-/// also the bitwise negation of C, whose candidate (`if !c`) is the second.
-pub(super) fn space_after_branch_keyword(c: &Cursor) -> Option<Hit> {
-    if c.want != Want::Expr || c.kind(c.at) != TokenKind::Tilde || !c.gap(c.at).is_some() {
-        return None;
-    }
-    let kw = c.sig_before(c.at)?;
-    if c.branch(kw) != Some(Branch::First) {
-        return None;
-    }
-    let title = format!("write `{}~`", c.src(kw));
-    let first = if c.gap(c.at) == Gap::Space {
-        let mut edits = vec![Edit::delete(c.space_before(c.at)?)];
-        if c.gap_after(c.at) == Gap::None {
-            edits.push(Edit::insert(c.file, c.span(c.at).end, " "));
-        }
-        Fix::new(title, edits)
-    } else {
-        super::edits::move_token_up(c, &title, c.at)?
-    };
-    let mut fixes = vec![first];
-    fixes.extend(bit_not(c).unwrap_or_default());
-    hit(c.span(c.at), fixes)
-}
-
-/// `par~ i`, `par ~i` (S-1551): a `~` after `par`, which
-/// the parser reads (§2.6; in brackets after a line break too). The
-/// candidate takes it out (the edits put a blank between tokens that would
-/// touch, `par~i` to `par i`).
+/// A `~` after the keyword of an `if`, `match` or `par` (§2.6). Removing it
+/// keeps words apart (`if~c` becomes `if c`). The parser reads on.
 pub(super) fn tilde_after_keyword(c: &Cursor) -> Option<Hit> {
-    let kw = c.sig_before(c.at)?;
-    // SPEC-GAP(S-1553): `ser~` is not this row; it stays the E0200 of the reserved word, as `ser` is.
-    if c.kind(c.at) != TokenKind::Tilde || c.kind(kw) != TokenKind::KwPar {
+    if c.kind(c.at) != TokenKind::Tilde {
         return None;
     }
-    // SPEC-GAP(S-1554): the E0020 is at the `~`, as the E0020 of a blank after `if` / `match`.
+    // SPEC-GAP(S-1554): the E0020 is at the `~` alone.
     let s = c.span(c.at);
-    hit(s, vec![Fix::new("remove the `~`", vec![Edit::delete(s)])])
-}
-
-/// `else if~ d` (S-355): a `~` on a later `if` of a chain. The candidate takes
-/// it out when the first `if` has one, else moves it to the first `if`; a
-/// `~` that touches its operand has the bitwise negation as the second.
-pub(super) fn else_if_tilde(c: &Cursor) -> Option<Hit> {
-    if c.want != Want::Expr || c.kind(c.at) != TokenKind::Tilde || c.at_line_head(c.at) {
-        return None;
+    let mut fixes = vec![Fix::new("remove the `~`", vec![Edit::delete(s)])];
+    match c.kind(c.sig_before(c.at)?) {
+        TokenKind::KwIf | TokenKind::KwMatch => {
+            // SPEC-GAP(S-1579): as for a prefix `~!x`, no `!!x` candidate.
+            if crate::starts::starts_operand(c.kind(c.at + 1)) {
+                fixes.extend(bit_not(c).unwrap_or_default());
+            }
+            let note = "`if` and `match` run only the chosen branch. To run all branches, move their calls to preceding `let` bindings (§11.5)";
+            Some(Hit::new(s, fixes).with_note(Some(note)))
+        }
+        TokenKind::KwPar => Some(Hit::new(s, fixes)),
+        // SPEC-GAP(S-1553): `ser~` stays the E0200 of the reserved word.
+        _ => None,
     }
-    let kw = c.before(c.at)?;
-    if c.branch(kw) != Some(Branch::Later) {
-        return None;
-    }
-    let head = c.chain_head(c.open.len() - 1);
-    // The blanks around the `~` become one blank between `if` and the condition.
-    let next = c.at + 1;
-    let out = if matches!(c.kind(next), TokenKind::Newline | TokenKind::Eof) {
-        Edit::delete(c.span(c.at))
-    } else {
-        Edit::replace(c.file_span(c.span(kw).end, c.span(next).start), " ")
-    };
-    let head_tilde = c.kind(head + 1) == TokenKind::Tilde && c.gap(head + 1) == Gap::None;
-    let fix = if head_tilde {
-        Fix::new("remove the `~`", vec![out])
-    } else {
-        // The writer's `~` moved (S-1187): a later candidate that takes it out undoes no step.
-        let moved = Edit::insert(c.file, c.span(head).end, "~").with_writers(&[(0, 1)]);
-        Fix::new("write the `~` on the first `if`", vec![moved, out])
-    };
-    let mut fixes = vec![fix];
-    fixes.extend(bit_not(c).unwrap_or_default());
-    hit(c.span(c.at), fixes)
 }
 
 // ------------------------------------------------------------ clocks

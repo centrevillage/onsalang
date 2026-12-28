@@ -53,12 +53,12 @@ pub flow in_an_argument(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let y = if~ c { x + prev~(^y) } else { x }              //~ E0020 @23
+  let y = match (c, x + prev~(^y)) { (true, v) => v, _ => x } //~ E0020 @25
   y
 }
 
 pub flow in_a_match_arm(x: F32 at sample, k: U32 at sample) -> F32 at sample {
-  let y = match~ k { 0 => x + prev~(^y), _ => x }         //~ E0020 @31
+  let y = match (k, x + prev~(^y)) { (0, v) => v, _ => x } //~ E0020 @25
   y
 }
 
@@ -75,8 +75,8 @@ pub flow in_a_last_argument(x: F32 at sample) -> F32 at sample {
   twice~(x + ~ _)                                   //~ E0002 @14
 }
 
-pub flow in_a_last_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if~ c { x + ~ _ } else { x }                      //~ E0002 @15
+pub flow in_a_last_branch(x: F32 at sample, ok: Bool at sample) -> F32 at sample {
+  if ok { x + ~ _ } else { x }                      //~ E0002 @15
 }
 
 pub flow in_a_last_par_body(x: F32 at sample) -> [F32; 2] at sample {

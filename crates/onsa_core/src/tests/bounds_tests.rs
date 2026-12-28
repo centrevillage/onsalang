@@ -1141,7 +1141,7 @@ fn the_parameter_of_a_replica_has_the_values_of_its_par() {
 flow fwd(m: U32 at event) -> U32 at event { Some(m) }
 pub flow f(x: U32 at sample) -> U32 at sample {
   let d = gen~(x)
-  let r = par i in 4294967294..=4294967295 { (match~ fwd~(d + i) { 0 => 9, n => prev~(n) }) at sample }
+  let r = par i in 4294967294..=4294967295 { prev~(match fwd~(d + i) { 0 => 9, n => n }) at sample }
   r[0] + r[1]
 }
 ";

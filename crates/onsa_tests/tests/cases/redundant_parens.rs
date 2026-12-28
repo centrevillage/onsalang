@@ -80,8 +80,7 @@ const ROOTS: &[(&str, &str, &str, &str)] = &[
         "delay~(x, 1)",
         "the name of a call of `delay~` of 1 in an argument",
     ),
-    ("tests/spec/fixes/paren_range_if_match_tilde.onsa", "stmt", "if~ c", "the `~` of an `if~` that holds no state"),
-    ("tests/spec/fixes/paren_range_if_match_tilde.onsa", "stmt", "if~ c { 1 }", "the head of an `if~` outside a flow"),
+    ("tests/spec/fixes/paren_range_if_match_tilde.onsa", "stmt", "if~ c", "the `~` of an `if~` (E0020)"),
     ("tests/spec/fixes/paren_range_unit_variant.onsa", "stmt", "E.V()", "the parentheses of a unit variant called"),
     (
         "tests/spec/fixes/paren_range_type_args_square.onsa",

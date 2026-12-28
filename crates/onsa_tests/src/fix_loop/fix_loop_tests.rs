@@ -391,29 +391,28 @@ fn the_manifest_of_a_fragment_is_walked_first() {
     assert_eq!((r.walks[0].stop, codes), (Stop::Clean, vec!["E0020"]), "{r:?}");
 }
 
-/// S-1187: `if` and the `~` on the next line in parentheses (§2.6). The E0020 candidate moves the
-/// `~` up to the keyword, the writer's text (`Edit::writers`); the E0812 of the `if~` without state
-/// (§11.5) then takes it out: no undo, the walk ends clean. The `~` written back at its place is one.
+/// S-1187: `if` and the `~` on the next line in parentheses (§2.6). The candidate removes the tilde.
 #[test]
-fn a_symbol_the_compiler_moves_up_and_a_later_candidate_takes_out_undoes_no_step() {
+fn putting_back_the_tilde_removed_by_e0020_undoes_the_step() {
     let head = "pub rt fn two(a: F32, b: F32) -> F32 {\n  a + b\n}\n\n";
     let src = format!(
         "{head}pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  two(if\n    ~ c {{ x }} else {{ 1.0 }}, 1.0)\n}}\n"
     );
     let r = walk("m.onsa", &src, &branches(), &check);
     let codes: Vec<&str> = r.walks[0].steps.iter().map(|s| s.code.as_str()).collect();
-    assert_eq!((r.walks.len(), r.walks[0].stop, codes), (1, Stop::Clean, vec!["E0020", "E0812"]), "{r:?}");
-    // After the move (`if~`, `c` left on its line), a candidate that writes `~ ` back where it was.
-    let moved = src.replace("if\n    ~ c", "if~\n    c");
-    let at = moved.find("if~\n").unwrap() as u32 + 8;
+    assert_eq!((r.walks.len(), r.walks[0].stop, codes), (1, Stop::Clean, vec!["E0020"]), "{r:?}");
+    // Remove a second tilde as well, so restoring the first does not repeat the initial text.
+    let src = src.replace(", 1.0)", ", if~ c { x } else { 1.0 })");
+    let removed = src.replace("~ c", " c");
+    let at = removed.find("if\n").unwrap() as u32 + 7;
     let back = |t: &str| {
-        if t != moved {
+        if t != removed {
             return check(t);
         }
         let mut sources = SourceMap::default();
         let file = sources.add("m.onsa", t);
         let mut d = Diagnostic::new(Stage::Syntax, Code::E0002, Span::new(file, at, at), "here");
-        d.fixes = vec![Fix::insert("back", file, at, "~ ")];
+        d.fixes = vec![Fix::insert("back", file, at, "~")];
         Ok(Checked { sources, diagnostics: vec![d] })
     };
     let r = walk("m.onsa", &src, &Options::default(), &back);

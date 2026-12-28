@@ -189,26 +189,6 @@ fn an_argument_that_is_read_at_sample_is_evaluated_only_where_its_branch_is_chos
 }
 
 #[test]
-fn a_binding_of_match_tilde_that_an_argument_reads_at_param_is_made_in_a_branch_of_sample() {
-    // §11.5: `two`'s second input is of `param`, so its argument runs whatever `x > 0` chooses, and the binding is `d` where its arm is taken, else 0 (as of `let n = if g { k } else { 0 }`). The argument reads the binding of
-    // the inner `match~`, whose object reads the binding of the outer one: d = 3 gives b = 3, c = 4, so x + 8 where x > 0; d = 0 takes the outer arm 0.
-    let two = "flow two(x: I32 at sample, g: I32 at param) -> I32 at sample { x + g }\n";
-    let flow = |arms: &str| {
-        format!(
-            "{two}flow f(x: I32 at sample, d: I32 at param) -> I32 at sample {{\n  if x > 0 {{ match~ d {{ {arms} }} }} else {{ x }}\n}}"
-        )
-    };
-    let nested = flow("0 => x, b => match~ b + 1 { 0 => x, c => two~(x, c * 2) }");
-    assert_eq!(ints(run(&nested, 3, &[1, -1, 2])), [9, -1, 10]);
-    assert_eq!(ints(run(&nested, 0, &[1, -1, 2])), [1, -1, 2]);
-    // The guard of an arm before runs for the binding: d = 5 divides by zero at `param`, though no sample chooses the branch. An argument that reads no binding asks no guard (§11.3: a guard is evaluated where the branch is).
-    let read = flow("a if 100 / (a - 5) > 0 => x, b => two~(x, b * 2)");
-    assert_eq!(run(&read, 5, &[-1, -2]).unwrap_err(), PanicAt::Param);
-    let unread = flow("a if 100 / (a - 5) > 0 => x, b => two~(x, d * 2) + b");
-    assert_eq!(ints(run(&unread, 5, &[-1, -2])), [-1, -2]);
-}
-
-#[test]
 fn a_condition_of_a_modifier_read_at_w_is_evaluated_only_where_its_branch_is_chosen() {
     // S-1562 (a): the condition of `when~` is read at the ticks of W, so `100 / d` is under the choice. d = 0 panics at the first chosen sample only.
     let src = "flow f(x: F32 at sample, d: I32 at param) -> F32 at sample {
@@ -531,21 +511,5 @@ fn a_later_condition_of_an_if_chain_is_not_evaluated_where_an_earlier_one_holds(
     ] {
         same(&run(&body, 0, &[1.0, -1.0, 2.0]), &at_0);
         same(&run(&body, 5, &[1.0, 2.0, -1.0]), &at_5);
-    }
-}
-
-#[test]
-fn the_parts_of_every_branch_of_if_tilde_and_match_tilde_run_at_every_frame() {
-    // §11.5: "全ての枝の状態を持つものが進み". x = 1 0 -1 0.3. `nest` is a part with an `if~` in it: it gives the count of its frames where x > 0.25, else x. In the first body, frame 0 chooses 0, the frames 1 and 3 `nest~` (0, then its
-    // count 4), the frame 2 the count 3 of the last branch. In the second the frame 0 is the count 1 of the first arm, the others `nest~`: 0, -1 and its count 4. In the third, `nest~` is in a branch of a plain `if` and runs at the
-    // chosen frames alone (x > -0.5: 0, 1, 3), so its count at the frame 3 is 3.
-    let nest = "flow nest(x: F32 at sample) -> F32 at sample { if~ x > 0.25 { acc~(1.0) } else { x } }";
-    for (body, want) in [
-        ("if~ x > 0.5 { 0.0 } else if x > -0.5 { nest~(x) } else { acc~(1.0) }", [0.0, 0.0, 3.0, 4.0]),
-        ("match~ x > 0.5 { true => acc~(1.0), false => nest~(x) }", [1.0, 0.0, -1.0, 4.0]),
-        ("if x > -0.5 { nest~(x) } else { -1.0 }", [1.0, 0.0, -1.0, 3.0]),
-    ] {
-        let src = format!("{nest}\nflow f(x: F32 at sample) -> F32 at sample {{\n{body}\n}}");
-        same(&outs(go(&src, "f", vec![], vec![("x", floats(&[1.0, 0.0, -1.0, 0.3]))])), &want);
     }
 }

@@ -799,7 +799,7 @@ test "renders" {
 
     /// S-1570: a panic in the work of `init` or `param` of a part that runs whatever a branch around it chooses (§11.5)
     /// has a note under its line, of the innermost such part, its stage and the outermost branch that stage does not
-    /// decide; a panic of another stage, of a part in no branch, in an arm of `match~` or under a branch the stage
+    /// decide; a panic of another stage, of a part in no branch, or under a branch the stage
     /// decides has none.
     #[test]
     fn a_panic_of_a_part_that_runs_whatever_is_chosen_has_a_note() {
@@ -841,9 +841,6 @@ pub flow chosen(x: I32 at sample, d: I32 at param) -> I32 at sample {
 pub flow outside(x: I32 at sample, d: I32 at param) -> I32 at sample {
   add~(x, d)
 }
-pub flow tilde(x: I32 at sample, d: I32 at param) -> I32 at sample {
-  match~ x { 0 => x, _ => add~(x, d) }
-}
 pub flow plain(x: I32 at sample, d: I32 at param) -> I32 at sample {
   (if x > 1 { add~(x, d) } else { x }) + 1000 / (d - 8)
 }
@@ -863,7 +860,6 @@ test "nested" { assert nested.render(nested.Config { n: 7 }, nested.Params { d: 
 test "param_param" { assert param_param.render(param_param.Params { d: 7 }, [1], 8.0).out[0] == 1 }
 test "chosen" { assert chosen.render(chosen.Params { d: 1 }, [7], 8.0).out[0] == 1 }
 test "outside" { assert outside.render(outside.Params { d: 7 }, [1], 8.0).out[0] == 1 }
-test "tilde" { assert tilde.render(tilde.Params { d: 7 }, [1], 8.0).out[0] == 1 }
 test "plain" { assert plain.render(plain.Params { d: 8 }, [1], 8.0).out[0] == 1 }
 test "guard" { assert guard.render(guard.Params { d: 7 }, [1], 8.0).out[0] == 1 }
 test "multiline" { assert multiline.render(multiline.Params { d: 7 }, [1], 8.0).out[0] == 1 }
@@ -888,7 +884,6 @@ test "multiline" { assert multiline.render(multiline.Params { d: 7 }, [1], 8.0).
             ("param_param", None),
             ("chosen", None),
             ("outside", None),
-            ("tilde", None),
             // A panic of the plain expression beside a part in a branch, not of the part (`free_part`'s `contains`).
             ("plain", None),
             ("guard", Some(note("param", "_ if x > 0 => add~", "the guard `x > 0` of `match d`"))),

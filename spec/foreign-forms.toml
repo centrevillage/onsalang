@@ -8977,9 +8977,8 @@ at = "2:8"
 
 # 対象は、直前が名前でも `if` / `match` / `par` でもない前置の `~`（S-123。`ser` の後の `~` は予約語の E0200）。被演算子との間の同じ行の空白と
 # 改行も同じ行である（下の例。S-938、S-957）。被演算子が括弧（`~(m)`、`~ (m)`）でも同じで、候補は `!(m)`（R-202）。
-# 名前の後の `~` は flow の呼び出しの印（空白は `space_before_tilde`）、`if` / `match` の後の `~` は
-# `if~` / `match~` の印（空白は `space_after_branch_keyword`、`else if` の後は `else_if_tilde`）、`par` の後の
-# `~` は `tilde_after_keyword`。
+# 名前の後の `~` は flow の呼び出しの印（空白は `space_before_tilde`）。分岐の `if` / `match` と
+# `par` の後の `~` は `tilde_after_keyword`。
 [[form]]
 id = "faust_bit_not"
 kind = "foreign"
@@ -11520,168 +11519,18 @@ pub fn f(x: F32) -> F32 {
 
 # ---- flow の構文の誤り（W3-09、第 14 組）------------------------------------------------------------
 
-# `if` / `match` の直後（同じ行）の空白の後の `~`（S-354、§2.6）。連鎖の頭の `if` と `match` だけが対象で、
-# `else if` の後の `~` は `else_if_tilde`。候補の一つ目は空白を除く形。`~` が被演算子に接するときは、
-# 前置の `~` の読み（`faust_bit_not` の候補そのもの）を二つ目に並べる。`if~c` は誤りでなく、fmt が
-# `if~ c` にする。
-# 括弧の中では `if` / `match` と `~` の間の改行も同じ形（S-385、§2.6）: 候補の一つ目は `~` をキーワードの直後へ
-# 移す形、`~` が同じ行で被演算子に接するときだけ二つ目に `!` の形（`~` の後が空白か改行なら `!` は出さない）。
-# 括弧の外は `if` / `match` で行が終わり、行末の E0002（tests/spec/negative/syntax_tilde_after_newline.onsa）。
-[[form]]
-id = "space_after_branch_keyword"
-kind = "foreign"
-origin = "C 系"
-stage = "syntax"
-code = "E0020"
-spec = ["2.5", "2.6", "18.1"]
-rule = "`if~` / `match~` は `if` / `match` の直後に空白を空けずに `~` を書く。ビット反転は前置の `!`"
-
-[[form.example]]
-source = '''
-pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if ~ c { lp~(x) } else { x }
-  a
-}
-'''
-at = "2:14"
-fixed = ['''
-pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if~ c { lp~(x) } else { x }
-  a
-}
-''']
-
-[[form.example]]
-source = '''
-pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if ~c { lp~(x) } else { x }
-  a
-}
-'''
-at = "2:14"
-fixed = [
-'''
-pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if~ c { lp~(x) } else { x }
-  a
-}
-''',
-'''
-pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if !c { lp~(x) } else { x }
-  a
-}
-''',
-]
-
-[[form.example]]
-source = '''
-pub flow g(k: U32 at sample) -> F32 at sample {
-  match ~ k {
-    0 => saw~(1.0),
-    _ => saw~(2.0),
-  }
-}
-'''
-at = "2:9"
-fixed = ['''
-pub flow g(k: U32 at sample) -> F32 at sample {
-  match~ k {
-    0 => saw~(1.0),
-    _ => saw~(2.0),
-  }
-}
-''']
-
-[[form.example]]
-source = '''
-pub rt fn two(a: F32, b: F32) -> F32 {
-  a + b
-}
-
-pub flow g(c: Bool at sample) -> F32 at sample {
-  two(if
-    ~c { 1.0 } else { 2.0 }, 1.0)
-}
-'''
-fixed = [
-'''
-pub rt fn two(a: F32, b: F32) -> F32 {
-  a + b
-}
-
-pub flow g(c: Bool at sample) -> F32 at sample {
-  two(if~
-    c { 1.0 } else { 2.0 }, 1.0)
-}
-''',
-'''
-pub rt fn two(a: F32, b: F32) -> F32 {
-  a + b
-}
-
-pub flow g(c: Bool at sample) -> F32 at sample {
-  two(if
-    !c { 1.0 } else { 2.0 }, 1.0)
-}
-''',
-]
-
-[[form.example]]
-source = '''
-pub rt fn two(a: F32, b: F32) -> F32 {
-  a + b
-}
-
-pub flow g(k: U32 at sample) -> F32 at sample {
-  two(match
-    ~ k { 0 => 1.0, _ => 2.0 }, 1.0)
-}
-'''
-fixed = ['''
-pub rt fn two(a: F32, b: F32) -> F32 {
-  a + b
-}
-
-pub flow g(k: U32 at sample) -> F32 at sample {
-  two(match~
-    k { 0 => 1.0, _ => 2.0 }, 1.0)
-}
-''']
-
-[[form.example]]
-source = '''
-pub rt fn two(a: F32, b: F32) -> F32 {
-  a + b
-}
-
-pub flow g(c: Bool at sample) -> F32 at sample {
-  two(if ~
-    c { 1.0 } else { 2.0 }, 1.0)
-}
-'''
-fixed = ['''
-pub rt fn two(a: F32, b: F32) -> F32 {
-  a + b
-}
-
-pub flow g(c: Bool at sample) -> F32 at sample {
-  two(if~
-    c { 1.0 } else { 2.0 }, 1.0)
-}
-''']
-
-# `par` と `ser` の後の `~`（S-1551、§2.6）。`~` は flow の呼び出しと修飾子にだけ使う。空白や括弧の中の改行を
-# 挟む形も同じで、候補は `~` を除く形（前後の字がつながるときは空白に置き換える）。`par` はその後も読み続ける。
+# 分岐の `if`（`else if` も）/ `match` と `par` の後の `~`（§2.6）。空白や括弧の中の改行を挟む形も同じで、
+# 候補は `~` を除く形（前後の字がつながるときは空白に置き換える）。分岐で `~` が被演算子に接するときだけ、
+# 前置の `~` の読み（`faust_bit_not` の候補）を二つ目に並べる。括弧の外でキーワードで行が終われば E0002。
 # `ser~` はこの行に当たらず、`ser` と同じ §19.1 の E0200 である。
 [[form]]
 id = "tilde_after_keyword"
 kind = "foreign"
-origin = "旧版（S-745 の `par~`）"
+origin = "旧版（`if~` / `match~` / `par~`）、C 系"
 stage = "syntax"
 code = "E0020"
-spec = ["2.6", "18.1"]
-rule = "`~` は flow の呼び出しと修飾子にだけ使う。`par` が状態を持つかは本体の中身で決まる"
+spec = ["2.5", "2.6", "11.5", "18.1"]
+rule = "`~` は flow の呼び出しと修飾子にだけ使う。`if` / `match` は取る枝だけを動かす。全ての枝を動かすには枝の呼び出しを前の `let` に出す。`par` が状態を持つかは本体の中身で決まる"
 
 [[form.example]]
 source = '''
@@ -11764,105 +11613,206 @@ pub fn f(x: F32) -> [F32; 2] {
 }
 ''']
 
-# `else if` の後の `~`（S-355、§11.5）。`~` は連鎖の全体に掛かり、連鎖の最初の `if` にだけ書く。候補は一つで、
-# 連鎖の頭に `~` があれば後ろの `~` を除く形、無ければ `~` を頭の `if` へ移す形。`~` が被演算子に接するときは、
-# 前置の `~` の読み（`!d`）を二つ目に並べる。一つの連鎖に複数あれば `~` ごとの誤り（S-259）。
-[[form]]
-id = "else_if_tilde"
-kind = "redundant"
-origin = "Rust と Swift（条件ごとの印 `else if let`、`else if case`）"
-stage = "syntax"
-code = "E0020"
-spec = ["11.5", "18.1"]
-rule = "`~` は連鎖の最初の `if` にだけ書き、`else if` の連鎖の全体に掛かる"
+[[form.example]]
+source = '''
+pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = if ~ c { 1.0 } else { x }
+  a
+}
+'''
+at = "2:14"
+fixed = ['''
+pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = if  c { 1.0 } else { x }
+  a
+}
+''']
 
 [[form.example]]
 source = '''
-pub flow g(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
-    lp~(x)
-  } else if~ d {
-    hp~(x)
-  } else {
-    x
+pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = if ~c { 1.0 } else { x }
+  a
+}
+'''
+at = "2:14"
+fixed = ['''
+pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = if c { 1.0 } else { x }
+  a
+}
+''', '''
+pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = if !c { 1.0 } else { x }
+  a
+}
+''']
+
+[[form.example]]
+source = '''
+pub flow g(k: U32 at sample) -> F32 at sample {
+  match ~ k {
+    0 => 1.0,
+    _ => 2.0,
   }
 }
 '''
-at = "4:12"
+at = "2:9"
 fixed = ['''
-pub flow g(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
-    lp~(x)
-  } else if d {
-    hp~(x)
-  } else {
-    x
+pub flow g(k: U32 at sample) -> F32 at sample {
+  match  k {
+    0 => 1.0,
+    _ => 2.0,
   }
 }
 ''']
 
 [[form.example]]
 source = '''
-pub flow g(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if c {
-    x
-  } else if~ d {
-    hp~(x)
-  } else {
-    x
-  }
+pub rt fn two(a: F32, b: F32) -> F32 {
+  a + b
+}
+
+pub flow g(c: Bool at sample) -> F32 at sample {
+  two(if
+    ~c { 1.0 } else { 2.0 }, 1.0)
 }
 '''
-at = "4:12"
 fixed = ['''
-pub flow g(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
-    x
-  } else if d {
-    hp~(x)
-  } else {
-    x
-  }
+pub rt fn two(a: F32, b: F32) -> F32 {
+  a + b
+}
+
+pub flow g(c: Bool at sample) -> F32 at sample {
+  two(if
+    c { 1.0 } else { 2.0 }, 1.0)
+}
+''', '''
+pub rt fn two(a: F32, b: F32) -> F32 {
+  a + b
+}
+
+pub flow g(c: Bool at sample) -> F32 at sample {
+  two(if
+    !c { 1.0 } else { 2.0 }, 1.0)
 }
 ''']
 
 [[form.example]]
 source = '''
-pub flow g(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
-    lp~(x)
-  } else if ~d {
-    hp~(x)
-  } else {
-    x
-  }
+pub rt fn two(a: F32, b: F32) -> F32 {
+  a + b
+}
+
+pub flow g(k: U32 at sample) -> F32 at sample {
+  two(match
+    ~ k { 0 => 1.0, _ => 2.0 }, 1.0)
 }
 '''
-at = "4:13"
-fixed = [
-'''
-pub flow g(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
-    lp~(x)
-  } else if d {
-    hp~(x)
-  } else {
-    x
-  }
+fixed = ['''
+pub rt fn two(a: F32, b: F32) -> F32 {
+  a + b
 }
-''',
-'''
-pub flow g(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
-    lp~(x)
-  } else if !d {
-    hp~(x)
-  } else {
-    x
-  }
+
+pub flow g(k: U32 at sample) -> F32 at sample {
+  two(match
+     k { 0 => 1.0, _ => 2.0 }, 1.0)
 }
-''',
-]
+''']
+
+[[form.example]]
+source = '''
+pub rt fn two(a: F32, b: F32) -> F32 {
+  a + b
+}
+
+pub flow g(c: Bool at sample) -> F32 at sample {
+  two(if ~ // condition on the next line
+    c { 1.0 } else { 2.0 }, 1.0)
+}
+'''
+fixed = ['''
+pub rt fn two(a: F32, b: F32) -> F32 {
+  a + b
+}
+
+pub flow g(c: Bool at sample) -> F32 at sample {
+  two(if  // condition on the next line
+    c { 1.0 } else { 2.0 }, 1.0)
+}
+''']
+
+[[form.example]]
+source = '''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if~ c { 1 } else { 2 }
+}
+'''
+fixed = ['''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if c { 1 } else { 2 }
+}
+''']
+
+[[form.example]]
+source = '''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if~c { 1 } else { 2 }
+}
+'''
+fixed = ['''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if c { 1 } else { 2 }
+}
+''', '''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if!c { 1 } else { 2 }
+}
+''']
+
+[[form.example]]
+source = '''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if c { 0 } else if~ d { 1 } else { 2 }
+}
+'''
+fixed = ['''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if c { 0 } else if d { 1 } else { 2 }
+}
+''']
+
+[[form.example]]
+source = '''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if c { 0 } else if ~d { 1 } else { 2 }
+}
+'''
+fixed = ['''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if c { 0 } else if d { 1 } else { 2 }
+}
+''', '''
+pub fn g(c: Bool, d: Bool) -> I32 {
+  if c { 0 } else if !d { 1 } else { 2 }
+}
+''']
+
+[[form.example]]
+source = '''
+pub fn g(k: U32) -> I32 {
+  match~k { 0 => 1, _ => 2 }
+}
+'''
+fixed = ['''
+pub fn g(k: U32) -> I32 {
+  match k { 0 => 1, _ => 2 }
+}
+''', '''
+pub fn g(k: U32) -> I32 {
+  match!k { 0 => 1, _ => 2 }
+}
+''']
 
 # 型の中（型引数、配列とタプルの要素、関数型の引数と返り値）と、入出力でない宣言の型（struct のフィールド、
 # enum の列挙子の要素、`type` の右辺、`const` の型）の後ろの `at`（S-356、§11.3）。flow の中でも外でも

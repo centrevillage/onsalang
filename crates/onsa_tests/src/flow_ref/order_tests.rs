@@ -164,19 +164,12 @@ fn the_calls_and_the_conditions_in_the_first_argument_of_a_delay_are_done_where_
 #[test]
 fn a_call_in_a_branch_an_arm_a_par_or_a_block_in_the_first_argument_of_a_delay_is_done_where_the_delay_is_written() {
     // x = 0, S-1241 for any depth (§11.3, §11.5): the call `kx~(..)` does its work (`100 / x` of its body) where the delay is written, before the `200 / x` written after the delay, in
-    // an arm of a `match~` (an arm that is not taken has `T.default()`: `{ 0 => 1, b => kx~(b) }` takes the first, b = 0 in the second, the call runs all the same), in a branch of an `if~` (every
-    // branch is evaluated), in a `par` (each replica) and in a block. The `200 / x` written before the delay is first, as written.
+    // a chosen branch or arm, in a `par` (each replica) and in a block. The `200 / x` written before the delay is first, as written.
     let first_of = |first_arg: &str, after: &str| {
         let src = format!("flow f(x: I32 at sample) -> I32 at sample {{ {after} }}").replace("ARG", first_arg);
         first(&src, &[], &[], i32v(0))
     };
-    for arg in [
-        "match~ x { b => kx~(b) }",
-        "match~ x { 0 => 1, b => kx~(b) }",
-        "if~ x > 5 { kx~(x) } else { 7 }",
-        "{ kx~(x) }",
-        "if~ x > 5 { 1 } else if x < -5 { 2 } else { kx~(x) }",
-    ] {
+    for arg in ["match x { b => kx~(b) }", "{ kx~(x) }", "if x > 5 { 1 } else if x < -5 { 2 } else { kx~(x) }"] {
         assert_eq!(first_of(arg, "prev~(ARG) + 200 / x"), "(100 / x)", "{arg}");
         assert_eq!(first_of(arg, "200 / x + prev~(ARG)"), "200 / x", "{arg}");
     }
@@ -267,14 +260,6 @@ fn each_replica_of_a_par_has_the_field_of_its_own_for_the_part_that_reads_a_name
         out.iter().map(|v| if let Value::Int(_, n, _) = v { *n } else { -1 }).collect::<Vec<_>>()
     });
     assert_eq!(got, [0, 3, 6, 9]);
-}
-
-#[test]
-fn a_branch_whose_condition_reads_a_name_below_is_done_where_written() {
-    // x = 0: the condition `^v > 0` of an `if~` has no value where the call is written, but every branch is evaluated whatever it is, so `kx~(x)` does its `100 / x` before the output's `200 / x`.
-    // (An object `^v` of a `match~` is left to where the delay saves, and the walk of `init` reads `^v` with no value there: an internal error that is not of this unit, in the report.)
-    let branch = "flow f(x: I32 at sample) -> I32 at sample {\n  let p = prev~(if~ ^v > 0 { kx~(x) } else { 1 })\n  let v: I32 = x\n  p + 200 / x\n}";
-    assert_eq!(first(branch, &[], &[], i32v(0)), "(100 / x)");
 }
 
 #[test]

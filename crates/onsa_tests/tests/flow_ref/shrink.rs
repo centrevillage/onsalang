@@ -1,7 +1,7 @@
-//! The shrinking of a program that fails (W7-20 U3, for the twins of `if~` and `match~` and for the panics by stage): a greedy
+//! The shrinking of a program that fails (W7-20 U3): a greedy
 //! run of smaller candidates, of which one is taken when it fails in the same class (a program that is no longer read, or that
 //! fails in another way, is not taken). The run is bounded by a number of tries and a time. It runs only on a failure, so a run
-//! that passes does not pay for it. The candidates are the plan of a family when it has one (`twin_pan.rs`), and else the
+//! that passes does not pay for it. The candidates are the
 //! text of the program without a line.
 
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 /// The most candidates tried, and the longest the run lasts.
 pub const LIMITS: (usize, Duration) = (200, Duration::from_secs(20));
 
-/// The kinds of failure that the panics by stage tell (`twin_pan.rs` writes them, `class_of` reads them), and the two that the
+/// The kinds of failure that the panics by stage tell, and the two that the
 /// driver and the interpreter tell: a broken Core, and a division of the program that divides by zero when it runs.
 pub const UNEXPECTED_PANIC: &str = "unexpected panic";
 pub const MISSING_PANIC: &str = "missing panic";

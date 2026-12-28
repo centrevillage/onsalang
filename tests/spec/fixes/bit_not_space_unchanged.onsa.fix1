@@ -35,12 +35,12 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow after_if(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if~ c { lp~(x) } else { x }   //~ E0020 @14
+  let a = if  c { lp~(x) } else { x }   //~ E0020 @14
   a
 }
 
 pub fn after_match(c: Bool) -> U32 {
-  let a = match~ c { true => 1, false => 2 }   //~ E0020 @17
+  let a = match  c { true => 1, false => 2 }   //~ E0020 @17
   a
 }
 

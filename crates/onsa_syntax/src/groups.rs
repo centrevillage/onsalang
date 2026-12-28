@@ -1114,8 +1114,8 @@ mod tests {
     #[test]
     fn block_like_of_the_ast_is_of_the_cst() {
         let src = "fn f() { g(if c { 1 } else { 2 }, match o { _ => 1 }, { n }, fn(x: I32) -> I32 { x }, \
-                   unsafe { n }, handle { 1 } with h, par i in 0..<2 { x }, if~ c { x } else { 0.0 }, \
-                   match~ o { _ => x }, 1, a, P { x: 1 }, (a), (a, b), [a], [a; 2], -a, a + b, a as F64, \
+                   unsafe { n }, handle { 1 } with h, par i in 0..<2 { x }, if c { x } else { 0.0 }, \
+                   match o { _ => x }, 1, a, P { x: 1 }, (a), (a, b), [a], [a; 2], -a, a + b, a as F64, \
                    a at k, a.b, a.0, a[0], a?, ^a, h::[I32], _) }\n";
         let read = crate::read(FileId(0), src, crate::parser::ItemCtx::Top);
         assert!(read.ast.exprs.len() > 30);
@@ -1146,10 +1146,10 @@ mod tests {
         e("fn(x: I32) -> I32 { x }.(3)", "(fn(x: I32) -> I32 { x }).(3)");
         e("{ n } as F64", "({ n }) as F64");
         e("{ n } at sample", "({ n }) at sample");
-        // The nine forms.
-        e("if~ c { x } else { 0.0 } + x", "(if~ c { x } else { 0.0 }) + x");
+        // The other block-like operands.
+        e("if c { x } else { 0.0 } + x", "(if c { x } else { 0.0 }) + x");
         e("match o { _ => 1 } + 1", "(match o { _ => 1 }) + 1");
-        e("match~ o { _ => x } + 1", "(match~ o { _ => x }) + 1");
+        e("match o { _ => x } + 1", "(match o { _ => x }) + 1");
         e("unsafe { n } + 10", "(unsafe { n }) + 10");
         e("handle { 1 } with h + 10", "(handle { 1 } with h) + 10");
         e("par i in 0..<2 { x } + x", "(par i in 0..<2 { x }) + x");

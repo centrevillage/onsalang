@@ -1,0 +1,16 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.5", "§18.1"]
+//
+// [[test.fix]]
+// at = "15:5"
+// code = "E0020"
+// candidate = 1
+// clean = true
+
+// M11-10 U10t1, S-1546 (§2.6: "前後の字がつながるときは空白に置き換える"): `if~c`. Candidate 1 removes the `~` and leaves `if c`
+// (not `ifc`), so the file with it checks clean. The one error of the file has this unit alone.
+
+pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if~c { x } else { 0.0 }                           //~ E0020
+}

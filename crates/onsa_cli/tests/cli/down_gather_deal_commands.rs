@@ -2,7 +2,7 @@
 //! Q-09): what the case `tests/spec/flow_semantics/down_gather_deal_values.onsa` cannot pin.
 //!
 //! - `build`, `dump --core` and `test` end with 0 and no internal error for a head with a port at `sample * M` under `.down~(N)` (the input gathered, the output dealt), for a conversion flow that is only declared, and for
-//!   the forms in `par`, `if~`, `match~` and inside a part under `.down~`. A chain whose boundary past the first one gathers or deals (`g4~(p).down~(2).down~(2)`, S-1214) is lowered from U6b1 (the last two tests;
+//!   the forms in `par`, `if`, `match` and inside a part under `.down~`. A chain whose boundary past the first one gathers or deals (`g4~(p).down~(2).down~(2)`, S-1214) is lowered from U6b1 (the last two tests;
 //!   the values are in `down_two_boundaries_values.onsa`). A chain with an up is lowered from U6b3 (`up_chain_values.onsa`); a call of a conversion flow with no chain that takes or gives a bundle is lowered from U6b2 (`conversion_flow_commands.rs`, `bursts_values.onsa`). A head that reads `sample_tick()` under such a chain is lowered (U6a3, S-1217; `sample_tick_commands.rs` and `down_chain_time_values.onsa`).
 //! - `onsa interface` of the parent has the ring of each gathered input as `<node>._gather_<boundary>_<input>` and the array of the dealt output as `<node>._deal_<boundary>`, after the state of the child, the boundary
 //!   counted over the `.down~` and `.up~` of the chain and the input by its place in the declaration of the head (S-1208, §11.6); the state of a conversion flow has a known size (§12.4).
@@ -72,8 +72,8 @@ const FORMS: [&str; 15] = [
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  id4~(x).down~(4)\n}\n",
     "pub flow f(p: F32 at param) -> F32 at sample {\n  let h = acc~(p).down~(2)\n  g4~(h).down~(4).down~(2) at sample\n}\n",
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  let ys = par i in 0 ..< 2 { g4~(x * F32.from(i + 1)).down~(4) at sample }\n  ys[0] + ys[1]\n}\n",
-    "pub flow f(c: Bool at param, x: F32 at sample) -> F32 at sample {\n  if~ c { g4~(x).down~(4) at sample } else { mk4~(1.0).down~(4) }\n}\n",
-    "pub flow f(k: U32 at param, x: F32 at sample) -> F32 at sample {\n  match~ k {\n    0 => g4~(x).down~(4) at sample,\n    n => g4~(x + F32.from(n)).down~(4) at sample,\n  }\n}\n",
+    "pub flow f(c: Bool at param, x: F32 at sample) -> F32 at sample {\n  let a = g4~(x).down~(4) at sample\n  let b = mk4~(1.0).down~(4)\n  if c { a } else { b }\n}\n",
+    "pub flow f(k: U32 at param, x: F32 at sample) -> F32 at sample {\n  let a = g4~(x).down~(4) at sample\n  let b = g4~(x + F32.from(k)).down~(4) at sample\n  match k {\n    0 => a,\n    _ => b,\n  }\n}\n",
     "flow inner(p: F32 at param) -> F32 at sample {\n  g4~(p).down~(4) at sample\n}\n\npub flow f(p: F32 at param) -> F32 at sample {\n  inner~(p).down~(2) at sample\n}\n",
     "pub flow f(p: F32 at param) -> F32 at sample {\n  g4~(mk4~(p).down~(4)).down~(4) at sample\n}\n",
     "pub flow f(p: F32 at param) -> F32 at sample {\n  let q = mkpt~(p).down~(2)\n  q.x * 1000.0 + q.y\n}\n",
@@ -81,7 +81,7 @@ const FORMS: [&str; 15] = [
 ];
 
 /// §11.9 (S-1207, S-1214): a chain of downs whose first boundary gathers an input at `sample * M` and deals an output at `sample * M`, with the ports read at a slower clock of the caller (`g2~(h).down~(4)`), a
-/// value of `param`, `init` or a constant for a port, a boundary past the first one that gathers and deals nothing, the forms in `par`, `if~`, `match~` and in a part under `.down~`, a head that gathers what another dealt, and
+/// value of `param`, `init` or a constant for a port, a boundary past the first one that gathers and deals nothing, the forms in `par`, `if`, `match` and in a part under `.down~`, a head that gathers what another dealt, and
 /// a struct that has its `Default` by hand: `check` reads each with no diagnostic, `build`, `dump --core` and `test` end with 0 and no internal error, and the test of the package runs. The last form only declares the
 /// conversion flows (a body with a port at `sample * N` is lowered, W7-16 U6a2).
 #[test]

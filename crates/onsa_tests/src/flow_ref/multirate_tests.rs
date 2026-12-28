@@ -312,9 +312,9 @@ flow outer4(p: F32 at param) -> F32 at sample {{ slow_in~(p) }}"
 }
 
 #[test]
-fn a_chain_in_a_par_and_in_an_if_tilde_runs_for_each_replica_and_in_every_branch() {
-    // §11.5, §11.9: `par` makes an instance of the body for each replica, `if~` evaluates every branch. Two replicas of `cnt~(p).down~(2)` each count 1, 2, 3, 4 at
-    // c = 0, 2, 4, 6, so the sum is 2, 4, 6, 8, held for two frames: 2 2 4 4 6 6 8 8. In `if~ s { cnt~(p).down~(2) } else { 0.0 }` the branch not taken runs as well, so with `s` false at
+fn a_chain_in_a_par_and_before_an_if_runs_for_each_replica_and_on_every_tick() {
+    // §11.5, §11.9: `par` makes an instance of the body for each replica. Two replicas of `cnt~(p).down~(2)` each count 1, 2, 3, 4 at
+    // c = 0, 2, 4, 6, so the sum is 2, 4, 6, 8, held for two frames: 2 2 4 4 6 6 8 8. The counter runs before the choice, so with `s` false at
     // first (call 1, 2 frames) and then true (call 2, 4 frames) the counter has run at c = 0 already when it is first taken, at c = 2 (n = 2), and then n = 3 at
     // c = 4: 0 0 | 2 2 | 3 3 (a branch that was not run would give 1 1 | 2 2).
     let src = format!(
@@ -323,7 +323,8 @@ fn a_chain_in_a_par_and_in_an_if_tilde_runs_for_each_replica_and_in_every_branch
   (r[0] + r[1]) at sample
 }}
 flow ifn(p: F32 at param, s: Bool at param) -> F32 at sample {{
-  let y = if~ s {{ cnt~(p).down~(2) }} else {{ 0.0 }}
+  let a = cnt~(p).down~(2)
+  let y = if s {{ a }} else {{ 0.0 }}
   y at sample
 }}"
     );

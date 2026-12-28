@@ -822,9 +822,9 @@ flow wide4(x: F32 at sample) -> F32 at sample {
 }
 
 #[test]
-fn a_row_of_the_table_in_a_par_and_in_a_branch_has_its_own_ring_and_the_branch_not_taken_runs_too() {
+fn a_row_of_the_table_in_a_par_and_before_an_if_has_its_own_ring() {
     // §11.5, §11.9: `ib_u1~(..).down~(2)` (k = 1, r = -1: the digest `x[0] + 10 x[1]` of the 2 values before the tick, 21, 43, 65 for x = 1, 2, 3 .., 0 at the first) in a `par` has an instance and a ring for each
-    // replica, and in `if~` the branch that is not taken runs as well (§11.5). The replica 1 has 100 more in each value: (2 t - 1 + 100) + 10 (2 t + 100) = 22 t + 1099 for t >= 1 (t = 0 has the defaults, 0). The `if~`
+    // replica. The replica 1 has 100 more in each value: (2 t - 1 + 100) + 10 (2 t + 100) = 22 t + 1099 for t >= 1 (t = 0 has the defaults, 0). The `if`
     // has the digest of the replica 0 when `p` is 1 and 0 when it is 0, but the ring has taken the frames of the calls where `p` was 0: t = 0, 1 (c = 0 .. 3) have p = 0 and add 0, t = 2, 3 (c = 4 .. 7) add the digest.
     // The sum is 0 for t = 0, 21 + 1121 = 1142 for t = 1, 43 + 1143 + 43 = 1229 for t = 2 and 65 + 1165 + 65 = 1295 for t = 3, each for two frames.
     let src = format!(
@@ -832,7 +832,8 @@ fn a_row_of_the_table_in_a_par_and_in_a_branch_has_its_own_ring_and_the_branch_n
   let ks = [0.0, 100.0]
   let g = p > 0.5
   let r = par i in 0 ..< 2 {{ ib_u1~(x + ks[i]).down~(2) at sample }}
-  let s = if~ g {{ ib_u1~(x).down~(2) at sample }} else {{ 0.0 }}
+  let a = ib_u1~(x).down~(2) at sample
+  let s = if g {{ a }} else {{ 0.0 }}
   r[0] + r[1] + s
 }}",
         table_source()

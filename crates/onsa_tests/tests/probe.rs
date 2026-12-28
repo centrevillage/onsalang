@@ -312,7 +312,7 @@ fn check(cases: &[Case], runs: &[Run], mut trace: &[u8], errors: &mut Vec<String
 fn probe_values() {
     onsa_diag::stack::run(|| {
         let Cases { mut case } = toml::from_str(include_str!("data/probe/values.toml")).unwrap();
-        assert_eq!(case.len(), 35);
+        assert_eq!(case.len(), 34);
         // Also compare actual emitted events, including an empty frame (§11.11).
         case.push(
             toml::from_str(

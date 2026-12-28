@@ -519,47 +519,27 @@ rt fn sum3(xs: [U32; 3]) -> U32 { xs[0] + xs[1] + xs[2] }";
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// W7-06 U2/t, S-1094 (1), S-110 (§11.3): the arms of an `if~` are no position of a condition, so a part of `init` or `param` in one is made
-// by its stage whatever the condition is; the second and later conditions of the chain are, guarded by the conditions before them. The sources
-// have a delay in a branch, so they are clean (a source with no state in its branches is E0812, §11.5).
-
 #[test]
-fn a_part_of_param_or_init_in_an_arm_of_an_if_tilde_is_made_at_its_stage_whatever_the_condition_is() {
-    // `x > 100` is a condition of `sample`, and the arm of an `if~` is no position of a condition: `100 / d` of `param` is made at
-    // `param` (a call of 0 frames panics for d = 0, and not for d = 4), and so is `100 / n` of `init` (panics in `init`). In a plain `if`
-    // the same part is under the condition of `sample` and is left where it is reached: no panic in a call of 0 frames.
-    let tilde = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample { if~ x > 100 { prev~(x * (100 / d)) } else { 0 } }";
-    assert_eq!(zero_frames(tilde, "f", &[], &[("d", 0)]), Some((PanicAt::Param, PanicKind::DivZero)));
-    assert_eq!(zero_frames(tilde, "f", &[], &[("d", 4)]), None);
-    let else_ = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample { if~ x > 100 { 0 } else { prev~(x * (100 / d)) } }";
-    assert_eq!(zero_frames(else_, "f", &[], &[("d", 0)]), Some((PanicAt::Param, PanicKind::DivZero)));
-    let init =
-        "flow f(x: I32 at sample, n: I32 at init) -> I32 at sample { if~ x > 100 { prev~(x * (100 / n)) } else { 0 } }";
-    assert_eq!(zero_frames(init, "f", &[("n", 0)], &[]), Some((PanicAt::Init, PanicKind::DivZero)));
-    assert_eq!(zero_frames(init, "f", &[("n", 5)], &[]), None);
-    let plain =
-        "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample { if x > 100 { x * (100 / d) } else { 0 } }";
-    assert_eq!(zero_frames(plain, "f", &[], &[("d", 0)]), None);
-}
-
-#[test]
-fn a_later_condition_of_an_if_tilde_chain_is_guarded_by_the_conditions_before_it() {
+fn a_later_condition_of_an_if_chain_is_guarded_by_the_conditions_before_it() {
     // `b != 0` is a condition of `param`, so the second condition `100 / d > 5` (of `param`, a position of a condition) is made at `param`
     // only where `b != 0` is false: b = 1 with d = 0 is no panic, b = 0 with d = 0 panics at `param` in a call of 0 frames.
     let src = "flow f(x: I32 at sample, b: I32 at param, d: I32 at param) -> I32 at sample {
-  if~ b != 0 { prev~(x) } else if 100 / d > 5 { 1 } else { 2 }
+  let a = prev~(x)
+  if b != 0 { a } else if 100 / d > 5 { 1 } else { 2 }
 }";
     assert_eq!(zero_frames(src, "f", &[], &[("b", 1), ("d", 0)]), None);
     assert_eq!(zero_frames(src, "f", &[], &[("b", 0), ("d", 0)]), Some((PanicAt::Param, PanicKind::DivZero)));
     assert_eq!(zero_frames(src, "f", &[], &[("b", 0), ("d", 10)]), None);
     // The first condition decided by `sample`: the part of the second is left where it is reached (nothing is made in a call of 0 frames).
     let by_sample = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample {
-  if~ x > 0 { prev~(x) } else if 100 / d > 5 { 1 } else { 2 }
+  let a = prev~(x)
+  if x > 0 { a } else if 100 / d > 5 { 1 } else { 2 }
 }";
     assert_eq!(zero_frames(by_sample, "f", &[], &[("d", 0)]), None);
     // The third condition is under the first two: a first that holds guards it and the second after it.
     let third = "flow f(x: I32 at sample, b: I32 at param, c: I32 at param, d: I32 at param) -> I32 at sample {
-  if~ b != 0 { prev~(x) } else if c != 0 { 1 } else if 100 / d > 5 { 2 } else { 3 }
+  let a = prev~(x)
+  if b != 0 { a } else if c != 0 { 1 } else if 100 / d > 5 { 2 } else { 3 }
 }";
     assert_eq!(zero_frames(third, "f", &[], &[("b", 1), ("c", 0), ("d", 0)]), None);
     assert_eq!(zero_frames(third, "f", &[], &[("b", 0), ("c", 1), ("d", 0)]), None);
@@ -570,8 +550,7 @@ fn a_later_condition_of_an_if_tilde_chain_is_guarded_by_the_conditions_before_it
 }
 
 #[test]
-fn the_part_of_an_arm_of_an_if_tilde_gives_its_value_where_the_arm_is_chosen() {
-    // The values of tests/spec/flow_semantics/if_tilde_hoist.onsa with integers.
+fn a_part_before_an_if_gives_its_value_where_the_branch_is_chosen() {
     // `g` of `param` is 4 and `k` of `init` is 1; x = 1 2 3 and c = x > 1 = F T T.
     // - the delay stores `x * (g * 2)` = 8 16 24 and gives 0 8 16: the output is x, prev, prev = [1, 8, 16];
     // - the `param` input of an instance is `g * 2` = 8: scale gives 0 (not chosen), 16, 24;
@@ -580,15 +559,18 @@ fn the_part_of_an_arm_of_an_if_tilde_gives_its_value_where_the_arm_is_chosen() {
 flow shift(x: I32 at sample, n: I32 at init) -> I32 at sample { x + n }
 flow delay_arg(x: I32 at sample, g: I32 at param) -> I32 at sample {
   let c = x > 1
-  if~ c { prev~(x * (g * 2)) } else { x }
+  let a = prev~(x * (g * 2))
+  if c { a } else { x }
 }
 flow block_in(x: I32 at sample, g: I32 at param) -> I32 at sample {
   let c = x > 1
-  if~ c { scale~(x, g * 2) } else { 0 }
+  let a = scale~(x, g * 2)
+  if c { a } else { 0 }
 }
 flow init_in(x: I32 at sample, k: I32 at init) -> I32 at sample {
   let c = x > 1
-  if~ c { shift~(x, k + 1) } else { 0 }
+  let a = shift~(x, k + 1)
+  if c { a } else { 0 }
 }";
     let run = |name: &'static str, init: Inputs, param: Inputs| {
         with_checked(src, true, move |a| {

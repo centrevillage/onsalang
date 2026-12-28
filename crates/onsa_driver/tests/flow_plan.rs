@@ -220,9 +220,11 @@ fn branches_and_replicas() {
 flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = par i in 0 ..< 2 { prev~(prev~(x)) }
   let b = par i in 0 ..< 2 { x * (p * F32.from(i)) }
-  let c = if~ x > 0.0 { prev~(x) } else { prev~(-x) }
-  let d = match~ x > 0.0 { true => prev~(x + x), false => prev~(x * x) }
-  a[0] + b[1] + c + d
+  let (c, c2) = (prev~(x), prev~(-x))
+  let (d, d2) = (prev~(x + x), prev~(x * x))
+  let u = if x > 0.0 { c } else { c2 }
+  let v = match x > 0.0 { true => d, false => d2 }
+  a[0] + b[1] + u + v
 }
 "#,
         false,

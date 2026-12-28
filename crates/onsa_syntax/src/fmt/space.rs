@@ -25,8 +25,8 @@
 //! (S-496): one space before and after a keyword and a contextual word, and
 //! every other pair of tokens on a line that §3.2 does not name. Its
 //! exceptions are rows that say none: inside an opening bracket, after a
-//! member `.`, the `(`, `[`, `!` and `~` that §2.5 and §2.6 write right
-//! after a keyword (`fn(`, `fn!(`, `impl[`, `if~`, `match~`), and the symbols
+//! member `.`, the `(`, `[` and `!` that §2.5 and §2.6 write right
+//! after a keyword (`fn(`, `fn!(`, `impl[`), and the symbols
 //! next to a value word (`self.x`, `!true`).
 
 use std::sync::OnceLock;
@@ -62,8 +62,6 @@ struct Side {
 enum Within {
     Any,
     Kinds(&'static [NodeKind]),
-    /// A node whose keyword takes a `~` ([`NodeKind::branch_keyword`]).
-    Branch,
 }
 
 struct Row {
@@ -130,10 +128,9 @@ const ROWS: &[Row] = &[
     row(k_in(&[T::At], &[N::Attr]), ANY, NO),
     // §3.2, §2.5: the mark `!` of a function type touches its `fn` (`fn!(`).
     row(ANY, k_in(&[T::Bang], &[N::FnType]), NO),
-    // §3.2, §2.5, §2.6: none before the marks of a name (`f~(x)`, `f!(x)`) and the `~` of `if~`,
-    // `match~` and `par` (after a mark of a name, the `(` of the arguments has none before it, below).
+    // §3.2, §2.5, §2.6: none before the marks of a name (`f~(x)`, `f!(x)`)
+    // (after a mark of a name, the `(` of the arguments has none before it, below).
     row(ANY, k_in(&[T::Tilde, T::Bang], &[N::CallExpr]), NO),
-    row(ANY, Side { tok: Tok::Kinds(&[T::Tilde]), within: Within::Branch }, NO),
     // §3.2, §2.5: none round a member `.` (`a.b`, `v.(x)`, `use a.{x}`) and `::` (`f::[T](x)`), before `?`.
     row(ANY, k(&[T::Dot, T::ColonColon]), NO),
     row(k(&[T::Dot, T::ColonColon]), ANY, NO),
@@ -177,7 +174,6 @@ impl Side {
             && match self.within {
                 Within::Any => true,
                 Within::Kinds(kinds) => kinds.contains(&node()),
-                Within::Branch => node().branch_keyword().is_some(),
             }
     }
 }

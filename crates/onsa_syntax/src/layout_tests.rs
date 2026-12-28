@@ -423,7 +423,7 @@ fn a_line_break_between_if_and_its_tilde_in_the_arms_of_a_match() {
         &g("if\n      ~c { 1.0 } else { 2.0 }"),
         Code::E0020,
         "~",
-        &[&g("if~\n      c { 1.0 } else { 2.0 }"), &g("if\n      !c { 1.0 } else { 2.0 }")],
+        &[&g("if\n      c { 1.0 } else { 2.0 }"), &g("if\n      !c { 1.0 } else { 2.0 }")],
     );
     let (d, fixed) = one(&g("if ~\n      c { 1.0 } else { 2.0 }"));
     assert_eq!((d.code, fixed.len()), (Code::E0020, 1), "{d:?}");

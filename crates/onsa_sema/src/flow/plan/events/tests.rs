@@ -563,7 +563,7 @@ fn the_chains_run() {
     }
 }
 
-/// The forms in a `par`, an `if~` and a `match~` (the conditions, the
+/// The forms in a `par`, an `if` and a `match` (the conditions, the
 /// scrutinee and the guards too): a call of a flow with an event port, a
 /// delay at an event, a condition at one and a computed part of one run.
 #[test]
@@ -578,12 +578,12 @@ fn the_replicas_and_the_arms() {
         "  let y = par i in 0..<2 { own~(x).when~(m > 3) + i }\n  y[0]",
         "  let y = par i in 0..<2 { ((m * 2) at sample) + x + i }\n  y[0] + y[1]",
         "  prev~((par i in 0..<2 { ((m * 2) at sample) + x + i })[1])",
-        "  if~ c { cnt~(gen~(x)) } else { prev~(x) }",
-        "  if~ c { own~(x).when~(m > 3) } else { x }",
-        "  if~ ((m * 2) at sample) > x { prev~(x) } else { x }",
-        "  match~ cnt~(m) { 0 => prev~(x), v => v }",
-        "  let y = match~ m { v if m > 3 => prev~(v), v => v }\n  y at sample",
-        "  match~ x { 0 => prev~(x).when~(m > 3), v => cnt~(m).reset_if~(m > 3) + v }",
+        "  let a = cnt~(gen~(x))\n  let b = prev~(x)\n  if c { a } else { b }",
+        "  let a = own~(x).when~(m > 3)\n  if c { a } else { x }",
+        "  let a = prev~(x)\n  if ((m * 2) at sample) > x { a } else { x }",
+        "  let a = prev~(x)\n  match cnt~(m) { 0 => a, v => v }",
+        "  let a = prev~(m)\n  let y = match m { v if v > 3 => a, v => v }\n  y at sample",
+        "  let a = prev~(x).when~(m > 3)\n  let b = cnt~(m).reset_if~(m > 3)\n  match x { 0 => a, v => b + v }",
     ] {
         assert_eq!(forms(run), None, "{run}");
     }
@@ -592,9 +592,9 @@ fn the_replicas_and_the_arms() {
         "  let y = par i in 0..<2 { cnt~(m).when~(c) + i }\n  y[0]",
         "  let y = par i in 0..<2 { own~(x + i).when~(c).reset_if~(m > 3) }\n  y[0]",
         "  let y = par i in 0..<2 { par j in 0..<2 { cnt~(gen~(x)).down~(2) at sample } }\n  y[0][0]",
-        "  if~ c { own~(3).when~(m > 3).down~(2) at sample } else { prev~(x) }",
-        "  if~ cnt~(m).when~(c) > 3 { prev~(x) } else { x }",
-        "  match~ x { 0 => prev~(x).when~(c).reset_if~(m > 3), v => v }",
+        "  let a = own~(3).when~(m > 3).down~(2) at sample\n  let b = prev~(x)\n  if c { a } else { b }",
+        "  let a = prev~(x)\n  if cnt~(m).when~(c) > 3 { a } else { x }",
+        "  let a = prev~(x).when~(c).reset_if~(m > 3)\n  match x { 0 => a, v => v }",
     ] {
         assert_eq!(forms(run), None, "{run}");
     }
@@ -686,7 +686,7 @@ fn saved(body: &str, path: &str) -> Vec<String> {
 fn stored(arg: &str) -> Vec<String> {
     saved(
         &format!(
-            "  let p = prev~(^z)\n  let y = prev~({arg})\n  let k: U32 = x + 1\n  let z: U32 = gen~(x)\n  y + k + (p at sample)"
+            "  let p = prev~(^z)\n  let px = prev~(x)\n  let y = prev~({arg})\n  let k: U32 = x + 1\n  let z: U32 = gen~(x)\n  y + k + (p at sample) + px"
         ),
         "y",
     )
@@ -706,9 +706,9 @@ fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
     assert_eq!(stored("if x > 1 { p at sample } else { x }"), ["p"]);
     assert_eq!(stored("if (p at sample) > 1 { m at sample } else { x }"), ["p", "m"]);
     assert_eq!(stored("match (p at sample) { 0 => x, v => v + 1 }"), ["p"]);
-    assert_eq!(stored("match~ (p at sample) { 0 => prev~(x), v => v + 1 }"), ["p"]);
+    assert_eq!(stored("match (p at sample) { 0 => px, v => v + 1 }"), ["p"]);
     assert_eq!(stored("match x { v if (p at sample) > v => x, v => v + (m at sample) }"), ["p", "m"]);
-    assert_eq!(stored("if~ (p at sample) > 3 { prev~(x) } else { m at sample }"), ["p", "m"]);
+    assert_eq!(stored("if (p at sample) > 3 { px } else { m at sample }"), ["p", "m"]);
     assert_eq!(stored("if x > 3 && (p at sample) > 3 { x } else { 0 }"), ["p"]);
     // Under a condition that reads a `^name` or a binding one chooses too
     // (S-1249), a part of an event with no `^` of its own as well.
@@ -717,8 +717,8 @@ fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
     assert_eq!(stored("match ^k { 0 => p at sample, v => v }"), ["p"]);
     let g4 = "  let p = prev~(^z)\n  let y = prev~(if ^h > 0 { (p * 2) at sample } else { x })\n  let h = U32.trunc(sample_rate())\n  let z = gen~(x)\n  y";
     assert_eq!(saved(g4, "y"), ["(p * 2)"]);
-    assert_eq!(stored("match~ x { v if v > ^k => prev~(x), v if v > (p at sample) => v, _ => 0 }"), ["p"]);
-    assert_eq!(stored("if~ ^k > x { prev~(x) } else if (p at sample) > 3 { 1 } else { m at sample }"), ["p", "m"]);
+    assert_eq!(stored("match x { v if v > ^k => px, v if v > (p at sample) => v, _ => 0 }"), ["p"]);
+    assert_eq!(stored("if ^k > x { px } else if (p at sample) > 3 { 1 } else { m at sample }"), ["p", "m"]);
     assert_eq!(stored("if x > 3 || (^k > 3 && (p at sample) > 3) { x } else { 0 }"), ["p"]);
     // A binding one chooses, of a `match` with no `~` too, is one (S-1249), and so
     // is one that reads it to choose; not the parts beside it.
@@ -734,8 +734,7 @@ fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
         "n { v if v > 9 => (p * v) at sample, v if Some(v) == ^h => x, v => ((p + v) at sample) + (m at sample) }";
     assert_eq!(plain(guard), ["m"]);
     assert_eq!(plain("n { 4 => if ^h == Some(1) { x } else { 0 }, v => (p * v) at sample }"), ["(p * v)"]);
-    // The arms of a `match~` are no conditional positions (§11.3).
-    assert_eq!(stored("match~ ^k { 0 => prev~(x), v => v + (p at sample) }"), ["p"]);
+    assert_eq!(stored("match ^k { 0 => px, v => v + (p at sample) }"), ["p"]);
 }
 
 /// S-1249: the parts of a slower tick of the end of the stage, which the

@@ -64,7 +64,6 @@ const ROOTS: &[(&str, &str, &str, &str, &str)] = &[
     // W8-18 C4: the forms of a candidate at the edge of a form, in the text that `tests/spec/*/paren_range_*.onsa` has with no pair.
     ("tests/spec/fixes/paren_range_type_clock.onsa", "ptype", "F32", "E0821", "R-571 the clock of a parameter"),
     ("tests/spec/fixes/paren_range_type_clock.onsa", "rtype", "F32", "E0821", "R-571 the clock of a result"),
-    ("tests/spec/fixes/paren_range_if_match_tilde.onsa", "stmt", "if~ c { x }", "E0812", "the `~` of an `if~`"),
     (
         "tests/spec/flow/paren_range_delay_one.onsa",
         "stmt",

@@ -15,10 +15,6 @@ pub(super) const MARK_RULE: &str = "the marks `!` and `~` are written right afte
 /// `t.0::[T](x)`, §4.5, S-606).
 const TYPE_ARGS_RULE: &str = "type arguments in an expression, `::[…]`, are written right after the path of names of a generic item or method (`parse::[U32](\"1\")`); a tuple index or another value takes none, and is called with `.(` (§4.5, §6.1)";
 
-/// The rule of an `if~` with no `else` (§11.5, S-355).
-const IF_TILDE_ELSE_RULE: &str =
-    "`if~` evaluates every branch and takes one, so its chain ends with an `else` block (§11.5)";
-
 /// The note of a function type where an expression goes (S-330).
 const CLOSURE_BANG_RULE: &str = "the mark `!` is written in a function type, `fn!(F32) -> F32`, which may capture (§4.1); an anonymous function takes no mark, and has the type expected of it or `fn!` when it captures (§6.1)";
 const FN_TYPE_RULE: &str = "`fn(…)` with no body is a function type, which is not written where an expression goes; an anonymous function has a body (`fn(x: I32) -> I32 { x }`, §6.1)";
@@ -526,11 +522,11 @@ impl<'a> Parser<'a> {
                 return Err(ParseError);
             }
             TokenKind::LBrace => return self.parse_block_expr(),
-            TokenKind::KwIf => return self.parse_if(None),
+            TokenKind::KwIf => return self.parse_if(),
             TokenKind::KwMatch => {
                 let m = self.start(NodeKind::MatchExpr)?;
                 self.bump();
-                self.branch_tilde("the condition")?;
+                self.keyword_tilde(TokenKind::KwMatch);
                 if self.at(TokenKind::KwMove) {
                     // `match move x` consumes the value (§7, S-21).
                     self.parse_move(MoveAs::Node, |p, mv| {
@@ -616,13 +612,7 @@ impl<'a> Parser<'a> {
             TokenKind::KwPar => {
                 let m = self.start(NodeKind::ParExpr)?;
                 self.bump();
-                // `par~` (S-1551): the row's E0020, and `par` is read on.
-                if self.at(TokenKind::Tilde) {
-                    if !self.read_form(self.peek_index(), None, None) {
-                        onsa_diag::internal::bug(Some(self.peek().span), "a `~` after `par` that no row reads");
-                    }
-                    self.bump();
-                }
+                self.keyword_tilde(TokenKind::KwPar);
                 self.parse_name(Declared::Variable, "replication index")?;
                 self.parse_binding_clock()?;
                 self.expect(TokenKind::KwIn)?;
@@ -772,59 +762,37 @@ impl<'a> Parser<'a> {
         Ok(NodeKind::ArrayExpr)
     }
 
-    /// `if [~] cond { } [else (if … | { })]` (§11.5). `chain` is `None` for
-    /// the first `if` of a chain and, for an `if` after `else`, whether the
-    /// first one has the `~`: the `~` is written on the first `if` only (a
-    /// later one is `else_if_tilde` of the table, S-355), and the chain of an
-    /// `if~` ends with an `else` block (E0002 with the rule, S-355).
-    fn parse_if(&mut self, chain: Option<bool>) -> PResult<Completed> {
+    /// `if cond { } [else (if … | { })]` (§11.5).
+    fn parse_if(&mut self) -> PResult<Completed> {
         let m = self.start(NodeKind::IfExpr)?;
         self.expect(TokenKind::KwIf)?;
-        let tilde = match chain {
-            None => self.branch_tilde("the condition")?,
-            Some(_) if self.at(TokenKind::Tilde) => {
-                return Err(self.fail(Want::Expr, "the condition of `else if`"));
-            }
-            Some(tilde) => tilde,
-        };
+        self.keyword_tilde(TokenKind::KwIf);
         self.parse_head_expr(false)?;
         self.parse_body()?;
-        let close_brace_end = self.last_end;
         // `else` is on the line of the `}`, and the `if` after it on its line (E0003).
         if self.e0003_unless_on_the_line(TokenKind::KwElse) {
             self.bump();
             if self.e0003_unless_on_the_line(TokenKind::KwIf) {
-                self.parse_if(Some(tilde))?;
+                self.parse_if()?;
             } else {
                 self.parse_body()?;
             }
-        } else if tilde {
-            // The chain of an `if~` ends without `else` (S-355): E0002 at the
-            // `}` of its last block, after which the `else` goes.
-            let close = Span::new(self.file, close_brace_end - 1, close_brace_end);
-            let d =
-                Diagnostic::new(Stage::Syntax, Code::E0002, close, "expected `else` after the last block of an `if~`")
-                    .with_found("}")
-                    .with_rule(IF_TILDE_ELSE_RULE);
-            self.report(d);
-            return Err(ParseError);
         }
         Ok(self.complete(m, NodeKind::IfExpr))
     }
 
-    /// The `~` of `if~` and `match~` (§2.6), read when it touches
-    /// the keyword, before `what`. With a blank between them the parser fails
-    /// at it, and the table names the form (`space_after_branch_keyword`,
-    /// S-354).
-    fn branch_tilde(&mut self, what: &str) -> PResult<bool> {
-        if !self.at(TokenKind::Tilde) {
-            return Ok(false);
+    /// Read past the E0020 of a `~` after `if`, `match` or `par` (§2.6).
+    fn keyword_tilde(&mut self, keyword: TokenKind) {
+        if self.at(TokenKind::Tilde) {
+            // SPEC-GAP(S-1578): at the end of a line outside brackets, leave
+            // the missing condition to the E0002 at the newline.
+            if (keyword == TokenKind::KwPar || self.peek2().kind != TokenKind::Newline)
+                && !self.read_form(self.peek_index(), None, None)
+            {
+                onsa_diag::internal::bug(Some(self.peek().span), "a `~` after a keyword that no row reads");
+            }
+            self.bump();
         }
-        if self.peek_gap().is_some() {
-            return Err(self.fail(Want::Expr, &format!("{what}, after a `~` written without a blank")));
-        }
-        self.bump();
-        Ok(true)
     }
 }
 

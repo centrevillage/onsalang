@@ -146,116 +146,6 @@ fn heavy_the_lowering_of_a_flow_is_linear_in_its_state() {
     assert!(ratio < 8.0, "1000: {small:?}, 4000: {large:?}, ratio {ratio:.2}");
 }
 
-/// §11.5, S-1094: an `if~` evaluates its conditions to the one that holds,
-/// then every branch in the order of the text (each instance goes on), then
-/// chooses; in `ctl`, the field of a later condition is written while the
-/// one before it is false, that of a branch with no condition (§11.3).
-#[test]
-fn an_if_tilde_evaluates_its_conditions_then_every_branch() {
-    let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
-pub flow f(x: F32 at sample, p: F32 at param, q: F32 at param) -> F32 at sample {
-  if~ p > 1.0 { acc~(x) } else if q * 2.0 > 1.0 { acc~(x * (q + 1.0)) } else { x }
-}";
-    let t = tick(src, "f");
-    let (taken, first, second, choice) = (
-        at(&t, "let __taken"),
-        at(&t, "acc.__tick(inout s.0"),
-        at(&t, "acc.__tick(inout s.1"),
-        at(&t, "(__taken == 0"),
-    );
-    assert!(taken < first && first < second && second < choice, "{t}");
-    let ctl = crate::dump::dump_item(&crate::tests::core(src), "t.f.__ctl");
-    let (c1, guard, c2, body) = (at(&ctl, "p@4.0 > 1.0"), at(&ctl, "if (!s."), at(&ctl, "* 2.0"), at(&ctl, "+ 1.0"));
-    assert!(c1 < guard && guard < c2 && c2 < body, "{ctl}");
-}
-
-/// §11.5, S-1094 (1): a `match~` chooses its arm first (the scrutinee, then
-/// the pattern and the guard of each arm while none is taken), then
-/// evaluates every arm body in the order of the text (each instance goes
-/// on), then takes the value of the arm chosen.
-#[test]
-fn a_match_tilde_chooses_its_arm_then_evaluates_every_arm_body() {
-    let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
-pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
-  match~ k { 0 => acc~(x), n if n > 5 => acc~(x * 2.0), _ => x }
-}";
-    let t = tick(src, "f");
-    let (arm, first, second, body0, body1, choice) = (
-        at(&t, "let __arm: U32 = 3:U32"),
-        at(&t, "if ((__arm == 3:U32) && (k == 0:U32))"),
-        at(&t, "if (n > 5:U32)"),
-        at(&t, "acc.__tick(inout s.0"),
-        at(&t, "acc.__tick(inout s.1"),
-        at(&t, "if (__arm == 0:U32)"),
-    );
-    assert!(arm < first && first < second && second < body0 && body0 < body1 && body1 < choice, "{t}");
-}
-
-/// S-1131: a binding read at `param` has a place in `ctl`, declared at its
-/// head; the arm of a node is chosen before it, once in a scope however
-/// many nodes of the arm read it, and the arms before it with it.
-#[test]
-fn the_bindings_read_at_param_have_places_and_an_arm_is_chosen_once() {
-    let src = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
-pub flow f(x: F32 at sample, o: Option[F32] at param, n: I32 at param) -> F32 at sample {
-  match~ o {
-    Some(v) if n > 0 => lp~(x, v + 1.0),
-    Some(w) => lp~(x, w) + lp~(x, w * 2.0) + lp~(x, w * 3.0),
-    None => x,
-  }
-}";
-    let ctl = crate::dump::dump_item(&crate::tests::core(src), "t.f.__ctl");
-    let (v, w, first) =
-        (at(&ctl, "let __bind.v: F32 = unset"), at(&ctl, "let __bind.w: F32 = unset"), at(&ctl, "s.0 = p.0"));
-    assert!(v < first && w < first, "{ctl}");
-    // One choice of all the arms, with the field of the guard (S-1233: the
-    // walk of the `match~` at its place chooses before the work of its arms).
-    assert_eq!(ctl.matches(": U32 = 3:U32").count(), 1, "{ctl}");
-    assert_eq!(ctl.matches("__bind.v = v").count(), 1, "{ctl}");
-    assert_eq!(ctl.matches("__bind.w = w").count(), 1, "{ctl}");
-    let (w_set, lp1) = (at(&ctl, "__bind.w = w"), at(&ctl, "Params { g: __bind.w }"));
-    assert!(w_set < lp1, "{ctl}");
-}
-
-/// S-1244, S-1245: a `match~` that a `^name` chooses is chosen at the end of
-/// the stage alone: the calls in its arms are where the delay is written, and
-/// its binding has its value at the stage of a slower delay in an arm too.
-#[test]
-fn a_match_tilde_a_past_value_chooses_is_chosen_at_the_end_and_its_calls_are_where_they_are_written() {
-    let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
-pub flow f(x: F32 at sample, o: Option[F32] at param) -> F32 at sample {
-  let y = prev~(match~ ^v { Some(b) => acc~(x) + ((prev~(b at (sample / 4))) at sample), None => acc~(x * 2.0) })
-  let v: Option[F32] = o
-  y + x
-}";
-    let t = tick(src, "f");
-    let (call0, call1, read, choice) =
-        (at(&t, "acc.__tick(inout s.2"), at(&t, "acc.__tick(inout s.4"), at(&t, "= s.1\n"), at(&t, "let __arm: U32"));
-    assert!(call0 < call1 && call1 < read && read < choice, "{t}");
-    let slow = crate::dump::dump_item(&crate::tests::core(src), "t.f.__tick_4");
-    let (bound, store) = (at(&slow, "__bind.b = b\n"), at(&slow, "= __bind.b\n"));
-    assert!(bound < store, "{slow}");
-}
-
-/// §11.4, S-1131: a binding read in the first argument of a delay in a
-/// `par` has a place of each replica, which the stores at the end of
-/// `tick` read.
-#[test]
-fn a_binding_a_delay_stores_in_a_par_has_a_place_of_each_replica() {
-    let src = "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
-  (par i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.from(n)) } })[0]
-}";
-    let t = tick(src, "f");
-    let (place, write, store) = (
-        at(&t, "let __bind.n: [U32; 2] = unset:[U32; 2]"),
-        at(&t, "__bind.n[known __i] = n"),
-        at(&t, "s.0[known i].1 = round.U32.F32(__bind.n[known i])"),
-    );
-    // The store is in the loop of the stores after the output.
-    let stores = t.rfind("for i in").unwrap_or_default();
-    assert!(place < write && write < stores && stores < store, "{t}");
-}
-
 /// §11.9: the body of `.down~(N)` reads a `sample_rate()` of 1/N, divided
 /// at each boundary, the outermost first (as each part runs the one it
 /// wraps), not once by the product, which rounds otherwise below the normal
@@ -501,10 +391,7 @@ pub flow f(x: U32 at sample, c: Bool at sample) -> U32 at sample { inner~(x).res
 
 /// §11.11: the stage of a call in a `par` is of the replica that gave the
 /// event. It takes the variables of the `par`s around the call alone, the
-/// outermost first, after the time, and makes no loop of them; of those inside
-/// it, in its work and in its stores, one (in `tick`, the `Build` of their
-/// values, of a variable of its own); a replica past `U32` is at the
-/// variable less the first.
+/// outermost first, after the time, and makes no loop of them.
 #[test]
 fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
     let f = "pub flow f(x: U32 at sample) -> U32 at sample {
@@ -526,35 +413,6 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
     let header = "inout s: t.f.State, i: U32, j: U32, ev: U32) -> ()";
     in_order(&e1, &[header, &format!("t.cnt.__ev_0(inout {place}.0, ev)")]);
     assert!(!e.contains("for ") && !e1.contains("for "), "{e}{e1}");
-    let f = "pub flow f(x: U32 at sample) -> U32 at sample {
-  let d = gen~(x)
-  let r = par i in 4294967294..=4294967295 {
-    (match~ fwd~(d + i) { 0 => 9, n => (par j in 0..<3 { match~ n + j { 0 => 1, v => prev~(v) } })[2] }) at sample
-  }
-  r[0] + r[1]
-}";
-    let e = event_fn(f, "f.__ev_0");
-    in_order(
-        &e,
-        &[
-            "(inout s: t.f.State, ev: U32) -> ()",
-            "for i in 4294967294:U32..=4294967295:U32",
-            "t.f.__ev_1(inout s, i, payload(",
-        ],
-    );
-    let e = event_fn(f, "f.__ev_1");
-    in_order(
-        &e,
-        &[
-            "(inout s: t.f.State, i: U32, ev: U32) -> ()",
-            "let __bind.v: [U32; 3] = unset",
-            "build __j < 3",
-            "__bind.v[known __j] = v\n",
-            "s.1[known (i -% 4294967294:U32)].1[known j].0 = __bind.v[known j]",
-        ],
-    );
-    at(&e, "let __bind.n: U32 = unset");
-    assert_eq!((e.matches("for ").count(), e.matches("for j in 0:U32..3:U32").count()), (1, 1), "{e}");
 }
 
 /// S-1240: a part a delay stores in a `par` is read where the delay is
@@ -870,31 +728,12 @@ fn clock_initializer_has_only_its_own_bindings() {
 }
 
 #[test]
-fn clock_choice_follows_its_subject_only_when_needed() {
-    // S-1368: a name alone needs the choice too. Repeated reads share it.
-    for (tail, count) in [("v", 2), ("v + v", 2), ("(v * 2)", 3), ("(v * 2) + v", 3)] {
-        let m = crate::tests::core(&format!(
-            "const K: I32 = 3\npub flow f(x: I32 at sample) -> I32 at sample {{
-                match~ K + 1 {{ v => prev~(x) + {tail} }}
-            }}"
-        ));
-        let entries: Vec<_> = m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).collect();
-        assert_eq!(entries.len(), count, "{tail}");
-        assert!(matches!(entries[0].init(), Some(crate::ConstInit::Expr(_))));
-        assert_eq!(entries[0].span, entries[1].span);
-        assert!(matches!(entries[1].init(), Some(crate::ConstInit::Fn(_))));
-        if count == 3 {
-            assert!(matches!(entries[2].init(), Some(crate::ConstInit::Expr(_))));
-        }
-    }
-}
-
-#[test]
 fn clock_choice_skips_bindings_unread_in_the_body() {
-    for (arms, count) in [("_ => prev~(x)", 1), ("v if v > 0 => prev~(x), _ => x", 2)] {
+    for (arms, count) in [("_ => p", 1), ("v if v > 0 => p, _ => x", 2)] {
         let m = crate::tests::core(&format!(
             "const K: I32 = 3\npub flow f(x: I32 at sample) -> I32 at sample {{
-                match~ K + 1 {{ {arms} }}
+                let p = prev~(x)
+                match K + 1 {{ {arms} }}
             }}"
         ));
         // Just the subject and, when present, the guard.
@@ -904,17 +743,15 @@ fn clock_choice_skips_bindings_unread_in_the_body() {
 
 #[test]
 fn clock_choice_core_grows_linearly_with_the_arms() {
-    fn size(n: usize, tilde: &str, x: &str) -> usize {
-        let arms = (0..n).map(|i| format!("v if v == {i} => {x} + (v * 2),\n")).collect::<String>();
+    fn size(n: usize) -> usize {
+        let arms = (0..n).map(|i| format!("v if v == {i} => x + (v * 2),\n")).collect::<String>();
         let m = crate::tests::core(&format!(
             "const K: I32 = 3\npub flow f(x: I32 at sample) -> I32 at sample {{
-                match{tilde} K {{ {arms} _ => x }}
+                match K {{ {arms} _ => x }}
             }}"
         ));
-        if tilde.is_empty() {
-            // One guard and one value per arm, plus the shared prefixes.
-            assert_eq!(m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).count(), 3 * n - 1);
-        }
+        // One guard and one value per arm, plus the shared prefixes.
+        assert_eq!(m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).count(), 3 * n - 1);
         let mut count = 0;
         for b in m.fns.iter().filter_map(|f| f.body.as_ref()) {
             crate::walk::walk_block(b, &mut |_| count += 1);
@@ -926,43 +763,8 @@ fn clock_choice_core_grows_linearly_with_the_arms() {
         }
         count
     }
-    for (tilde, x) in [("~", "prev~(x)"), ("", "x")] {
-        let (small, large) = (size(50, tilde, x), size(100, tilde, x));
-        assert!(small > 0 && small < large && large * 10 <= small * 21, "{small} -> {large}");
-    }
-}
-
-#[test]
-fn clock_initializers_choose_enclosing_arms_and_default_their_bindings() {
-    for (body, names) in [
-        ("match~ K { 0 => prev~(x), v => x + (v * 2) }", &["v"][..]),
-        ("match~ K { v => match~ v { w if w > 0 => x + (w * 2), _ => prev~(x) } }", &["v", "w"]),
-        ("match~ K { v => match~ K { w if w == v => x + (w * 2), _ => prev~(x) } }", &["v", "w"]),
-    ] {
-        let m = crate::tests::core(&format!(
-            "const K: I32 = 0\npub flow f(x: I32 at sample) -> I32 at sample {{ {body} }}"
-        ));
-        let inits: Vec<_> =
-            m.fns.iter().filter(|f| f.name.ends_with(".__init")).map(|f| crate::dump::dump_item(&m, &f.name)).collect();
-        let choices: Vec<_> = inits.iter().filter(|s| s.contains("__bind.")).collect();
-        assert_eq!(choices.len(), names.len(), "{body}");
-        for (i, name) in names.iter().enumerate() {
-            let init = choices[i].as_str();
-            let set = at(init, &format!("__bind.{name} = {name}\n"));
-            let default = at(init, &format!("__bind.{name} = 0:I32"));
-            assert!(set < default && default < at(init, &format!("  __bind.{name}\n}}")), "{init}");
-            if i > 0 {
-                let guard = inits.iter().find(|s| !s.contains("__bind.")).unwrap();
-                assert!(init.contains("const t.f.__k2"), "{init}");
-                assert!(guard.contains("const t.f.__k0"), "{guard}");
-            }
-        }
-        let inner = names.last().unwrap();
-        let reader = m.consts.iter().rfind(|c| c.kind == crate::ConstKind::Clock).unwrap();
-        at(&crate::dump::dump_item(&m, &reader.name), &format!("(const t.f.__k{} * 2:I32)", names.len() - 1));
-        let tick = crate::dump::dump_item(&m, "t.f.__tick");
-        assert!(tick.contains("const t.f.__k") && !tick.contains(&format!("__bind.{inner}")), "{tick}");
-    }
+    let (small, large) = (size(50), size(100));
+    assert!(small > 0 && small < large && large * 10 <= small * 21, "{small} -> {large}");
 }
 
 #[test]
@@ -1020,26 +822,6 @@ pub flow f(x: I32 at sample) -> I32 at sample {
     let init = crate::dump::dump_item(&m, "t.f.__k0.__init");
     let pick = at(&init, "pick(__choice; __match.1, __match.0)");
     assert!(pick < at(&init, "let v: I32") && pick < at(&init, "(v * 2:I32)"), "{init}");
-}
-
-#[test]
-fn clock_path_records_the_arm_of_a_guard_and_of_an_unconditional_body() {
-    use onsa_sema::flow::FlowStep::{Arm, Test};
-    let (_, pkg, a) = crate::tests::checked(
-        "const K: I32 = 3
-pub flow f(x: I32 at sample) -> I32 at sample {
-  match~ K {
-    0 => prev~(x),
-    3 if (6 / 2) > 0 => if true { x + (2 / 1) } else { x },
-    _ => x,
-  }
-}",
-    );
-    let entries = &plan_of(&pkg, &a, "f").1.konsts;
-    let [guard, body] = entries.as_slice() else { panic!("{entries:?}") };
-    let [Arm { head, index: 1, guard: true }] = guard.path.as_slice() else { panic!("{guard:?}") };
-    let [arm, Test { take: true, .. }] = body.path.as_slice() else { panic!("{body:?}") };
-    assert_eq!(*arm, Arm { head: *head, index: 1, guard: false });
 }
 
 #[test]

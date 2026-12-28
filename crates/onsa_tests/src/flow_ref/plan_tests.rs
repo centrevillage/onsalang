@@ -1,7 +1,7 @@
 //! The tests of the plan of a stage (`plan.rs`, W8-06 Uc1a, §11.3, §11.5): what a stage makes of a `let` and where, worked out from the text of §11.3 ("各式を、部分式も含めて、その値と評価されるかどうかが決まる最も遅い段で評価する"; the table of the order in a
-//! stage: "その位置を選ぶ条件に `^名前` を書いたもの" is made at the end of its stage) and §11.5 (the arms of a `match`, S-1131 for a `match~`). A plan is written here as the list of its items in order: `part <text>` (`late` when the end of the stage makes it),
-//! `decide <site>` where the stage evaluates a condition, `work <call>`, `arms`, `par { .. }`, each with the steps on the way to it (`@If+` is the `then` branch of an `if`, `@If-` the `else`, `@Short+` the right side of `&&`, `@Link1` the condition 1 of an `if~`,
-//! `@Guard0`, `@Arm0` and `@Binds0` those of the arm 0 of a `match` or `match~`). The two invariants of the plan (no work under a condition, no instance in a late part) are what `check` looks at, on plans made by hand.
+//! stage: "その位置を選ぶ条件に `^名前` を書いたもの" is made at the end of its stage) and §11.5 (the arms of a `match`). A plan is written here as the list of its items in order: `part <text>` (`late` when the end of the stage makes it),
+//! `decide <site>` where the stage evaluates a condition, `work <call>`, `arms`, `par { .. }`, each with the steps on the way to it (`@If+` is the `then` branch of an `if`, `@If-` the `else`, `@Short+` the right side of `&&`,
+//! `@Guard0` and `@Arm0` those of the arm 0 of a `match`). The two invariants of the plan (no work under a condition, no instance in a late part) are what `check` looks at, on plans made by hand.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -142,10 +142,6 @@ fn init(c: Clock) -> bool {
     c == Clock::Init
 }
 
-fn event(c: Clock) -> bool {
-    matches!(c, Clock::Event(_))
-}
-
 #[test]
 fn a_part_under_a_condition_of_a_later_stage_is_no_part_of_the_stage() {
     // §11.3: the value of `k * 2` is read where the branch is reached when the condition `x > 2` is of `sample`: `param` makes no part of it.
@@ -216,49 +212,6 @@ fn the_arms_of_a_match_are_under_the_guards_before_them() {
 }
 
 #[test]
-fn a_match_tilde_arm_is_chosen_by_no_condition_and_a_part_that_reads_its_binding_is_late_when_a_caret_name_chooses_it()
-{
-    // §11.5, S-1131: every body of a `match~` is evaluated (`Binds`), the binding is the object where the arm is taken. The guard `^hb > 5` reads a `^name`, so the bindings (`v`) are chosen by it (S-1249): `100 / (v - 12)` is late, and
-    // `100 / (bl - 12)`, which does not read `v`, is made where it is written (p1: the walk of the base made both at the end of the stage).
-    let src = "flow f(x: U32 at sample, bl: U32 at param) -> U32 at sample {
-  let q = prev~((match~ bl { v if ^hb > 5 => prev~((100 / (v - 12)) + x + (100 / (bl - 12))), _ => prev~(x) }) + x)
-  let hb: U32 = bl
-  q + (hb - hb)
-}";
-    assert_eq!(
-        plan_of(src, 0, param),
-        [
-            "decide object",
-            "part ^hb > 5 @Guard0 late",
-            "part (100 / (v - 12)) @Binds0 late",
-            "part (100 / (bl - 12)) @Binds0",
-            "work prev~((100 / (v - 12)) + x + (100 / (bl - 12))) @Binds0",
-            "work prev~(x) @Binds1",
-            "work prev~((match~ bl { v if ^hb > 5 => prev~((100 / (v - 12)) + x + (100 / (bl - 12))), _ => prev~(x) }) + x)"
-        ]
-    );
-}
-
-#[test]
-fn p3_a_binding_that_a_guard_of_a_later_arm_chooses_is_late_in_the_arm_before() {
-    // p3: the guard of the arm 1 reads `^hb`, so the bindings of the arms are chosen by it (S-1249: any arm's guard), `v` of the arm 0 too, whose guard `v > 5` reads none. `100 / (v - 12)` is made at the end of `param` and `100 / (bl - 13)`,
-    // written after it, where it is written: the panic of the stage is that of `bl - 13`.
-    let src = "flow f(x: U32 at sample, bl: U32 at param) -> U32 at sample {
-  let q = prev~((match~ bl { v if v > 5 => prev~((100 / (v - 12)) + x), w if w > ^hb => prev~(x), _ => prev~(x) }) + (100 / (bl - 13)) + x)
-  let hb: U32 = bl
-  q + (hb - hb)
-}";
-    let plan = plan_of(src, 0, param);
-    assert!(plan.contains(&"part (100 / (v - 12)) @Binds0 late".to_string()), "{plan:?}");
-    assert!(plan.contains(&"part (100 / (bl - 13))".to_string()), "{plan:?}");
-    let pos = |t: &str| plan.iter().position(|p| p == t);
-    assert!(
-        pos("part (100 / (v - 12)) @Binds0 late") < pos("part (100 / (bl - 13))"),
-        "the part of the arm is written first: {plan:?}"
-    );
-}
-
-#[test]
 fn t12_and_t13_the_arm_taken_is_chosen_by_an_object_that_reads_a_caret_name_so_its_part_is_late_and_nothing_is_decided()
 {
     // t12, t13: the object `^hi` reads a `^name`, so the end of `init` decides the arms and `100 / (v - 4)` is made there, at `init` (the guard of the arm 1, which reads `^hs`, is not asked where the arm 0 is taken: a matter of the run). The plan has no `Decide`.
@@ -276,55 +229,6 @@ fn t12_and_t13_the_arm_taken_is_chosen_by_an_object_that_reads_a_caret_name_so_i
         assert!(plan.iter().any(|p| p == "part 100 / (v - 4) @Arm0 late"), "{plan:?}");
         assert!(plan.iter().all(|p| !p.starts_with("decide")), "{plan:?}");
     }
-}
-
-#[test]
-fn z2_a_delay_that_reads_a_binding_a_caret_name_chooses_is_a_late_part_with_the_delay_in_it() {
-    // z2: the delay `prev~(v + d)` of the events of `d` reads the binding `v` of a `match~` on `^hd` in its first argument. It is a part of the event stage, late as a whole (the binding is chosen by a `^name`; a delay's own `^name` in its first argument is
-    // the delay's output, but a binding is not): what the end of the stage adds is the save of that delay, after the frame (the second invariant of the plan holds: it holds no instance).
-    let src = "flow gen_ev(x: U32 at sample) -> U32 at event {
-  if x % 3 != 0 { Some(x) } else { None }
-}
-flow f(x: U32 at sample) -> U32 at sample {
-  let d: U32 = gen_ev~(x)
-  let r = prev~(((match~ ^hd { v => prev~(v + d) }) at sample) + x)
-  let hd: U32 = d + 1
-  r
-}";
-    let plan = plan_of(src, 1, event);
-    assert!(plan.contains(&"part prev~(v + d) @Binds0 late".to_string()), "{plan:?}");
-}
-
-#[test]
-fn the_work_of_a_call_in_the_arm_of_a_match_tilde_is_where_it_is_written_under_no_condition() {
-    // §11.5: the arms of a `match~` are all evaluated (E0811 keeps a call out of a branch of an `if` or an arm of a `match`), so a call in one has its work in the stage whatever `bl` is: `Binds`, not a step of a condition.
-    let src = "flow g(y: U32 at sample) -> U32 at sample { prev~(y) }
-flow f(x: U32 at sample, bl: U32 at param) -> U32 at sample { match~ bl { v if v > 5 => g~(x), _ => x } }";
-    let plan = plan_of(src, 0, param);
-    assert!(plan.iter().any(|p| p == "work g~(x) @Binds0"), "{plan:?}");
-    assert!(plan.iter().all(|p| !p.contains("@If") && !p.contains("@Arm")), "{plan:?}");
-}
-
-#[test]
-fn the_conditions_of_an_if_tilde_are_decided_one_by_one_and_every_branch_is_under_none() {
-    // §11.3, S-1094 (1): a later condition of an `if~` is asked only where the ones before it are false (`Link`); the branches are all evaluated, under no condition.
-    let src = "flow f(x: U32 at sample, k: U32 at param, j: U32 at param) -> U32 at sample {
-  if~ j > 2 { prev~(x + (k * 2)) } else if k > 1 { prev~(x) } else { prev~(x + (k * 3)) }
-}";
-    assert_eq!(
-        plan_of(src, 0, param),
-        [
-            "part j > 2",
-            "decide link0",
-            "part k > 1 @Link1",
-            "decide link1 @Link1",
-            "part (k * 2)",
-            "work prev~(x + (k * 2))",
-            "work prev~(x)",
-            "part (k * 3)",
-            "work prev~(x + (k * 3))"
-        ]
-    );
 }
 
 #[test]

@@ -145,7 +145,6 @@ fn the_one_at_a_time_helper_follows_separate_errors_of_a_unit() {
 // ---- S-354, S-1546: the `~` after `if` / `match` ------------------------------------------------------
 
 #[test]
-#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
 fn a_tilde_after_if_or_match_is_e0020_with_the_tilde_removed() {
     // §2.6: "`if` / `match` / `par` の後の `~`（`if~ c`、`match~ x`、`else if~`、`par~ i`、空白や括弧の中の改行を挟む形）は
     // E0020 で、修正候補は `~` を除く形" and "`if` / `match` の後の `~` が被演算子に接するとき（`if ~c`、`if~c`）は、前置の
@@ -210,7 +209,6 @@ fn a_tilde_after_if_or_match_is_e0020_with_the_tilde_removed() {
 }
 
 #[test]
-#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
 fn the_first_candidate_of_a_tilde_keeps_the_words_apart() {
     // §2.6: "修正候補は `~` を除く形（前後の字がつながるときは空白に置き換える）": removing the `~` of `if~c` alone
     // would write the name `ifc`, so a blank takes its place. The text is exact: one blank.
@@ -228,7 +226,6 @@ fn the_first_candidate_of_a_tilde_keeps_the_words_apart() {
 }
 
 #[test]
-#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
 fn the_e0020_of_a_tilde_after_if_or_match_has_a_note() {
     // §2.6: "`if` / `match` の後の `~` の note で、`if` / `match` は取る枝だけを動かすことと、全ての枝を動かすには枝の呼び出しを
     // 前の `let` に出すことを示す". The text of a message is not checked.
@@ -248,7 +245,6 @@ fn the_e0020_of_a_tilde_after_if_or_match_has_a_note() {
 }
 
 #[test]
-#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
 fn a_tab_between_if_and_the_tilde_is_a_blank() {
     // §2.5: the blanks are the space and the tab. A tab before the `~` is the same form as a space.
     let cases = vec![
@@ -337,7 +333,6 @@ fn an_if_followed_by_a_line_break_is_e0002_not_the_space_of_the_tilde() {
 // ---- S-1546: the `~` on an `if` of a chain ---------------------------------------------------------
 
 #[test]
-#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
 fn a_tilde_on_an_if_of_a_chain_is_e0020_with_that_tilde_removed() {
     // §2.6: the `~` of an `else if~` is E0020 as the one after the first `if`; its candidate removes that `~` only, and
     // `else if~d` / `else if ~d` have the second candidate `else if !d`. The head of the chain has no part in it.
@@ -374,7 +369,6 @@ fn a_tilde_on_an_if_of_a_chain_is_e0020_with_that_tilde_removed() {
 }
 
 #[test]
-#[ignore = "M11-10: if~ and match~ are still read (S-1546)"]
 fn the_tildes_of_one_chain_are_separate_errors_fixed_one_at_a_time() {
     // §18.1: a unit stops at its first error. Applying the first candidate again and again ends in the chain with no
     // `~` at all, one step for each.

@@ -451,27 +451,31 @@ pub static FORMS: &[Form] = &[
         body: |head, _| format!("var k = x\n  while {head} {{}}\n  k"),
         ..D
     },
-    // ---- a flow: `match~`, `if~`, `prev~`, `par`, a call
+    // ---- a flow: `match`, `if`, `prev~`, `par`, a call
     Form { name: "flow_calls", wrap: |e, _| format!("lp~({e})"), ..FLOW },
-    Form { name: "mtilde_arm", wrap: |e, _| format!("match~ k {{\n 0 => {e},\n _ => lp~(x),\n }}"), ..FLOW },
-    Form { name: "mtildeg", wrap: |e, _| format!("match~ k {{\n 0 if c => {e},\n _ => lp~(x),\n }}"), ..FLOW },
+    Form { name: "mtilde_arm", wrap: |e, _| format!("match k {{\n 0 => {e},\n _ => lp~(x),\n }}"), ..FLOW },
+    Form { name: "mtildeg", wrap: |e, _| format!("match k {{\n 0 if c => {e},\n _ => lp~(x),\n }}"), ..FLOW },
     Form {
         name: "mtildeg2",
-        wrap: |e, _| format!("match~ k {{\n 0 if c => {e},\n 1 if c => lp~(x),\n _ => lp~(x),\n }}"),
+        wrap: |e, _| format!("match k {{\n 0 if c => {e},\n 1 if c => lp~(x),\n _ => lp~(x),\n }}"),
         ..FLOW
     },
     Form {
         name: "mtilde_bind",
-        wrap: |e, i| format!("match~ k {{\n v{i} if v{i} > 0 => {e},\n _ => lp~(x),\n }}"),
+        wrap: |e, i| format!("match k {{\n v{i} if v{i} > 0 => {e},\n _ => lp~(x),\n }}"),
         ..FLOW
     },
-    Form { name: "iftilde", wrap: |e, _| format!("if~ c {{ {e} }} else {{ lp~(x) }}"), ..FLOW_XC },
+    Form { name: "iftilde", wrap: |e, _| format!("if c {{ {e} }} else {{ lp~(x) }}"), ..FLOW_XC },
     Form {
         name: "mtilde_in_if",
-        wrap: |e, _| format!("if~ c {{ match~ k {{\n 0 if c => {e},\n _ => lp~(x),\n }} }} else {{ lp~(x) }}"),
+        wrap: |e, _| format!("if c {{ match k {{\n 0 if c => {e},\n _ => lp~(x),\n }} }} else {{ lp~(x) }}"),
         ..FLOW
     },
-    Form { name: "prevx", wrap: |e, _| format!("match~ k {{\n 0 if c => prev~({e}),\n _ => lp~(x),\n }}"), ..FLOW },
+    Form {
+        name: "prevx",
+        wrap: |e, i| format!("match prev~({e}) {{\n v{i} if c => v{i},\n _ => lp~(x),\n }}"),
+        ..FLOW_XC
+    },
     Form { name: "prev_chain", wrap: |e, _| format!("prev~({e})"), ..FLOW_X },
     Form {
         name: "par_sums",
@@ -484,19 +488,19 @@ pub static FORMS: &[Form] = &[
     Form {
         name: "mtcall",
         prelude: &[LP, IDK],
-        wrap: |e, _| format!("match~ idk(k) {{\n 0 if c => {e},\n _ => lp~(x),\n }}"),
+        wrap: |e, _| format!("match idk(k) {{\n 0 if c => {e},\n _ => lp~(x),\n }}"),
         ..FLOW
     },
     Form {
         name: "mtcall_nog",
         prelude: &[LP, IDK],
-        wrap: |e, _| format!("match~ idk(k) {{\n 0 => {e},\n _ => lp~(x),\n }}"),
+        wrap: |e, _| format!("match idk(k) {{\n 0 => {e},\n _ => lp~(x),\n }}"),
         ..FLOW
     },
     Form {
         name: "iftcall",
         prelude: &[LP, IDBT],
-        wrap: |e, _| format!("if~ idbt(c) {{ {e} }} else {{ lp~(x) }}"),
+        wrap: |e, _| format!("if idbt(c) {{ {e} }} else {{ lp~(x) }}"),
         ..FLOW_XC
     },
     // ---- the forms of the stack measure (`tests/interp_stack.rs`)

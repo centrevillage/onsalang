@@ -70,7 +70,7 @@ flow dup2(x: F32 at sample) -> F32 at (sample * 2) {
 ";
 
 /// A flow with no port, `let` or node of a derived clock of its own that calls a flow with an input of a derived clock (a value
-/// of `param`, of `init`, a constant or of `sample`, with no chain and in `.down~(2)`, and in `if~` and `par`), each a flow of
+/// of `param`, of `init`, a constant or of `sample`, with no chain and in `.down~(2)`, and in `if` and `par`), each a flow of
 /// its own: its node reads the argument at the tick of that input (§11.9). A `sample` value is not passed where a conversion flow
 /// takes it or it would be made slower (E0815, §11.3, §11.9). The callee `fast2` has a port at `sample * 2`: a call of it with no chain takes a bundle of the caller (U6b2; the 2 elements of a `param` or `init` value
 /// or a constant are that value, S-1214 (3)), and so does the call with the output of `dup2` (a bundle) as the argument, in a `let`, through an alias and twice. The calls of it in a `.down~(2)` gather its port at the caller's `sample`
@@ -91,12 +91,12 @@ fn callers_of_derived_inputs() -> String {
                 });
             }
         }
-        calls.push(format!("if~ (p > 0.0) {{ {callee}~(p) }} else {{ x }}"));
+        calls.push(format!("let a = {callee}~(p)\n  if p > 0.0 {{ a }} else {{ x }}"));
         calls.push(format!("let ys = par k in 0..<2 {{ {callee}~(p) }}\n  ys[0] + ys[1]"));
     }
     calls.push("x + fast2~(dup2~(x))".to_string());
     calls.push("let u = dup2~(x)\n  let v = u\n  fast2~(v) + fast2~(u)".to_string());
-    calls.push("if~ (p > 0.0) { fast2~(dup2~(x)) } else { x }".to_string());
+    calls.push("let a = fast2~(dup2~(x))\n  if p > 0.0 { a } else { x }".to_string());
     calls.push("let ys = par k in 0..<2 { fast2~(dup2~(x)) }\n  ys[0] + ys[1]".to_string());
     let flows = calls.iter().enumerate().map(|(k, body)| {
         format!("flow c{k}(p: F32 at param, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")
@@ -122,7 +122,7 @@ fn a_bundle_made_by_an_up_is_lowered_by_build_dump_core_and_test() {
     assert_lowers("conversion_core_up_burst", &src, &[]);
 }
 
-/// The calls of a flow with an input at `sample / 4` with no chain (a value of `param`, of `init`, a constant, in `if~` and `par`), with the callee, make a package that is lowered (W7-16 U5b2: the
+/// The calls of a flow with an input at `sample / 4` with no chain (a value of `param`, of `init`, a constant, in `if` and `par`), with the callee, make a package that is lowered (W7-16 U5b2: the
 /// argument is read at the tick of the input, a stage of the caller, §11.9) and runs its test.
 #[test]
 fn a_caller_of_an_input_at_sample_over_n_with_no_chain_is_lowered() {
@@ -130,7 +130,7 @@ fn a_caller_of_an_input_at_sample_over_n_with_no_chain_is_lowered() {
     for arg in ["p", "i", "1.0"] {
         calls.push(format!("x + slow4~({arg})"));
     }
-    calls.push("if~ (p > 0.0) { slow4~(p) } else { x }".to_string());
+    calls.push("let a = slow4~(p)\n  if p > 0.0 { a } else { x }".to_string());
     calls.push("let ys = par k in 0..<2 { slow4~(p) }\n  ys[0] + ys[1]".to_string());
     let flows = calls.iter().enumerate().map(|(k, body)| {
         format!("flow c{k}(p: F32 at param, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")
@@ -142,7 +142,7 @@ fn a_caller_of_an_input_at_sample_over_n_with_no_chain_is_lowered() {
     assert_lowers("conversion_core_slow_callers", &src, &[]);
 }
 
-/// The calls of a flow with an input at `sample / 4` in a `.down~(2)` (a value of `param`, of `init`, a constant, in `if~` and `par`) gather and deal nothing (the port is slower than the part): the package
+/// The calls of a flow with an input at `sample / 4` in a `.down~(2)` (a value of `param`, of `init`, a constant, in `if` and `par`) gather and deal nothing (the port is slower than the part): the package
 /// is lowered and runs its test (W7-16 U6a1, S-1207).
 #[test]
 fn a_caller_of_an_input_at_sample_over_n_with_a_down_chain_is_lowered() {
@@ -150,7 +150,7 @@ fn a_caller_of_an_input_at_sample_over_n_with_a_down_chain_is_lowered() {
     for arg in ["p", "i", "1.0"] {
         calls.push(format!("x + (slow4~({arg}).down~(2) at sample)"));
     }
-    calls.push("if~ (p > 0.0) { slow4~(p).down~(2) at sample } else { x }".to_string());
+    calls.push("let a = slow4~(p).down~(2) at sample\n  if p > 0.0 { a } else { x }".to_string());
     calls.push("let ys = par k in 0..<2 { slow4~(p).down~(2) at sample }\n  ys[0] + ys[1]".to_string());
     let flows = calls.iter().enumerate().map(|(k, body)| {
         format!("flow c{k}(p: F32 at param, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")

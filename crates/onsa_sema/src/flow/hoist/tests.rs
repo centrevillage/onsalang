@@ -314,21 +314,6 @@ fn a_block_of_a_value_only_has_its_tail_hoisted() {
     );
 }
 
-/// S-1094: a guard of `match~` chooses, under the scrutinee and the guards
-/// before it, so its slow part is guarded; an arm body, evaluated on every
-/// sample, is under no more than the `match~`.
-#[test]
-fn the_guards_of_a_match_tilde_are_guarded_and_its_arm_bodies_are_not() {
-    let src = "pub flow f(x: F32 at sample, level: F32 at param, n: I32 at param) -> F32 at sample {
-  let r = match~ n { 0 if level * 2.0 > 1.0 => prev~(x) * (level * 3.0), _ => prev~(x) }
-  r
-}";
-    assert_eq!(
-        guarded(src),
-        [g("r._hoist_0", B, true, "level * 2.0 > 1.0"), g("r._hoist_1", B, false, "(level * 3.0)")]
-    );
-}
-
 /// S-1158 (c): a computed part and a node with no name of a tick slower
 /// than the stage that reads them have fields written at the tick, guarded
 /// under a condition decided at `init`; a name of a tick has none of its
@@ -474,13 +459,10 @@ pub flow f(m: M at event, x: F32 at sample, g: Bool at sample, k: I32 at init) -
     assert_eq!(of("if k > 0 { m.q } else { x }"), [init.clone(), free(1, "m.q")]);
     // In a guarded part of the same tick it is read where it is.
     assert_eq!(of("if k > 0 { m.q * 2.0 } else { x }"), [init, g("_out._hoist_1", m, true, "m.q * 2.0")]);
-    // A binding of a `match~` has a place, in the body of its arm.
-    assert_eq!(of("match~ m { n => lp~(if g { n.q } else { x }) }"), [free(0, "n.q")]);
-    // One of a `match` has none, nor one of a `match~` in a guard.
     let held = [free(0, "n.q")];
     assert_eq!(of("match m { n => x + n.q }"), held);
-    assert_eq!(of("match~ m { n if x > 0.0 && n.q > x => lp~(x), _ => lp~(x) }"), held);
-    assert_eq!(of("match~ m { n if n.q > x => lp~(x), _ => lp~(x) }"), held);
+    assert_eq!(of("match m { n if x > 0.0 && n.q > x => lp~(x), _ => lp~(x) }"), held);
+    assert_eq!(of("match m { n if n.q > x => lp~(x), _ => lp~(x) }"), held);
     assert_eq!(of("if g { match m { n => x + n.q } } else { x }"), held);
     assert_eq!(of("match m { n if g => x + n.q, n => n.p.a + x }"), [free(0, "n.q"), free(1, "n.p.a")]);
 }
@@ -641,11 +623,9 @@ pub flow f(x: F32 at sample, d: I32 at param, e: F32 at param, a: F32 at init) -
     );
 }
 
-/// The later `if`s of a chain of `if~` and the arms of `match~` are no branches (§11.5: `~` evaluates every branch
-/// and arm body): a plain `if` in them that a stage decides guards the work of that stage under it, of a part and of an
-/// expression that is no part; and an `if` in an argument a part reads at `init`, in a branch of `sample`, guards its own.
+/// An `if` that a stage decides guards the work of that stage, both before a choice and in an argument.
 #[test]
-fn a_chain_of_if_tilde_and_an_arm_of_match_tilde_are_no_branches() {
+fn an_if_before_a_choice_and_in_an_argument_guards_the_work_of_its_stage() {
     let text = "flow acc(x: F32 at sample) -> F32 at sample {
   let y = x + prev~(^y)
   y
@@ -654,8 +634,12 @@ flow sc(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }
 pub flow f(x: F32 at sample, n: U32 at init, d: I32 at param, k: F32 at param) -> F32 at sample {
-  let p = if~ x > 0.0 { acc~(x) } else if x > 1.0 { x } else { if n != 0 { acc~(x * F32.from(100 / n)) } else { x } }
-  let q = match~ d { 0 => acc~(x), _ => if d > 1 { acc~(x * 3.0) } else { x } }
+  let a = acc~(x)
+  let b = if n != 0 { acc~(x * F32.from(100 / n)) } else { x }
+  let p = if x > 0.0 { a } else if x > 1.0 { x } else { b }
+  let c = acc~(x)
+  let e = if d > 1 { acc~(x * 3.0) } else { x }
+  let q = match d { 0 => c, _ => e }
   let r = if x > 0.0 { sc~(x, if n != 0 { F32.from(100 / n) * k } else { 0.0 }) } else { x }
   p + q + r
 }";
@@ -682,9 +666,9 @@ pub flow f(x: F32 at sample, n: U32 at init, d: I32 at param, k: F32 at param) -
 }
 
 /// The instances whose own work of `init` or `param` runs whatever a branch around them chooses (S-1570), with the
-/// stage and the choosing expression of the outermost branch it does not decide; none in an arm of `match~` or in no
-/// branch. And the binding of an arm of `match~` in a branch of `sample` read in an argument read at `param` and at
-/// `init` is read where the argument is (R-685, no internal error).
+/// stage and the choosing expression of the outermost branch it does not decide; none outside a
+/// branch. And the binding of an arm of `match` read in a branch of `sample` by an argument at
+/// `param` or `init` is read where the argument is (R-685, no internal error).
 #[test]
 fn the_parts_that_run_whatever_a_branch_chooses_have_its_choosing_side() {
     let text = "flow sc(x: F32 at sample, k: F32 at param) -> F32 at sample {
@@ -697,10 +681,11 @@ pub flow f(x: F32 at sample, d: I32 at param, k: F32 at param, y: I32 at sample,
   let p = if x > 0.0 { if d > 0 { sc~(x, k) } else { x } } else { x }
   let q = if d > 1 { sc~(x * 2.0, k) } else { x }
   let r = match x > 1.0 { true => sc~(x * 3.0, k), false => x }
-  let s = match~ d { 0 => sc~(x * 4.0, k), _ => x }
+  let a = sc~(x * 4.0, k)
+  let s = match d { 0 => a, _ => x }
   let t = sc~(x * 5.0, k)
-  let u = if y > 0 { match~ d { 0 => y, b0 => two~(y, b0 * 2, n) } } else { y }
-  let v = if y > 0 { match~ n { 0 => y, b0 => two~(y, d, b0) } } else { y }
+  let u = match n { 0 => y, b0 => if y > 0 { two~(y, b0 * 2, n) } else { y } }
+  let v = match n { 0 => y, b0 => if y > 0 { two~(y, d, b0) } else { y } }
   p + q + r + s + t + F32.from(u + v)
 }";
     let p = crate::tests::pkg(&[("main", text)]);

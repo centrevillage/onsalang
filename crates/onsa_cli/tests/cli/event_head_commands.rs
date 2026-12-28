@@ -11,7 +11,7 @@
 //! - From W7-17 U6b a source that ticks by itself (a call whose output is ticked by what leads back to the call: `let d = fwd~(prev~(^d))`, on the path of the output, off it, and in a loop of two) is an E0815 of the check (S-1237, §11.11).
 //!   Each is one E0815 for the flow that has the form, at a place in that flow (the spec fixes the code and the unit, §18.1; so only the lines of the flow are asked), in `check`, `test`, `dump --core`, `interface` and `graph <that flow>`:
 //!   a package that has a flow with the error stops as a package with a diagnostic (the flows with no loop that are beside it have none), and the tests do not run.
-//! - From W7-17 U6a an event in a `par`, an `if~` and a `match~` runs (in a replica and an arm, in a condition, a scrutinee and a guard). From W7-17 U4 a chain of any modifiers runs (a call with `when~`, `.down~` or `.up~` whose callee has an event port, a `.reset_if~` at an event or a `when~`
+//! - From W7-17 U6a an event in a `par`, an `if` and a `match` runs (in a replica and an arm, in a condition, a scrutinee and a guard). From W7-17 U4 a chain of any modifiers runs (a call with `when~`, `.down~` or `.up~` whose callee has an event port, a `.reset_if~` at an event or a `when~`
 //!   at one beside them, in a replica and an arm too), and a flow that gives several events in a stage.
 //! - A package with a mistake of the clock in a flow with an event (E0815: the events of two inputs in one sum) has that diagnostic and no E0200, in every command: the check stops what goes on to the Core.
 //!
@@ -70,15 +70,15 @@ const PAR_EVENT: &str = "pub flow par_event(m: U32 at event) -> U32 at sample {\
 /// The makers of events in a `par`, the parts of events in a `par` (one a delay stores), an event in a condition and a guard, and a level of an event in a `par`.
 const PAR_MAKER: &str = "pub flow par_maker(x: F32 at sample) -> U32 at sample {\n  let ys = par i in 0 ..< 2 {\n    par j in 1 ..= 3 {\n      acc~(with_event_out~(x + F32.from(i * j)))\n    }\n  }\n  ys[0][1] + ys[1][2]\n}\n";
 const PAR_PARTS: &str = "pub flow par_parts(x: U32 at sample, m: U32 at event) -> U32 at sample {\n  let ys = par i in 0 ..< 2 {\n    x + ((m * i) at sample)\n  }\n  prev~((par i in 0 ..< 2 {\n    x + ((m * (i + 1)) at sample)\n  })[1]) + ys[1]\n}\n";
-const COND_EVENT: &str = "pub flow cond_event(x: F32 at sample) -> F32 at sample {\n  if~ acc~(with_event_out~(x)) > 3 {\n    lp~(x)\n  } else {\n    prev~(x)\n  }\n}\n";
-const GUARD_EVENT: &str = "pub flow guard_event(m: U32 at event) -> U32 at sample {\n  let y = match~ m {\n    n if m > 3 => prev~(n),\n    n => n,\n  }\n  y\n}\n";
+const COND_EVENT: &str = "pub flow cond_event(x: F32 at sample) -> F32 at sample {\n  let c = acc~(with_event_out~(x)) > 3\n  let a = lp~(x)\n  let b = prev~(x)\n  if c { a } else { b }\n}\n";
+const GUARD_EVENT: &str = "pub flow guard_event(m: U32 at event) -> U32 at sample {\n  let a = prev~(m)\n  let y = match m {\n    n if n > 3 => a,\n    n => n,\n  }\n  y\n}\n";
 /// The chains that run after U4, in a replica, an arm and a condition.
 const PAR_CHAIN: &str = "pub flow par_chain(x: F32 at sample) -> U32 at sample {\n  let ys = par i in 0 ..< 2 {\n    par j in 0 ..< 2 {\n      acc~(with_event_out~(x)).down~(2) at sample\n    }\n  }\n  ys[0][0]\n}\n";
-const IF_CHAIN: &str = "pub flow if_chain(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if~ c {\n    lp~(x).when~(c).reset_if~(with_event_out~(x) != 0)\n  } else {\n    x\n  }\n}\n";
-const COND_CHAIN: &str = "pub flow cond_chain(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if~ acc~(with_event_out~(x)).when~(c) > 3 {\n    prev~(x)\n  } else {\n    x\n  }\n}\n";
-const MATCH_CHAIN: &str = "pub flow match_chain(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  let d = with_event_out~(x)\n  match~ k {\n    0 => lp~(0.5).when~(d != 0).down~(2) at sample,\n    _ => prev~(x),\n  }\n}\n";
-const IF_EVENT: &str = "pub flow if_event(m: U32 at event, c: Bool at sample) -> U32 at sample {\n  if~ c {\n    prev~(m)\n  } else {\n    0\n  }\n}\n";
-const MATCH_EVENT: &str = "pub flow match_event(m: U32 at event, k: U32 at sample) -> U32 at sample {\n  match~ k {\n    0 => prev~(m),\n    _ => 0,\n  }\n}\n";
+const IF_CHAIN: &str = "pub flow if_chain(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  let a = lp~(x).when~(c).reset_if~(with_event_out~(x) != 0)\n  if c { a } else { x }\n}\n";
+const COND_CHAIN: &str = "pub flow cond_chain(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  let a = prev~(x)\n  if acc~(with_event_out~(x)).when~(c) > 3 { a } else { x }\n}\n";
+const MATCH_CHAIN: &str = "pub flow match_chain(x: F32 at sample, k: U32 at sample) -> F32 at sample {\n  let d = with_event_out~(x)\n  let a = lp~(0.5).when~(d != 0).down~(2) at sample\n  let b = prev~(x)\n  match k {\n    0 => a,\n    _ => b,\n  }\n}\n";
+const IF_EVENT: &str = "pub flow if_event(m: U32 at event, c: Bool at sample) -> U32 at sample {\n  let a = prev~(m)\n  if c {\n    a\n  } else {\n    0\n  }\n}\n";
+const MATCH_EVENT: &str = "pub flow match_event(m: U32 at event, k: U32 at sample) -> U32 at sample {\n  let a = prev~(m)\n  match k {\n    0 => a,\n    _ => 0,\n  }\n}\n";
 
 /// A condition of a `when~` at an event (a level, W7-11 U3): the chain of `when~` and periodic `reset_if~` runs; a `.down~` in the chain, a `reset_if~` at an event with it and a part with an event port do from W7-17 U4.
 const WHEN_LEVEL: &str = "pub flow when_level(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  let d = with_event_out~(x)\n  lp~(x).when~(d != 0).reset_if~(c).when~(d < 9)\n}\n";
@@ -257,7 +257,7 @@ fn a_package_of_reset_if_chains_on_events_runs_u2r() {
     assert_state_sizes(&interface.stdout);
 }
 
-/// An event in a `par` (read from outside and made in it), a `par`, an `if~` and a `match~`: `check` has no diagnostic, `test` passes (1 passed), `dump --core` and `graph` go on, no E0200 is said and `interface` has the sizes
+/// An event in a `par` (read from outside and made in it), a `par`, an `if` and a `match`: `check` has no diagnostic, `test` passes (1 passed), `dump --core` and `graph` go on, no E0200 is said and `interface` has the sizes
 /// of their states (§12.4).
 #[test]
 fn a_package_of_events_in_replicas_and_arms_runs_u6a() {

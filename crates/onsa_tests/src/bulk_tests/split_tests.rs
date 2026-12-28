@@ -164,7 +164,8 @@ pub flow voice(x: F32 at sample) -> F32 at sample {
   let a = line~(x)
   let b = line~(a)
   let bank = par i in 1..<3 { line~(x * F32.from(i)) }
-  let c = if~ true { delay~(x, 3) } else { 0.0 }
+  let y3 = delay~(x, 3)
+  let c = if true { y3 } else { 0.0 }
   a + b + bank[0] + bank[1] + c
 }
 "#;
@@ -297,7 +298,7 @@ fn split_c() {
     use std::process::Command;
     let src = format!(
         "pub {NEST}\npub flow wide(x: F64 at sample) -> F64 at sample {{\n  \
-         if~ x < 2.0 {{ delay~(x, 11) }} else {{ delay~(x, 7) }}\n}}\n"
+         let a = delay~(x, 11)\n  let b = delay~(x, 7)\n  if x < 2.0 {{ a }} else {{ b }}\n}}\n"
     );
     let (m, mut b) = pair(PackageInput::single_file("dsp.onsa", src.replace("pub flow ", "@export pub flow ")), true);
     onsa_core::target::place_module(

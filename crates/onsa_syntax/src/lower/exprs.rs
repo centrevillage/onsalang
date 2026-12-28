@@ -132,8 +132,7 @@ impl<'a> Lower<'a> {
             NodeKind::Block => ExprKind::Block(self.block_body(n)),
             NodeKind::IfExpr => {
                 let e = self.exprs(n);
-                let tilde = self.tok(n, TokenKind::Tilde).map(|t| self.cst.token(t).span);
-                ExprKind::If { cond: e[0], then: e[1], else_: e.get(2).copied(), tilde }
+                ExprKind::If { cond: e[0], then: e[1], else_: e.get(2).copied(), tilde: None }
             }
             NodeKind::MatchExpr => {
                 let scrutinee = self.need_expr(n);
@@ -151,8 +150,7 @@ impl<'a> Lower<'a> {
                         MatchArm { pat, guard, body, span: self.span(a) }
                     })
                     .collect();
-                let tilde = self.tok(n, TokenKind::Tilde).map(|t| self.cst.token(t).span);
-                ExprKind::Match { scrutinee, arms, tilde }
+                ExprKind::Match { scrutinee, arms, tilde: None }
             }
             NodeKind::ClosureExpr => {
                 let params = self.params(self.need(n, NodeKind::ParamList));

@@ -749,11 +749,7 @@ pub flow f(@param(min: 0, max: 100, default: 2 + 2) x: I32 at param) -> I32 at s
 
     #[test]
     fn clock_initializer_panics_once_and_its_readers_are_silent() {
-        for body in [
-            "prev~(x, 1 / 0)",
-            "let a = 1 / 0\n  prev~(x, a) + delay~(x, 2, a + 1) + (a * 2)",
-            "let z: I32 = 0\n  match~ z { 0 => prev~(x), v => x + (1 / v) }",
-        ] {
+        for body in ["prev~(x, 1 / 0)", "let a = 1 / 0\n  prev~(x, a) + delay~(x, 2, a + 1) + (a * 2)"] {
             let src = format!("pub flow f(x: I32 at sample) -> I32 at sample {{\n  {body}\n}}");
             let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
             let ds = check_loaded(&mut loaded).unwrap().diagnostics;
@@ -805,9 +801,11 @@ flow add_param(x: F32 at sample, g: I32 at param) -> F32 at sample {
                 "const K: I32 = 3
 const Z: I32 = 0
 pub flow f(x: I32 at sample) -> I32 at sample {{
-  match~ {subject} {{
-    v if {guard} > v => prev~(x) + (v * 2) * x + (v * 3),
-    w => prev~(x) + (w * 4),
+  let a = prev~(x)
+  let b = prev~(x)
+  match {subject} {{
+    v if {guard} > v => a + (v * 2) * x + (v * 3),
+    w => b + (w * 4),
   }}
 }}"
             );
@@ -888,24 +886,6 @@ pub flow f(x: I32 at sample) -> I32 at sample {
         assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0419 && d.message.contains("division by zero")));
         assert!(ds[0].span.text_in(src).contains("f.init(8.0)"));
         assert_eq!(ds[0].notes[0].span.unwrap().text_in(src), "(1 / 0)");
-    }
-
-    #[test]
-    fn clock_choice_skips_the_default_of_an_unread_binding() {
-        let src = "pub struct S { a: I32 }
-impl Default for S {
-  rt fn default() -> S { S { a: 1 / 0 } }
-}
-const K: (I32, S) = (2, S { a: 3 })
-pub flow f(x: I32 at sample) -> I32 at sample {
-  match~ K {
-    (v, s) if s.a == 0 => prev~(x) + (v * 2),
-    _ => x,
-  }
-}";
-        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
-        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
-        assert!(ds.is_empty(), "{ds:?}");
     }
 
     /// §6.6, §12.5: one E0419 per initializer. The positions below are

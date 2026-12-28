@@ -1,0 +1,68 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§7", "§11.1", "§18.1"]
+// fixes = 1
+
+// M11-10 U10t1, S-1546 (§2.6: the `~` after `if` / `match` is E0020 in every place): `if~` and `match~` outside a flow (an
+// `fn`, an `rt fn`, a method, a generic function, an anonymous function, a `test`, the initializer of a `const`) were E0821
+// while they were forms of a flow; now they are the one E0020 of the syntax stage, with the candidate that removes the `~`
+// (plain `if` and `match` are written outside a flow too, §7). The type error of the same unit is of a later stage and is
+// not reported with it. One error per unit (P-01).
+
+pub struct Voice {
+  v: F32,
+}
+
+pub fn in_a_let(c: Bool, x: F32) -> F32 {
+  let a = if c { x } else { 0.5 }                  //~ E0020 @13
+  a
+}
+
+pub rt fn as_the_tail(k: U32) -> F32 {
+  match k {                                        //~ E0020 @8
+    0 => 1.0,
+    _ => 2.0,
+  }
+}
+
+impl Voice {
+  pub fn in_a_method(self, c: Bool) -> F32 {
+    if c { self.v } else { 0.5 }                   //~ E0020
+  }
+}
+
+pub fn in_a_generic[T](c: Bool, x: T) -> T {
+  let _: F32 = if c { 1.0 } else { 0.5 }           //~ E0020
+  x
+}
+
+pub fn in_a_closure(c: Bool, x: F32) -> F32 {
+  let g = fn(y: F32, d: Bool) -> F32 { if d { y } else { 0.5 } }  //~ E0020
+  g.(x, c)
+}
+
+pub fn with_a_type_error_after(c: Bool, x: F32) -> F32 {
+  let a = if c { x } else { 0.5 }                  //~ E0020
+  let b: Bool = 1.0
+  a
+}
+
+test "an if~ in a test" {
+  let y: F32 = if true { 1.0 } else { 0.5 }        //~ E0020
+  assert y == 1.0
+}
+
+test "a match~ in a test" {
+  let y: F32 = match true {                        //~ E0020
+    true => 1.0,
+    false => 0.5,
+  }
+  assert y == 1.0
+}
+
+pub const IN_A_CONST: F32 = if true { 1.0 } else { 0.5 }  //~ E0020
+
+pub const MATCH_IN_A_CONST: F32 = match true {  //~ E0020
+  true => 1.0,
+  false => 0.5,
+}

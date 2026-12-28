@@ -1,7 +1,5 @@
-//! A chain of `when~` and `reset_if~` on a built-in delay as the object of a `match~` whose binding a slower flow gathers
-//! (W7-10 close/t; S-1209, S-1228; §11.5, §11.10). `fa` is `match~ <chain> { v => g2~(v).down~(2) at sample }` and `fb` binds
-//! the chain with a `let` before (`let y = <chain>`, then `g2~(y).down~(2) at sample`): §11.5 says a `match~` value is the one of
-//! the `let` and an `if~` that write its binding, so the two give the same outputs. The chain is evaluated once in a frame
+//! A chain of modifiers on a delay as the object of a match (W7-10 close/t, S-1209, S-1228).
+//! Gather the value of the binding via a preceding let. The chain ticks only once per frame
 //! however the ring that gathers the binding reads it, so a `when~` that counts the ticks it ran counts one in a frame (a
 //! `reset_if~` of a slower tick inside it, §11.10, shows it). The same form in the copies of a `par` is the second wrap.
 //!
@@ -100,13 +98,16 @@ pub fn make_arm(seed: u64, rot: bool) -> (String, BTreeSet<&'static str>) {
         let value =
             if unused { format!("xv + F32.from(i) + {fb_chain} * 0.0") } else { format!("{fb_chain} + F32.from(i)") };
         (
-            each(format!("match~ {fa_chain} + F32.from(i) {{ v => g2~(v).down~(2) at sample }}")),
+            format!(
+                "let vs = par i in 0 ..< 2 {{ match {fa_chain} + F32.from(i) {{ v => v }} }}\n  {}",
+                each("g2~(vs[i]).down~(2) at sample".to_string())
+            ),
             each(format!("g2~({value}).down~(2) at sample")),
         )
     } else {
         let y = if unused { "y - y + xv" } else { "y" };
         (
-            format!("match~ {fa_chain} {{ v => g2~(v).down~(2) at sample }}"),
+            format!("let z = match {fa_chain} {{ v => v }}\n  g2~(z).down~(2) at sample"),
             format!("let y = {fb_chain}\n  g2~({y}).down~(2) at sample"),
         )
     };

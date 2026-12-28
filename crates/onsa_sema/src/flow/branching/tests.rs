@@ -97,21 +97,10 @@ fn the_positions_of_a_chain_with_no_tilde() {
     assert_eq!(positions_of("if a { 1 }", is_if, true), pairs(&[("a", "Cond"), ("{ 1 }", "Branch if")]));
 }
 
-/// An `if~` evaluates every branch (S-1094): its later conditions choose,
-/// and its later `if`s are no nodes (no `Link`).
-#[test]
-fn the_positions_of_an_if_tilde_chain() {
-    let body = "if~ a { 1 } else if b { 2 } else { 3 }";
-    let want = pairs(&[("a", "Cond"), ("{ 1 }", "Always"), ("b", "Choose"), ("{ 2 }", "Always"), ("{ 3 }", "Always")]);
-    assert_eq!(positions_of(body, is_if, false), want);
-    assert_eq!(positions_of(body, is_if, true), want);
-}
-
 /// A `match`: the scrutinee chooses, a guard chooses where the arms before
-/// are not taken, an arm body is a branch of it; of a `match~` the bodies
-/// are evaluated every time (S-1094, S-1131).
+/// are not taken, an arm body is a branch of it.
 #[test]
-fn the_positions_of_a_match_and_a_match_tilde() {
+fn the_positions_of_a_match() {
     let body = "match k { 0 if a => 1, 1 => 2, _ if b => 3, _ => 4 }";
     let want = pairs(&[
         ("k", "Cond"),
@@ -122,9 +111,6 @@ fn the_positions_of_a_match_and_a_match_tilde() {
         ("3", "Branch match"),
         ("4", "Branch match"),
     ]);
-    assert_eq!(positions_of(body, is_match, false), want);
-    let body = "match~ k { 0 if a => 1, _ => 2 }";
-    let want = pairs(&[("k", "Cond"), ("a", "Choose"), ("1", "Always"), ("2", "Always")]);
     assert_eq!(positions_of(body, is_match, false), want);
 }
 

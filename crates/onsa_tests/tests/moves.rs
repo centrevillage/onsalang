@@ -97,21 +97,30 @@ pub fn three(k: U32) -> v.State {
 }
 
 flow m4(k: U32 at sample, x: F32 at sample) -> [F32; 8] at sample {
-  match~ k {
-    0 => [prev~(x, 0.0); 8],
-    1 => [prev~(x, 1.0); 8],
-    2 => [prev~(x, 2.0); 8],
-    _ => [prev~(x, 3.0); 8],
+  let v0 = [prev~(x, 0.0); 8]
+  let v1 = [prev~(x, 1.0); 8]
+  let v2 = [prev~(x, 2.0); 8]
+  let v3 = [prev~(x, 3.0); 8]
+  match k {
+    0 => v0,
+    1 => v1,
+    2 => v2,
+    _ => v3,
   }
 }
 
 flow m5(k: U32 at sample, x: F32 at sample) -> [F32; 8] at sample {
-  match~ k {
-    0 => [prev~(x, 0.0); 8],
-    1 => [prev~(x, 1.0); 8],
-    2 => [prev~(x, 2.0); 8],
-    3 => [prev~(x, 3.0); 8],
-    _ => [prev~(x, 4.0); 8],
+  let v0 = [prev~(x, 0.0); 8]
+  let v1 = [prev~(x, 1.0); 8]
+  let v2 = [prev~(x, 2.0); 8]
+  let v3 = [prev~(x, 3.0); 8]
+  let v4 = [prev~(x, 4.0); 8]
+  match k {
+    0 => v0,
+    1 => v1,
+    2 => v2,
+    3 => v3,
+    _ => v4,
   }
 }
 
@@ -248,7 +257,7 @@ pub fn swapped(x: F32) -> F32 {
 "#;
 
 /// One copy a choice put where it goes, whatever its tree (`if`/`else if`,
-/// the tree of compares of `match~`), at the places `walk` gives a value to
+/// the arms of `match`), at the places `walk` gives a value to
 /// (`Dest`) or to a `move` (`Consume`); of the tails, a read of a place, a
 /// `Move`, a payload and a chain on a constant (W8-04 U9-2, §12.7).
 #[test]

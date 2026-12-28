@@ -1,5 +1,5 @@
 //! The tests of the children of an expression (`stage::kids`, W8-06 Uc0/t, §11.3, §11.5): how each child is chosen (`Way`), and the one question that asks the clocks and the stages of a nested expression once (`flow::Asked`). The ways are
-//! worked out from the text of §11.3 ("その位置を選ぶ条件") and §11.5 (the arms of a `match`, S-1131 for a `match~`).
+//! worked out from the text of §11.3 ("その位置を選ぶ条件") and §11.5 (the arms of a `match`).
 
 use std::collections::HashMap;
 
@@ -89,23 +89,6 @@ fn the_guard_and_the_body_of_an_arm_of_a_match_are_chosen_by_the_arms_before_and
 }
 
 #[test]
-fn the_arms_of_a_match_tilde_are_no_condition_position_and_bind_where_taken() {
-    // §11.5, S-1131: every arm of a `match~` is evaluated, so the bodies are chosen by no condition but bind (`Binds`); the guard is chosen as in a `match`.
-    let src = "flow f(x: U32 at sample) -> U32 at sample { match~ x { v if v > 3 => prev~(v), _ => prev~(x + 1) } }";
-    let (ways, exprs, m) = ways_of(src);
-    assert_eq!(exprs, parts_of(src));
-    assert_eq!(ways, [None, Some(Way::Guard { m, n: 0 }), Some(Way::Binds { m, n: 0 }), Some(Way::Binds { m, n: 1 })]);
-}
-
-#[test]
-fn a_later_condition_of_an_if_tilde_is_chosen_by_the_ones_before_and_the_branches_by_none() {
-    // §11.3: the first condition of an `if~` is read at once, a later one only where the conditions before it are false (S-1094 (1)); the branches are all evaluated.
-    let src = "flow f(x: U32 at sample) -> U32 at sample { if~ x > 3 { prev~(x) } else if x > 1 { prev~(x + 1) } else { prev~(x + 2) } }";
-    let (ways, _, head) = ways_of(src);
-    assert_eq!(ways, [None, None, Some(Way::Link { head, n: 1 }), None, None]);
-}
-
-#[test]
 fn an_operand_has_no_way() {
     let (ways, ..) = ways_of("flow f(x: U32 at sample) -> U32 at sample { x + 1 }");
     assert_eq!(ways, [None, None]);
@@ -157,18 +140,12 @@ fn a_match_nested_sixteen_deep_in_the_object_is_clocked_in_no_time() {
 }
 
 #[test]
-fn a_call_in_a_branch_of_a_plain_if_or_match_is_in_a_branch_and_one_in_an_if_tilde_or_match_tilde_is_not() {
-    // §11.5: `if~` and `match~` evaluate every branch and arm, so a call there is made as any other; the `else if` of the chain carries no `~` of its own and is still of the chain. `nest~(x)` is the call asked about.
+fn a_call_in_a_branch_of_a_plain_if_or_match_is_in_a_branch() {
     for (body, want) in [
         ("if x > 0.0 { nest~(x) } else { 0.0 }", true),
         ("if x > 0.0 { 0.0 } else if x < -1.0 { nest~(x) } else { 0.0 }", true),
         ("match x > 0.0 { true => nest~(x), false => 0.0 }", true),
-        ("if~ x > 0.0 { nest~(x) } else { 0.0 }", false),
-        ("if~ x > 0.0 { 0.0 } else if x < -1.0 { nest~(x) } else { 0.0 }", false),
-        ("if~ x > 0.0 { 0.0 } else if x < -1.0 { 0.0 } else if x < -2.0 { nest~(x) } else { 0.0 }", false),
-        ("if~ x > 0.0 { 0.0 } else if x < -1.0 { 0.0 } else { nest~(x) }", false),
-        ("match~ x > 0.0 { true => nest~(x), false => 0.0 }", false),
-        ("if x > 0.0 { if~ x > 1.0 { 0.0 } else if x > 2.0 { nest~(x) } else { 0.0 } } else { 0.0 }", true),
+        ("if x > 0.0 { if x > 1.0 { 0.0 } else if x > 2.0 { nest~(x) } else { 0.0 } } else { 0.0 }", true),
     ] {
         let src = format!(
             "flow nest(x: F32 at sample) -> F32 at sample {{ prev~(x) }}\nflow f(x: F32 at sample) -> F32 at sample {{\n{body}\n}}"

@@ -15,7 +15,7 @@ fn alone_on_its_line(c: &Cursor, i: usize) -> Option<Span> {
     c.at_line_head(i).then(|| crate::edits::whole_line(c.file, c.all, (k, stop, c.span(i).end))).flatten()
 }
 
-/// The candidate that moves the symbol `i` (`?`, the `~` of `if~`) up to the
+/// The candidate that moves the symbol `i` (`?`) up to the
 /// end of the code before it, written against it, before the comment of
 /// that line (S-216, S-369, S-385). What follows the symbol on its line stays
 /// there; a line left empty goes.

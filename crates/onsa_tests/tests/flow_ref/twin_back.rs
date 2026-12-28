@@ -2,7 +2,6 @@
 //! (the evaluator holds it, and the interpreter is compared with the evaluator). Three tables: `PAIRS` (12 pairs written by hand, a note of the text each rests on), `HEADS` and `WRAPS` (a seed crosses a head with a wrap), and
 //! the pairs whose reads of a `let` are moved where there is a division that panics (`panics`: the stage and the place of the first panic are the same in `f` and in `r`, and the interpreter panics where the evaluator does).
 //! The part that reads a name below at a slower stage than the delay it is in (`^名前` in a part that waits for the stage, S-1244 (1)) is `late` (a tag of the table: the evaluator and the interpreter run both kinds, the interpreter compared with the evaluator).
-//! A form that reads a binding of an arm of a `match~` in the argument of a flow is not a twin (E0801, S-1245 (a), `tests/spec/flow_clock/e0801_match_binding_of_a_caret_*.onsa`).
 
 use std::collections::BTreeSet;
 
@@ -64,9 +63,9 @@ pub const PAIRS: [Pair; 12] = [
         &["let c = x > -4.0", W, "let gs = par i in 0 ..< 2 { gg~(x * F32.from(i + 1)) }", "let ys = par i in 0 ..< 2 { prev~(gs[i] + w).when~(c) }", "sum2(ys) + x"]),
     // A delay that has a reset of a condition of `sample / 4` as the first argument of another one, and the reset delay as a `let` (§11.10: "条件の刻みは、条件の式のクロックで決まり"; §11.3: "初期化した後の値").
     ("slow_reset_in_a_delay", false, &[D4, C4, "let y = prev~(prev~(x).reset_if~(c4))", "y + x"], &[D4, C4, "let a = prev~(x).reset_if~(c4)", "let y = prev~(a)", "y + x"]),
-    // A binding of an arm of a `match~` whose target reads `^v`, read in the `d` of a delay in the arm (S-1245 (a): the `d` is not the argument of a flow); the `match~` as a `let` below that `prev~` reads.
-    ("binding_in_the_d", false, &["let y = prev~(match~ ^v { Some(b) => vdelay~(x, b + 1.0, 8), None => 0.0 })", V, "y + x"],
-        &["let y = prev~(^t)", V, "let t = match~ v { Some(b) => vdelay~(x, b + 1.0, 8), None => 0.0 }", "y + x"]),
+    // A binding in the delay time, first reading the later v and then naming the inner delay.
+    ("binding_in_the_d", false, &["let y = prev~(match ^v { Some(_) => ^a, None => 0.0 })", V, "let a = vdelay~(x, match v { Some(b) => b + 1.0, None => 1.0 }, 8)", "y + x"],
+        &["let y = prev~(^t)", V, "let a = vdelay~(x, match v { Some(b) => b + 1.0, None => 1.0 }, 8)", "let t = match v { Some(_) => a, None => 0.0 }", "y + x"]),
 ];
 
 /// The head of a crossed program: its tag, whether it is `late`, the lines above the `let` that is read, the name and the line of that `let`, and the term that reads it (`{R}` is the read: `^name` in `f`, `name` in `r`).

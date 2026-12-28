@@ -1,7 +1,4 @@
-//! Flows made at random with their twins (W7-20 U1): `fa` writes a chain of `if~` as it is, `fb` writes it as the definition
-//! of §11.5 says (each branch in a `let` before, then a plain `if` that selects), so that the two give the same outputs
-//! (the evaluator asserts it, and the interpreter is compared with what the evaluator gave through `compare_one`). A seed
-//! makes one program, from a plan (a tree, not a text) that both writings print; the seeds of the gate are fixed.
+//! Shared programs and comparison of the evaluator and interpreter for pairs of flows.
 
 use std::collections::BTreeSet;
 
@@ -12,7 +9,6 @@ use onsa_tests::flow_ref::interp_host::Wrappers;
 use onsa_tests::pending::Pending;
 
 use super::shrink::{LIMITS, MISSING_PANIC, OUT_OF_STAGES, UNEXPECTED_PANIC, class_of, shrink, without_a_line};
-use super::twin_match::{self, EXTRA};
 use super::{Compared, Tally, compare_one, failures, tally_case};
 
 /// splitmix64, as `sweep.rs` of the CLI tests writes it (a seed means a program).
@@ -55,267 +51,11 @@ pub const HEADER: &str = "pub flow acc(x: F32 at sample) -> F32 at sample {
 pub flow shift(x: F32 at sample, n: U32 at init) -> F32 at sample { x + F32.from(n) }
 pub flow scale(x: F32 at sample, k: F32 at param) -> F32 at sample { x * k }
 pub flow twice(x: F32 at sample) -> F32 at sample { x * 2.0 }
-pub flow ifnest(x: F32 at sample) -> F32 at sample {
-  if~ x > 0.25 { acc~(1.0) } else { x }
-}
 pub rt fn sum2(a: [F32; 2]) -> F32 { a[0] + a[1] }
 ";
 pub const SIGNATURE: &str = "(x: F32 at sample, k: U32 at param, ki: I32 at param, n: U32 at init)";
 
-// The forms of the plan, by their tag (the gate asserts its seeds hold the tags of `COVER`). `{s}` is a stateless expression
-// of the sample, `{l}` a literal, `{i}` a small number, `{j}` a small signed one, `{c}` a float to compare with; `IDX` is the
-// index of a `par` (a name in `fa`, its number in each copy of `fb`), and a form that has it is made in a `par` only.
-const SEXPRS: &[&str] = &[
-    "x",
-    "x * 2.0",
-    "x + 1.0",
-    "0.5 - x",
-    "F32.from(k) + x",
-    "x * F32.from(n)",
-    "x + F32.from(ki)",
-    "x * F32.from(IDX)",
-    "x + F32.from(IDX) * 0.25",
-];
-#[rustfmt::skip]
-const STATEFUL: &[(&str, &str)] = &[
-    ("acc", "acc~({s})"), ("prev", "prev~({s})"), ("prev_init", "prev~({s}, {l})"), ("delay", "delay~({s}, 2)"),
-    ("delay_init", "delay~({s}, 2, {l})"), ("scale", "scale~({s}, F32.from(k) * 0.5)"), ("shift", "shift~({s}, n + {i})"),
-    ("twice", "twice~({s})"), ("ifnest", "ifnest~({s})"), ("comb", "(acc~(x) + prev~({s})) * 0.5"), ("inst", "prev~(acc~({s}))"),
-    ("par", "sum2(par jj in 0 ..< 2 { acc~(x * F32.from(jj + 1)) })"),
-    ("scale_idx", "scale~(x, F32.from(k + IDX))"), ("shift_idx", "shift~(x, n + IDX)"),
-    ("acc_idx", "acc~(x * F32.from(IDX + 1))"), ("prev_idx", "prev~(x + F32.from(IDX))"),
-];
-#[rustfmt::skip]
-const STATELESS: &[(&str, &str)] = &[
-    ("lit", "{l}"), ("guarded", "if k != 0 { x / F32.from(k) } else { 0.0 }"), ("block_div", "x * F32.from(10 / (k + 1))"),
-    ("init_in", "x * F32.from(n + 1)"), ("expr", "{s}"),
-];
-#[rustfmt::skip]
-const CONDS: &[(&str, &str)] = &[
-    ("x_gt", "x > {c}"), ("x_lt", "x < {c}"), ("k_gt", "k > {i}"), ("k_eq", "k == {i}"), ("ki_gt", "ki > {j}"), ("n_gt", "n > {i}"),
-    ("and", "x > {c} && k > {i}"), ("or", "x > {c} || k == {i}"), ("and_paren", "(k > {i}) && (x != {c})"),
-    ("ki_or_n", "ki < {j} || n == {i}"), ("idx_eq", "IDX == 1"), ("idx_gt", "IDX > 0"), ("idx_div", "10 / (IDX + 1) > 3"),
-    ("idx_x", "x > F32.from(IDX) * 0.5"), ("idx_k", "k > IDX"),
-];
-const STATE_CONDS: &[&str] = &["prev~(x) > 0.0", "acc~(x) > 2.0", "prev~(x * 2.0) < 0.5"];
-/// How the program is wrapped around the chain (`{}`); the last wraps it in a `par`.
-#[rustfmt::skip]
-pub const WRAPS: &[(&str, &str)] = &[
-    ("wrap_direct", "{}"), ("wrap_let", "let r = ({})\n  r"), ("wrap_twice", "twice~({})"), ("wrap_half", "0.5 * ({})"),
-    ("wrap_prev", "prev~({})"), ("wrap_delay", "delay~({}, 2)"), ("wrap_par", ""),
-];
-/// The ranges of a `par`, with the numbers its index takes.
-#[rustfmt::skip]
-pub const RANGES: &[(&str, &[usize])] = &[("0 ..< 2", &[0, 1]), ("0 ..< 3", &[0, 1, 2]), ("1 ..= 3", &[1, 2, 3]), ("2 ..< 5", &[2, 3, 4])];
 const XS: &[&str] = &["-1.0", "-0.5", "0.0", "0.25", "0.5", "1.0", "2.0"];
-
-/// The plan of a branch: an expression of a text, or a chain of `if~` (a condition for each branch but the last).
-enum Body {
-    Leaf(String),
-    If(Vec<String>, Vec<Body>),
-    /// A `match~` (as `fa` writes it), the `let`s of its twin and the value they end in.
-    Match(String, Vec<String>, String),
-}
-
-impl Body {
-    /// As `fa` writes it.
-    fn fa(&self) -> String {
-        match self {
-            Body::Leaf(t) | Body::Match(t, ..) => t.clone(),
-            Body::If(conds, arms) => {
-                let chain: String = (conds.iter().zip(arms).enumerate())
-                    .map(|(n, (c, a))| format!("if{} {c} {{ {} }} else ", if n == 0 { "~" } else { "" }, a.fa()))
-                    .collect();
-                format!("{chain}{{ {} }}", arms[arms.len() - 1].fa())
-            }
-        }
-    }
-
-    /// As `fb` writes it: the `let`s of the branches go to `lets`, the value is the plain `if` that selects. A branch is
-    /// bound to `v<n><suffix>`. With `rot` the chain selects the next branch (the mutant that the gate has to catch).
-    fn fb(&self, (suffix, n): (&str, &mut usize), lets: &mut Vec<String>, rot: bool) -> String {
-        let (conds, arms) = match self {
-            Body::If(conds, arms) => (conds, arms),
-            Body::Match(_, ls, v) => {
-                let (ls, v) = rename(ls, v, suffix);
-                lets.extend(ls);
-                return v;
-            }
-            Body::Leaf(t) => return t.clone(),
-        };
-        let names: Vec<String> = (arms.iter())
-            .map(|a| {
-                let e = a.fb((suffix, &mut *n), lets, rot);
-                *n += 1;
-                lets.push(format!("let v{n}{suffix} = {e}"));
-                format!("v{n}{suffix}")
-            })
-            .collect();
-        let at = |i: usize| &names[if rot { (i + 1) % names.len() } else { i }];
-        let chain: String = conds.iter().enumerate().map(|(i, c)| format!("if {c} {{ {} }} else ", at(i))).collect();
-        format!("{chain}{{ {} }}", at(names.len() - 1))
-    }
-}
-
-struct Gen {
-    rng: Rng,
-    /// Whether the chain is in a `par`, and may read its index.
-    idx: bool,
-    tags: BTreeSet<&'static str>,
-    /// What the bindings of the arm of a `match~` around the chain are, as floats (a form may read them).
-    env: Vec<String>,
-    /// The `match~` that a branch may be (none in an arm of a `match~`, which is as deep as the plan goes).
-    m: Option<twin_match::Gen>,
-}
-
-impl Gen {
-    /// A form of `table` (one with `IDX` only in a `par`), its `{..}` filled in, with its tag (kept by whoever uses the text:
-    /// a tag is of what is in the program).
-    fn form(&mut self, table: &[(&'static str, &str)]) -> (&'static str, String) {
-        let usable: Vec<_> = table.iter().filter(|(_, t)| self.idx || !t.contains("IDX")).collect();
-        let &(tag, t) = self.rng.pick(&usable);
-        let bound =
-            (!self.env.is_empty() && self.rng.chance(25)).then(|| format!("x + {}", self.rng.pick_in(&self.env)));
-        self.tags.extend((bound.is_some() && t.contains("{s}")).then_some("bind_arg"));
-        let t = &t.replace("{s}", bound.as_deref().unwrap_or("{s}"));
-        let sexprs: Vec<_> = SEXPRS.iter().filter(|t| self.idx || !t.contains("IDX")).copied().collect();
-        let sets: [(&str, &[&str]); 5] = [
-            ("{s}", &sexprs),
-            ("{l}", &["0.0", "1.0", "-1.0", "0.5", "3.0"]),
-            ("{i}", &["0", "1", "2"]),
-            ("{j}", &["-1", "0", "1"]),
-            ("{c}", &["0.0", "0.5", "-0.5", "1.0"]),
-        ];
-        (tag, sets.iter().fold(t.to_string(), |out, (key, set)| out.replace(key, self.rng.pick(set))))
-    }
-
-    fn cond(&mut self, first: bool) -> (&'static str, String) {
-        if !self.env.is_empty() && self.rng.chance(30) {
-            return ("cond_bind", format!("{} > 0.5", self.rng.pick_in(&self.env)));
-        }
-        if !(first && self.rng.chance(30)) {
-            return self.form(CONDS);
-        }
-        ("state_cond", self.rng.pick(STATE_CONDS).to_string())
-    }
-
-    /// A branch: a chain of its own (the plan is three chains deep at most) or a leaf, with a state when `need`.
-    fn body(&mut self, depth: usize, need: bool) -> Body {
-        if let Some(m) = self.m.as_mut().filter(|_| self.rng.chance(6)) {
-            let (fa, lets, value) = m.nested();
-            self.tags.insert("match_in_if");
-            return Body::Match(fa, lets, value);
-        }
-        if depth < 2 && self.rng.chance(25) {
-            self.tags.insert("nested");
-            return self.chain(depth + 1);
-        }
-        let stateful = need || self.rng.chance(50);
-        let (tag, text) = self.form(if stateful { STATEFUL } else { STATELESS });
-        self.tags.insert(tag);
-        Body::Leaf(text)
-    }
-
-    /// A chain of 2 to 4 branches. A state is in one of the branches (a chain with none is E0812), and a state in a
-    /// condition only in the first (E0811). Of three or more, half guard a division by a `param` or `init` input.
-    fn chain(&mut self, depth: usize) -> Body {
-        let n = self.rng.pick(&[2, 2, 3, 4]);
-        self.tags.insert(["chain2", "chain3", "chain4"][n - 2]);
-        let mut conds: Vec<_> = (0..n - 1).map(|i| self.cond(i == 0)).collect();
-        if n >= 3 && self.rng.chance(50) {
-            let v = self.rng.pick(&["k", "n"]);
-            let second = ["10 / {} > 2", "(10 / {}) < 3 && x > 0.0", "x > 0.0 || 10 / {} > 4"][self.rng.below(3)];
-            conds[..2].clone_from_slice(&[("guard", format!("{v} == 0")), ("guard", second.replace("{}", v))]);
-        }
-        self.tags.extend(conds.iter().map(|c| c.0));
-        let conds = conds.into_iter().map(|c| c.1).collect();
-        let with_state = self.rng.below(n);
-        Body::If(conds, (0..n).map(|i| self.body(depth, i == with_state)).collect())
-    }
-}
-
-/// The program of a seed (with `rot`, the mutant of `fb`).
-pub fn make(seed: u64, rot: bool) -> (String, BTreeSet<&'static str>) {
-    let mut g = Gen { rng: Rng::new(seed), idx: false, tags: BTreeSet::new(), env: Vec::new(), m: None };
-    let w = g.rng.below(WRAPS.len());
-    let par = WRAPS[w].0 == "wrap_par";
-    (g.idx, g.m) = (par, Some(twin_match::Gen::new(seed ^ 0x5EED, false, par)));
-    let chain = g.chain(0);
-    g.tags.insert(WRAPS[w].0);
-    let (mut lets, (range, elems)) = (Vec::new(), g.rng.pick(RANGES));
-    let (fa, fb, out) = if par {
-        let names: Vec<String> = (elems.iter().enumerate())
-            .map(|(p, e)| {
-                let from = lets.len();
-                let b = chain.fb((&format!("_{e}"), &mut 0), &mut lets, rot);
-                lets.push(format!("let r{p} = {b}"));
-                lets[from..].iter_mut().for_each(|l| *l = l.replace("IDX", &e.to_string()));
-                format!("r{p}")
-            })
-            .collect();
-        let (fa, fb, out) =
-            (chain.fa().replace("IDX", "i"), format!("[{}]", names.join(", ")), format!("[F32; {}]", elems.len()));
-        (format!("par i in {range} {{ {fa} }}"), fb, out)
-    } else {
-        let b = chain.fb(("", &mut 0), &mut lets, rot);
-        (WRAPS[w].1.replace("{}", &chain.fa()), WRAPS[w].1.replace("{}", &b), "F32".to_string())
-    };
-    let fb = format!("{}\n  {fb}", lets.join("\n  "));
-    let (helpers, held) = g.m.take().map(twin_match::Gen::done).unwrap_or_default();
-    g.tags.extend(held);
-    in_par(par, &mut g.tags);
-    let head = format!("{HEADER}{EXTRA}{helpers}");
-    (program(&mut g.rng, &head, (&fa, &fb, &out), par.then_some(elems.len())), g.tags)
-}
-
-/// A chain of `if~` for an arm of a `match~` that reads the floats `env` (what its bindings are): as `fa` writes it, the `let`s
-/// of its twin (the names they bind end in `sfx`) and the value they end in, and the forms it holds.
-pub fn chain_in(
-    seed: u64,
-    idx: bool,
-    env: Vec<String>,
-    sfx: &str,
-) -> (String, Vec<String>, String, BTreeSet<&'static str>) {
-    let mut g = Gen { rng: Rng::new(seed), idx, tags: BTreeSet::new(), env, m: None };
-    let (chain, mut lets) = (g.chain(1), Vec::new());
-    let value = chain.fb((sfx, &mut 0), &mut lets, false);
-    (chain.fa(), lets, value, g.tags)
-}
-
-/// The forms of a program that is a `par` are in the `par`: the tags of the forms that matter there are tagged again.
-pub fn in_par(par: bool, tags: &mut BTreeSet<&'static str>) {
-    const IN: [(&str, &str); 7] = [
-        ("nif", "par_nif"),
-        ("parm", "par_parm"),
-        ("nmatch", "par_nmatch"),
-        ("match_in_if", "par_match_in_if"),
-        ("prev_b", "par_prev_b"),
-        ("delay_b", "par_delay_b"),
-        ("struct_bind_state", "par_struct_bind_state"),
-    ];
-    let held: Vec<_> = IN.iter().filter(|(t, _)| par && tags.contains(t)).map(|(_, p)| *p).collect();
-    tags.extend(held);
-}
-
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// The `lets` and the `value` of a copy (of a `par`, or of a form that is written more than once): every name that the `lets`
-/// bind ends in `sfx`, so that the copies bind a name each.
-pub fn rename(lets: &[String], value: &str, sfx: &str) -> (Vec<String>, String) {
-    let bound: Vec<&str> =
-        (lets.iter()).filter_map(|l| l.strip_prefix("let ")?.split(|c| !is_word(c)).next()).collect();
-    let one = |t: &str| -> String {
-        t.split_inclusive(|c| !is_word(c))
-            .map(|p| {
-                let (w, sep) = p.split_at(p.find(|c| !is_word(c)).unwrap_or(p.len()));
-                format!("{w}{}{sep}", if bound.contains(&w) { sfx } else { "" })
-            })
-            .collect()
-    };
-    (lets.iter().map(|l| one(l)).collect(), one(value))
-}
 
 /// The program of the flows `fa` and `fb` (their bodies and their type; with `elems`, the type is the array of the copies of a
 /// `par`, which two flows `ga` and `gb` add up), after `head`, and its tests.
@@ -484,7 +224,7 @@ pub fn report(
         ),
         None => ("a form written by hand".to_string(), "cargo test -p onsa_tests --test flow_ref".to_string()),
     };
-    // What the plan finds wrong (`twin_pan.rs`) is not what `onsa test` shows of the program: a scene that panics is a test that failed.
+    // What the plan finds wrong is not what `onsa test` shows of the program: a scene that panics is a test that failed.
     let plan = [UNEXPECTED_PANIC, MISSING_PANIC, OUT_OF_STAGES].contains(&class).then_some(
         "(a failure by the plan does not come again in `onsa test`: it shows a test that panicked as failed, not what the plan says of it)\n",
     );

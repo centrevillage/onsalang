@@ -703,8 +703,8 @@ impl<'a> Dumper<'a> {
                 self.out.push(')');
             }
             ExprKind::Block(b) => self.block(b),
-            ExprKind::If { cond, then, else_, tilde } => {
-                self.out.push_str(if tilde.is_some() { "(if~ " } else { "(if " });
+            ExprKind::If { cond, then, else_, .. } => {
+                self.out.push_str("(if ");
                 self.expr(*cond);
                 self.out.push(' ');
                 self.expr(*then);
@@ -714,8 +714,8 @@ impl<'a> Dumper<'a> {
                 }
                 self.out.push(')');
             }
-            ExprKind::Match { scrutinee, arms, tilde } => {
-                self.out.push_str(if tilde.is_some() { "(match~ " } else { "(match " });
+            ExprKind::Match { scrutinee, arms, .. } => {
+                self.out.push_str("(match ");
                 self.expr(*scrutinee);
                 for arm in arms {
                     self.nested(|d| {

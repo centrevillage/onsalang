@@ -1,0 +1,35 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.5", "§18.1"]
+// fixes = 2
+
+// M11-10 U10t1, S-1546 (§2.6: "`if` / `match` の後の `~` が被演算子に接するとき（`if ~c`、`if~c`）は、前置の `~` の読みの `if !c` を二つ目に
+// 並べる"): a `~` right after `if` / `match` that also touches what follows it (`if~c`, `match~k`, `if~(c)`). The first
+// candidate removes the `~` (a blank takes its place where the two words would join: `if c`), the second reads it as
+// the prefix `~` (`if !c`). The main position is the `~` (S-1554). One error per declaration unit (P-01). The clean
+// forms of the two candidates are e0020_if_tilde_clean_touching.onsa and e0020_if_tilde_clean_bang.onsa.
+
+pub flow if_touching(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { x } else { 0.0 }                             //~ E0020 @5
+}
+
+pub flow match_touching(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match k { 0 => x, _ => 0.0 }                        //~ E0020 @8
+}
+
+pub flow if_touching_a_parenthesis(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if(c) { x } else { 0.0 }                           //~ E0020 @5
+}
+
+pub flow match_touching_a_parenthesis(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match(k) { 0 => x, _ => 0.0 }                      //~ E0020 @8
+}
+
+pub flow with_an_operator(x: F32 at sample, a: Bool at sample, b: Bool at sample) -> F32 at sample {
+  let y = if a && b { x } else { 0.0 }                //~ E0020 @13
+  y
+}
+
+pub fn in_a_fn(c: Bool) -> F32 {
+  if c { 1.0 } else { 2.0 }                           //~ E0020 @5
+}

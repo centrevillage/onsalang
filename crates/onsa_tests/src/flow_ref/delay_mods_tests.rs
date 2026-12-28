@@ -147,14 +147,14 @@ fn a_feedback_an_array_and_a_condition_by_the_replica_on_a_delay() {
 }
 
 #[test]
-fn a_chain_in_the_object_of_a_match_tilde_whose_binding_a_ring_gathers_ticks_once_a_frame() {
-    // The second phase evaluates the object of the `match~` again for the ring (`eval_in_arms`): the chain gives its output of the frame and does not count the frame twice. k = cnt~().down~(4) > 0
+fn a_chain_in_the_object_of_a_match_whose_result_a_ring_gathers_ticks_once_a_frame() {
+    // The chain gives its output of the frame and does not count the frame twice. k = cnt~().down~(4) > 0
     // holds at `sample / 4`, a `reset_if~` inside `when~(true)`: its R is on the grid of the runs, 1 a frame, so it puts the delay back at the frames 0 4 8 12: y = 0 1 2 3 | 0 5 6 7 | 0 9 10 11 | 0 13 14 15.
     // g2~(y).down~(2) reads the ring of the 2 frames before at the frames 0 2 4 ...: [0 0], [0 1], [2 3], [0 5], [6 7], [0 9], [10 11], [0 13]: 0 10 32 50 76 90 120 130, each for 2 frames.
     // A frame counted twice would put back at the frames 0 2 4 ... (30 at the frames 4 and 5).
     let want: Vec<f32> = [0.0, 10.0, 32.0, 50.0, 76.0, 90.0, 120.0, 130.0].iter().flat_map(|v| [*v; 2]).collect();
     for body in [
-        "match~ prev~(x).reset_if~(s).when~(true) { v => g2~(v).down~(2) at sample }",
+        "let y = match prev~(x).reset_if~(s).when~(true) { v => v }\n  g2~(y).down~(2) at sample",
         "let y = prev~(x).reset_if~(s).when~(true)\n  g2~(y).down~(2) at sample",
     ] {
         let src = format!(

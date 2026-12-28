@@ -10,7 +10,7 @@
 // with more than one `~` is e0020_else_if_tilde_chain.onsa; the forms with a line break are e0020_newline_if_tilde.onsa.
 
 pub flow after_the_keyword(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
+  if c {
     1.0
   } else if d {                                    //~ E0020
     2.0
@@ -20,9 +20,9 @@ pub flow after_the_keyword(c: Bool at sample, d: Bool at sample) -> F32 at sampl
 }
 
 pub flow spaced(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
+  if c {
     1.0
-  } else if d {                                   //~ E0020
+  } else if  d {                                   //~ E0020
     2.0
   } else {
     3.0
@@ -30,7 +30,7 @@ pub flow spaced(c: Bool at sample, d: Bool at sample) -> F32 at sample {
 }
 
 pub flow touching_the_operand(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
+  if c {
     1.0
   } else if d {                                    //~ E0020
     2.0
@@ -40,7 +40,7 @@ pub flow touching_the_operand(c: Bool at sample, d: Bool at sample) -> F32 at sa
 }
 
 pub flow touching_both(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {
+  if c {
     1.0
   } else if d {                                     //~ E0020
     2.0
@@ -50,7 +50,7 @@ pub flow touching_both(c: Bool at sample, d: Bool at sample) -> F32 at sample {
 }
 
 pub flow third_link(c: Bool at sample, d: Bool at sample, e: Bool at sample) -> F32 at sample {
-  if~ c {
+  if c {
     1.0
   } else if d {
     2.0
@@ -63,7 +63,7 @@ pub flow third_link(c: Bool at sample, d: Bool at sample, e: Bool at sample) -> 
 
 pub flow in_an_arm_of_an_if(a: Bool at sample, b: Bool at sample, c: Bool at sample) -> F32 at sample {
   if a {
-    if~ b {
+    if b {
       1.0
     } else if c {                                  //~ E0020
       2.0
@@ -76,12 +76,12 @@ pub flow in_an_arm_of_an_if(a: Bool at sample, b: Bool at sample, c: Bool at sam
 }
 
 pub flow in_a_let(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  let a = if~ c { 1.0 } else if d { 2.0 } else { 3.0 }  //~ E0020
+  let a = if c { 1.0 } else if d { 2.0 } else { 3.0 }  //~ E0020
   a
 }
 
 pub fn in_a_fn(c: Bool, d: Bool) -> F32 {
-  if~ c {
+  if c {
     1.0
   } else if d {                                    //~ E0020
     2.0

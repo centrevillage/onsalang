@@ -59,10 +59,11 @@ pub flow in_par(p: F32 at param) -> [F32; 2] at sample {
   par i in 0 ..< 2 { g2~((prev~(h) at sample) + [0.0, 1.0][i]).down~(2) at sample }
 }
 
-// The delay is in a branch of an `if~` (a delay is not in an `if`, E0811) that the `param` input decides.
+// The delay is before an `if` that the `param` input decides.
 pub flow chosen(p: F32 at param, s: F32 at param) -> F32 at sample {
   let h = cnt~(p).down~(2)
-  g2~(if~ s > 0.5 { prev~(h) at sample } else { 7.0 }).down~(2) at sample
+  let a = prev~(h) at sample
+  g2~(if s > 0.5 { a } else { 7.0 }).down~(2) at sample
 }
 ";
 
@@ -116,8 +117,8 @@ fn a_delay_in_an_argument_slower_than_sample_is_made_at_the_tick_of_the_argument
 }
 
 #[test]
-fn a_delay_in_a_branch_of_an_if_tilde_in_the_argument_is_the_delay_of_its_clock() {
-    // §11.3, §11.5: an `if~` evaluates every branch, so the delay is made at its own stage whichever branch is taken, and the choice is of `param`. s = 1: the branch with the delay, 0 0 0 0 33 33 66 66 as without the `if~`.
+fn a_delay_before_an_if_in_the_argument_is_the_delay_of_its_clock() {
+    // §11.3, §11.5: the delay is made at its own stage whichever branch is taken, and the choice is of `param`. s = 1: the branch with the delay, 0 0 0 0 33 33 66 66 as without the `if`.
     // s = 0: the other one, 7 at each frame, so each tick gathers [7, 7] (position 0 the defaults): tick 0 gives 0, then 77 at the ticks 2, 4, 6: 0 0 77 77 77 77 77 77.
     let at = |s: f32| {
         let params: Vec<(&'static str, Value)> = vec![("p", Value::F32(3.0)), ("s", Value::F32(s))];

@@ -1,6 +1,5 @@
 //! The chains the lowering makes of a list (W8-02 U5a, V-22): the fields of
-//! a derived `==`, the alternatives of a `|` that binds nothing and the arms
-//! of a `match~` are trees ⌈log2 n⌉ deep, not chains n deep. Each source is
+//! a derived `==` and the alternatives of a `|` that binds nothing are trees ⌈log2 n⌉ deep, not chains n deep. Each source is
 //! lowered on a thread of a large stack (`onsa_diag::stack`): the Core of
 //! the chains before was 1000 deep.
 
@@ -41,18 +40,6 @@ fn an_alternative_of_1000_is_a_balanced_tree() {
     assert_log_deep(of, 1000, 10);
 }
 
-#[test]
-fn a_match_tilde_of_200_arms_is_a_binary_tree() {
-    let acc = "pub flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n";
-    let of = |n: usize| {
-        let arms: String = (0..n - 1).map(|k| format!("    {k} => acc~({k}.0),\n")).collect();
-        format!(
-            "{acc}pub flow f(k: U32 at sample) -> F32 at sample {{\n  match~ k {{\n{arms}    _ => acc~(0.5),\n  }}\n}}\n"
-        )
-    };
-    assert_log_deep(of, 200, 8);
-}
-
 /// The line of `text` with `op` in it, trimmed.
 fn line_with<'a>(text: &'a str, op: &str) -> &'a str {
     text.lines().find(|l| l.contains(op)).unwrap_or_else(|| panic!("no `{op}`:\n{text}")).trim()
@@ -80,31 +67,6 @@ fn the_larger_half_of_a_chain_is_on_the_left() {
     };
     assert_eq!(alts(3), "(((x == 0:I32) || (x == 1:I32)) || (x == 2:I32))");
     assert_eq!(alts(5), "((((x == 0:I32) || (x == 1:I32)) || (x == 2:I32)) || ((x == 3:I32) || (x == 4:I32)))");
-}
-
-/// The compares of the tree of a `match~` of `n` arms, from the top: a left
-/// of one by `==` and else `<` the middle, so 2 and 3 arms are the chain of
-/// `==` they were. (They are the `if`s after the last write of `__arm`.)
-#[test]
-fn the_tree_of_the_arms_splits_at_the_middle() {
-    let acc = "pub flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n";
-    let tree = |n: usize| {
-        let arms: String = (0..n - 1).map(|k| format!("    {k} => acc~({k}.0),\n")).collect();
-        let src = format!(
-            "{acc}pub flow f(k: U32 at sample) -> F32 at sample {{\n  match~ k {{\n{arms}    _ => acc~(0.5),\n  }}\n}}\n"
-        );
-        let text = crate::dump(&core(&src));
-        let after = &text[text.rfind("__arm = ").unwrap()..];
-        // The top `if` is the value of the `let __out` it is flattened into.
-        let ifs = after.lines().filter_map(|l| l.split_once("if (__arm")?.1.strip_suffix(") {"));
-        ifs.map(|c| c.trim_start_matches(|ch: char| ch == '@' || ch.is_ascii_digit()).trim().to_string())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(tree(2), ["== 0:U32"]);
-    assert_eq!(tree(3), ["== 0:U32", "== 1:U32"]);
-    assert_eq!(tree(4), ["< 2:U32", "== 0:U32", "== 2:U32"]);
-    assert_eq!(tree(5), ["< 2:U32", "== 0:U32", "== 2:U32", "== 3:U32"]);
-    assert_eq!(tree(8), ["< 4:U32", "< 2:U32", "== 0:U32", "== 2:U32", "< 6:U32", "== 4:U32", "== 6:U32"]);
 }
 
 #[test]

@@ -328,35 +328,6 @@ flow fan(x: U32 at sample) -> [U32; 3] at sample { par i in 0 ..< 3 { 100 / (x -
 }
 
 #[test]
-fn a_panic_in_a_branch_not_taken_of_if_tilde_and_match_tilde_is_the_panic_of_the_call() {
-    // §11.5, §9.2: `if~` and `match~` evaluate every branch, so a panic of the branch that is not taken is the panic of the
-    // call, and the call is zeros with the status 1. `if~ c { 1 } else { 100 / d }` for c = true, d = 0 and
-    // `match~ k { 0 => 1, _ => 100 / d }` for k = 0, d = 0 (the first arm is taken): the panic of `100 / d` at frame 0, the
-    // outputs [0] (one frame). With d = 4 the same calls are 1 (the status 0): nothing panics, and the branch taken is the value.
-    let src = "flow sel(c: Bool at sample, d: I32 at sample) -> I32 at sample { if~ c { 1 } else { 100 / d } }
-flow arms(k: I32 at sample, d: I32 at sample) -> I32 at sample { match~ k { 0 => 1, _ => 100 / d } }";
-    let got = with_checked(src, false, |a| {
-        let view = View::new(a);
-        let run = |name, first: Value, d: i128| {
-            let mut b = Boundary::new(view, def_named(a, name), 48000.0);
-            assert_eq!(ok(b.init(&[], None)), Status::Ok);
-            let cols = [("c", &[first.clone()][..]), ("d", &[i32v(d)][..])];
-            let cols = if name == "sel" { cols } else { [("k", &[first][..]), ("d", &[i32v(d)][..])] };
-            let (status, outs) = ok(b.process(&[], &cols, 1, None));
-            (status, nums(&outs), b.last_panic().map(|(at, _)| *at))
-        };
-        [
-            run("sel", Value::Bool(true), 0),
-            run("sel", Value::Bool(true), 4),
-            run("arms", i32v(0), 0),
-            run("arms", i32v(0), 4),
-        ]
-    });
-    let (panic, fine) = ((Status::Poisoned, vec![0], Some(PanicAt::Sample(0))), (Status::Ok, vec![1], None));
-    assert_eq!(got, [panic.clone(), fine.clone(), panic, fine]);
-}
-
-#[test]
 fn a_form_the_evaluator_has_not_is_an_error_of_the_call_and_not_a_status() {
     // A string literal (`"ab".len()`, §11.5) is a form the evaluator has not: `init` is `Unavailable`, whatever the values. It
     // is no panic of the program, so it is not the status 1 (that is the program's, which the C API reports).

@@ -11,7 +11,7 @@
 // e0020_if_tilde_touching.onsa. One error per declaration unit.
 
 pub flow if_space(c: Bool at sample) -> F32 at sample {
-  if~ c {                                          //~ E0020
+  if  c {                                          //~ E0020
     1.0
   } else {
     2.0
@@ -19,7 +19,7 @@ pub flow if_space(c: Bool at sample) -> F32 at sample {
 }
 
 pub flow if_wide_space(c: Bool at sample) -> F32 at sample {
-  if~ c {                                       //~ E0020
+  if     c {                                       //~ E0020
     1.0
   } else {
     2.0
@@ -27,19 +27,19 @@ pub flow if_wide_space(c: Bool at sample) -> F32 at sample {
 }
 
 pub flow match_space(k: U32 at sample) -> F32 at sample {
-  match~ k {                                       //~ E0020
+  match  k {                                       //~ E0020
     0 => 1.0,
     _ => 2.0,
   }
 }
 
 pub flow let_if_space(c: Bool at sample) -> F32 at sample {
-  let a = if~ c { 1.0 } else { 2.0 }               //~ E0020
+  let a = if  c { 1.0 } else { 2.0 }               //~ E0020
   a
 }
 
 pub flow condition_with_an_operator(a: Bool at sample, b: Bool at sample) -> F32 at sample {
-  if~ a && b {                                     //~ E0020
+  if  a && b {                                     //~ E0020
     1.0
   } else {
     2.0
@@ -47,7 +47,7 @@ pub flow condition_with_an_operator(a: Bool at sample, b: Bool at sample) -> F32
 }
 
 pub flow if_adjacent(c: Bool at sample) -> F32 at sample {
-  if~ c {                                           //~ E0020
+  if c {                                           //~ E0020
     1.0
   } else {
     2.0
@@ -55,14 +55,14 @@ pub flow if_adjacent(c: Bool at sample) -> F32 at sample {
 }
 
 pub flow match_adjacent(k: U32 at sample) -> F32 at sample {
-  match~ k {                                        //~ E0020
+  match k {                                        //~ E0020
     0 => 1.0,
     _ => 2.0,
   }
 }
 
 pub flow adjacent_with_an_operator(a: Bool at sample, b: Bool at sample) -> F32 at sample {
-  if~ a && b {                                      //~ E0020
+  if a && b {                                      //~ E0020
     1.0
   } else {
     2.0
@@ -70,12 +70,12 @@ pub flow adjacent_with_an_operator(a: Bool at sample, b: Bool at sample) -> F32 
 }
 
 pub flow let_if_adjacent(c: Bool at sample) -> F32 at sample {
-  let a = if~ c { 1.0 } else { 2.0 }                //~ E0020
+  let a = if c { 1.0 } else { 2.0 }                //~ E0020
   a
 }
 
 pub flow chain_head_space(c: Bool at sample, d: Bool at sample) -> F32 at sample {
-  if~ c {                                          //~ E0020
+  if  c {                                          //~ E0020
     1.0
   } else if d {
     2.0
@@ -86,7 +86,7 @@ pub flow chain_head_space(c: Bool at sample, d: Bool at sample) -> F32 at sample
 
 pub flow inner_if_space(a: Bool at sample, b: Bool at sample) -> F32 at sample {
   if a {
-    if~ b { 1.0 } else { 2.0 }                     //~ E0020
+    if  b { 1.0 } else { 2.0 }                     //~ E0020
   } else {
     3.0
   }
@@ -94,14 +94,14 @@ pub flow inner_if_space(a: Bool at sample, b: Bool at sample) -> F32 at sample {
 
 pub flow in_par(c: Bool at sample) -> [F32; 2] at sample {
   par i in 0..<2 {
-    if~ c { 1.0 } else { 2.0 }                     //~ E0020
+    if  c { 1.0 } else { 2.0 }                     //~ E0020
   }
 }
 
 pub fn in_a_fn_space(c: Bool) -> F32 {
-  if~ c { 1.0 } else { 2.0 }                       //~ E0020
+  if  c { 1.0 } else { 2.0 }                       //~ E0020
 }
 
 pub fn in_a_fn_adjacent(c: Bool) -> F32 {
-  if~ c { 1.0 } else { 2.0 }                        //~ E0020
+  if c { 1.0 } else { 2.0 }                        //~ E0020
 }
