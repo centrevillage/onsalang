@@ -109,8 +109,8 @@ pub struct Hoist {
     /// Of one of `arms`, whether the scrutinee of its first `match` is a
     /// guarded field of its stage, whose writes it follows.
     pub guarded: bool,
-    /// Of a read of a binding of an arm ([`Place::Arm`]), the `match`es /
-    /// `match~`s and the arms its root is bound by, the outermost first (`r.w`
+    /// Of a read of a binding of an arm ([`Place::Arm`]), the `match`es
+    /// and the arms its root is bound by, the outermost first (`r.w`
     /// of `match v { V.B(q) => match q.k { W.S(r) => … } }`): written when
     /// their patterns match its scrutinees, under no other condition.
     pub arms: Vec<(ExprId, u32)>,
@@ -172,9 +172,9 @@ pub(super) enum Place {
     /// on its path: a field read of a name ([`Choose::of_name`], S-1197), the
     /// output of a node (§11.5).
     Field(ClockStage),
-    /// Such a field read of a binding of an arm (of a `match`, or of a
-    /// `match~` in a guard), written at the ticks the patterns that bind it
-    /// match, whatever the other conditions on its path (S-1247).
+    /// Such a field read of a binding of a `match` arm, written at the
+    /// ticks the patterns that bind it match, whatever the other
+    /// conditions on its path (S-1247).
     Arm(ClockStage),
     /// A computed constant expression in a conditional position whose
     /// conditions are decided at this stage, before the stage that reads

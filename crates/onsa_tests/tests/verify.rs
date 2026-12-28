@@ -547,7 +547,7 @@ fn every_deep_form_at_the_source_limit_stays_within_the_core_line() {
 #[test]
 fn a_deep_form_one_level_past_the_source_limit_is_e0006() {
     on_large_stack(|| {
-        for name in ["guard2", "try_chain", "iftilde", "blocks"] {
+        for name in ["guard2", "try_chain", "flow_if", "blocks"] {
             let form = FORMS.iter().find(|f| f.name == name).expect(name);
             let fit = deep_forms::fit(form);
             let check = |n: usize| {

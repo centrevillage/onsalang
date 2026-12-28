@@ -1351,13 +1351,11 @@ pub enum ExprKind {
         cond: ExprId,
         then: ExprId,
         else_: Option<ExprId>,
-        tilde: Option<Span>,
     },
     /// `match x { … }` (§11.5).
     Match {
         scrutinee: ExprId,
         arms: Vec<MatchArm>,
-        tilde: Option<Span>,
     },
     /// `fn(x: F32) -> F32 { ... }` (anonymous function)
     Closure {

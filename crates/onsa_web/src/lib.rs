@@ -110,7 +110,7 @@
 //!   and `modifiers` in order from the receiver. Each modifier has its `name` without
 //!   ~, the name's `span` and its own `args`. Each argument has a `span` and `reads`.
 //!   Only an argument matching a flow input gives a `port` (that input without its span).
-//! - `expr` covers everything else, including par, match~ and modifiers on values without a call box.
+//! - `expr` covers everything else, including par, match and modifiers on values without a call box.
 //!
 //! `reads` lists occurrences of input and direct let names in source order, including
 //! repeats. Each belongs only to the innermost box. A read has a `name`, its `fields`

@@ -1,7 +1,7 @@
 //! The rows of the forms of FAUST (§2.6, §11.2, §11.4, §18.1; S-48, R-59):
 //! the feedback `~ _`, the delay `x@N` and the operators that compose
 //! signals, which the parser fails at; and the prefix `~` of C, the bitwise
-//! negation, which the row of `if~` / `match~` reads too. The FAUST `x'` is a
+//! negation, also read by `tilde_after_keyword`. The FAUST `x'` is a
 //! literal right against a name (the row `string_prefix`, S-466), whose note
 //! [`prime_note`] gives.
 //!

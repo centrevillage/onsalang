@@ -453,21 +453,21 @@ pub static FORMS: &[Form] = &[
     },
     // ---- a flow: `match`, `if`, `prev~`, `par`, a call
     Form { name: "flow_calls", wrap: |e, _| format!("lp~({e})"), ..FLOW },
-    Form { name: "mtilde_arm", wrap: |e, _| format!("match k {{\n 0 => {e},\n _ => lp~(x),\n }}"), ..FLOW },
-    Form { name: "mtildeg", wrap: |e, _| format!("match k {{\n 0 if c => {e},\n _ => lp~(x),\n }}"), ..FLOW },
+    Form { name: "match_arm", wrap: |e, _| format!("match k {{\n 0 => {e},\n _ => lp~(x),\n }}"), ..FLOW },
+    Form { name: "match_guard", wrap: |e, _| format!("match k {{\n 0 if c => {e},\n _ => lp~(x),\n }}"), ..FLOW },
     Form {
-        name: "mtildeg2",
+        name: "match_guard2",
         wrap: |e, _| format!("match k {{\n 0 if c => {e},\n 1 if c => lp~(x),\n _ => lp~(x),\n }}"),
         ..FLOW
     },
     Form {
-        name: "mtilde_bind",
+        name: "match_bind",
         wrap: |e, i| format!("match k {{\n v{i} if v{i} > 0 => {e},\n _ => lp~(x),\n }}"),
         ..FLOW
     },
-    Form { name: "iftilde", wrap: |e, _| format!("if c {{ {e} }} else {{ lp~(x) }}"), ..FLOW_XC },
+    Form { name: "flow_if", wrap: |e, _| format!("if c {{ {e} }} else {{ lp~(x) }}"), ..FLOW_XC },
     Form {
-        name: "mtilde_in_if",
+        name: "match_in_if",
         wrap: |e, _| format!("if c {{ match k {{\n 0 if c => {e},\n _ => lp~(x),\n }} }} else {{ lp~(x) }}"),
         ..FLOW
     },

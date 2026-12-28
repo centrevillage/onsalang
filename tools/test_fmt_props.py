@@ -196,7 +196,7 @@ class FmtProps(TempRepo):
             "struct P { @param(min: 0.0) x: F32, y: F32 }\n"
             "fn f[T: Num](x: T, ys: [T; 2]) -> T {\n"
             "  g(x as I64, saw~(a.b, -x)?, if c { 1 } else if d { 2 } else { 3 }, match v { 0 | 1 => 1, _ => 2 })\n"
-            "  h(a + b, xs[0], f::[I32](x), fn(y: I32) -> I32 { y }, move m, inout n, if~ c { 1 } else { 2 },\n"
+            "  h(a + b, xs[0], f::[I32](x), fn(y: I32) -> I32 { y }, move m, inout n,\n"
             "    s at clock, S { f: 1 }, !z, 0..<n, xs.at(0), t.as)\n"
             "}\n"
         )
@@ -210,13 +210,13 @@ class FmtProps(TempRepo):
         ])
         # Never where §2.5 keeps a token on the line of its neighbour, though the gap is inside an element: a binary
         # operator, a range symbol, the `|` of a pattern, `->`, `?`, a postfix `(` / `[`, `~`, `::`, after `.` and a
-        # prefix `!`, `else`, between `else` and `if`, `{`, `fn(`, `@name`, `if~`; and round a keyword after a `.`,
+        # prefix `!`, `else`, between `else` and `if`, `{`, `fn(`, `@name`; and round a keyword after a `.`,
         # which is a name there (§2.2: `xs.at(0)`, `t.as`).
         code, places = fmt_props.gap_places(text)
         removable = {(code[j - 1].text, code[j].text) for j, place, *_ in places if place == "removable"}
         for pair in (("a", "+"), ("0", "..<"), ("0", "|"), (")", "->"), (")", "?"), ("xs", "["), ("]", "("),
                      ("saw", "~"), ("f", "::"), ("::", "["), (".", "b"), ("!", "z"), ("}", "else"), ("else", "if"),
-                     ("c", "{"), ("fn", "("), ("@", "param"), ("if", "~"), (".", "at"), ("at", "("), (".", "as")):
+                     ("c", "{"), ("fn", "("), ("@", "param"), (".", "at"), ("at", "("), (".", "as")):
             with self.subTest(pair=pair):
                 self.assertIn(pair, removable)
                 self.assertNotIn(pair, sites)

@@ -546,7 +546,7 @@ def inside_sites(text):
     bracket of a list, in an element, no line break and no comment there; not
     after a `,` or a `return`, which it does not count), and it is listed:
     before or after a token of INSIDE_SYMBOLS, or after a keyword of
-    INSIDE_KEYWORDS followed by a blank (not the `~` of `if~`). Never before a
+    INSIDE_KEYWORDS followed by a blank. Never before a
     `{` (§2.5: it stays on the line of its form), and never after a `.` nor
     after a keyword that follows one: there it is a name (§2.2, `xs.at(0)`),
     and no line break goes after a `.` or before a postfix `(` (§2.5)."""
