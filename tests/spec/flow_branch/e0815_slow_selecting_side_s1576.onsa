@@ -131,3 +131,11 @@ pub flow a_branch_in_a_par(x: F32 at sample, a: F32 at param, c4: Bool at (sampl
   }
   ys at sample
 }
+
+pub flow in_the_output(x: F32 at sample, a: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  (if c4 {
+    det~(x, a) //~ E0815
+  } else {
+    0.0
+  }) at sample
+}

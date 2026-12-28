@@ -163,7 +163,7 @@ impl Walk<'_> {
     /// its chain, S-392) in a branch (§11.5): the first of the E0815 1 and 2
     /// it meets, at `whole`, reported at `Check`; whether it met one, which
     /// puts the call in error (as an E0811, S-1189). Otherwise keep the
-    /// branches chosen at a slow tick for [`Self::report_slow_choices`].
+    /// call if chosen at a slow tick for [`Self::report_slow_choices`].
     pub(super) fn branch_call(&mut self, head: ExprId, whole: ExprId, g: DefId) -> bool {
         let outside = self.outside.remove(&head);
         if !self.in_branch() {
@@ -182,10 +182,11 @@ impl Walk<'_> {
             (None, None) => {
                 if self.checking() {
                     for site in &self.sites {
-                        if let Site::Branch { head: of, sel, .. } = *site
+                        if let Site::Branch { sel, .. } = *site
                             && matches!(sel.clock(), Some(Clock::Tick(k)) if k.slower_than_body())
                         {
-                            self.slow_choices.entry(of).or_default().push((head, whole));
+                            self.slow_choices.push((head, whole));
+                            break;
                         }
                     }
                 }
@@ -199,10 +200,10 @@ impl Walk<'_> {
         true
     }
 
-    /// E0815 4 (§11.5, S-1576): wait for the joins of the statement so
-    /// a clash (§11.3) stands on its own and E0815 3 takes precedence.
+    /// E0815 4 (§11.5, S-1576): wait for the joins so E0815 3 takes precedence.
+    /// A clash (§11.3) at the branch precedes the call in source order (§18.1).
     pub(super) fn report_slow_choices(&mut self) {
-        for (head, whole) in std::mem::take(&mut self.slow_choices).into_values().flatten() {
+        for (head, whole) in std::mem::take(&mut self.slow_choices) {
             if !self.branch_hit.insert(head) {
                 continue;
             }

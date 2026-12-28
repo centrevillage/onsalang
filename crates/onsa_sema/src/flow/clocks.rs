@@ -315,9 +315,9 @@ pub(super) struct Walk<'a> {
     /// per call (§11.5, [`Walk::branch_call`]).
     outside: HashMap<ExprId, Outside>,
     branch_hit: HashSet<ExprId>,
-    /// At `Check`: call heads and whole calls for E0815 4 by enclosing
-    /// branch, pending its join ([`Walk::report_slow_choices`]).
-    slow_choices: HashMap<ExprId, Vec<(ExprId, ExprId)>>,
+    /// At `Check`: call heads and whole calls for E0815 4, pending the
+    /// joins of the statement ([`Walk::report_slow_choices`]).
+    slow_choices: Vec<(ExprId, ExprId)>,
     /// At `Check`: the heads of the parts in a branch of the forms this
     /// version lowers by what chooses them ([`Walk::branch_site`]).
     branch_parts: HashSet<ExprId>,
@@ -406,7 +406,7 @@ pub(super) fn walk(
         raised: None,
         outside: HashMap::default(),
         branch_hit: HashSet::default(),
-        slow_choices: HashMap::default(),
+        slow_choices: Vec::new(),
         branch_parts: HashSet::default(),
     };
     for (l, input) in cx.inputs.iter().zip(&decl.inputs) {
@@ -641,9 +641,6 @@ impl Walk<'_> {
             Err(x) => [x.first, x.second].map(|(i, c)| (ops[i].0, c)),
         };
         if self.checking() {
-            // S-1576: only a clash of this branch rules out E0815 4,
-            // not a Clock::Error carried from another call in it.
-            self.slow_choices.remove(&e);
             self.report_clash(e, x, false);
         } else {
             self.clash.get_or_insert(x);
