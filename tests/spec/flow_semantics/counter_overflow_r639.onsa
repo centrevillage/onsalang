@@ -151,9 +151,9 @@ flow count(len: U32 at param) -> U32 at sample {
   n
 }
 
-/// A counter of each arm: both advance at every sample (§11.5).
 pub flow arms(g: Bool at sample, len: U32 at param) -> U32 at sample {
-  if~ g { count~(len) } else { count~(len) + 1000 }
+  let (first, second) = (count~(len), count~(len))
+  if g { first } else { second + 1000 }
 }
 
 /// One step of the counter for two samples.

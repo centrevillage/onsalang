@@ -45,7 +45,7 @@ out=[0x00000000]
 @ the left side of && with at sample: d = 1 panics in the frame that reaches the right side
 render hoist_cond_at_stage.and_left_at_sample sr=0x41000000 params d=1 in x=[0x40000000]
 panic sample 0
-@ if~ chain: the second condition after a first with at sample does not panic in a call of 0 frames; the values are 10.0, 2.0, 3.0
+@ if chain: the second condition after a first with at sample does not panic in a call of 0 frames; the values are 10.0, 2.0, 3.0
 init 0 hoist_cond_at_stage.tilde_second_condition sr=0x41000000
 process 0 params d=1 frames=0 in x=[]
 out=[]
@@ -55,7 +55,7 @@ process 0 params d=6 frames=1 in x=[0x40000000]
 out=[0x40000000]
 process 0 params d=6 frames=1 in x=[0x41f00000]
 out=[0x40400000]
-@ if~ chain: d = 1 panics in the frame that reaches the second condition
+@ if chain: d = 1 panics in the frame that reaches the second condition
 render hoist_cond_at_stage.tilde_second_condition sr=0x41000000 params d=1 in x=[0x40000000]
 panic sample 0
 @ a condition of param outside a condition of sample inside: e = 1, d = 1 does not panic in a call of 0 frames; the values

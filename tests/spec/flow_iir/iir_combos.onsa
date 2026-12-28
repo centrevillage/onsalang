@@ -183,7 +183,7 @@ test "a NaN in the input stays in the states: every later output is a NaN, and t
   }
 }
 
-test "if~ with the round trip in an arm: all arms run, the condition picks (true: the round trip, false: the input, to the bit)" {
+test "if with the round trip in an arm: all arms run, the condition picks (true: the round trip, false: the input, to the bit)" {
   let x = noise(200, 3)
   let alone = round_trip.render(x, 48000.0)
   let t = chosen.render(chosen.Params { c: true }, x, 48000.0)

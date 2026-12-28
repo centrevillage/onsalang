@@ -23,16 +23,16 @@ out=[65 66 67]
 @ an enum with payloads: Mix(2, 3) is taken, the Gain arm is worked out with g = 0
 render flow_const_match_tilde_bindings.enum_pattern sr=0x41000000 in x=[1 2 3]
 out=[23 24 25]
-@ a match~ in the arm of another reads the binding of the outer one
+@ a match in the arm of another reads the binding of the outer one
 render flow_const_match_tilde_bindings.nested sr=0x41000000 in x=[1 2 3]
 out=[708 709 710]
-@ the outer arm that is not taken has a = 0 for the inner match~ and it is not selected
+@ the outer arm that is not taken has a = 0 for the inner match and it is not selected
 render flow_const_match_tilde_bindings.nested_outer_not_taken sr=0x41000000 in x=[1 2 3]
 out=[9 10 11]
 @ an expression that reads a binding and a constant let: n = 2, m = 4
 render flow_const_match_tilde_bindings.binding_and_let sr=0x41000000 in x=[1 2 3]
 out=[12 13 14]
-@ the match~ in the body of a par has the same constants in each replica
+@ the match in the body of a par has the same constants in each replica
 render flow_const_match_tilde_bindings.in_par_tilde sr=0x41000000 in x=[1 2 3]
 out=[60 66 72]
 @ the guard of the sample input makes the bindings of the sample clock: no panic when the first arm is taken

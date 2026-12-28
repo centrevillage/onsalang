@@ -23,7 +23,8 @@ pub flow imported_through_two_levels_past(p: F32 at param) -> F32 at sample {
 }
 
 pub flow in_an_if_tilde_arm_of_another_module(c: Bool at sample, p: F32 at param) -> F32 at sample {
-  if~ c { util.deep~(p).down~(512) at sample } else { 0.0 }                     //~ E0808 @25
+  let y = util.deep~(p).down~(512)  //~ E0808 @25
+  if c { y at sample } else { 0.0 }
 }
 
 pub flow qualified_exactly(p: F32 at param) -> F32 at sample {

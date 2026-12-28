@@ -6,8 +6,7 @@
 // (1) One call that meets two conditions of E0815 in a branch has one diagnostic (§11.5: "一つの呼び出しに二つ以上当たれば、
 //     次の順で最初の一つ"): 2 and 3, and 1 (two times) with 2. The other pairs are in events_e0815_one_per_call.onsa.
 // (2) Provisional, until the gaps are decided: S-1565 and S-1566 (the comments at the flows).
-// (3) Until U10 removes `if~` / `match~`, the condition 3 is only for the branches without `~` (§11.5), so a call that gives
-//     events in them passes as today.
+// (3) A call that gives events can run before the branch. Condition 3 then does not apply.
 
 flow det(x: U32 at sample) -> U32 at event { if x != 0 { Some(x) } else { None } }
 
@@ -67,11 +66,13 @@ pub flow a_binding_of_two_events_in_when(m: Bool at event, b: Bool at event) -> 
 
 // (3)
 pub flow by_if_tilde(x: U32 at sample, k: Bool at param) -> U32 at sample {
-  let v = if~ k { det~(x) } else { 0 }
+  let events = det~(x)
+  let v = if k { events } else { 0 }
   v at sample
 }
 
 pub flow by_match_tilde(x: U32 at sample, k: Bool at param) -> U32 at sample {
-  let v = match~ k { true => det~(x), false => 0 }
+  let events = det~(x)
+  let v = match k { true => events, false => 0 }
   v at sample
 }

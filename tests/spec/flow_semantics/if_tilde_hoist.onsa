@@ -3,14 +3,9 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§11.6", "§9.2"]
 
-// W7-06 U2/t, S-110, S-1094 (1), S-1131 (spec §11.3: "条件の位置の外の式は、そのクロックの段で無条件に評価する"; the condition positions are
-// "`if` / `match` の枝、… `if~` の連鎖の二つ目からの条件、…" and "`if~` / `match~` の腕は含めない"): the arm of an `if~` is no condition position,
-// so a part of `init` or `param` in an arm is evaluated at its stage, once, whether the arm is chosen or not, and a call of 0 frames
-// evaluates the `param` part too; the second and later conditions of the chain are condition positions, guarded by the conditions before
-// them: a part of `param` in them is evaluated at `param` only when the conditions before it, which `param` decides, are false.
-// The first group checks the values (a part of an arm that is not written to its field reads 0, the silent error that a lowering that
-// walks only the condition of an `if~` would give: the delay of `x * 0` would store 0 and the instance would multiply by 0).
-// The second checks the stage of a panic. Every value is worked out by hand.
+// W7-06 U2/t (§11.3, §11.5, §11.6). Calls before the choice run at their own stage,
+// including param in a call of zero frames. The second condition depends on the first.
+// The values and the stage of each panic are worked out by hand.
 
 pub flow acc(x: F32 at sample) -> F32 at sample {
   let y = x + prev~(^y)
@@ -25,62 +20,68 @@ pub flow shift(x: F32 at sample, n: I32 at init) -> F32 at sample {
   x + F32.from(n)
 }
 
-// ---- values: a part of `param` or `init` in an arm ----
+// ---- values of calls with param or init inputs ----
 
-// The argument of a delay: the part `g * 0.5` of `param` is in the arm that is chosen on the samples with `x > 1.5`.
+// The delay uses g * 0.5 at param. The samples with x > 1.5 read its output.
 pub flow delay_argument_in_an_arm(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let c = x > 1.5
-  if~ c { prev~(x * (g * 0.5)) } else { x }
+  let last = prev~(x * (g * 0.5))
+  if c { last } else { x }
 }
 
-// The `param` input of an instance in the arm.
 pub flow block_input_in_an_arm(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let c = x > 1.5
-  if~ c { scale~(x, g * 0.5) } else { 0.0 }
+  let scaled = scale~(x, g * 0.5)
+  if c { scaled } else { 0.0 }
 }
 
-// The `init` input of an instance in the arm.
 pub flow init_input_in_an_arm(x: F32 at sample, k: I32 at init) -> F32 at sample {
   let c = x > 1.5
-  if~ c { shift~(x, k + 1) } else { 0.0 }
+  let shifted = shift~(x, k + 1)
+  if c { shifted } else { 0.0 }
 }
 
 // The same in the `else`, and in the branch of the second condition of a chain.
 pub flow block_input_in_the_else(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let c = x > 1.5
-  if~ c { 0.0 } else { scale~(x, g * 0.5) }
+  let scaled = scale~(x, g * 0.5)
+  if c { 0.0 } else { scaled }
 }
 
 pub flow block_input_in_a_chain_arm(x: F32 at sample, g: F32 at param) -> F32 at sample {
-  if~ x > 2.5 { 0.0 } else if x > 1.5 { scale~(x, g * 0.5) } else { acc~(1.0) }
+  let scaled = scale~(x, g * 0.5)
+  let total = acc~(1.0)
+  if x > 2.5 { 0.0 } else if x > 1.5 { scaled } else { total }
 }
 
-// A part of `param` in the arm of an `if~` that is in the arm of another.
 pub flow block_input_in_a_nested_arm(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let c = x > 0.5
   let d = x > 1.5
-  if~ c { if~ d { scale~(x, g * 0.5) } else { acc~(1.0) } } else { 0.0 }
+  let scaled = scale~(x, g * 0.5)
+  let total = acc~(1.0)
+  if c { if d { scaled } else { total } } else { 0.0 }
 }
-
-// ---- values: a part of `param` in the second condition of a chain ----
 
 // The second condition `100 / d > 5` is a condition position: when the first condition `b` (of `param`) is true it is not evaluated.
 pub flow second_condition_of_block(x: F32 at sample, b: Bool at param, d: I32 at param) -> F32 at sample {
-  if~ b { acc~(x) } else if 100 / d > 5 { 2.0 } else { 3.0 }
+  // The accumulator runs independently of both conditions.
+  let previous = acc~(x)
+  if b { previous } else if 100 / d > 5 { 2.0 } else { 3.0 }
 }
 
 // ---- the stage of a panic ----
 
-// A part of `param` in an arm: no condition of `param` is on the way to it, so it is evaluated at `param` (a call of 0 frames too),
-// although the `if~` is decided by `sample` and the arm may never be chosen.
+// The calls precede the choice, so their inputs run even when their results are unused.
+// A zero-frame call still evaluates the param input.
+// The init input runs when the state is created.
 pub flow block_part_in_an_arm_panics(x: F32 at sample, d: I32 at param) -> F32 at sample {
-  let c = x > 100.0
-  if~ c { scale~(x, F32.from(100 / d)) } else { 0.0 }
+  let a = scale~(x, F32.from(100 / d))
+  if x > 100.0 { a } else { 0.0 }
 }
 
 pub flow init_part_in_an_arm_panics(x: F32 at sample, n: I32 at init) -> F32 at sample {
-  let c = x > 100.0
-  if~ c { shift~(x, 100 / n) } else { 0.0 }
+  let a = shift~(x, 100 / n)
+  if x > 100.0 { a } else { 0.0 }
 }
 
 // The contrast: in a plain `if` the same part is under a condition of `sample` and is evaluated only when the branch is reached.

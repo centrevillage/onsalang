@@ -85,9 +85,12 @@ pub flow par_gather(x: F32 at sample) -> F32 at sample {
   ys[0] + ys[1] * 10.0 + ys[2] * 100.0
 }
 pub flow match_gather(k: U32 at param, x: F32 at sample) -> F32 at sample {
-  match~ k {
-    0 => g4~(x).down~(4) at sample,
-    n => g4~(x + F32.from(n)).down~(4) at sample,
+  let n = match k { 0 => 0, value => value }
+  let first = g4~(x).down~(4)
+  let second = g4~(x + F32.from(n)).down~(4)
+  match k {
+    0 => first at sample,
+    _ => second at sample,
   }
 }
 flow mid(p: F32 at param) -> F32 at sample { g4~(p).down~(4) at sample }
@@ -245,7 +248,7 @@ test "the replicas of a par have a ring each, and an argument reads the index of
   assert out == [0.0, 0.0, 0.0, 0.0, 1387041.0, 1387041.0, 1387041.0, 1387041.0, 2813565.0, 2813565.0, 2813565.0, 2813565.0]
 }
 
-test "the arms of a match~ all gather, and the arm that is not taken binds the default" {
+test "the arms of a match all gather, and the arm that is not taken binds the default" {
   // k = 0 in the frames 0 .. 5, 3 after. The arm 1 gathers x, the arm 2 gathers x + n with n = 0 while it is not taken, 3 after. Arm 1: 0, 4321 (c = 4). Arm 2: 0, 4321, 12065 (c = 8: 5 6 10 11, the 5 and 6 are x + 0 of the
   // frames 4 and 5 where the arm was not taken), 16542 (c = 12: 12 13 14 15). Read: the arm 1 in the frames 0 .. 5, the arm 2 after.
   var out: [F32; 14] = [-1.0; 14]

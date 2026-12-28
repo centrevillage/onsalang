@@ -27,10 +27,10 @@ pub flow match_object_at_sample(x: F32 at sample, o: Option[I32] at param) -> F3
 pub flow and_left_at_sample(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if ((d != 0) at sample) && F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
-
 // The second condition is under the first, which is decided at `sample`, so it is reached by the frame.
 pub flow tilde_second_condition(x: F32 at sample, d: I32 at param) -> F32 at sample {
-  if~ (d == 0) at sample { prev~(x) + 10.0 } else if F32.from(100 / (d - 1)) > x { 2.0 } else { 3.0 }
+  let last_tick = prev~(x)
+  if (d == 0) at sample { last_tick + 10.0 } else if F32.from(100 / (d - 1)) > x { 2.0 } else { 3.0 }
 }
 
 pub flow block_outside_at_sample_inside(x: F32 at sample, d: I32 at param, e: I32 at param) -> F32 at sample {
@@ -124,7 +124,7 @@ test "the left side of && with at sample: d = 1 panics in the frame that reaches
   assert o.out[0] == 0.0
 }
 
-test "if~ chain: the second condition after a first with at sample does not panic in a call of 0 frames; the values are 10.0, 2.0, 3.0" {
+test "if chain: the second condition after a first with at sample does not panic in a call of 0 frames; the values are 10.0, 2.0, 3.0" {
   // d = 0: the first condition holds, prev~(x) + 10.0 = 10.0 (the delay holds 0.0 at the first frame). d = 6: 100 / 5 = 20 > x for x = 2.0, so 2.0; for x = 30.0, 3.0.
   let xs: [F32; 1] = [2.0]
   let big: [F32; 1] = [30.0]
@@ -140,9 +140,9 @@ test "if~ chain: the second condition after a first with at sample does not pani
   assert out[0] == 3.0
 }
 
-test "if~ chain: d = 1 panics in the frame that reaches the second condition" {
+test "if chain: d = 1 panics in the frame that reaches the second condition" {
   let xs: [F32; 1] = [2.0]
-  let o = tilde_second_condition.render(tilde_second_condition.Params { d: 1 }, xs, 8.0) //~ PANIC "if~ chain: d = 1 panics in the frame that reaches the second condition"
+  let o = tilde_second_condition.render(tilde_second_condition.Params { d: 1 }, xs, 8.0) //~ PANIC "if chain: d = 1 panics in the frame that reaches the second condition"
   assert o.out[0] == 0.0
 }
 

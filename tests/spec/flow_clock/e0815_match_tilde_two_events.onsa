@@ -2,145 +2,179 @@
 // [test]
 // spec = ["§11.3", "§11.5", "§11.11", "§18.1"]
 
-// W8-06 U9c/t, S-1095, S-1239 (spec §11.3: "別の入力のイベントのクロックどうしは比べられない"、"最大が無ければ E0815（部分式ごとに確かめ、外の式の被演算子と使う所のクロックは数えない"、
-// "`if`・`match`・`if~`・`match~` の被演算子は、条件・対象・ガードと枝・腕である"; §11.5: "腕の本体で読む束縛のクロックは、対象のクロックと、最初の腕からその腕までのガードのクロックのうち最も速いもの"):
-// the events of two inputs are not comparable, so a `match~` that has the event of one input and the event of another among its subject, its guards and its arms (or among the operands of one of those) has no greatest clock: E0815 at that expression.
+// W8-06 U9c/t, S-1095, S-1239 (§11.3, §11.5). The operands include the subject, guards and arms of a match.
+// The events of two inputs are not comparable, so a `match` that has the event of one input and the event of another among its subject, its guards and its arms (or among the operands of one of those) has no greatest clock: E0815 at that expression.
 // The binding of an arm is as fast as the subject and the guards up to its arm, so the binding of an arm that is read where the other event is read (`v + b`) is the same error. A `sample` operand (a subject `x`, or an `at sample` on a side) is faster than both
 // events and is the greatest clock, so the form is fine; a tickless clock (`init`, `param`) mixes freely with an event and does not give the greatest clock, so a subject of `init` with the arms that read the two events is the error.
-// The flows of the first part are one error each, on the line of the `match~` (§18.1: one error per flow); `a` and `b` are the events of two inputs, `x` is a `sample` value and `j` is of `init`.
+// The flows of the first part are one error each, on the line of the `match` (§18.1: one error per flow); `a` and `b` are the events of two inputs, `x` is a `sample` value and `j` is of `init`.
 
-// ---- the error: the two events in a `match~`, in each place they can be written.
+// ---- the error: the two events in a `match`, in each place they can be written.
 pub flow guard_reads_another_event(a: F32 at event, b: F32 at event) -> F32 at sample {
-  let m = match~ a { v if v > b => prev~(v), _ => 0.0 }   //~ E0815
+  let m = prev~(match a { v if v > b => v, _ => 0.0 })   //~ E0815
   m at sample
 }
 
 pub flow arm_reads_another_event(a: F32 at event, b: F32 at event) -> F32 at sample {
-  let m = match~ a { v if v > 0.5 => prev~(v + b), _ => 0.0 }   //~ E0815
+  let m = prev~(match a { v if v > 0.5 => v + b, _ => 0.0 })   //~ E0815
   m at sample
 }
 
 pub flow subject_is_a_sum_of_two_events(a: F32 at event, b: F32 at event) -> F32 at sample {
-  let m = match~ (a + b) { v => prev~(v) }   //~ E0815
+  let m = prev~(match (a + b) { v => v })   //~ E0815
   m at sample
 }
 
 pub flow nested_arm_sums_the_two_bindings(a: F32 at event, b: F32 at event) -> F32 at sample {
-  let m = match~ a { v => (match~ b { w => prev~(v + w) }) }   //~ E0815
+  let m = prev~(match a { v => match b { w => v + w } })   //~ E0815
   m at sample
 }
 
 pub flow nested_arm_is_the_other_event(a: F32 at event, b: F32 at event) -> F32 at sample {
-  let m = match~ a { v => (match~ b { w => prev~(w) }) }   //~ E0815
+  let second = prev~(b)
+  let m = match a { _ => second }   //~ E0815
   m at sample
 }
 
 pub flow guard_reads_a_caret_of_another_event(a: F32 at event, b: F32 at event) -> F32 at sample {
-  let r = prev~((match~ a { v if v > ^hb => prev~(v), _ => 0.0 }) at sample)   //~ E0815
+  let r = prev~((match a { v if v > ^hb => v, _ => 0.0 }) at sample)   //~ E0815
   let hb = b + 1.0
   r
 }
 
 pub flow subject_of_init_arms_of_two_events(a: F32 at event, b: F32 at event, j: F32 at init) -> F32 at sample {
-  let m = match~ j { v if v > 3.0 => prev~(a), _ => prev~(b) }   //~ E0815
+  let first = prev~(a)
+  let second = prev~(b)
+  let m = match j { v if v > 3.0 => first, _ => second }   //~ E0815
   m at sample
 }
 
 pub flow subject_of_block_arms_of_two_events(a: F32 at event, b: F32 at event, d: F32 at param) -> F32 at sample {
-  let m = match~ d { v if v > 3.0 => prev~(a), _ => prev~(b) }   //~ E0815
+  let first = prev~(a)
+  let second = prev~(b)
+  let m = match d { v if v > 3.0 => first, _ => second }   //~ E0815
   m at sample
 }
 
 pub flow the_arm_of_a_match_with_a_sample_subject(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
-  match~ x { v if v > 0.5 => (match~ a { w if w > b => prev~(w), _ => 0.0 }), _ => 0.0 }   //~ E0815
+  let last = prev~(a)
+  match x { v if v > 0.5 => (match a { w if w > b => last, _ => 0.0 }), _ => 0.0 }   //~ E0815
 }
 
-// ---- no error: the greatest clock of each `match~` exists.
+// ---- no error: the greatest clock of each `match` exists.
 pub flow subject_of_sample_arms_of_two_events(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
-  match~ x { v if v > 0.5 => prev~(a), _ => prev~(b) }
+  let first = prev~(a)
+  let second = prev~(b)
+  match x { v if v > 0.5 => first, _ => second }
 }
 
 pub flow subject_of_sample_arms_of_two_events_with_a_binding(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
-  match~ x { v if v > 0.5 => prev~(a) + v, _ => prev~(b) }
+  let first = prev~(a)
+  let second = prev~(b)
+  match x { v if v > 0.5 => first + v, _ => second }
 }
 
 pub flow one_event_in_every_place(a: F32 at event) -> F32 at sample {
-  let m = match~ a { v if v > a => prev~(v + a), _ => 0.0 }
+  let input = match a { v if v > a => v, _ => 0.0 }
+  let last = prev~(input + a)
+  let m = match a { v if v > a => last, _ => 0.0 }
   m at sample
 }
 
 pub flow one_event_nested(a: F32 at event) -> F32 at sample {
-  let m = match~ a { v => (match~ a { w if w > v => prev~(w), _ => 0.0 }) }
+  let input = match a { v => match a { w if w > v => w, _ => 0.0 } }
+  let last = prev~(input)
+  let m = match a { v => match a { w if w > v => last, _ => 0.0 } }
   m at sample
 }
 
 pub flow at_sample_on_both_events_in_an_arm(a: F32 at event, b: F32 at event) -> F32 at sample {
-  match~ a { v if v > 0.5 => prev~((v at sample) + (b at sample)), _ => 0.0 }
+  let input = match a { v if v > 0.5 => v, _ => 0.0 }
+  let last = prev~((input at sample) + (b at sample))
+  match a { v if v > 0.5 => last, _ => 0.0 }
 }
 
 pub flow at_sample_on_both_events_of_a_sum(a: F32 at event, b: F32 at event) -> F32 at sample {
-  match~ ((a at sample) + (b at sample)) { v => prev~(v) }
+  prev~(match ((a at sample) + (b at sample)) { v => v })
 }
 
 pub flow subject_of_init_arms_of_one_event(a: F32 at event, j: F32 at init) -> F32 at sample {
-  let m = match~ j { v if v > 3.0 => prev~(a), _ => prev~(a + 1.0) }
+  let first = prev~(a)
+  let second = prev~(a + 1.0)
+  let m = match j { v if v > 3.0 => first, _ => second }
   m at sample
 }
 
-// ---- S-1330 (§11.11: "値は `let`・`rt fn` の結果・`if` / `match`（`~` の付いた形も）・腕の束縛（対象とその腕までのガード）・struct・配列・タプルのリテラルを通して追い…`at` を書いた値で止める"): a binding of an arm carries the events of
-// the subject and of the guards up to its arm, with no `at`, to the four places, though its own clock is faster (§11.5: `sample` when a guard is of `sample`). So `prev~(v)` of `match~ a { v if v > (b at sample) => prev~(v), _ => 0.0 }`
-// mixes the event value `a` with the clock `sample`: E0815 at `v`. The same for a guard of an earlier arm, a tuple subject (the fields are not followed apart), a binding of a nested `match~`, the condition of `reset_if~`, and the result
-// of a `match~` or an `if~` in the first argument of a delay. An `at` on the value stops the following (the end of this file).
+// S-1330 (§11.11). An arm binding carries the events of its subject and preceding guards through a let.
+// A sample guard can make the binding periodic while it still carries an event. A delay or reset using
+// that value mixes clocks (E0815). An explicit at on the event value stops this propagation.
 pub flow binding_lifted_by_the_guard(a: F32 at event, b: F32 at event) -> F32 at sample {
-  match~ a { v if v > (b at sample) => prev~(v), _ => 0.0 }   //~ E0815
+  let input = match a { v if v > (b at sample) => v, _ => 0.0 }
+  prev~(input)   //~ E0815
 }
 
 pub flow binding_lifted_by_the_guard_in_a_longer_delay(a: F32 at event, b: F32 at event) -> F32 at sample {
-  match~ a { v if v > (b at sample) => delay~(v, 2), _ => 0.0 }   //~ E0815
+  let input = match a { v if v > (b at sample) => v, _ => 0.0 }
+  delay~(input, 2)   //~ E0815
 }
 
 pub flow binding_lifted_by_an_earlier_arm(a: F32 at event, x: F32 at sample) -> F32 at sample {
-  match~ a { _ if x > 0.5 => 0.0, v => prev~(v) }   //~ E0815
+  let input = match a { _ if x > 0.5 => 0.0, v => v }
+  prev~(input)   //~ E0815
 }
 
 pub flow binding_of_an_event_part_of_a_tuple(a: F32 at event, x: F32 at sample) -> F32 at sample {
-  match~ (a, x) { (v, y) => prev~(v) }   //~ E0815
+  let input = match (a, x) { (v, _) => v }
+  prev~(input)   //~ E0815
 }
 
 pub flow binding_of_a_periodic_part_of_a_tuple(a: F32 at event, x: F32 at sample) -> F32 at sample {
-  match~ (a, x) { (v, y) => prev~(y) }   //~ E0815
+  let input = match (a, x) { (_, y) => y }
+  prev~(input)   //~ E0815
 }
 
 pub flow binding_of_a_nested_match(a: F32 at event, b: F32 at event) -> F32 at sample {
-  match~ a { v if v > (b at sample) => (match~ v { w => prev~(w) }), _ => 0.0 }   //~ E0815
+  let inner = match a { v if v > (b at sample) => v, _ => 0.0 }
+  let input = match inner { w => w }
+  prev~(input)   //~ E0815
 }
 
 pub flow binding_in_the_condition_of_a_reset(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
-  match~ a { v if v > (b at sample) => prev~(x).reset_if~(v > 0.5), _ => 0.0 }   //~ E0815
+  let input = match a { v if v > (b at sample) => v, _ => 0.0 }
+  prev~(x).reset_if~(input > 0.5)   //~ E0815
 }
 
 pub flow a_match_tilde_in_a_delay(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
-  prev~(match~ a { v if v > (b at sample) => v + 0.0 * prev~(x), _ => 0.0 })   //~ E0815
+  let last = prev~(x)
+  prev~(match a { v if v > (b at sample) => v + 0.0 * last, _ => 0.0 })   //~ E0815
 }
 
 pub flow an_if_tilde_in_a_delay(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
-  prev~(if~ a > (b at sample) { a + 0.0 * prev~(x) } else { 0.0 })   //~ E0815
+  let last = prev~(x)
+  prev~(if a > (b at sample) { a + 0.0 * last } else { 0.0 })   //~ E0815
 }
 
 // ---- no error: an `at` on the binding, on the subject or on the value in the condition stops the following; a binding of the clock of the event (a guard of an event, or no guard) is the event value itself
 pub flow at_sample_on_the_binding(a: F32 at event, b: F32 at event) -> F32 at sample {
-  match~ a { v if v > (b at sample) => prev~(v at sample), _ => 0.0 }
+  let input = match a { v if v > (b at sample) => v, _ => 0.0 }
+  let last = prev~(input at sample)
+  match a { v if v > (b at sample) => last, _ => 0.0 }
 }
 
 pub flow at_sample_on_the_subject(a: F32 at event, b: F32 at event) -> F32 at sample {
-  match~ (a at sample) { v if v > (b at sample) => prev~(v), _ => 0.0 }
+  let input = match (a at sample) { v if v > (b at sample) => v, _ => 0.0 }
+  let last = prev~(input)
+  match (a at sample) { v if v > (b at sample) => last, _ => 0.0 }
 }
 
 pub flow at_sample_in_the_condition_of_a_reset(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
-  match~ a { v if v > (b at sample) => prev~(x).reset_if~((v at sample) > 0.5), _ => 0.0 }
+  let input = match a { v if v > (b at sample) => v, _ => 0.0 }
+  let last = prev~(x).reset_if~((input at sample) > 0.5)
+  match a { v if v > (b at sample) => last, _ => 0.0 }
 }
 
 pub flow binding_of_the_clock_of_the_event(a: F32 at event) -> F32 at sample {
-  let m = match~ a { v if v > 0.5 => prev~(v), _ => 0.0 }
+  let input = match a { v if v > 0.5 => v, _ => 0.0 }
+  let last = prev~(input)
+  let m = match a { v if v > 0.5 => last, _ => 0.0 }
   m at sample
 }

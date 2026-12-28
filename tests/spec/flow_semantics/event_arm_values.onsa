@@ -3,10 +3,9 @@
 // mode = "test"
 // spec = ["§11.5", "§11.11", "§11.3", "§11.10", "§11.4"]
 
-// The events in the arms, the conditions and the targets of `if~` and `match~` (W7-17 U6a/t; A1; S-1239, S-1233, S-1240, S-1249, S-1250; spec §11.5: "`if~ c { a } else { b }` と `match~ x { ... }` は、全ての枝を評価してから一つを選ぶ（…）。…評価の順は、
-// 選ぶ側を先に、次に全ての枝と腕の本体を書いた順"; "全ての枝の状態を持つものが進み、状態を持たない部分も全て評価される"; "`match~` の取られない腕の束縛は、値型の既定値 `T.default()` になり、`T` が `Default` を満たさなければ E0816"; "腕の本体で読む束縛のクロックは、対象のクロックと、最初の腕からその腕までのガードのクロックのうち最も速いもの"; §11.11: "別の呼び出しを配列の要素か `if~`・`match~` の腕に並べた形は、
-// 条件・対象・ガードか要素・腕のどれかが周期の刻みのクロックの値（`at` で付けたクロックを含む）なら、§11.3 のとおり周期のクロックの式で、要素と腕はその位置までの最後の値であり、どれも違えば（…）E0815 である").
-// Every arm runs at each event whether it is chosen or not (the receiver of an unchosen arm counts, sums and resets); the value of the `if~` is the value of the chosen arm, read at the frame. The input is `XS` (12 frames); the events are
+// W7-17 U6a/t, A1 (§11.3–§11.5, §11.11). Here an arm refers to the computation feeding that arm.
+// Makers and receivers run in preceding lets. A match supplies zero for the unused input when a receiver reads a binding.
+// The choice reads one result at the frame. XS has 12 frames and gives the following events.
 //   XS      = 2 3 4 6 5 8 10 7 9 12 14 11
 //   hit 2   = 2@0 4@2 6@3 8@5 10@6 12@9 14@10         hit 3 = 3@1 6@3 9@8 12@9         ev (the odd ones) = 3@1 5@4 7@7 9@8 11@11
 // `A` is the sum of the events of hit 2 (2 2 6 12 12 20 30 30 30 42 56 56) and `B` that of hit 3 (0 3 3 9 9 9 9 9 18 30 30 30). `acc` sums, `cnt` counts, `run` sums x of the frames it runs. Every value is worked out by hand.
@@ -55,22 +54,26 @@ flow run(x: U32 at sample) -> U32 at sample {
 // ---- the arms with a maker and a receiver: both arms run, an arm that is not chosen counts too
 
 pub flow both_arms(x: U32 at sample) -> U32 at sample {
-  if~ x % 2 == 1 {
-    acc~(hit~(x, 2))
+  let even = acc~(hit~(x, 2))
+  let third = acc~(hit~(x, 3))
+  if x % 2 == 1 {
+    even
   } else {
-    acc~(hit~(x, 3))
+    third
   }
 }
 
 pub flow one_arm(x: U32 at sample) -> U32 at sample {
-  if~ x > 6 {
-    acc~(hit~(x, 2))
+  let even = acc~(hit~(x, 2))
+  let last = prev~(x)
+  if x > 6 {
+    even
   } else {
-    prev~(x)
+    last
   }
 }
 
-test "both arms of an if~ run: each receiver has all the events of its own maker, and the value is the one of the arm chosen by x % 2" {
+test "both arms of an if run: each receiver has all the events of its own maker, and the value is the one of the arm chosen by x % 2" {
   // Odd x gives A, even x gives B (the sums of all the events, also those of the frames the arm was not chosen).
   let o = both_arms.render(XS, 8.0)
   let w: [U32; 12] = [0, 2, 3, 9, 12, 9, 9, 30, 30, 30, 30, 56]
@@ -88,11 +91,12 @@ test "an arm with a receiver that is not chosen until the frame 5 has the sum of
   }
 }
 
-// ---- a maker in an arm, its event received outside the arm: the clock of the `if~` is the clock of the maker, and the constant of the other arm is given at its events
+// ---- The choice between an event and a constant has the clock of the maker.
 
 pub flow arm_maker(x: U32 at sample, k: U32 at param) -> U32 at sample {
-  let e = if~ k > 0 {
-    hit~(x, 3)
+  let events = hit~(x, 3)
+  let e = if k > 0 {
+    events
   } else {
     5
   }
@@ -113,17 +117,18 @@ pub flow arm_maker_split(x: U32 at sample, k: U32 at param) -> U32 at sample {
   acc~(e)
 }
 
-// The twin in a flow of its own: its event is the one of the `if~` with `Some`.
+// The twin in a flow of its own: its event is the one of the `if` with `Some`.
 flow pick(k: U32 at param, x: U32 at sample) -> U32 at event {
-  let e = if~ k > 0 {
-    hit~(x, 3)
+  let events = hit~(x, 3)
+  let e = if k > 0 {
+    events
   } else {
     5
   }
   Some(e)
 }
 
-test "an if~ of an event of a maker in an arm and a constant: the receiver outside has the events of the maker (k = 1) or a 5 at each of them (k = 0), and the same in a flow of its own or in an if of a let" {
+test "an if of an event of a maker in an arm and a constant: the receiver outside has the events of the maker (k = 1) or a 5 at each of them (k = 0), and the same in a flow of its own or in an if of a let" {
   // hit 3 is 3@1 6@3 9@8 12@9: k = 1 gives the sums 3 9 18 30, k = 0 gives 5 at those frames, the sums 5 10 15 20.
   let a1 = arm_maker.render(arm_maker.Params { k: 1 }, XS, 8.0)
   let a0 = arm_maker.render(arm_maker.Params { k: 0 }, XS, 8.0)
@@ -143,38 +148,47 @@ test "an if~ of an event of a maker in an arm and a constant: the receiver outsi
 
 pub flow cond_event(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  if~ big(m) {
-    acc~(hit~(x, 2))
+  let even = acc~(hit~(x, 2))
+  let third = acc~(hit~(x, 3))
+  if big(m) {
+    even
   } else {
-    acc~(hit~(x, 3))
+    third
   }
 }
 
 pub flow target_event(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  match~ m {
-    3 => prev~(x),
-    7 => acc~(hit~(x, 2)),
-    _ => acc~(hit~(x, 3)),
+  let last = prev~(x)
+  let even = acc~(hit~(x, 2))
+  let third = acc~(hit~(x, 3))
+  match m {
+    3 => last,
+    7 => even,
+    _ => third,
   }
 }
 
 pub flow cond_init(x: U32 at sample, n: U32 at init) -> U32 at sample {
-  if~ n > 1 {
-    acc~(hit~(x, 2))
+  let even = acc~(hit~(x, 2))
+  let third = acc~(hit~(x, 3))
+  if n > 1 {
+    even
   } else {
-    acc~(hit~(x, 3))
+    third
   }
 }
 
 pub flow target_block(x: U32 at sample, k: U32 at param) -> U32 at sample {
-  match~ k {
-    0 => acc~(hit~(x, 2)),
-    _ => acc~(hit~(x, 3)),
+  let even = acc~(hit~(x, 2))
+  let third = acc~(hit~(x, 3))
+  match k {
+    0 => even,
+    _ => third,
   }
 }
 
-test "the condition and the target of an if~ and a match~ that are an event are read at the frame as the last event: the default before the first one" {
+test "the condition and the target of an if and a match that are an event are read at the frame as the last event: the default before the first one" {
   // The last m is 0 (the frames 0), 3 (1 .. 3), 5 (4 .. 6), 7 (7), 9 (8 .. 10), 11 (11). big(m) is true from the frame 7: B before, A after. The match: `_` (B) at the frame 0, the arm 3 gives the x one before at 1 .. 3 (2 3 4),
   // B at 4 .. 6, the arm 7 (A = 30) at 7, B at 8 .. 11 (18 30 30 30).
   let a = cond_event.render(XS, 8.0)
@@ -186,7 +200,7 @@ test "the condition and the target of an if~ and a match~ that are an event are 
   }
 }
 
-test "an if~ on an init value and a match~ on a param value take the arm of the value and run the other one too" {
+test "an if on an init value and a match on a param value take the arm of the value and run the other one too" {
   // n = 2 is > 1: A. n = 0: B. k = 0 matches the arm 0: A; k = 5 the arm _: B.
   let a = cond_init.render(cond_init.Config { n: 2 }, XS, 8.0)
   let b = cond_init.render(cond_init.Config { n: 0 }, XS, 8.0)
@@ -203,24 +217,29 @@ test "an if~ on an init value and a match~ on a param value take the arm of the 
 // ---- S-1239: the condition is a periodic value, the arms are events of makers of their own: an expression of sample, the arms are the last events
 
 pub flow arms_are_events(x: U32 at sample) -> U32 at sample {
-  if~ x % 2 == 1 {
-    hit~(x, 2)
+  let even = hit~(x, 2)
+  let third = hit~(x, 3)
+  if x % 2 == 1 {
+    even
   } else {
-    hit~(x, 3)
+    third
   }
 }
 
 pub flow match_arms_are_events(x: U32 at sample) -> U32 at sample {
-  match~ x % 3 {
-    0 => hit~(x, 2),
-    1 => hit~(x, 3),
-    _ => hit~(x, 4),
+  let even = hit~(x, 2)
+  let third = hit~(x, 3)
+  let fourth = hit~(x, 4)
+  match x % 3 {
+    0 => even,
+    1 => third,
+    _ => fourth,
   }
 }
 
-test "the arms of an if~ and a match~ with a periodic condition are the last events of the makers, 0 before the first event of the maker of the arm" {
+test "the arms of an if and a match with a periodic condition are the last events of the makers, 0 before the first event of the maker of the arm" {
   // The last events: hit 2 = 2 2 4 6 6 8 10 10 10 12 14 14, hit 3 = 0 3 3 6 6 6 6 6 9 12 12 12, hit 4 = 0 0 4 4 4 8 8 8 8 12 12 12.
-  // The if~: x odd takes hit 2, else hit 3. The match~ on x % 3: 0 takes hit 2, 1 takes hit 3, 2 takes hit 4.
+  // The if: x odd takes hit 2, else hit 3. The match on x % 3: 0 takes hit 2, 1 takes hit 3, 2 takes hit 4.
   let a = arms_are_events.render(XS, 8.0)
   let b = match_arms_are_events.render(XS, 8.0)
   let wa: [U32; 12] = [0, 2, 3, 6, 6, 6, 6, 10, 10, 12, 12, 14]
@@ -230,34 +249,34 @@ test "the arms of an if~ and a match~ with a periodic condition are the last eve
   }
 }
 
-// ---- the binding of a match~ with an event target: an arm that is not chosen has T.default() (0), read by a receiver, a delay and a reset_if~
+// ---- the binding of a match with an event target: an arm that is not chosen has T.default() (0), read by a receiver, a delay and a reset_if~
 
 pub flow binding_to_a_receiver(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  match~ m {
-    v if v > 6 => cnt~(v),
-    w => acc~(w),
-  }
+  let (high, low) = match m { v if v > 6 => (v, 0), w => (0, w) }
+  let first = cnt~(high)
+  let second = acc~(low)
+  if m > 6 { first } else { second }
 }
 
 pub flow binding_in_a_delay(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  match~ m {
-    v if v > 6 => prev~(v),
-    w => prev~(w * 2),
-  }
+  let (high, low) = match m { v if v > 6 => (v, 0), w => (0, w) }
+  let first = prev~(high)
+  let second = prev~(low * 2)
+  if m > 6 { first } else { second }
 }
 
 pub flow binding_in_a_reset(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
   let a = hit~(x, 2)
-  match~ m {
-    v if v > 6 => acc~(a).reset_if~(v == 0),
-    w => acc~(a).reset_if~(w == 99),
-  }
+  let (high, low) = match m { v if v > 6 => (v, 0), w => (0, w) }
+  let first = acc~(a).reset_if~(high == 0)
+  let second = acc~(a).reset_if~(low == 99)
+  if m > 6 { first } else { second }
 }
 
-test "a receiver in an arm of a match~ ticks at every event of the target, with the binding of its arm (0 where the arm is not chosen)" {
+test "a receiver in an arm of a match ticks at every event of the target, with the binding of its arm (0 where the arm is not chosen)" {
   // m = 3@1 5@4 7@7 9@8 11@11. The arm `v > 6` counts the events (it ticks also at 3 and 5, where its v is 0); the arm w sums w: 3 and 5 are chosen (the sums 3 8), at the events 7 9 11 its w is 0. The arm is the one of the last m:
   // the arm w up to the frame 6 (0 at the frame 0, 3 at 1 .. 3, 8 at 4 .. 6), the counter from the frame 7 (3 4 4 4 5).
   let o = binding_to_a_receiver.render(XS, 8.0)
@@ -277,7 +296,7 @@ test "a delay of an arm that is not chosen stores 0 for the binding, and a delay
   }
 }
 
-test "a reset_if~ of an arm of a match~ that reads the binding resets the arm at the events where the binding is 0, also where the arm is not chosen" {
+test "a reset_if~ of an arm of a match that reads the binding resets the arm at the events where the binding is 0, also where the arm is not chosen" {
   // The arm w sums the even x (A) and is never reset: it is chosen up to the frame 6 (the last m is below 7). The arm v is reset at the events 3 and 5 (its v is 0 there, the last at the frame 4), so it sums the even x from the frame 5
   // (8 10 12 14: 8 18 18 30 44 44 from the frame 5) and is chosen from the frame 7: 18 18 30 44 44. A reset at its v would not happen if the unchosen binding were the value of the target.
   let o = binding_in_a_reset.render(XS, 8.0)
@@ -291,17 +310,22 @@ test "a reset_if~ of an arm of a match~ that reads the binding resets the arm at
 
 pub flow part_in_arms(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  if~ x % 2 == 1 {
-    prev~(x) + m * 2
+  let last = prev~(x)
+  let twice = m * 2
+  let triple = m * 3
+  if x % 2 == 1 {
+    last + twice
   } else {
-    x + m * 3
+    x + triple
   }
 }
 
 pub flow tick_in_an_arm(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  if~ x > 5 {
-    prev~(x) + (m + sample_tick())
+  let last = prev~(x)
+  let timed = m + sample_tick()
+  if x > 5 {
+    last + timed
   } else {
     x
   }
@@ -309,17 +333,20 @@ pub flow tick_in_an_arm(x: U32 at sample) -> U32 at sample {
 
 pub flow reset_in_arms(x: U32 at sample) -> U32 at sample {
   let d = hit~(x, 3)
-  if~ x % 2 == 0 {
-    acc~(hit~(x, 2)).reset_if~(d == 6)
+  let even = acc~(hit~(x, 2)).reset_if~(d == 6)
+  let third = acc~(hit~(x, 3)).reset_if~(d == 9)
+  if x % 2 == 0 {
+    even
   } else {
-    acc~(hit~(x, 3)).reset_if~(d == 9)
+    third
   }
 }
 
 pub flow when_in_an_arm(x: U32 at sample) -> U32 at sample {
   let d = hit~(x, 3)
-  if~ x > 5 {
-    run~(x).when~(d % 2 == 1)
+  let running = run~(x).when~(d % 2 == 1)
+  if x > 5 {
+    running
   } else {
     x
   }
@@ -349,41 +376,43 @@ test "reset_if~ of an event in an arm resets its receiver at the event, chosen o
   }
 }
 
-// ---- an if~ in an if~, a par in an if~, an if~ in a par
+// ---- an if in an if, a par in an if, an if in a par
 
 pub flow nested_if(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  if~ x % 2 == 0 {
-    if~ big(m) {
-      acc~(hit~(x, 2))
+  let large = big(m)
+  let even = acc~(hit~(x, 2))
+  let third = acc~(hit~(x, 3))
+  let count = cnt~(hit~(x, 2))
+  if x % 2 == 0 {
+    if large {
+      even
     } else {
-      acc~(hit~(x, 3))
+      third
     }
   } else {
-    cnt~(hit~(x, 2))
+    count
   }
 }
 
 pub flow par_in_arms(x: U32 at sample) -> [U32; 2] at sample {
-  if~ x % 2 == 1 {
-    par i in 0 ..< 2 { acc~(hit~(x, i + 2)) }
+  let first = par i in 0 ..< 2 { acc~(hit~(x, i + 2)) }
+  let second = par i in 0 ..< 2 { acc~(hit~(x, i + 3)) }
+  if x % 2 == 1 {
+    first
   } else {
-    par i in 0 ..< 2 { acc~(hit~(x, i + 3)) }
+    second
   }
 }
 
 pub flow if_in_a_par(x: U32 at sample) -> [U32; 2] at sample {
-  par i in 0 ..< 2 {
-    if~ x % 2 == i {
-      acc~(hit~(x, 2))
-    } else {
-      acc~(hit~(x, 3))
-    }
-  }
+  let even = par i in 0 ..< 2 { acc~(hit~(x, 2)) }
+  let third = par i in 0 ..< 2 { acc~(hit~(x, 3)) }
+  par i in 0 ..< 2 { if x % 2 == i { even[i] } else { third[i] } }
 }
 
-test "an if~ in an if~ runs the inner arms too: the outer chooses the inner if~ for even x, a counter of hit 2 for odd x" {
-  // The counts of hit 2 are 1 1 2 3 3 4 5 5 5 6 7 7. Even x chooses the inner if~, A where big(m) (from the frame 7) else B.
+test "an if in an if runs the inner arms too: the outer chooses the inner if for even x, a counter of hit 2 for odd x" {
+  // The counts of hit 2 are 1 1 2 3 3 4 5 5 5 6 7 7. Even x chooses the inner if, A where big(m) (from the frame 7) else B.
   let o = nested_if.render(XS, 8.0)
   let w: [U32; 12] = [0, 1, 3, 9, 3, 9, 9, 5, 5, 42, 56, 7]
   for t in 0 ..< 12 {
@@ -391,7 +420,7 @@ test "an if~ in an if~ runs the inner arms too: the outer chooses the inner if~ 
   }
 }
 
-test "a par with events in the arms of an if~, and an if~ with events in a par: the divisors and the choice of each replica" {
+test "a par with events in the arms of an if, and an if with events in a par: the divisors and the choice of each replica" {
   // par_in_arms: odd x takes the sums of hit 2 and hit 3, even x those of hit 3 and hit 4. if_in_a_par: the replica i takes A where x % 2 == i, else B.
   let a = par_in_arms.render(XS, 8.0)
   let b = if_in_a_par.render(XS, 8.0)
@@ -405,12 +434,13 @@ test "a par with events in the arms of an if~, and an if~ with events in a par: 
   }
 }
 
-// ---- an if~ and a match~ in the first argument of a delay: the event clock is the clock of the delay
+// ---- an if and a match in the first argument of a delay: the event clock is the clock of the delay
 
 pub flow if_in_a_delay(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  prev~(if~ m > 4 {
-    prev~(m)
+  let last = prev~(m)
+  prev~(if m > 4 {
+    last
   } else {
     m
   })
@@ -418,14 +448,15 @@ pub flow if_in_a_delay(x: U32 at sample) -> U32 at sample {
 
 pub flow match_in_a_delay(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  prev~(match~ m {
-    3 => prev~(m),
+  let last = prev~(m)
+  prev~(match m {
+    3 => last,
     v => v + 100,
   })
 }
 
-test "an if~ and a match~ with a delay of an event in the first argument of a delay: the inner delay runs in both arms at each event" {
-  // m = 3 5 7 9 11. prev~(m) gives 0 3 5 7 9. The if~ takes m where m <= 4 and prev~(m) else: 3 3 5 7 9, the outer delay gives 0 3 3 5 7 (at the events 1 4 7 8 11). The match~ takes prev~(m) at 3 and v + 100 else: 0 105 107 109 111,
+test "an if and a match with a delay of an event in the first argument of a delay: the inner delay runs in both arms at each event" {
+  // m = 3 5 7 9 11. prev~(m) gives 0 3 5 7 9. The if takes m where m <= 4 and prev~(m) else: 3 3 5 7 9, the outer delay gives 0 3 3 5 7 (at the events 1 4 7 8 11). The match takes prev~(m) at 3 and v + 100 else: 0 105 107 109 111,
   // the outer delay gives 0 0 105 107 109.
   let a = if_in_a_delay.render(XS, 8.0)
   let b = match_in_a_delay.render(XS, 8.0)

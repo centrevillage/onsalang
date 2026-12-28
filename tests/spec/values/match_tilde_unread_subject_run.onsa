@@ -32,7 +32,7 @@ pub flow mt_tuple(x: F32 at sample, k: U32 at sample) -> F32 at sample {
   }
 }
 
-test "a literal index in range in a match~ with only `_` gives the value of the arm" {
+test "a literal index in range in a match with only `_` gives the value of the arm" {
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   var o: [F32; 3] = [0.0; 3]
   var s = mt_lit_in.init(8.0)
@@ -40,7 +40,7 @@ test "a literal index in range in a match~ with only `_` gives the value of the 
   assert o == [1.0, 2.0, 2.0]
 }
 
-test "a variable index in range at every tick in a match~ with only `_` gives the value of the arm" {
+test "a variable index in range at every tick in a match with only `_` gives the value of the arm" {
   // k = 0 3 2: the last index of the array (3) is in range.
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   var o: [F32; 3] = [0.0; 3]
@@ -49,7 +49,7 @@ test "a variable index in range at every tick in a match~ with only `_` gives th
   assert o == [1.0, 2.0, 2.0]
 }
 
-test "a variable index in range in a match~ with one arm of tuple patterns gives the value of the arm" {
+test "a variable index in range in a match with one arm of tuple patterns gives the value of the arm" {
   let xs: [F32; 2] = [1.0, 2.0]
   var o: [F32; 2] = [0.0; 2]
   var s = mt_tuple.init(8.0)

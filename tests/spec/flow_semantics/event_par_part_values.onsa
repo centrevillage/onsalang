@@ -110,14 +110,17 @@ test "a par of an event given to a flow: an event input has the array at each ev
   }
 }
 
-// ---- in the arms of an if~: both arms run, a part is computed at the events whether the arm is chosen or not
+// ---- Event computations precede the if. Both values are updated even when only one is read.
 
 pub flow in_an_arm(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  if~ x % 4 == 2 {
-    prev~(x) + (par i in 0 ..< 2 { m + i })[1]
+  let last = prev~(x)
+  let first = (par i in 0 ..< 2 { m + i })[1]
+  let second = (par i in 0 ..< 2 { m * 2 + i })[1]
+  if x % 4 == 2 {
+    last + first
   } else {
-    x + (par i in 0 ..< 2 { m * 2 + i })[1]
+    x + second
   }
 }
 
@@ -347,7 +350,7 @@ test "a part with a param value is made at the event with the param value of tha
   assert o == [0, 2, 35, 36, 38, 57, 60, 62, 709, 911, 914, 916]
 }
 
-// ---- the delay written above the maker, with the part of a ^name; a delay of the event (`prev~(^d)`) read in the part; the arms of a match~ with a delay and a par each
+// ---- the delay written above the maker, with the part of a ^name; a delay of the event (`prev~(^d)`) read in the part; the arms of a match with a delay and a par each
 
 pub flow mixed_with_a_maker_below(x: U32 at sample) -> U32 at sample {
   let q = prev~((par i in 0 ..< 2 { x + ((^d + i + 1) at sample) })[1])
@@ -364,9 +367,11 @@ pub flow mixed_with_a_delayed_event(x: U32 at sample) -> U32 at sample {
 
 pub flow mixed_in_arms(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
-  match~ x % 2 {
-    0 => prev~((par i in 0 ..< 2 { x + ((m + i + 1) at sample) })[0]),
-    _ => prev~((par i in 0 ..< 2 { x + ((m * 2 + i) at sample) })[1]),
+  let first = prev~((par i in 0 ..< 2 { x + ((m + i + 1) at sample) })[0])
+  let second = prev~((par i in 0 ..< 2 { x + ((m * 2 + i) at sample) })[1])
+  match x % 2 {
+    0 => first,
+    _ => second,
   }
 }
 
@@ -421,15 +426,17 @@ pub flow saved_nested(x: U32 at sample) -> U32 at sample {
 
 pub flow saved_in_arms(x: U32 at sample) -> U32 at sample {
   let e = prev~(^d)
-  let q = match~ x % 2 {
-    0 => prev~((par i in 0 ..< 2 { x + ((e + i + 1) at sample) })[0]),
-    _ => prev~((par i in 0 ..< 2 { x + ((e * 2 + i) at sample) })[1]),
+  let first = prev~((par i in 0 ..< 2 { x + ((e + i + 1) at sample) })[0])
+  let second = prev~((par i in 0 ..< 2 { x + ((e * 2 + i) at sample) })[1])
+  let q = match x % 2 {
+    0 => first,
+    _ => second,
   }
   let d = ev~(x)
   q
 }
 
-test "the part e + 2 of a name e saved where it is written is the same inside a par, in a let, in a par, in a par in a par and in the arms of a match~ as it is outside a par" {
+test "the part e + 2 of a name e saved where it is written is the same inside a par, in a let, in a par, in a par in a par and in the arms of a match as it is outside a par" {
   // Where the delay is written the part is 0 0 2 2 2 5 5 5 7 9 9 9 (e + 2 at the events 2@1 5@4 7@7 9@8 11@11, the event of the frame is not given yet): the stored x + part is 2 3 6 8 7 13 15 12 16 21 23 20.
   // The replica k = 1 of the par has the part e + 3 (0 0 3 3 3 6 6 6 8 10 10 10, stored 2 3 7 9 8 14 16 13 17 22 24 21). The nested par has 10 e + 2 (0 0 2 2 2 32 32 32 52 72 72 72, stored 2 3 6 8 7 40 42 39 61 84 86 83).
   // The arms: the arm 0 (even x) stores x + e + 1 (2 3 5 7 6 12 14 11 15 20 22 19), the arm _ (odd x) stores x + 2 e + 1 (2 3 5 7 6 15 17 14 20 27 29 26), and the value is the one of the arm chosen by x, a frame later.
@@ -449,7 +456,7 @@ test "the part e + 2 of a name e saved where it is written is the same inside a 
   }
 }
 
-test "the arms of a match~ with a delay and a par each: every arm stores its x + part at each frame, chosen or not, and the value is the one the chosen arm stored the frame before" {
+test "the arms of a match with a delay and a par each: every arm stores its x + part at each frame, chosen or not, and the value is the one the chosen arm stored the frame before" {
   // The arm 0 (even x) stores x + m + 1 = 2 7 8 10 11 14 16 15 19 22 24 23, the arm _ (odd x) stores x + 2 m + 1 = 2 10 11 13 16 19 21 22 28 31 33 34 (the parts are 0 up to the first event). The even x are at the frames 0 2 3 5 6 9 10, the odd
   // x at 1 4 7 8 11: the value of a frame is the one of the chosen arm at the frame before.
   let o = mixed_in_arms.render(XS, 8.0)

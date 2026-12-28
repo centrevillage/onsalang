@@ -3,13 +3,11 @@
 // mode = "test"
 // spec = ["§11.5", "§11.3", "§7", "§3.5"]
 
-// W8-06 U7b/t (S-623, S-318, S-1324): the choices that bind names in the arms of a `match~` and in a `match` of a flow whose read of a binding is hoisted, which W8-06 U7b
-// lowers; the reference evaluator (`crates/onsa_tests/src/flow_ref`) evaluates every `test` here today. The forms are the ones that
+// W8-06 U7b/t (S-623, S-318, S-1324). Each choice supplies the inputs of the delays and counters before the output is selected. The forms are the ones that
 // pattern_choice_bind_tilde_values.onsa (the first branch binds, one counter, a guard of one name, a variant, a `par`) does not have: a delay of a binding, two choice arms that both have
 // a counter, a guard that reads two names whose parts swap between the branches, a binding that an instance reads at the stage `param`, and the `match` on an event value
 // whose arm binds a struct and a number (spec §11.3: "フィールド・組の要素の読みは、条件によらず、守りを付けずに刻みごとに読む（腕の束縛 … を根にする読みは、外の条件によらず、その腕のパターンが合う刻みに読む）").
-// §11.5: `match~` evaluates the body of every arm, the state of every instance in them goes on, and the binding of an arm that is not taken (the pattern does not fit, or the guard is false) is the default
-// of its type, 0 for a `U32`. §7: the choice is tried from the left branch, the first branch that fits binds, the guard runs once after the pattern fits and a false guard goes to the next arm.
+// A failed pattern or guard supplies zero explicitly. The first fitting branch binds, and the guard runs once (§7).
 // Every value is worked out by hand from these two sections, never from an output.
 
 pub flow acc(x: F32 at sample) -> F32 at sample {
@@ -23,40 +21,49 @@ pub flow gsum(x: F32 at sample, g: F32 at param) -> F32 at sample {
   y
 }
 
-// ---- the arm of a `match~` holds a state that reads the binding of a choice
+// ---- the arm of a `match` holds a state that reads the binding of a choice
 
 // `prev~(n)` is the binding of the last frame, whether the arm was taken or not (an arm that is not taken has n = 0).
 pub flow delayed_binding(a: U32 at sample, b: U32 at sample) -> U32 at sample {
-  match~ (a, b) {
-    (n, 0) | (0, n) => prev~(n),
-    _ => 99,
+  let (take, input) = match (a, b) {
+    (n, 0) | (0, n) => (true, n),
+    _ => (false, 0),
   }
+  let value = prev~(input)
+  if take { value } else { 99 }
 }
 
 // Two arms that both hold a choice and a counter: the counter of an arm that is not taken adds its default 0.
 pub flow two_choice_arms(a: U32 at sample, b: U32 at sample) -> F32 at sample {
-  match~ (a, b) {
-    (n, 0) | (0, n) => acc~(F32.from(n)),
-    (m, 1) | (1, m) => acc~(F32.from(m) * 10.0),
-    _ => -1.0,
+  let (arm, left, right): (U32, U32, U32) = match (a, b) {
+    (n, 0) | (0, n) => (0, n, 0),
+    (m, 1) | (1, m) => (1, 0, m),
+    _ => (2, 0, 0),
   }
+  let first = acc~(F32.from(left))
+  let second = acc~(F32.from(right) * 10.0)
+  match arm { 0 => first, 1 => second, _ => -1.0 }
 }
 
 // The guard reads two names that the second branch binds in the other parts (the branches cannot both fit: the first part is 0 or 1). `n - k` is evaluated for every frame, where the
 // arm is not taken too, with the default 0 of both names (a binding that kept its value where the guard is false would underflow).
 pub flow guard_two_names(t: U32 at sample, a: U32 at sample, b: U32 at sample) -> F32 at sample {
-  match~ (t, a, b) {
-    (0, n, k) | (1, k, n) if n > k => acc~(F32.from(n - k)),
-    _ => -1.0,
+  let (take, input) = match (t, a, b) {
+    (0, n, k) | (1, k, n) if n > k => (true, n - k),
+    _ => (false, 0),
   }
+  let value = acc~(F32.from(input))
+  if take { value } else { -1.0 }
 }
 
 // The binding is read by the input of the instance that is of `param`: the part of the target where the arm is taken, and the default where it is not, at each call.
 pub flow block_choice(x: F32 at sample, a: U32 at param, b: U32 at param) -> F32 at sample {
-  match~ (a, b) {
-    (n, 0) | (0, n) => gsum~(x, F32.from(n)),
-    _ => -1.0,
+  let (take, input) = match (a, b) {
+    (n, 0) | (0, n) => (true, n),
+    _ => (false, 0),
   }
+  let value = gsum~(x, F32.from(input))
+  if take { value } else { -1.0 }
 }
 
 // ---- the `match` on an event value whose arm holds a choice and reads a field of its binding

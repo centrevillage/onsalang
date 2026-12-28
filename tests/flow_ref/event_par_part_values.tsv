@@ -76,7 +76,7 @@ out=[0 2 8 9 11 12 15 17 16 20 23 25]
 @ a delay written above the maker that saves a part with the name e of an event (not a ^name) saves it where it is written: the event of the frame comes after, so the part is the one of the event before
 render event_par_part_values.mixed_with_a_delayed_event sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 2 3 6 8 7 13 15 12 16 21 23]
-@ the part e + 2 of a name e saved where it is written is the same inside a par, in a let, in a par, in a par in a par and in the arms of a match~ as it is outside a par
+@ the part e + 2 of a name e saved where it is written is the same inside a par, in a let, in a par, in a par in a par and in the arms of a match as it is outside a par
 render event_par_part_values.saved_plain sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 2 3 6 8 7 13 15 12 16 21 23]
 render event_par_part_values.saved_via_a_let sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
@@ -88,7 +88,7 @@ render event_par_part_values.saved_nested sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9
 out=[0 2 3 6 8 7 40 42 39 61 84 86]
 render event_par_part_values.saved_in_arms sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 2 3 5 7 6 12 17 14 15 20 29]
-@ the arms of a match~ with a delay and a par each: every arm stores its x + part at each frame, chosen or not, and the value is the one the chosen arm stored the frame before
+@ the arms of a match with a delay and a par each: every arm stores its x + part at each frame, chosen or not, and the value is the one the chosen arm stored the frame before
 render event_par_part_values.mixed_in_arms sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 2 7 8 13 11 14 21 22 19 22 33]
 @ a par of three in a par of two in the first argument of a delay: the element i = 1, j = 2 stores x + 5 m

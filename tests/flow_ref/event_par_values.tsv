@@ -64,7 +64,7 @@ out[1]=[0 0 0 6 6 6 9 9 12 0]
 render event_par_values.grid sr=0x41000000 in x=[6 1 4 9 8 5 12 7 0 3]
 out[0]=[11 11 112 122 223 223 334 334 445 455]
 out[1]=[10 10 11 11 112 112 123 123 234 234]
-@ a par in the arm of a match~ that reads the binding of the arm: the arm that is chosen gives its replicas, and the other arm has the binding T.default() (0)
+@ a par in the arm of a match that reads the binding of the arm: the arm that is chosen gives its replicas, and the other arm has the binding T.default() (0)
 render event_par_values.arm_binding sr=0x41000000 params k=0 in x=[6 1 4 9 8 5 12 7 0 3]
 out[0]=[0 0 0 0 0 0 0 7 7 7]
 out[1]=[0 0 0 0 8 8 8 8 8 8]
@@ -90,7 +90,7 @@ out[1]=[9 2 7 3 8 9 5 2]
 render event_par_values.par_in_a_delay sr=0x41000000 in x=[6 1 4 9 8 5 12 7 0 3]
 out[0]=[0 6 6 10 10 18 18 30 30 30]
 out[1]=[0 6 6 6 15 15 15 27 27 27]
-@ a par with events inside in the argument of a maker, and in the condition of an if~ that runs both of its arms
+@ a par with events inside in the argument of a maker, and in the condition of an if that runs both of its arms
 render event_par_values.par_in_a_maker sr=0x41000000 in x=[6 1 4 9 8 5 12 7 0 3]
 out=[0 0 4 4 7 10 13 16 19 19]
 render event_par_values.par_in_a_condition sr=0x41000000 in x=[6 1 4 9 8 5 12 7 0 3]

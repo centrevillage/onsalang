@@ -3,8 +3,8 @@
 // spec = ["§11.3", "§11.5", "§9.2", "§6.6", "§18.1"]
 
 // W9-12 B6a/t, S-888 (c'), S-146, S-1157 (spec §11.3): an expression of the constant clock in a position of a condition (a branch of an `if`, the right of `&&` / `||`, an arm and a guard of a `match`, a later
-// condition of an `if~`, a guard of a `match~`) is evaluated at compile time where the conditions on the way to it are all constants and hold ("条件が全て定数なら取られない枝は評価しない"), and its panic is E0419 at it
-// (§6.6), `panic("…")` of a branch too (§9.2). Each flow has one failing expression (the marker is on its line, on the guard for a `match~`); the others in it are in branches not taken or under a condition that failed,
+// condition of an `if`) is evaluated at compile time where the conditions on the way to it are all constants and hold ("条件が全て定数なら取られない枝は評価しない"), and its panic is E0419 at it
+// (§6.6), `panic("…")` of a branch too (§9.2). Each flow has one failing expression (the marker is on its line, on the guard for a `match`); the others in it are in branches not taken or under a condition that failed,
 // where nothing is said (§18.1). `x` is the `sample` input, so the expression with it is no constant as a whole and its constant part is what is evaluated. Not here: calls (B7) and conditions of the other stages (B6b).
 
 pub enum Mode { Off, Gain(U32), Trim(U32) }
@@ -56,7 +56,8 @@ pub flow nested_inner_condition(x: U32 at sample) -> U32 at sample {
 }
 
 pub flow if_tilde_second_condition(x: U32 at sample) -> U32 at sample {
-  if~ OFF != 0 { prev~(x) } else if (BIG + 1) > 0 { prev~(x) + 1 } else { prev~(x) + 2 } //~ E0419
+  let last = prev~(x)
+  if OFF != 0 { last } else if (BIG + 1) > 0 { last + 1 } else { last + 2 } //~ E0419
 }
 
 pub flow match_guard_reached(x: U32 at sample) -> U32 at sample {
@@ -108,25 +109,30 @@ pub flow match_guard_fails_the_arms_below_are_silent(x: U32 at sample) -> U32 at
 }
 
 pub flow tilde_guard_reads_the_binding(x: U32 at sample) -> U32 at sample {
-  match~ THREE {
-    n if 100 / (n - 3) > 0 => prev~(x), //~ E0419
-    _ => prev~(x) + 1,
+  let last = prev~(x)
+  match THREE {
+    n if 100 / (n - 3) > 0 => last, //~ E0419
+    _ => last + 1,
   }
 }
 
 pub flow tilde_guard_does_not_read_a_binding(x: U32 at sample) -> U32 at sample {
-  match~ THREE {
-    1 => prev~(x),
-    _ if (BIG + 1) > 0 => prev~(x) + 1, //~ E0419
-    _ => prev~(x) + 2,
+  let last = prev~(x)
+  match THREE {
+    1 => last,
+    _ if (BIG + 1) > 0 => last + 1, //~ E0419
+    _ => last + 2,
   }
 }
 
-// The arm `n` is not taken, so `n` is 0 there (§11.5) and the condition of the inner `if`, the only reader of `n`, holds in it.
+// The match supplies zero for n, so the inner if reaches the overflowing expression.
 pub flow tilde_binding_read_by_an_inner_condition(x: U32 at sample) -> U32 at sample {
-  match~ THREE {
-    3 => prev~(x),
-    n => prev~(x) + (if n == 0 { x + (BIG + 1) } else { x }), //~ E0419
+  let last = prev~(x)
+  let n = match THREE { 3 => 0, value => value }
+  let other = last + (if n == 0 { x + (BIG + 1) } else { x }) //~ E0419
+  match THREE {
+    3 => last,
+    _ => other,
   }
 }
 

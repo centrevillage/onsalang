@@ -38,7 +38,7 @@ out=[0 0 0 0 0 0 0 0 4 4 4 4 4 4 4 4 8 8 8 8]
 init 0 down_chain_time_values.in_par sr=0x41000000
 process 0 frames=6
 out=[100 100 201 201 302 302]
-@ the arm of an if~ that is not chosen goes on counting under down 2, so it reads the time of the program when it is chosen again
+@ the arm of an if that is not chosen goes on counting under down 2, so it reads the time of the program when it is chosen again
 init 0 down_chain_time_values.in_if sr=0x41000000
 process 0 params c=true frames=3
 out=[0 0 1]
@@ -46,7 +46,7 @@ process 0 params c=false frames=3
 out=[7 7 7]
 process 0 params c=true frames=2
 out=[3 3]
-@ the arms of a match~ have a time each under down 2, and both read quot(T, 2)
+@ the arms of a match have a time each under down 2, and both read quot(T, 2)
 init 0 down_chain_time_values.in_match sr=0x41000000
 process 0 params k=0 frames=3
 out=[0 0 1]

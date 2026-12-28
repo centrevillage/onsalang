@@ -21,19 +21,19 @@ out=[0 1 103 105]
 @ c1: a plain match on an event in a delay
 render caret_chosen_values.c1 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 out=[1 4 5 7 10 11 13 16 17 19 22 23]
-@ c2: a match~ on an event in a delay, with a delay in the arm
+@ c2: a match on an event in a delay, with a delay in the arm
 render caret_chosen_values.c2 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 out=[1 2 3 6 8 9 12 14 15 18 20 21]
-@ c3: a match~ with a guard on an event in a delay
+@ c3: a match with a guard on an event in a delay
 render caret_chosen_values.c3 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 out=[1 2 3 105 107 108 8 14 15 18 20 21]
 @ c4: a plain match with a guard on an event in a delay
 render caret_chosen_values.c4 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 out=[1 103 104 106 109 110 13 16 17 19 22 23]
-@ c5: a match~ in a match~ on an event in a delay
+@ c5: a match in a match on an event in a delay
 render caret_chosen_values.c5 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 out=[1 2 3 1005 1007 1008 1011 8 9 17 19 20]
-@ c6: an if~ on an event in a delay
+@ c6: an if on an event in a delay
 render caret_chosen_values.c6 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 out=[1 2 3 55 57 58 61 13 14 17 19 20]
 @ h1: four calls with a guard that reads ^hb
@@ -71,6 +71,6 @@ out=[0 1 4 6 8 10]
 @ k2: a call of 0 frames
 render caret_chosen_values.k2 sr=0x41000000 cfg j=3 params bl=12 in x=[]
 out=[]
-@ z2: a delay in an arm of a match~ on a ^name of an event reads the binding and the event
+@ z2: a delay in an arm of a match on a ^name of an event reads the binding and the event
 render caret_chosen_values.z2 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
 out=[0 1 5 6 9 14 15 18 23 24 27 32]

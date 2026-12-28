@@ -18,7 +18,7 @@
 // conformance = true
 //
 // # W8-07 U3f: flows of the generator of W8-07 U1-U3/b (`gen_flow.py`, the seeds 101 and 103, five flows of their 28; `<flow>_s<seed>`), kept as they are made: the value of a `par` (§11.4, a range from 0 or not, `..=` and `..<`) in an array
-// # literal, a tuple, a `let` of a tuple pattern and a delay, chosen by an `if~` (§11.5), with bodies of delays, `prev~`, `match~`, `.reset_if~` and nested `par`s with and without state.
+// # literal, a tuple, a `let` of a tuple pattern and a delay, chosen by an `if` (§11.5), with bodies of delays, `prev~`, `match`, `.reset_if~` and nested `par`s with and without state.
 // # The value of a `par` is built in its place (§12.7); the C gives the values of the interpreter (§13.4). The same values as the compiler before W8-07.
 
 use std.math.sum
@@ -49,9 +49,17 @@ pub flow f2_s101(x: F32 at sample) -> F32 at sample {
   a[0] + c
 }
 
+flow lane(x: F32 at sample, i: U32 at init) -> F32 at sample {
+  let total = acc~(x)
+  let last = prev~(x)
+  match i % 3 { 0 => total, 1 => x, _ => last }
+}
+
 @export
 pub flow f4_s101(x: F32 at sample) -> [F32; 2] at sample {
-  let vs = if~ x > 3.0 { par i in 2 ..< 4 { match~ i % 3 { 0 => acc~(x), 1 => x, _ => prev~(x) } } } else { par i in 2 ..< 4 { match~ i % 3 { 0 => acc~(x), 1 => x, _ => prev~(x) } } }
+  let left = par i in 2 ..< 4 { lane~(x, i) }
+  let right = par i in 2 ..< 4 { lane~(x, i) }
+  let vs = if x > 3.0 { left } else { right }
   vs
 }
 

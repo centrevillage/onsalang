@@ -93,7 +93,7 @@ pub flow cm_feedback(x: F32 at sample) -> F32 at sample {
   y
 }
 
-test "the arm that is taken of a match~ with a constant subject: C = 2 * 10 + 1 = 21" {
+test "the arm that is taken of a match with a constant subject: C = 2 * 10 + 1 = 21" {
   let xs: [U32; 3] = [1, 2, 3]
   let o = cm_taken.render(xs, 8.0)
   assert o.out[0] == 21
@@ -109,7 +109,7 @@ test "the payloads of the enum: Mix(2, 3) is taken, C = 23, and the arm of Gain 
   assert o.out[2] == 25
 }
 
-test "a match~ in the arm of another: a = 7, b = 8, C = 7 * 100 + 8 = 708" {
+test "a match in the arm of another: a = 7, b = 8, C = 7 * 100 + 8 = 708" {
   let xs: [U32; 3] = [1, 2, 3]
   let o = cm_nested.render(xs, 8.0)
   assert o.out[0] == 708

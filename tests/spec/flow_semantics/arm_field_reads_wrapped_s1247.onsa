@@ -232,7 +232,7 @@ test "a match on a read of a binding of an arm: before the first event the inner
   }
 }
 
-test "a read of a binding in a guard of match~: before the first event it is `Bool.default()`" {
+test "a read of a binding in a guard of match: before the first event it is `Bool.default()`" {
   let a = t_tilde_guard.render(t_tilde_guard.In { y: [0, 0, 3, 0], g: [true; 4] }, 8.0)
   let want: [U32; 4] = [1000, 1000, 1001, 1001]
   for i in 0 ..< 4 {
@@ -269,7 +269,7 @@ test "an element of a tuple is read as a field is: written at the event where th
   }
 }
 
-test "a guard of a match~ after an arm that is taken is written at the event as well" {
+test "a guard of a match after an arm that is taken is written at the event as well" {
   let a = t_tilde_prev.render(t_tilde_prev.In { y: [0, 0, 3, 0], g: [false, false, true, false] }, 8.0)
   let want: [U32; 4] = [1000, 1000, 1100, 1010]
   for i in 0 ..< 4 {
@@ -277,7 +277,7 @@ test "a guard of a match~ after an arm that is taken is written at the event as 
   }
 }
 
-test "a read in a guard of a match~ is `Bool.default()` again after a reset_if~" {
+test "a read in a guard of a match is `Bool.default()` again after a reset_if~" {
   let a = t_tilde_reset.render(t_tilde_reset.In { y: [0, 0, 3, 0, 0], g: [true; 5], r: [false, false, false, true, false] }, 8.0)
   let want: [U32; 5] = [1000, 1000, 1001, 1000, 1000]
   for i in 0 ..< 5 {
@@ -285,7 +285,7 @@ test "a read in a guard of a match~ is `Bool.default()` again after a reset_if~"
   }
 }
 
-test "the guard of the first arm of a match~: `Bool.default()` before the first event, the event's after" {
+test "the guard of the first arm of a match: `Bool.default()` before the first event, the event's after" {
   let a = t_tilde_first.render([0, 0, 3, 0], 8.0)
   let want: [U32; 4] = [1000, 1000, 1001, 1001]
   for i in 0 ..< 4 {

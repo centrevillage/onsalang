@@ -90,7 +90,7 @@ test "a slow port reads the time of the caller at its tick: 0, 4, 8, each held f
   assert out == [0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8]
 }
 
-test "the held time in a par is 1001 (2 k + 1) and in an if~ arm is the held time where the frame is odd and 7 where it is not" {
+test "the held time in a par is 1001 (2 k + 1) and in an if arm is the held time where the frame is odd and 7 where it is not" {
   var a: [U32; 4] = [9; 4]
   var b: [U32; 4] = [9; 4]
   var sa = held_time_in_a_par.init(8.0)

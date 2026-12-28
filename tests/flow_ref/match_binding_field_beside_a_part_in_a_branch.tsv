@@ -2,9 +2,9 @@
 @ values
 render match_binding_field_beside_a_part_in_a_branch.f sr=0x41000000 in x=[3 -1 2 5]
 out=[6 -1 7 12]
-@ the condition inside the arm of match~
+@ the condition inside the arm of match
 render match_binding_field_beside_a_part_in_a_branch.f_inside sr=0x41000000 in x=[3 -1 2 5]
 out=[6 -1 7 12]
-@ a match~ over the binding of a match~
+@ a match over the binding of a match
 render match_binding_field_beside_a_part_in_a_branch.f_nested sr=0x41000000 in x=[3 -1 2 5]
 out=[6 -1 2 12]

@@ -52,7 +52,7 @@ pub flow match_arm_end(x: U32 at sample, y: U32 at sample) -> U32 at sample {
   q
 }
 
-test "the arm of a match~ that ^k chooses reads the event where it is written, and a ^t in it the end of the stage" {
+test "the arm of a match that ^k chooses reads the event where it is written, and a ^t in it the end of the stage" {
   // The arm 0 gives the x before (0 1 .. 8) at k = 0 (the samples 0 2 5 6), `v + PB` elsewhere (PB = 0 0 1 1 2 4 4 5 7: 1 + 0, 2 + 1, 3 + 2, 4 + 5, 5 + 7): 0 1 2 3 5 5 6 9 12, shifted.
   let a: [U32; 9] = [0, 0, 1, 2, 3, 5, 5, 6, 9]
   // With `^t` it is `v + PA` (PA = 0 1 1 2 4 4 5 7 7) at the same samples: 0 2 2 4 7 5 6 11 12, shifted.
@@ -100,7 +100,7 @@ pub flow if_tilde_branch_end(x: U32 at sample, y: U32 at sample) -> U32 at sampl
   q
 }
 
-test "the branch of an if~ that ^k chooses reads the event where it is written, and a ^t in it the end of the stage" {
+test "the branch of an if that ^k chooses reads the event where it is written, and a ^t in it the end of the stage" {
   // k is true at 0 2 3 5 6: `prev~(x) + PB` = 0 + 0, 2 + 1, 3 + 1, 5 + 4, 6 + 4; false at 1 4 7 8: x = 2 5 8 9. Stored 0 2 3 4 5 9 10 8 9, shifted.
   let a: [U32; 9] = [0, 0, 2, 3, 4, 5, 9, 10, 8]
   // With `^t`: `prev~(x) + PA` = 0 + 0, 2 + 1, 3 + 2, 5 + 4, 6 + 5: stored 0 2 3 5 5 9 11 8 9, shifted.
@@ -287,7 +287,7 @@ pub flow chain_condition_end(x: U32 at sample, y: U32 at sample) -> U32 at sampl
   q
 }
 
-test "the later condition of an if~ chain, chosen by ^k in the first, reads the event where it is written" {
+test "the later condition of an if chain, chosen by ^k in the first, reads the event where it is written" {
   // PB > 2 (PB = 0 0 1 1 2 4 4 5 7) holds from the sample 5. The first link gives the x before at 0 3 6 (0 3 6), the second x * 10 where PB > 2 (60 at 5, 80, 90), else 7: stored 0 7 7 3 7 60 6 80 90, shifted.
   let a: [U32; 9] = [0, 0, 7, 7, 3, 7, 60, 6, 80]
   // With `^c`: PA > 2 (PA = 0 1 1 2 4 4 5 7 7) holds from the sample 4: stored 0 7 7 3 50 60 6 80 90, shifted.

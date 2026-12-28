@@ -70,7 +70,7 @@ process 0 params p=0x3f800000 frames=3
 out=[0x41a80000 0x422c0000 0x42820000]
 process 0 params p=0x40000000 frames=3
 out=[0x42d80000 0x43180000 0x43440000]
-@ an up in par and in if~: each copy has its own runs, the arm that is not taken runs too
+@ an up in par and in if: each copy has its own runs, the arm that is not taken runs too
 init 0 up_chain_values.acc_par sr=0x41000000
 process 0 params p=0x3f800000 frames=3
 out=[0x47242500 0x47a80d80 0x47fe0880]

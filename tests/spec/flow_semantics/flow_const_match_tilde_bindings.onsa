@@ -3,16 +3,10 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§6.6", "§3.5"]
 
-// W9-12 B5'/t2, S-146 (spec §11.3, §11.5): the bindings of the arms of a `match~` whose subject is a constant. The clock of a binding that an arm body reads is "対象のクロックと、最初の腕から
-// その腕までのガードのクロックのうち最も速いもの" (§11.5), so with a constant subject and constant guards it is the constant clock, and a part of an arm body that reads a binding (`(n * 10 + 1)`) is an expression
-// of the constant clock that no `sample` value is in: it is evaluated once, by the evaluator of the `const` initializers (§11.3: "値は状態に置かず、静的な領域に一つだけ置く"; §11.5: "値は、束縛を `let` と `if~` で
-// 書いた形…と同じである"). A `match~` that holds no state is E0812 (§11.5), so every arm here has a `prev~(x)` and the constant part is added to it: the frame t of a flow is `x[t - 1] + C` (`x[-1]` is the 0 of the delay) where
-// C is what the arm that is taken gives, and the input is [1, 2, 3], so the output is [C, 1 + C, 2 + C]. `match~` evaluates every arm (§11.5: "全ての枝を評価してから一つを選ぶ"), and the binding of an arm that is not taken is the
-// default of its type, 0 for a number (§11.5: "取られない腕の束縛は、値型の既定値"), so a body of an arm that is not taken is worked out with 0 and not selected (its panic is in the negative case
-// negative/flow_const_match_tilde_panics.onsa). The forms are a number, a tuple, a struct, an `Option` and an enum with payloads as the subject; the arm with a guard that holds and that fails; a `match~` in an arm of another (its
-// subject reads the binding of the outer one); a constant `let` that is read next to a binding; a `par` whose body has the `match~`. The two last flows have a clock that is NOT constant, so a part of an arm is not a compile-time
-// expression: a guard that reads the `sample` input makes the bindings of the arms after it `sample` (§11.5), and a subject of `param` has the bindings of `param`; a panic there is a panic of the stage (a frame, the
-// `param` call), not E0419. The values are worked out by hand in each test.
+// W9-12 B5'/t2, S-146 (§11.3, §11.5). With constant subjects and guards, the bindings are constant.
+// The delay before each match supplies x[t - 1], initially 0. Adding C gives [C, 1 + C, 2 + C] for [1, 2, 3].
+// The last two flows instead have a sample guard or a param subject. A panic occurs at that stage.
+// The values are worked out by hand in each test.
 
 pub struct Pair {
   a: U32,
@@ -34,110 +28,116 @@ const PAIR: Pair = Pair { a: 3, b: 4 }
 const MIX: Mode = Mode.Mix(2, 3)
 
 pub flow taken(x: U32 at sample) -> U32 at sample {
-  match~ MODE {
-    0 => prev~(x) + 100,
-    n => prev~(x) + (n * 10 + 1),
+  let previous = prev~(x)
+  match MODE {
+    0 => previous + 100,
+    n => previous + (n * 10 + 1),
   }
 }
 
 pub flow guard_fails(x: U32 at sample) -> U32 at sample {
-  match~ MODE {
-    n if n > 5 => prev~(x) + (n * 2),
-    n => prev~(x) + (n + 100),
+  let previous = prev~(x)
+  match MODE {
+    n if n > 5 => previous + (n * 2),
+    n => previous + (n + 100),
   }
 }
 
 pub flow guard_holds(x: U32 at sample) -> U32 at sample {
   let lim = 8
-  match~ BIGGER {
-    n if n > lim => prev~(x) + (n * 2),
-    n => prev~(x) + (n + 100),
+  let previous = prev~(x)
+  match BIGGER {
+    n if n > lim => previous + (n * 2),
+    n => previous + (n + 100),
   }
 }
 
 pub flow option_some(x: U32 at sample) -> U32 at sample {
-  match~ OPT_SOME {
-    Some(v) => prev~(x) + (v + 1),
-    None => prev~(x),
+  let previous = prev~(x)
+  match OPT_SOME {
+    Some(v) => previous + (v + 1),
+    None => previous,
   }
 }
 
 pub flow option_none(x: U32 at sample) -> U32 at sample {
-  match~ OPT_NONE {
-    Some(v) => prev~(x) + (v + 100),
-    None => prev~(x) + 5,
+  let previous = prev~(x)
+  match OPT_NONE {
+    Some(v) => previous + (v + 100),
+    None => previous + 5,
   }
 }
 
 pub flow struct_pattern(x: U32 at sample) -> U32 at sample {
-  match~ PAIR {
-    Pair { a: a, b: b } => prev~(x) + (a * 10 + b),
-  }
+  let previous = prev~(x)
+  match PAIR { Pair { a: a, b: b } => previous + (a * 10 + b) }
 }
 
 pub flow tuple_pattern(x: U32 at sample) -> U32 at sample {
   let t = (5, 6)
-  match~ t {
-    (a, b) => prev~(x) + (b * 10 + a),
-  }
+  let previous = prev~(x)
+  match t { (a, b) => previous + (b * 10 + a) }
 }
 
 pub flow enum_pattern(x: U32 at sample) -> U32 at sample {
-  match~ MIX {
-    Mode.Off => prev~(x) + 1000,
-    Mode.Gain(g) => prev~(x) + (g * 100),
-    Mode.Mix(a, b) => prev~(x) + (a * 10 + b),
+  let previous = prev~(x)
+  match MIX {
+    Mode.Off => previous + 1000,
+    Mode.Gain(g) => previous + (g * 100),
+    Mode.Mix(a, b) => previous + (a * 10 + b),
   }
 }
 
 pub flow nested(x: U32 at sample) -> U32 at sample {
-  match~ OPT_SOME {
-    Some(a) => match~ a + 1 {
-      0 => prev~(x),
-      b => prev~(x) + (a * 100 + b),
+  let previous = prev~(x)
+  match OPT_SOME {
+    Some(a) => match a + 1 {
+      0 => previous,
+      b => previous + (a * 100 + b),
     },
-    None => prev~(x),
+    None => previous,
   }
 }
 
 pub flow nested_outer_not_taken(x: U32 at sample) -> U32 at sample {
-  match~ OPT_NONE {
-    Some(a) => match~ a + 1 {
-      0 => prev~(x),
-      b => prev~(x) + (a * 100 + b),
-    },
-    None => prev~(x) + 9,
+  let previous = prev~(x)
+  let a = match OPT_NONE { Some(value) => value, None => 0 }
+  let inner = match a + 1 {
+    0 => previous,
+    b => previous + (a * 100 + b),
+  }
+  match OPT_NONE {
+    Some(_) => inner,
+    None => previous + 9,
   }
 }
 
 pub flow binding_and_let(x: U32 at sample) -> U32 at sample {
   let m = 4
-  match~ MODE {
-    n => prev~(x) + (n * m + m),
-  }
+  let previous = prev~(x)
+  match MODE { n => previous + (n * m + m) }
 }
 
 pub flow in_par_tilde(x: U32 at sample) -> U32 at sample {
+  let previous = par j in 0 ..< 3 { prev~(x) }
   let ys = par j in 0 ..< 3 {
-    match~ MODE {
-      n => prev~(x) * n + (n * 10),
-    }
+    match MODE { n => previous[j] * n + (n * 10) }
   }
   ys[0] + ys[1] + ys[2]
 }
 
-// The clock of the bindings is not constant: the guard reads the `sample` input.
 pub flow guard_of_the_sample(x: I32 at sample) -> I32 at sample {
-  match~ TWO {
-    n if x > 100 => prev~(x) + (n * 2),
-    n => prev~(x) + 100 / (n - 2),
+  let previous = prev~(x)
+  match TWO {
+    n if x > 100 => previous + (n * 2),
+    n => previous + 100 / (n - 2),
   }
 }
 
-// The subject is of `param`.
 pub flow subject_of_block(x: I32 at sample, p: I32 at param) -> I32 at sample {
-  match~ p {
-    n => prev~(x) + 100 / n,
+  let previous = prev~(x)
+  match p {
+    n => previous + 100 / n,
   }
 }
 
@@ -213,7 +213,7 @@ test "an enum with payloads: Mix(2, 3) is taken, the Gain arm is worked out with
   assert o.out[2] == 25
 }
 
-test "a match~ in the arm of another reads the binding of the outer one" {
+test "a match in the arm of another reads the binding of the outer one" {
   // a = 7; the inner subject is 8 and the arm 0 is not it; b = 8: C = 7 * 100 + 8 = 708.
   let xs: [U32; 3] = [1, 2, 3]
   let o = nested.render(xs, 8.0)
@@ -222,8 +222,8 @@ test "a match~ in the arm of another reads the binding of the outer one" {
   assert o.out[2] == 710
 }
 
-test "the outer arm that is not taken has a = 0 for the inner match~ and it is not selected" {
-  // None is taken: C = 9. The inner match~ of the arm of Some has the subject 0 + 1 = 1 and b = 1: 1, not selected.
+test "the outer arm that is not taken has a = 0 for the inner match and it is not selected" {
+  // None is taken: C = 9. The input of the inner match is 0 + 1 = 1. Its result is not selected.
   let xs: [U32; 3] = [1, 2, 3]
   let o = nested_outer_not_taken.render(xs, 8.0)
   assert o.out[0] == 9
@@ -240,7 +240,7 @@ test "an expression that reads a binding and a constant let: n = 2, m = 4" {
   assert o.out[2] == 14
 }
 
-test "the match~ in the body of a par has the same constants in each replica" {
+test "the match in the body of a par has the same constants in each replica" {
   // Each replica: prev~(x) * 2 + 20. x = 1, 2, 3: prev~(x) = 0, 1, 2: 20, 22, 24; three replicas: 60, 66, 72.
   let xs: [U32; 3] = [1, 2, 3]
   let o = in_par_tilde.render(xs, 8.0)
@@ -250,7 +250,7 @@ test "the match~ in the body of a par has the same constants in each replica" {
 }
 
 test "the guard of the sample input makes the bindings of the sample clock: no panic when the first arm is taken" {
-  // x = 500 > 100: the first arm, n = 2: prev~(x) = 0, 0 + 4 = 4. The second arm is worked out with n = 0 (it is not taken): 100 / (0 - 2) = -50, no panic.
+  // x = 500 > 100: the first arm, n = 2: prev~(x) = 0, 0 + 4 = 4. The second arm is skipped.
   let xs: [I32; 1] = [500]
   let o = guard_of_the_sample.render(xs, 8.0)
   assert o.out[0] == 4

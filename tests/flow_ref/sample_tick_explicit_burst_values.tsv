@@ -22,7 +22,7 @@ out=[1 2003]
 init 0 sample_tick_explicit_burst_values.slow_port sr=0x41000000
 process 0 frames=12
 out=[0 0 0 0 4 4 4 4 8 8 8 8]
-@ the held time in a par is 1001 (2 k + 1) and in an if~ arm is the held time where the frame is odd and 7 where it is not
+@ the held time in a par is 1001 (2 k + 1) and in an if arm is the held time where the frame is odd and 7 where it is not
 init 0 sample_tick_explicit_burst_values.held_time_in_a_par sr=0x41000000
 init 1 sample_tick_explicit_burst_values.held_time_in_an_if_tilde_arm sr=0x41000000
 process 0 frames=4

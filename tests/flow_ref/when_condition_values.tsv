@@ -41,7 +41,7 @@ out=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x40000000 0x40000000 0x4000000
 init 0 when_condition_values.hold_up sr=0x41000000
 process 0 frames=12
 out=[0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x41a80000 0x422c0000 0x42820000 0x42ae0000]
-@ a when~ with a slow condition inside an arm of if~ goes on whether the arm is taken or not
+@ a when~ with a slow condition inside an arm of if goes on whether the arm is taken or not
 init 0 when_condition_values.in_an_arm sr=0x41000000
 process 0 frames=12 in c=[true false true false true false true false true false true false]
 out=[0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x3f800000 0x00000000 0x40400000 0x00000000]

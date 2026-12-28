@@ -3,11 +3,9 @@
 // mode = "test"
 // spec = ["§11.5", "§11.4", "§11.3"]
 
-// W7-06 U3b/t, S-1131, S-110 (spec §11.5: "`par i in a ..< b { e }` は、`e` を `N = b - a` 個並べる"; §11.4: a delay saves its first argument at the end of the tick,
-// and "取られない腕の束縛は `T.default()`" of §11.5): a `match~` in the body of a `par` has a binding for each replica, and a delay that saves it, `prev~(n)`, saves
-// the value of its own replica: the value comes out a tick later in the replica it was saved in (a delay that read the binding of the last replica would give every
-// replica the value of the last one). An arm that is not taken saves the default of its binding. A `param` input that reads the binding gets the value of its own
-// replica at `param`. Every value is worked out by hand.
+// W7-06 U3b/t, S-1131 (§11.4, §11.5). Each replica delays its own match result.
+// The replica that matches zero saves zero. The param inputs likewise use the gain of their own replica.
+// Every value is worked out by hand.
 
 pub flow scale(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
@@ -16,38 +14,28 @@ pub flow scale(x: F32 at sample, g: F32 at param) -> F32 at sample {
 // The binding is saved by a delay in each replica: `k + i` of the tick before.
 pub flow the_binding_saved_in_each_replica(k: U32 at sample) -> [F32; 3] at sample {
   par i in 0 ..< 3 {
-    match~ k + i {
-      n => prev~(F32.from(n)),
-    }
+    prev~(match k + i { n => F32.from(n) })
   }
 }
 
 // The saved value is made of the binding and of the index of the replica.
 pub flow the_binding_and_the_index_saved(k: U32 at sample) -> [F32; 2] at sample {
   par i in 0 ..< 2 {
-    match~ k + i {
-      n => prev~(F32.from(n) + F32.from(i)),
-    }
+    prev~(match k + i { n => F32.from(n) + F32.from(i) })
   }
 }
 
 // The arm `n` is not taken where `k + i` is 0, and it saves the default (0.0) there.
 pub flow an_untaken_arm_saves_the_default(k: U32 at sample) -> [F32; 2] at sample {
-  par i in 0 ..< 2 {
-    match~ k + i {
-      0 => 0.0,
-      n => prev~(F32.from(n)),
-    }
-  }
+  let saved = par i in 0 ..< 2 { prev~(match k + i { 0 => 0.0, n => F32.from(n) }) }
+  par i in 0 ..< 2 { match k + i { 0 => 0.0, _ => saved[i] } }
 }
 
 // A `par` in a `par`: a store for each pair of indexes.
 pub flow the_binding_saved_in_nested_pars(k: U32 at sample) -> [F32; 4] at sample {
   let r = par i in 0 ..< 2 {
     par j in 0 ..< 2 {
-      match~ k + i * 2 + j {
-        n => prev~(F32.from(n)),
-      }
+      prev~(match k + i * 2 + j { n => F32.from(n) })
     }
   }
   [r[0][0], r[0][1], r[1][0], r[1][1]]
@@ -55,11 +43,8 @@ pub flow the_binding_saved_in_nested_pars(k: U32 at sample) -> [F32; 4] at sampl
 
 // The binding read by a `param` input in each replica.
 pub flow a_block_input_in_each_replica(x: F32 at sample, k: U32 at param) -> [F32; 2] at sample {
-  par i in 0 ..< 2 {
-    match~ k {
-      n => scale~(x, F32.from(n + i)),
-    }
-  }
+  let gains = par i in 0 ..< 2 { match k { n => F32.from(n + i) } }
+  par i in 0 ..< 2 { scale~(x, gains[i]) }
 }
 
 test "a delay in a par saves the binding of its own replica" {

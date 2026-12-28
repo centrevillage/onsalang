@@ -147,7 +147,7 @@ test "down, when, down: the event has the time of the caller cut by 4 also while
   }
 }
 
-// ---- a maker that gives two events a frame in a replica of a par, directly and wrapped, and a block in the arm of an if~
+// ---- a maker that gives two events a frame in a replica of a par, directly and wrapped, and a block in the arm of an if
 
 pub flow p_direct() -> [U32; 2] at sample {
   par i in 0 ..< 2 {
@@ -162,8 +162,9 @@ pub flow p_wrapped() -> [U32; 2] at sample {
 }
 
 pub flow a_block(c: Bool at sample) -> U32 at sample {
-  if~ c {
-    ord~(jv~().up~(2).down~(2))
+  let events = ord~(jv~().up~(2).down~(2))
+  if c {
+    events
   } else {
     7
   }
@@ -181,7 +182,7 @@ test "a maker under .up~(2) in a par gives two events a frame to the receiver of
   }
 }
 
-test "a block in an arm of an if~ runs whether the arm is chosen: its two events at each even frame are in the state when the arm is first read" {
+test "a block in an arm of an if runs whether the arm is chosen: its two events at each even frame are in the state when the arm is first read" {
   // c = F F F F T T T T. The maker of the block gives 2 events at the frames 0 2 4 6 (the time c and c + 1), appended as digits by the receiver of the arm, which is not chosen at the frames 0 .. 3 (7). At the frame 4 the receiver has the events of 0 .. 5: 12345.
   let a = a_block.render([false, false, false, false, true, true, true, true], 8.0)
   let w_a: [U32; 8] = [7, 7, 7, 7, 12345, 12345, 1234567, 1234567]

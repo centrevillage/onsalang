@@ -5,9 +5,8 @@
 
 // W8-06 Uc2/t: a part of an event clock that the end of its stage makes (§11.3: "`^名前` を書いたもの" and what is chosen by a binding that a `^name` chooses), each event again, and a field read of a `^name` of an event's `let`.
 // With `x` = 1 .. 7 the events of `gen_ev` are at `x` = 1, 2, 4, 5, 7 (`d` = `x` there; none at 3 and 6, where `d` keeps its last value).
-// m3: the arm of the `match~` on `^hi` (a `let` of `init`, `j` = 1, so `v` = 1) has the delay `prev~(d * 10 + v)`, whose first argument reads the binding that `^hi` chooses and the event `d`: it is a part of the end of the event stage, made at each event
-// with that event's `d` (the value that the event before made is not read again). At the event k the delay saves `d_k * 10 + 1` (11, 21, 41, 51, 71) and gives what it saved at the event before (0 first); the `match~` is that output, the outer delay
-// saves it at the end of each frame and gives it a frame later: the frames x = 1 .. 7 give 0, 0, 11, 11, 21, 41, 41.
+// m3: match hi supplies d * 10 + j to the event delay w. With j = 1 it stores 11, 21, 41, 51, 71 at successive events.
+// The outer delay reads ^w at sample, giving 0, 0, 11, 11, 21, 41, 41.
 // m4: `(^s).v` is a field read of a `^name` of a `let` of the event, in the branch of a condition that `sample` decides (`x % 2 == 0`), which the field read does not wait for: it is made at each event (§11.3: "条件によらず、守りを付けずに刻みごとに読む"),
 // and, as it reads a `^name`, at the end of the event stage, after `s` is made (the value of the end of the stage, S-1244). The delay saves it at the even `x` (`10 * d` of the last event, d = 2, 4, 5: 20, 40, 50) and `x` at the odd: the frames
 // give 0, 1, 20, 3, 40, 5, 50. A read made where it is written would read the `s` of the event before. The twin reads the `let` `lv` of the field.
@@ -30,8 +29,10 @@ pub struct E: Default {
 
 pub flow m3(x: U32 at sample, j: U32 at init) -> U32 at sample {
   let d: U32 = gen_ev~(x)
-  let r = prev~((match~ ^hi { v => prev~(d * 10 + v) }) at sample)
+  let r = prev~(^w at sample)
   let hi: U32 = j
+  let input = match hi { v => d * 10 + v }
+  let w = prev~(input)
   r
 }
 

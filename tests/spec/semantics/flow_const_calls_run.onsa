@@ -154,11 +154,11 @@ test "an arm of a match that is chosen panics" {
 test "the limit of the call depth in a branch that is chosen is a panic of the run" {
   let _ = runtime_panics.render(runtime_panics.Params { n: 4 }, XS, 8.0) //~ PANIC "the limit of the call depth in a branch that is chosen is a panic of the run"
 }
-test "a later condition of an if~ that is reached panics" {
-  let _ = runtime_panics.render(runtime_panics.Params { n: 5 }, XS, 8.0) //~ PANIC "a later condition of an if~ that is reached panics"
+test "a later condition of an if that is reached panics" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 5 }, XS, 8.0) //~ PANIC "a later condition of an if that is reached panics"
 }
-test "a guard of a match~ that is reached panics" {
-  let _ = runtime_panics.render(runtime_panics.Params { n: 6 }, XS, 8.0) //~ PANIC "a guard of a match~ that is reached panics"
+test "a guard of a match that is reached panics" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 6 }, XS, 8.0) //~ PANIC "a guard of a match that is reached panics"
 }
 test "a condition of param panics in a run of 0 frames too (§11.3: the stage that decides the condition)" {
   let _ = runtime_panics.render(runtime_panics.Params { n: 1 }, NONE, 8.0) //~ PANIC "a condition of param panics in a run of 0 frames too (§11.3: the stage that decides the condition)"

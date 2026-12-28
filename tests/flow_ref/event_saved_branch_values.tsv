@@ -4,7 +4,7 @@ render event_saved_branch_values.saved_par sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9
 out=[0 10 10 21 21 32 54 54 65]
 render event_saved_branch_values.saved_par_let sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9]
 out=[0 10 10 21 21 32 54 54 65]
-@ the guard of a match~ reads the event before the event of the sample, and a binding chosen by ^d the value of the end of the stage
+@ the guard of a match reads the event before the event of the sample, and a binding chosen by ^d the value of the end of the stage
 render event_saved_branch_values.saved_guard sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9]
 out=[0 100 101 102 4 5 105 7 8]
 render event_saved_branch_values.saved_guard_let sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9]

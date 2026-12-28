@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.5", "§11.9", "§11.10"]
 
 // W7-11 U2c/i, S-1197 (spec §11.3: "フィールド・組の要素の読みは、条件によらず、守りを付けずに刻みごとに読む"、"名前と、そのフィールド・組の要素の連なりを取り出すだけの式（括弧を通す）は、刻みで読んでも届いたときに読んでも同じ値"): a field or an element of a name of `sample / 4` in each kind of conditional position
-// (the branches of `if`, the later conditions of `if~`, the guards of `match~`, the right of `&&` and `||`, in a `par` in a branch, under a condition of constants, `init` and `param`, in the first argument of a delay with a `^name`, in an argument that a chain
+// (the branches of `if`, the later conditions of `if`, the guards of `match`, the right of `&&` and `||`, in a `par` in a branch, under a condition of constants, `init` and `param`, in the first argument of a delay with a `^name`, in an argument that a chain
 // gathers) gives the values of its twin, where a `let` before holds the read. Each is restarted at the frames 6 and 10 (`reset_if~`), where what is not read at the tick shows. The flow `_diff` sums the squares of the differences.
 
 pub struct D: Default {
@@ -71,14 +71,20 @@ pub flow else_if_diff(x: F32 at sample, p: I32 at param) -> F32 at sample {
 flow later_condition(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
-  if~ g { lp~(x) } else if (s.on at sample) { lp~(x + 1.0) } else { lp~(x + 2.0) }
+  let first = lp~(x)
+  let second = lp~(x + 1.0)
+  let third = lp~(x + 2.0)
+  if g { first } else if (s.on at sample) { second } else { third }
 }
 
 flow later_condition_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let l0 = s.on
-  if~ g { lp~(x) } else if (l0 at sample) { lp~(x + 1.0) } else { lp~(x + 2.0) }
+  let first = lp~(x)
+  let second = lp~(x + 1.0)
+  let third = lp~(x + 2.0)
+  if g { first } else if (l0 at sample) { second } else { third }
 }
 
 pub flow later_condition_read(x: F32 at sample, p: I32 at param) -> F32 at sample {
@@ -94,7 +100,10 @@ pub flow later_condition_diff(x: F32 at sample, p: I32 at param) -> F32 at sampl
 flow condition_chain(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
-  if~ g { lp~(x) } else if h && (s.on at sample) { lp~(x + 1.0) } else { lp~(if h { s.vel at sample } else { x }) }
+  let first = lp~(x)
+  let second = lp~(x + 1.0)
+  let third = lp~(if h { s.vel at sample } else { x })
+  if g { first } else if h && (s.on at sample) { second } else { third }
 }
 
 flow condition_chain_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
@@ -102,7 +111,10 @@ flow condition_chain_let(x: F32 at sample, g: Bool at sample, h: Bool at sample,
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let l0 = s.on
   let l1 = s.vel
-  if~ g { lp~(x) } else if h && (l0 at sample) { lp~(x + 1.0) } else { lp~(if h { l1 at sample } else { x }) }
+  let first = lp~(x)
+  let second = lp~(x + 1.0)
+  let third = lp~(if h { l1 at sample } else { x })
+  if g { first } else if h && (l0 at sample) { second } else { third }
 }
 
 pub flow condition_chain_read(x: F32 at sample, p: I32 at param) -> F32 at sample {
@@ -118,7 +130,10 @@ pub flow condition_chain_diff(x: F32 at sample, p: I32 at param) -> F32 at sampl
 flow guards(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
-  match~ g { true if (s.on at sample) => lp~(x), _ if h && (s.vel at sample) > 12.5 => lp~(x + 1.0), _ => lp~(if h { s.q at sample } else { x }) }
+  let first = lp~(x)
+  let second = lp~(x + 1.0)
+  let third = lp~(if h { s.q at sample } else { x })
+  match g { true if (s.on at sample) => first, _ if h && (s.vel at sample) > 12.5 => second, _ => third }
 }
 
 flow guards_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
@@ -127,7 +142,10 @@ flow guards_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 a
   let l0 = s.on
   let l1 = s.vel
   let l2 = s.q
-  match~ g { true if (l0 at sample) => lp~(x), _ if h && (l1 at sample) > 12.5 => lp~(x + 1.0), _ => lp~(if h { l2 at sample } else { x }) }
+  let first = lp~(x)
+  let second = lp~(x + 1.0)
+  let third = lp~(if h { l2 at sample } else { x })
+  match g { true if (l0 at sample) => first, _ if h && (l1 at sample) > 12.5 => second, _ => third }
 }
 
 pub flow guards_read(x: F32 at sample, p: I32 at param) -> F32 at sample {
@@ -349,7 +367,10 @@ flow of_a_binding_of_match_tilde(x: F32 at sample, g: Bool at sample, h: Bool at
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let o = if k > 1.5 { V.B(s) } else { V.A }
-  let y = match~ o { V.B(n) => sum4~(if h { n.vel at sample } else { x }).down~(4), V.A => sum4~(x).down~(4) }
+  let vel = match o { V.B(n) => n.vel, V.A => 1.0 }
+  let gathered = sum4~(if h { vel at sample } else { x }).down~(4)
+  let other = sum4~(x).down~(4)
+  let y = match o { V.B(_) => gathered, V.A => other }
   y at sample
 }
 
@@ -358,7 +379,9 @@ flow of_a_binding_of_match_tilde_let(x: F32 at sample, g: Bool at sample, h: Boo
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let o = if k > 1.5 { V.B(s) } else { V.A }
   let l0 = match o { V.B(n) => n.vel, V.A => 1.0 }
-  let y = match~ o { V.B(_) => sum4~(if h { l0 at sample } else { x }).down~(4), V.A => sum4~(x).down~(4) }
+  let gathered = sum4~(if h { l0 at sample } else { x }).down~(4)
+  let other = sum4~(x).down~(4)
+  let y = match o { V.B(_) => gathered, V.A => other }
   y at sample
 }
 

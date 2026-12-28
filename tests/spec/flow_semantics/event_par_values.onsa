@@ -306,7 +306,7 @@ pub flow arm_binding(x: U32 at sample, k: U32 at param) -> [U32; 2] at sample {
   }
 }
 
-test "a par in the arm of a match~ that reads the binding of the arm: the arm that is chosen gives its replicas, and the other arm has the binding T.default() (0)" {
+test "a par in the arm of a match that reads the binding of the arm: the arm that is chosen gives its replicas, and the other arm has the binding T.default() (0)" {
   // k = 0 chooses the first arm: the divisors 7 and 8 (hit 7: 7@7 0@8, hit 8: 8@4 0@8). k = 2 chooses the second, with n = 2: the divisors 3 and 4. The other arm runs too: its divisors with n = 0 are 1 and 2, no panic.
   let a = arm_binding.render(arm_binding.Params { k: 0 }, XS, 8.0)
   let b = arm_binding.render(arm_binding.Params { k: 2 }, XS, 8.0)
@@ -441,7 +441,7 @@ test "a par with events inside as the first argument of a delay: the sums of the
   }
 }
 
-test "a par with events inside in the argument of a maker, and in the condition of an if~ that runs both of its arms" {
+test "a par with events inside in the argument of a maker, and in the condition of an if that runs both of its arms" {
   // The sums of hit 2 and hit 3 are 6 6 10 10 18 18 30 30 30 30 and 6 6 6 15 15 15 27 27 27 30: `wider` gives 4@2, 3@4, 3@5 .. 3@8 and the receiver sums them. The counts are 1 1 2 2 3 3 4 4 5 5 and
   // 1 1 1 2 2 2 3 3 4 5, the first is larger at the frames 2 4 5 6 7 8, where the if takes the delay of x (x of the frame before) and elsewhere x.
   let a = par_in_a_maker.render(XS, 8.0)

@@ -7,7 +7,7 @@
 // tick; `p at (sample / 4)` alone is a `param` value, S-1196, and makes no field), `x` is the `sample` input. A position that is not decided at the tick is E0815 (e0815_tick_field_in_a_condition.onsa),
 // and a part that is not Copy is S-1195 (tick_field_not_copy_s1195.onsa).
 // Where the part is under a condition (§11.3: "条件の位置の中では、その位置を選ぶ条件が全て定数・`init`・その式と同じ刻みで決まるときだけ書け"): a condition that is a constant or `init` selects a
-// guarded field (written at the tick when the condition holds). The condition of an `if`, the target of a `match`, the left of `&&` and the arms of `if~` are not positions of a condition.
+// guarded field (written at the tick when the condition holds). The condition of an `if`, the target of a `match`, the left of `&&` and a preceding `let` are not positions of a condition.
 // S-1197 (decided): `s.f at sample` is a computed part too (the field that keeps it is of the type of the read, `F32`), and under a condition of another clock it is a read of a name with a field and is accepted (slow_field_reads_in_conditions_s1197.onsa);
 // here the position has no condition, so it is accepted in either reading.
 
@@ -112,8 +112,10 @@ pub flow the_left_of_an_and(p: F32 at param, g: Bool at sample, x: F32 at sample
 
 pub flow the_arms_of_an_if_tilde(p: F32 at param, g: Bool at sample, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
-  if~ g {
-    prev~(x) * ((a * 2.0) at sample)
+  let last = prev~(x)
+  let scaled = a * 2.0
+  if g {
+    last * (scaled at sample)
   } else {
     0.0
   }

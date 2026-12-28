@@ -45,12 +45,12 @@ render hoist_cond_const_runtime.after_guard sr=0x41000000 params o=#1(5) in x=[]
 out=[]
 render hoist_cond_const_runtime.after_guard sr=0x41000000 params o=#0() in x=[]
 panic param
-@ an arm of match~ that is not taken has the binding 0, so its inner condition holds: k = 3 panics
+@ an arm of match that is not taken has the binding 0, so its inner condition holds: k = 3 panics
 render hoist_cond_const_runtime.tilde_arm_if sr=0x41000000 params k=5 in x=[]
 out=[]
 render hoist_cond_const_runtime.tilde_arm_if sr=0x41000000 params k=3 in x=[]
 panic param
-@ the second condition of an if~ is evaluated at param when the first does not hold
+@ the second condition of an if is evaluated at param when the first does not hold
 render hoist_cond_const_runtime.if_tilde_second sr=0x41000000 params n=0 in x=[]
 out=[]
 render hoist_cond_const_runtime.if_tilde_second sr=0x41000000 params n=1 in x=[]

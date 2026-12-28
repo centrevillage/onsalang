@@ -237,7 +237,7 @@ pub flow caret_guard_event_let(x: U32 at sample) -> U32 at sample {
   q
 }
 
-test "the guard of a match~ with a constant object that reads a ^name chooses an arm at the end of the stage" {
+test "the guard of a match with a constant object that reads a ^name chooses an arm at the end of the stage" {
   let a: [U32; 9] = [0, 1, 4, 1, 6, 1, 8, 1, 10]
   let b: [U32; 9] = [0, 1, 2, 1, 3, 1, 6, 1, 7]
   let o = caret_guard.render(GS, 8.0)

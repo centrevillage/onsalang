@@ -19,7 +19,7 @@
 
 // Conformance (W7-16 U7b/t; §11.9, §11.10, §11.4, §13.4; S-1214, S-1207): a chain of `.down~(N)` that gathers the frames before its tick
 // into a conversion flow's input at `sample * N` and deals the output at `sample * N` over the frames after it, with one boundary, with two
-// boundaries (the windows of the two boundaries differ in size), nested through a flow of its own, in the branch of an `if~`, in a `par`, and
+// boundaries (the windows of the two boundaries differ in size), nested through a flow of its own, in the branch of an `if`, in a `par`, and
 // with the time (`sample_tick()`) and the state of the part (a delay, a sum) inside. The interpreter and the C must give the same values.
 
 flow g4(x: F32 at (sample * 4)) -> F32 at sample { x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0 }
@@ -71,7 +71,8 @@ pub flow time(x: F32 at sample) -> U32 at sample { tk~().down~(4) at sample }
 @export
 pub flow in_if(@param(min: 0, max: 1, default: 1) k: U32 at param, x: F32 at sample) -> F32 at sample {
   let on = k > 0
-  if~ on { g4~(x).down~(2).down~(2) at sample } else { x }
+  let gathered = g4~(x).down~(2).down~(2)
+  if on { gathered at sample } else { x }
 }
 
 @export

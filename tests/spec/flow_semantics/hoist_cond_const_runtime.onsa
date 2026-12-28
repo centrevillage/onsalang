@@ -36,16 +36,16 @@ pub flow after_guard(x: U32 at sample, o: Option[U32] at param) -> U32 at sample
   }
 }
 
-// The arm `n` that is not taken has `n` = 0 (§11.5), so the condition of the inner `if` holds in it.
+// The input of the second computation is explicitly zero when k is 3.
 pub flow tilde_arm_if(x: U32 at sample, k: U32 at param) -> U32 at sample {
-  match~ k {
-    3 => prev~(x),
-    n => prev~(x) + (if n == 0 { x + (BIG + 1) } else { x }),
-  }
+  let n = match k { 3 => 0, value => value }
+  let last = prev~(x)
+  let back = last + (if n == 0 { x + (BIG + 1) } else { x })
+  if k == 3 { last } else { back }
 }
-
 pub flow if_tilde_second(x: U32 at sample, n: U32 at param) -> U32 at sample {
-  if~ n == 0 { prev~(x) } else if (BIG + 1) > 0 { prev~(x) + 1 } else { prev~(x) + 2 }
+  let last_tick = prev~(x)
+  if n == 0 { last_tick } else if (BIG + 1) > 0 { last_tick + 1 } else { last_tick + 2 }
 }
 
 pub flow const_true_in_block(x: U32 at sample, n: U32 at param) -> U32 at sample {
@@ -149,14 +149,14 @@ test "the last arm after guards that fail is taken at param: None panics" {
   let _ = after_guard.render(after_guard.Params { o: None }, NONE, 8.0) //~ PANIC "the last arm after guards that fail is taken at param: None panics"
 }
 
-test "an arm of match~ that is not taken has the binding 0, so its inner condition holds: k = 3 panics" {
+test "an arm of match that is not taken has the binding 0, so its inner condition holds: k = 3 panics" {
   let _ = tilde_arm_if.render(tilde_arm_if.Params { k: 5 }, NONE, 8.0)
-  let _ = tilde_arm_if.render(tilde_arm_if.Params { k: 3 }, NONE, 8.0) //~ PANIC "an arm of match~ that is not taken has the binding 0, so its inner condition holds: k = 3 panics"
+  let _ = tilde_arm_if.render(tilde_arm_if.Params { k: 3 }, NONE, 8.0) //~ PANIC "an arm of match that is not taken has the binding 0, so its inner condition holds: k = 3 panics"
 }
 
-test "the second condition of an if~ is evaluated at param when the first does not hold" {
+test "the second condition of an if is evaluated at param when the first does not hold" {
   let _ = if_tilde_second.render(if_tilde_second.Params { n: 0 }, NONE, 8.0)
-  let _ = if_tilde_second.render(if_tilde_second.Params { n: 1 }, NONE, 8.0) //~ PANIC "the second condition of an if~ is evaluated at param when the first does not hold"
+  let _ = if_tilde_second.render(if_tilde_second.Params { n: 1 }, NONE, 8.0) //~ PANIC "the second condition of an if is evaluated at param when the first does not hold"
 }
 
 test "a constant condition that takes the position inside a condition of param that holds panics at param" {

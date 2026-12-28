@@ -9,7 +9,7 @@
 // evaluated, and §3.5 says that the evaluation of `xs` includes the check of the index ("`xs` の評価は、中の添字の範囲の検査を含む"): an index out of range
 // panics whether or not an arm reads the subject. Every test here
 // is a panic of the check of the index (R-558); the forms with the same functions in range, and those whose arms read the subject, are in
-// values/match_subject_once_run.onsa and pass. The `match~` with a nested subject is at the end.
+// values/match_subject_once_run.onsa and pass. The `match` with a nested subject is at the end.
 
 pub struct P {
   a: U32,
@@ -163,21 +163,21 @@ flow acc(x: F32 at sample) -> F32 at sample {
 // xs is [[(p, 1), (p, 2), (p, 3)], [(p + 1, 4), (p + 1, 5), (p + 1, 6)]]; no arm reads the subject, and the output is 1.0 at the first tick, 2.0 after it.
 pub flow mt_nested_unread(p: U32 at sample, k: U32 at sample, j: U32 at sample) -> F32 at sample {
   let xs = [[(p, 1), (p, 2), (p, 3)], [(p + 1, 4), (p + 1, 5), (p + 1, 6)]]
-  match~ xs[k][j] {
+  match  xs[k][j] {
     _ => acc~(1.0),
   }
 }
 
-test "the outer index out of range of a nested subject in a match~ that no arm reads panics" {
+test "the outer index out of range of a nested subject in a match that no arm reads panics" {
   var o: [F32; 2] = [0.0; 2]
   var s = mt_nested_unread.init(8.0)
-  mt_nested_unread.process(inout s, mt_nested_unread.In { p: [3, 4], k: [0, 2], j: [0, 0] }, inout o) //~ PANIC "the outer index out of range of a nested subject in a match~ that no arm reads panics"
+  mt_nested_unread.process(inout s, mt_nested_unread.In { p: [3, 4], k: [0, 2], j: [0, 0] }, inout o) //~ PANIC "the outer index out of range of a nested subject in a match that no arm reads panics"
   assert o[0] == 0.0
 }
 
-test "the inner index out of range of a nested subject in a match~ that no arm reads panics" {
+test "the inner index out of range of a nested subject in a match that no arm reads panics" {
   var o: [F32; 2] = [0.0; 2]
   var s = mt_nested_unread.init(8.0)
-  mt_nested_unread.process(inout s, mt_nested_unread.In { p: [3, 4], k: [0, 1], j: [0, 3] }, inout o) //~ PANIC "the inner index out of range of a nested subject in a match~ that no arm reads panics"
+  mt_nested_unread.process(inout s, mt_nested_unread.In { p: [3, 4], k: [0, 1], j: [0, 3] }, inout o) //~ PANIC "the inner index out of range of a nested subject in a match that no arm reads panics"
   assert o[0] == 0.0
 }

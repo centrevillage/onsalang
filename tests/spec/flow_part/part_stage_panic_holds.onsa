@@ -31,10 +31,10 @@ pub flow fw(x: F32 at sample, n: I32 at param, c: Bool at sample) -> F32 at samp
 flow leafn(x: F32 at sample, n: I32 at sample) -> F32 at sample {
   x * F32.from(100 / (n - 1))
 }
-
 flow mt(x: F32 at sample, k: I32 at sample) -> F32 at sample {
-  match~ k {
-    n => x * F32.from(100 / (n - 1)) + prev~(x),
+  let last = prev~(x)
+  match k {
+    n => x * F32.from(100 / (n - 1)) + last,
   }
 }
 
@@ -59,7 +59,8 @@ pub flow nest(x: F32 at sample, p: I32 at param, c: I32 at init) -> F32 at sampl
 }
 
 flow loopy(g: F32 at sample) -> F32 at sample {
-  let n = if~ g > 0.0 { prev~(^n) + 1.0 } else { 0.0 }
+  let last = prev~(^n)
+  let n = if g > 0.0 { last + 1.0 } else { 0.0 }
   n
 }
 
@@ -110,8 +111,8 @@ test "a part that is stopped gives its default, a part that runs the value" {
   assert b == [40.0, 60.0]
 }
 
-test "a match~ binding of a part given a value of param is a value of sample, as the object is decided at its declared clock: k = 1 does not panic in a call of 0 frames" {
-  // §11.3: "条件・対象・ガードは、下の条件が決まる段で数える" and the clock of the object is the one of its declaration, so the binding is of `sample` (the `let n = if~ …` of §11.5 is made at the clock of its condition).
+test "a match binding of a part given a value of param is a value of sample, as the object is decided at its declared clock: k = 1 does not panic in a call of 0 frames" {
+  // §11.3: "条件・対象・ガードは、下の条件が決まる段で数える" and the clock of the object is the one of its declaration, so the binding is of `sample`.
   let x: [F32; 1] = [2.0]
   var a: [F32; 1] = [-1.0]
   var ok = mt_part.init(8.0)

@@ -26,7 +26,8 @@ pub flow imported_slow_past(x: U32 at sample) -> U32 at sample {
 }
 
 pub flow in_an_if_tilde_arm(c: Bool at sample, x: U32 at sample) -> U32 at sample {
-  if~ c { util.slow_input_of_2_to_the_31~(7).down~(2) at sample } else { 0 } //~ E0808
+  let slow = util.slow_input_of_2_to_the_31~(7).down~(2)  //~ E0808
+  if c { slow at sample } else { 0 }
 }
 
 pub flow imported_slow_exactly(x: U32 at sample) -> U32 at sample {

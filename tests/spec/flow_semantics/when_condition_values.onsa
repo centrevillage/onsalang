@@ -97,7 +97,8 @@ pub flow hold_up() -> F32 at sample {
 
 pub flow in_an_arm(c: Bool at sample) -> F32 at sample {
   let k = acc~(1.0).down~(4)
-  if~ c { acc~(1.0).when~(k > 2.0) } else { 0.0 }
+  let total = acc~(1.0).when~(k > 2.0)
+  if c { total } else { 0.0 }
 }
 
 pub flow in_a_par() -> F32 at sample {
@@ -208,7 +209,7 @@ test "x.when~(l).up~(2) with a slow condition: W is sample * 2, the condition is
   assert out == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 21.0, 43.0, 65.0, 87.0]
 }
 
-test "a when~ with a slow condition inside an arm of if~ goes on whether the arm is taken or not" {
+test "a when~ with a slow condition inside an arm of if goes on whether the arm is taken or not" {
   // The part runs from the frame 8 (n = 1 2 3 4 at the frames 8 .. 11); c is 1 0 1 0 ...: the arm is read at the frames 8 and 10 (1 and 3), the else value 0 at the others.
   let cs: [Bool; 12] = [true, false, true, false, true, false, true, false, true, false, true, false]
   var out: [F32; 12] = [9.0; 12]

@@ -3,9 +3,8 @@
 // mode = "test"
 // spec = ["§7", "§11.5"]
 
-// S-903 (§7) in the arms of a `match` (§11.5): the last `_` of a struct pattern. A field that `_` leaves out is not read. An arm that
-// is not chosen binds the default value of the type (§11.5), so the instance `acc~(a)` in the first arm goes on with
-// `a = 0.0` on the samples where `open` is false. The values are worked out by hand.
+// S-903 (§7, §11.5). The final wildcard leaves the remaining fields unread.
+// The accumulator steps when open is true and resumes with its previous sum after a closed sample.
 
 pub struct Gate: Default {
   open: Bool,
@@ -27,8 +26,8 @@ pub flow gated(x: F32 at sample) -> F32 at sample {
   }
 }
 
-test "match~ with a last _ in its arms" {
-  // open = T F T.  The counter of the first arm adds a = 1, 0 (the arm is not chosen), 3: 1 1 4.
+test "match with a last _ in its arms" {
+  // open = T F T.  The counter adds 1, pauses, then adds 3 to give 4.
   // out = the counter, 0, the counter = 1 0 4.
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   let o = gated.render(xs, 8.0)

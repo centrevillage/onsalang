@@ -3,9 +3,8 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§9.2"]
 
-// W9-12 B6a/t, S-888 (c'), S-1157 (spec §11.3, §11.5): the guards of a `match~` are positions of a condition, evaluated in order up to the first that holds (a guard after it is not, §11.5), reading the binding that the
-// object gives; its arms are not. The binding of an arm that is not taken is the default of its type, 0, so a condition of an inner `if` that only reads it takes the branch that 0 takes there, and the branch that
-// would fail is not evaluated. Then the two orders of a constant condition and a condition of `sample` (the panic of the part that the frame reaches is the frame's, hoist_cond_*.onsa). By hand. `x` is the `sample` input.
+// W9-12 B6a/t (§11.3, §11.5). A match stops at the first successful guard. The second input is explicitly zero when the first arm wins.
+// The other flows nest a constant choice inside a sample choice and vice versa.
 
 const ON: U32 = 1
 const OFF: U32 = 0
@@ -14,17 +13,18 @@ const BIG: U32 = 4294967295
 
 // Arm 1: n = 3 and the guard holds. Arm 2 is not taken, m = 0: `m != 0` is false, so `x / m` is not evaluated in it.
 pub flow tilde_chosen_and_default_arm(x: U32 at sample) -> U32 at sample {
-  match~ THREE {
-    n if n > 2 => prev~(x) + (if n == 3 { x / n } else { x }),
-    m => prev~(x) + (if m != 0 { x / m } else { x }),
-  }
+  let (left, right) = match THREE { n if n > 2 => (n, 0), m => (0, m) }
+  let first = prev~(x) + (if left == 3 { x / left } else { x })
+  let second = prev~(x) + (if right != 0 { x / right } else { x })
+  if left > 2 { first } else { second }
 }
 
 pub flow tilde_later_guard_not_evaluated(x: U32 at sample) -> U32 at sample {
-  match~ THREE {
-    3 => prev~(x) + 1,
-    _ if (BIG + 1) > 0 => prev~(x) + 2,
-    _ => prev~(x) + 3,
+  let previous = prev~(x)
+  match THREE {
+    3 => previous + 1,
+    _ if (BIG + 1) > 0 => previous + 2,
+    _ => previous + 3,
   }
 }
 
@@ -40,7 +40,7 @@ pub flow constant_taking_inside_runtime(x: U32 at sample) -> U32 at sample {
   if x > 1 { if ON != 0 { x + (BIG + 1) } else { x } } else { 0 }
 }
 
-test "a match~ with a guard that holds and an arm that is not taken, with the default binding" {
+test "a match with a guard that holds and an arm that is not taken, with the default binding" {
   // 3 and 6 divided by n = 3 are 1 and 2, and the previous x is 0 and 3. The guard `_ if …` after arm 1 is not evaluated: 5 and 6 give 1 and 6.
   let xs: [U32; 2] = [3, 6]
   let a = tilde_chosen_and_default_arm.render(xs, 8.0)

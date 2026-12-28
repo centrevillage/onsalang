@@ -106,13 +106,16 @@ pub flow in_par() -> U32 at sample {
 }
 
 pub flow in_if(c: Bool at param) -> U32 at sample {
-  if~ c { tk~().down~(2) at sample } else { 7 }
+  let time = tk~().down~(2)
+  if c { time at sample } else { 7 }
 }
 
 pub flow in_match(k: U32 at param) -> U32 at sample {
-  match~ k {
-    0 => tk~().down~(2) at sample,
-    _ => (tk~().down~(2) at sample) + 1000,
+  let first = tk~().down~(2)
+  let second = tk~().down~(2)
+  match k {
+    0 => first at sample,
+    _ => (second at sample) + 1000,
   }
 }
 
@@ -207,7 +210,7 @@ test "the replicas of a par under down 2 each read quot(T, 2), and the index is 
   assert out == [100, 100, 201, 201, 302, 302]
 }
 
-test "the arm of an if~ that is not chosen goes on counting under down 2, so it reads the time of the program when it is chosen again" {
+test "the arm of an if that is not chosen goes on counting under down 2, so it reads the time of the program when it is chosen again" {
   // The arm reads quot(T, 2) = 0 0 1 1 2 2 3 3 held to the frames. `c` is true at T = 0 .. 2, false at 3 .. 5, true at 6 and 7: 0 0 1, then 7 7 7, then 3 3 (not 0 0 1 1).
   var out: [U32; 8] = [9; 8]
   var st = in_if.init(8.0)
@@ -217,7 +220,7 @@ test "the arm of an if~ that is not chosen goes on counting under down 2, so it 
   assert out == [0, 0, 1, 7, 7, 7, 3, 3]
 }
 
-test "the arms of a match~ have a time each under down 2, and both read quot(T, 2)" {
+test "the arms of a match have a time each under down 2, and both read quot(T, 2)" {
   // `k` is 0 for T = 0 .. 2 (the first arm: 0 0 1) and 5 for T = 3 .. 7 (the second arm, plus 1000: quot(T, 2) = 1 2 2 3 3).
   var out: [U32; 8] = [9; 8]
   var st = in_match.init(8.0)

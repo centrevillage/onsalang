@@ -215,7 +215,7 @@ test "a delay of an expression of constants is a delay of its value" {
   assert b.out[8] == 2.0
 }
 
-test "a delay of an associated constant and of a constant in a branch of if~" {
+test "a delay of an associated constant and of a constant in a branch of if" {
   // Bank.TAPS is 3. The branch of if with c true is the delayed input, the other is the input.
   let a = delayed_by_an_associated_constant.render(ramp(), 8.0)
   assert a.out[2] == 0.0

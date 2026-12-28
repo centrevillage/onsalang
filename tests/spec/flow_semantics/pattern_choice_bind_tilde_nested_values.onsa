@@ -3,14 +3,14 @@
 // mode = "test"
 // spec = ["§11.5", "§7", "§11.4", "§11.11", "§3.5"]
 
-// W8-06 U7b/t4 (S-623, S-318): a `match` and a `match~` in a flow whose arm holds a choice, in forms that the other cases of choices in a flow do not have:
+// W8-06 U7b/t4 (S-623, S-318): a `match` in a flow whose arm holds a choice, in forms that the other cases of choices in a flow do not have:
 // a choice inside each branch of a choice (the names are bound by the inner choices), a guard on a name that two branches bind in different parts when they
 // cannot fit the same value, a choice in the arm of a `match` on an event (`E.P(a, 0) | E.Q(0, a) | E.P(0, a)`, a branch that overlaps another) inside an `if`
-// (hoisted, so the arms are evaluated at the tick of the condition), a `match~` whose body feeds the `param` input of an instance and whose second arm has a
+// (hoisted, so the arms are evaluated at the tick of the condition), a `match` whose body feeds the `param` input of an instance and whose second arm has a
 // choice and a state of its own, and a `match` whose subject reads the delayed output `prev~(^y)`.
 // §7: the choice is tried from the left branch, the first branch that fits binds; the guard runs once after the pattern fits, and a false guard goes to the next arm
-// (the later branches of the same arm are not tried). §11.5: `match~` evaluates the body of every arm and every instance in them steps, and the binding of an arm that is
-// not taken is the default of its type (`T.default()`, 0 for a `U32`), also in the argument of `prev~`; the arm to take is chosen by the pattern and the guard.
+// (the later branches of the same arm are not tried). The match supplies zero for the unused inputs.
+// Each delay or instance runs in a preceding let before its output is selected (§11.5).
 // §11.4 and §11.11: an event input read at `sample` holds its last value (the value of `Default` before the first event), and an event made at a frame is
 // seen at that frame. The expected values are worked out by hand from these rules, the arithmetic written in each comment, never from an output.
 
@@ -29,10 +29,12 @@ pub flow deep(k: U32 at sample) -> U32 at sample {
 
 // a guard on n whose branches cannot both fit: branch 1 has the pair (n, 0) or (n, 1) and c = 0, branch 2 has the pair (1, 2) and n = c
 pub flow deep_guard(k: U32 at sample) -> F32 at sample {
-  match~ ((k % 2, k % 3), k % 5) {
-    (((n, 0) | (n, 1)), 0) | ((1, 2), n) if n > 0 => acc~(F32.from(n + 100) + F32.from(prev~(n))),
-    _ => -1.0,
+  let (take, input) = match ((k % 2, k % 3), k % 5) {
+    (((n, 0) | (n, 1)), 0) | ((1, 2), n) if n > 0 => (true, n),
+    _ => (false, 0),
   }
+  let value = acc~(F32.from(input + 100) + F32.from(prev~(input)))
+  if take { value } else { -1.0 }
 }
 
 test "deep" {
@@ -152,11 +154,14 @@ pub flow gsum(x: F32 at sample, g: F32 at param) -> F32 at sample {
 
 // a guard on a choice of two names, whose body feeds a param input of an instance; a second arm with its own choice and state
 pub flow blk(x: F32 at sample, a: U32 at param, b: U32 at param, c: U32 at param) -> F32 at sample {
-  match~ (a, b, c) {
-    (n, 0, _) | (_, 1, n) if n > 1 => gsum~(x, F32.from(n)),
-    (m, 2, _) | (_, 3, m) => acc~(F32.from(m)),
-    _ => -1.0,
+  let (arm, left, right): (U32, U32, U32) = match (a, b, c) {
+    (n, 0, _) | (_, 1, n) if n > 1 => (0, n, 0),
+    (m, 2, _) | (_, 3, m) => (1, 0, m),
+    _ => (2, 0, 0),
   }
+  let first = gsum~(x, F32.from(left))
+  let second = acc~(F32.from(right))
+  match arm { 0 => first, 1 => second, _ => -1.0 }
 }
 
 // the subject has the flow's own delayed value

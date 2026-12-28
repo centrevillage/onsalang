@@ -66,12 +66,14 @@ pub fn handle_in_place() -> I32 {
 }
 
 pub flow if_tilde(x: F32 at sample) -> F32 at sample {
-  let y = if~ x > 0.0 { prev~(x) } else { x } * 2.0  //~ E0013
+  let last = prev~(x)
+  let y = if x > 0.0 { last } else { x } * 2.0  //~ E0013
   y
 }
 
 pub flow match_tilde(x: F32 at sample) -> F32 at sample {
-  let y = match~ x > 0.0 { true => prev~(x), false => x } * 2.0  //~ E0013
+  let last = prev~(x)
+  let y = match x > 0.0 { true => last, false => x } * 2.0  //~ E0013
   y
 }
 

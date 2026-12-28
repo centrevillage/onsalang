@@ -75,7 +75,10 @@ pub flow char_burst(x: F32 at sample) -> F32 at sample { gc~(mkc~(x)) }
 pub flow char_const() -> F32 at sample { gc~('b') }
 pub flow stereo(x: F32 at sample) -> F32 at sample { st2~(mkst~(x)) }
 pub flow stateful() -> F32 at sample { g2~(ramp2~(1.0)) }
-pub flow in_if(x: F32 at sample) -> F32 at sample { if~ (x > 3.0) { g2~(ramp2~(1.0)) } else { 7.0 } }
+pub flow in_if(x: F32 at sample) -> F32 at sample {
+  let gathered = g2~(ramp2~(1.0))
+  if (x > 3.0) { gathered } else { 7.0 }
+}
 pub flow in_par(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< 2 { g2~(pair~(x * F32.from(i + 1))) }
   ys[0] + ys[1] * 1000.0
@@ -193,7 +196,7 @@ test "the elements of a bundle need no Default: a Char bundle, a Char constant a
   assert c == [4321.0, 5432.0, 6543.0, 7654.0, 8765.0, 9876.0]
 }
 
-test "a call that takes a bundle in an if~ arm, in a par body and in a part of a .down~ is read as everywhere else, and the arm that is not taken goes on" {
+test "a call that takes a bundle in an if arm, in a par body and in a part of a .down~ is read as everywhere else, and the arm that is not taken goes on" {
   // in_if: ramp2 has (n, n + 0.5) with n = k + 1 at the frame k, g2 = 11 n + 5 (16, 27, 38, 49 ...); the arm is taken where x > 3, from the frame 3: 7 7 7 49 60 71 82 93 (the arm advances in the frames 0 .. 2 too, §11.5).
   var a: [F32; 8] = [-1.0; 8]
   var sa = in_if.init(8.0)

@@ -190,7 +190,7 @@ pub flow saved_if_tilde_let(x: U32 at sample) -> U32 at sample {
   q
 }
 
-test "a match~ and an if~ that read the event in the scrutinee or the condition choose by the value before the event of the sample" {
+test "a match and an if that read the event in the scrutinee or the condition choose by the value before the event of the sample" {
   // match (the arm 0 gives the delay of x, which is the x of the sample before, 0 1 2 .. 8): PB = 0 0 1 1 2 4 4 5 7 gives 0 1 2 2 3 5 5 6 8, shifted.
   let m: [U32; 9] = [0, 0, 1, 2, 2, 3, 5, 5, 6]
   // if (PB > 2 is true from the sample 5, the branch gives the delay of x, the x before): 100 100 100 100 100 5 6 7 8, shifted.

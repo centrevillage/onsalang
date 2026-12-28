@@ -132,14 +132,14 @@ pub flow par_down(f: F32 at param) -> F32 at sample {
 }
 
 pub flow if_down(c: Bool at param) -> F32 at sample {
-  if~ c { acc~(1.0).down~(2) at sample } else { acc~(10.0).down~(2) at sample }
+  let (ones, tens) = (acc~(1.0).down~(2), acc~(10.0).down~(2))
+  if c { ones at sample } else { tens at sample }
 }
 
 pub flow match_down(k: U32 at param) -> F32 at sample {
-  match~ k {
-    0 => acc~(1.0).down~(2) at sample,
-    n => acc~(F32.from(n)).down~(2) at sample,
-  }
+  let n = match k { 0 => 0, value => value }
+  let (first, second) = (acc~(1.0).down~(2), acc~(F32.from(n)).down~(2))
+  match k { 0 => first at sample, _ => second at sample }
 }
 
 pub flow panics_at_slow(p: I32 at param) -> I32 at sample {
@@ -291,7 +291,7 @@ test "the replicas of a par have a state each under down 2" {
   assert o.out[7] == 1284.0
 }
 
-test "the arms of an if~ all advance under down 2, and the arms read at sample are chosen at each frame" {
+test "the arms of an if all advance under down 2, and the arms read at sample are chosen at each frame" {
   // The counters of the arms are 1 2 3 4 5 and 10 20 30 40 50 at the frames 0 2 4 6 8, both advancing. `c` is true in the first call (the frames 0 1 2) and false in the second (from the frame 3): the first arm is read at the frames
   // 0 1 2 (1 1 2), the second after it: the frame 3 holds the 20 of the second arm's tick of the frame 2, then 30 30 40 40 50 50.
   var out: [F32; 10] = [0.0; 10]
@@ -307,7 +307,7 @@ test "the arms of an if~ all advance under down 2, and the arms read at sample a
   assert out[9] == 50.0
 }
 
-test "a match~ arm reads its binding as the argument of a chain: the arm that is not taken binds the default and advances" {
+test "a match arm reads its binding as the argument of a chain: the arm that is not taken binds the default and advances" {
   // The first arm adds 1.0 at each tick: 1 2 3 4 5 at the frames 0 2 4 6 8. `k` is 0 in the first call (the frames 0 .. 3), 3 in the second: the second arm adds `n`, the default 0 while the first arm is taken (0 0), then 3 (3 6 9). The
   // arm taken is the first for the frames 0 .. 3 (1 1 2 2) and the second after (3 3 6 6 9 9).
   var out: [F32; 10] = [0.0; 10]

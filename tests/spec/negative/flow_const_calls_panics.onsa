@@ -3,9 +3,9 @@
 // spec = ["§11.3", "§11.5", "§6.6", "§12.5", "§9.2", "§18.1"]
 
 // W9-12 B7/t, S-146, S-888 (c'), S-237 (spec §11.3): a call whose arguments are all constants (`rt` or not) is evaluated at compile time like the initializer of a `const`, and its panic, the limit of the call depth
-// (128 nested calls are accepted, 129 are E0419) and the limit of the steps (§12.5) are E0419 at the call (§6.6). Under a condition (a branch of an `if`, an arm and a guard of a `match`, the right of `&&` / `||`, a
-// later condition of an `if~`, a guard of a `match~`) it is so where the conditions on the way are all constants and hold; an arm of an `if~` / `match~` is no position of a condition, so a call in it is evaluated
-// taken or not. Under a condition of `param` or `sample` a panic and the depth are of the run (the last flows have no error; semantics/flow_const_calls_run.onsa runs them), the steps are E0419 all the same. Two flows
+// (128 nested calls are accepted, 129 are E0419) and the step limit (§12.5) are E0419 at the call (§6.6).
+// A constant choice evaluates only the selected arm. Calls in preceding lets are evaluated independently.
+// Under a param or sample condition, panic and depth are checked at runtime. Two flows
 // that read one table are two places (two errors), the body of a `par` is one. The non-call expressions are in flow_const_expr_panics.onsa and flow_const_cond_panics.onsa. `x` is the `sample` input.
 
 use std.array
@@ -64,13 +64,23 @@ pub flow right_of_or_reached(x: F32 at sample) -> F32 at sample { if OFF || gate
 pub flow match_arm_taken(x: F32 at sample) -> F32 at sample { match MODE { 1 => x, _ => x * boom() } } //~ E0419
 pub flow match_guard_reached(x: F32 at sample) -> F32 at sample { match MODE { n if n == 2 && gate_boom() => x, _ => 0.0 } } //~ E0419
 pub flow tilde_later_condition_reached(x: F32 at sample) -> F32 at sample {
-  if~ OFF { prev~(x) } else if gate_boom() { prev~(x) + 1.0 } else { prev~(x) + 2.0 } //~ E0419
+  let last = prev~(x)
+  if OFF { last } else if gate_boom() { last + 1.0 } else { last + 2.0 } //~ E0419
 }
 pub flow tilde_guard_reached(x: F32 at sample) -> F32 at sample {
-  match~ MODE { 1 => prev~(x), _ if gate_boom() => prev~(x) + 1.0, _ => prev~(x) + 2.0 } //~ E0419
+  let last = prev~(x)
+  match MODE { 1 => last, _ if gate_boom() => last + 1.0, _ => last + 2.0 } //~ E0419
 }
-pub flow tilde_arm_not_taken(x: F32 at sample) -> F32 at sample { if~ ON { prev~(x) } else { prev~(x) + boom() } } //~ E0419
-pub flow tilde_match_arm_not_taken(x: F32 at sample) -> F32 at sample { match~ MODE { 2 => prev~(x), _ => prev~(x) * boom() } } //~ E0419
+pub flow tilde_arm_not_taken(x: F32 at sample) -> F32 at sample {
+  let last = prev~(x)
+  let other = prev~(x) + boom() //~ E0419
+  if ON { last } else { other }
+}
+pub flow tilde_match_arm_not_taken(x: F32 at sample) -> F32 at sample {
+  let last = prev~(x)
+  let other = prev~(x) * boom() //~ E0419
+  match MODE { 2 => last, _ => other }
+}
 
 pub flow depth_128_in_a_branch(x: F32 at sample) -> F32 at sample { if ON && is_even(127) { x } else { -x } }
 pub flow depth_128_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 2 => x * F32.from(dive(127)), _ => x } }

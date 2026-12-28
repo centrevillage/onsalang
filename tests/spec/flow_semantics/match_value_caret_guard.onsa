@@ -64,7 +64,7 @@ test "S-1249: the binding of a match chosen by ^h in a guard is of the clock of 
   }
 }
 
-test "S-1249: the same in a match~, whose binding is of the fastest clock of the object and of the guards up to its arm (sample)" {
+test "S-1249: the same in a match, whose binding is of the fastest clock of the object and of the guards up to its arm (sample)" {
   // `match x { v if v > ^h => … }`: the object is of `sample` and so is the guard (`v` of `sample`, `^h` of `init`), so `v` is of `sample` (§11.5) and `(p * v) at sample` reads `p` where it is written, as the `match` above does.
   // The other arm is `(p at sample) + prev~(x) * 0` = PB. Same values as above: k = 4 mixes the two arms, k = 0 takes the first all the time.
   let a = tilde_guard.render(tilde_guard.Config { k: 4 }, GS, 8.0)

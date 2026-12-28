@@ -33,7 +33,7 @@ render event_saved_modified_values.bare_delay_reset sr=0x41000000 in x=[1 2 3 4 
 out=[0 1 2 4 0 7 10 11 13]
 render event_saved_modified_values.bare_delay_reset_let sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9]
 out=[0 1 2 4 0 7 10 11 13]
-@ the guard of a match~ with a constant object that reads a ^name chooses an arm at the end of the stage
+@ the guard of a match with a constant object that reads a ^name chooses an arm at the end of the stage
 render event_saved_modified_values.caret_guard sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9]
 out=[0 1 4 1 6 1 8 1 10]
 render event_saved_modified_values.caret_guard_event sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9]

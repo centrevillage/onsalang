@@ -6,7 +6,7 @@
 // The length is a constant expression, so a named constant is the same error as the literal
 // (§11.4, §18.1: "if the value is 1, E0807"). One error per flow (P-01). The shapes: the
 // literal with and without `init`, a constant, a delay bound to a `let`, one inside `par`,
-// and one inside an `if~` (its branch holds a thing with state, so the `if~` is no E0812). The length
+// and one before an `if`. The length
 // that is an arithmetic expression (`TWO - 1`, `TWO + 1`) is a constant expression
 // whose value is computed at compile time (R-195): its cases are in flow_delay_const_expression.onsa.
 const ONE: U32 = 1
@@ -37,8 +37,9 @@ pub flow inside_par(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow inside_if_tilde(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if~ c {
-    delay~(x, 1)                //~ E0807
+  let delayed = delay~(x, 1)  //~ E0807
+  if c {
+    delayed
   } else {
     x
   }

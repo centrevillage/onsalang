@@ -281,7 +281,7 @@ test "a loop through the round trip: the pulse comes back after 13 samples (12 a
   assert_near(o.out[26] as F64, 0.22881200826178572, 1.0e-5)
 }
 
-test "if~ with the round trip in an arm: all arms run, the condition picks (true: the round trip, false: the input, to the bit)" {
+test "if with the round trip in an arm: all arms run, the condition picks (true: the round trip, false: the input, to the bit)" {
   let x = noise(200, 3)
   let alone = round_trip.render(x, 48000.0)
   let t = chosen.render(chosen.Params { c: true }, x, 48000.0)

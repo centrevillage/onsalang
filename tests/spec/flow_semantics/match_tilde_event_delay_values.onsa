@@ -3,27 +3,23 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§11.11"]
 
-// A `match~` of an event with a delay in an arm, in the first argument of a delay (§11.4, §11.5, §11.11): the binding of an arm is of the clock of the object (the clock of the events of `d`, the clock of a `^name` of a `let` of
-// them), so `prev~(v)` in the arm is a delay of the events, as the outer `prev~(...)` is, and neither is stored at a frame that gives no event (§11.4: a delay of the events stores at an event).
-// `gen_ev` gives `x` at the frames with x % 3 != 0, so the events are d = 1 2 4 5 7 8 10 11 (the frames 1 2 4 5 7 8 10 11, x = 1 .. 12), and `hd` = 3 * d. Each arm is evaluated at each event, and what the `match~` gives is the delay of
-// the arm that is taken, which gives what it saved at the event before (0 first). The outer delay gives what the `match~` gave at the event before (0 first). `r` is of the events: a frame that gives none reads the value of the last event.
+// Both delays tick only at events (§11.4). An input for an unselected arm is explicitly zero.
+// The events of gen_ev are d = 1 2 4 5 7 8 10 11. Between events r retains its last value.
 
 const GS: [U32; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
-flow gen_ev(x: U32 at sample) -> U32 at event {
-  if x % 3 != 0 { Some(x) } else { None }
-}
+flow gen_ev(x: U32 at sample) -> U32 at event { if x % 3 != 0 { Some(x) } else { None } }
 
-// One arm, with `v` = hd: the `match~` gives hd of the event before, `r` the one before that: r = 0 0 3 6 12 15 21 24 for the events, out = r + x:
-// the frames 1 .. 12: 0+1, 0+2, 0+3 (no event: r of the event 2), 3+4, 6+5, 6+6, 12+7, 15+8, 15+9, 21+10, 24+11, 24+12.
+// With hd = 3 * d, r is hd two events back, initially 0.
 pub flow m1(x: U32 at sample, j: U32 at init) -> U32 at sample {
   let d: U32 = gen_ev~(x)
-  let r = prev~(match~ ^hd { v => prev~(v) })
+  let r = prev~(^w)
   let hd: U32 = d * 3
+  let w = prev~(match hd { v => v })
   (r at sample) + x
 }
 
-test "m1: the delay of a match~ on ^hd with a delay in its arm gives the hd of two events before" {
+test "m1: the delay of a match on ^hd with a delay in its arm gives the hd of two events before" {
   let a = m1.render(m1.Config { j: 9 }, GS, 8.0)
   let w: [U32; 12] = [1, 2, 3, 7, 11, 12, 19, 23, 24, 31, 35, 36]
   for i in 0 ..< 12 {
@@ -34,8 +30,9 @@ test "m1: the delay of a match~ on ^hd with a delay in its arm gives the hd of t
 // The same with `r + x` (the name of an event read at the frame, with no `at`).
 pub flow m9(x: U32 at sample, j: U32 at init) -> U32 at sample {
   let d: U32 = gen_ev~(x)
-  let r = prev~(match~ ^hd { v => prev~(v) })
+  let r = prev~(^w)
   let hd: U32 = d * 3
+  let w = prev~(match hd { v => v })
   r + x
 }
 
@@ -47,13 +44,15 @@ test "m9: the same read with no at" {
   }
 }
 
-// Two arms, the guard `v > 8` on hd = 3 6 12 15 21 24 30 33: the arm 1 (w) is taken at the events 1 and 2, the arm 0 (v) at the others. The arm 0 saves hd where it is taken and 0 where it is not (v is `T.default()` there), the arm 1 saves
-// hd where it is taken and 0 where it is not: s0 = 0 0 12 15 21 24 30 33, s1 = 3 6 0 0 0 0 0 0. The `match~` gives the delay of the arm taken: m = 0, s1(1) = 3, s0(2) = 0, s0(3) = 12, 15, 21, 24, 30 and r = m of the event before:
+// For hd = 3 6 12 15 21 24 30 33, the first two events select low. The outer delay gives
 // r = 0 0 3 0 12 15 21 24, so the frames give 0+1, 0+2, 0+3, 3+4, 0+5, 0+6, 12+7, 15+8, 15+9, 21+10, 24+11, 24+12.
 pub flow m6(x: U32 at sample, j: U32 at init) -> U32 at sample {
   let d: U32 = gen_ev~(x)
-  let r = prev~(match~ ^hd { v if v > 8 => prev~(v), w => prev~(w) })
+  let r = prev~(^selected)
   let hd: U32 = d * 3
+  let (high, low) = match hd { v if v > 8 => (v, 0), w => (0, w) }
+  let (first, second) = (prev~(high), prev~(low))
+  let selected = if hd > 8 { first } else { second }
   (r at sample) + x
 }
 
@@ -65,11 +64,10 @@ test "m6: two arms, the binding of the arm that is not taken is 0" {
   }
 }
 
-// No `^name`: `prev~(match~ d { v => prev~(v) })` is `prev~(prev~(d))`: r = d two events before = 0 0 1 2 4 5 7 8, out = r + x:
-// 0+1, 0+2, 0+3, 1+4, 2+5, 2+6, 4+7, 5+8, 5+9, 7+10, 8+11, 8+12.
+// With no forward reference, r gives d two events back.
 pub flow w1(x: U32 at sample, j: U32 at init) -> U32 at sample {
   let d: U32 = gen_ev~(x)
-  let r = prev~(match~ d { v => prev~(v) })
+  let r = prev~(prev~(match d { v => v }))
   (r at sample) + x
 }
 
@@ -81,11 +79,12 @@ test "w1: the same on d, with no ^name, gives d of two events before" {
   }
 }
 
-// Two arms on d = 1 2 4 5 7 8 10 11 with the guard `v > 3` (the arm 1 is taken at the events 1 and 2): s0 = 0 0 4 5 7 8 10 11, s1 = 1 2 0 0 0 0 0 0, m = 0, 1, 0, 4, 5, 7, 8, 10, r = 0 0 1 0 4 5 7 8:
-// the frames give 0+1, 0+2, 0+3, 1+4, 0+5, 0+6, 4+7, 5+8, 5+9, 7+10, 8+11, 8+12.
+// The first two events select low. The other delay has stored zero at those events.
 pub flow x5(x: U32 at sample, j: U32 at init) -> U32 at sample {
   let d: U32 = gen_ev~(x)
-  let r = prev~(match~ d { v if v > 3 => prev~(v), w => prev~(w) })
+  let (high, low) = match d { v if v > 3 => (v, 0), w => (0, w) }
+  let (first, second) = (prev~(high), prev~(low))
+  let r = prev~(if d > 3 { first } else { second })
   (r at sample) + x
 }
 
@@ -97,13 +96,16 @@ test "x5: two arms with no ^name, the binding of the arm that is not taken is 0"
   }
 }
 
-// The guard reads a `^name` of the events and the arm that is taken divides by `12 - v`: with hd = d * 1 (1 2 4 5 7 8 10 11) the arm 0 is taken at the events 7 and 8 (v = 10, 11: 100 / 2, 100 / 1), and an arm that is not taken reads
+// For j = 3 the third event divides by zero. For j = 1 the last two divisors are 2 and 1. The other events use the quotient for
 // v = 0 (100 / 12 = 8, no panic). s0 = 8 8 8 8 8 8 50 100, s1 = 1 2 4 5 7 8 0 0, m = 0 1 2 4 5 7 8 50, r = 0 0 1 2 4 5 7 8: 0+1, 0+2, 0+3, 1+4, 2+5, 2+6, 4+7, 5+8, 5+9, 7+10, 8+11, 8+12.
-// With hd = d * 3 (3 6 12 ..) the arm 0 is taken at the event 3 (the frame 4, the index 3) with v = 12, and 100 / 0 panics there.
 pub flow me(x: U32 at sample, j: U32 at init) -> U32 at sample {
   let d: U32 = gen_ev~(x)
-  let r = prev~(match~ ^hd { v if v > 8 => prev~(100 / (12 - v)), w => prev~(w) })
+  let r = prev~(^selected)
   let hd: U32 = d * j
+  let (upper, lower) = match hd { v if v > 8 => (100 / (12 - v), 0), w => (100 / 12, w) }
+  let first = prev~(upper)
+  let second = prev~(lower)
+  let selected = if hd > 8 { first } else { second }
   (r at sample) + x
 }
 

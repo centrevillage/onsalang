@@ -7,7 +7,7 @@
 // call side of a conversion flow. The clock of a port is read in the frame of the call, which is the call position and the ratio of its chain: an input at `sample * 4` of a flow that `.down~(4)` runs takes a value
 // of the `sample` of the caller (it gathers), an output at `sample * 4` of it is a value of the `sample` of the caller (it deals), and an input or an output at `sample / 4` of a flow that has no modifier is a
 // tick of the caller. The value of a gather is a tick at `sample / 4` that a faster expression reads with `at sample`. The same shapes are written with the names of the std (the last flows: the control path
-// `lin_up~(ctl~(avg_down~(x)).down~(4))` with its flows at N = 4). The calls stand where a call of any flow does (`par`, `if~`). No diagnostic. The errors are in e0815_conversion_flow_call_clocks.onsa and
+// `lin_up~(ctl~(avg_down~(x)).down~(4))` with its flows at N = 4). The calls stand where a call of any flow does (`par`, `if`). No diagnostic. The errors are in e0815_conversion_flow_call_clocks.onsa and
 // e0816_conversion_flow_gather_deal.onsa and e0816_conversion_flow_gather_struct.onsa. `x` is the `sample` input, `p` is a `param` input.
 
 flow smooth(a: F32 at sample) -> F32 at sample {
@@ -52,7 +52,8 @@ pub flow gather_in_a_par(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow gather_in_an_arm_of_if_tilde(c: Bool at sample, x: F32 at sample) -> F32 at sample {
-  if~ c { sum4~(x).down~(4) at sample } else { 0.0 }
+  let slow = sum4~(x).down~(4)
+  if c { slow at sample } else { 0.0 }
 }
 
 // ---------------------------------------------------------------- deal: an output at `sample * N`, run by `.down~(N)`

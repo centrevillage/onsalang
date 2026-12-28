@@ -76,7 +76,7 @@ pub flow saved_binding_let(x: U32 at sample) -> U32 at sample {
   q
 }
 
-test "the guard of a match~ reads the event before the event of the sample, and a binding chosen by ^d the value of the end of the stage" {
+test "the guard of a match reads the event before the event of the sample, and a binding chosen by ^d the value of the end of the stage" {
   // The guard `v > PB + 2` (PB + 2 = 2 2 3 3 4 6 6 7 9, x = 1 .. 9) holds at the samples 3 4 6 7, where the arm gives x; elsewhere it gives the x before + 100 (0 1 .. 8 + 100):
   // the stored expression is 100 101 102 4 5 105 7 8 108, shifted.
   let g: [U32; 9] = [0, 100, 101, 102, 4, 5, 105, 7, 8]
