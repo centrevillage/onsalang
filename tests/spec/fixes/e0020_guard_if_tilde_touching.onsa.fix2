@@ -1,0 +1,20 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§7", "§18.1"]
+// fixes = 2
+
+// R-699. Where the `~` touches the guard's operand, candidate 1 leaves
+// `if v` (keeping the words apart) and candidate 2 writes `if !v`.
+pub flow guard_space(x: F32 at sample, b: Bool at sample) -> F32 at sample {
+  match b {
+    v if !v => x,                                   //~ E0020 @10
+    _ => 0.0,
+  }
+}
+
+pub flow guard_touching(x: F32 at sample, b: Bool at sample) -> F32 at sample {
+  match b {
+    v if!v => x,                                    //~ E0020 @9
+    _ => 0.0,
+  }
+}

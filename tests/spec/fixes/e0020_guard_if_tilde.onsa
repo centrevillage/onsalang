@@ -1,0 +1,31 @@
+// onsa.toml
+// [test]
+// spec = ["§2.5", "§2.6", "§7", "§18.1"]
+// fixes = 1
+
+// R-699. The guard's `if` takes the same candidate as an expression's `if`.
+// A blank after the `~` leaves only its removal.
+pub flow guard_value(x: F32 at sample, b: Bool at sample) -> F32 at sample {
+  match b {
+    v if~ v => x,                                   //~ E0020 @9
+    _ => 0.0,
+  }
+}
+
+rt fn ready(v: Bool) -> Bool { v }
+
+pub flow guard_call(x: F32 at sample, b: Bool at sample) -> F32 at sample {
+  match b {
+    v if~ ready(v) => x,                            //~ E0020 @9
+    _ => 0.0,
+  }
+}
+
+// A line break in the list of arms is a blank (§2.5).
+pub flow guard_newline(x: F32 at sample, b: Bool at sample) -> F32 at sample {
+  match b {
+    v if~                                           //~ E0020 @9
+    v => x,
+    _ => 0.0,
+  }
+}

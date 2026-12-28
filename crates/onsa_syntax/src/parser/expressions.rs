@@ -549,6 +549,7 @@ impl<'a> Parser<'a> {
                         let a = p.start(NodeKind::MatchArm)?;
                         p.parse_pattern()?;
                         if p.eat(TokenKind::KwIf).is_some() {
+                            p.keyword_tilde();
                             p.parse_expr()?;
                         }
                         p.expect(TokenKind::FatArrow)?;
