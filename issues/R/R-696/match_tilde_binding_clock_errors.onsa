@@ -1,0 +1,22 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U10t2, S-1546, S-1131: the binding of an arm read by a part has the fastest clock of the choosing sides of its arm (§11.5:
+// "状態を持つものが読む腕の束縛のクロックは、その束縛の腕の選ぶ側のクロックのうち最も速いものである"), and a tuple scrutinee has one clock, the
+// fastest of its parts (§11.3: "式のクロックは三つで決まる"): the binding that takes the `param` part of the tuple apart is a value of
+// `sample`, which a `param` input refuses (§11.5: "`param` の入力に `sample` の値…を渡すと E0815"). The other forms of the clock of an arm
+// binding are in tests/spec/flow_branch/e0815_arm_binding_clock.onsa, e0815_arm_binding_sides.onsa and arm_binding_in_branch.onsa.
+
+pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  x * g
+}
+
+pub flow a_tuple_scrutinee_of_mixed_clocks(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  match (p, x) { (a, b) => lp~(b, a) } //~ E0815
+}
+
+// The same pattern over two values of `param` passes.
+pub flow a_tuple_scrutinee_of_params(x: F32 at sample, p: F32 at param, q: F32 at param) -> F32 at sample {
+  match (p, q) { (a, b) => lp~(x, a + b) }
+}
