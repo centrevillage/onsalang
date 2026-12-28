@@ -1,0 +1,200 @@
+pub flow acc(f: F32 at param) -> F32 at sample {
+  let n = f + prev~(^n)
+  n
+}
+pub flow slot(f: F32 at param) -> F32 at sample {
+  let s = acc~(f).down~(2)
+  let n = prev~(^n) + 1.0
+  (s at sample) * 100.0 + n
+}
+pub flow tk() -> F32 at sample {
+  F32.from(sample_tick())
+}
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+pub flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+pub flow mk2() -> F32 at (sample * 2) {
+  let n = cnt~() * 10.0
+  [n, n + 1.0]
+}
+pub flow mk4() -> F32 at (sample * 4) {
+  let n = cnt~() * 10.0
+  [n, n + 1.0, n + 2.0, n + 3.0]
+}
+pub flow sum4(x: F32 at (sample * 4)) -> F32 at sample {
+  x[0] + x[1] + x[2] + x[3]
+}
+pub flow dws4(x: F32 at sample) -> F32 at (sample / 4) {
+  sum4~(x).down~(4)
+}
+pub flow g2(x: F32 at (sample * 2)) -> F32 at sample {
+  x[0] + x[1] * 10.0
+}
+pub flow g4(x: F32 at (sample * 4)) -> F32 at sample {
+  x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0
+}
+pub flow sl(p: F32 at (sample / 2)) -> F32 at sample {
+  let h = p + 1.0
+  h at sample
+}
+pub flow inner(q: F32 at (sample / 2)) -> F32 at sample {
+  let h = q + 1.0
+  h at sample
+}
+pub flow outer2(c: Bool at sample) -> F32 at sample {
+  let q = cnt~().down~(2)
+  inner~(q).when~(c)
+}
+pub flow lb2(c: Bool at (sample * 2)) -> Bool at sample {
+  c[1]
+}
+pub flow lb4(c: Bool at (sample * 4)) -> Bool at sample {
+  c[3]
+}
+pub flow lb8(c: Bool at (sample * 8)) -> Bool at sample {
+  c[7]
+}
+pub flow fa(c: Bool at sample, cb: Bool at param, ct: Bool at param, cf: Bool at param, ci: Bool at init, cti: Bool at init, cfi: Bool at init) -> F32 at sample {
+  let c4 = lb4~(c).down~(4)
+  let xv = tk~() * 0.25 + (if c { 1.0 } else { -0.5 })
+  g2~(match prev~(xv).reset_if~(c4).when~(true) { v => v }).down~(2) at sample
+}
+pub flow fb(c: Bool at sample, cb: Bool at param, ct: Bool at param, cf: Bool at param, ci: Bool at init, cti: Bool at init, cfi: Bool at init) -> F32 at sample {
+  let c4 = lb4~(c).down~(4)
+  let xv = tk~() * 0.25 + (if c { 1.0 } else { -0.5 })
+  let y = prev~(xv).reset_if~(c4).when~(true)
+  g2~(y).down~(2) at sample
+}
+test "render" {
+  let cs: [Bool; 16] = [true, false, false, false, false, true, true, false, false, false, true, true, false, false, false, true]
+  let fa0 = fa.render(fa.Config { ci: true, cti: true, cfi: false }, fa.Params { cb: true, ct: true, cf: false }, cs, 8.0)
+  let fb0 = fb.render(fb.Config { ci: true, cti: true, cfi: false }, fb.Params { cb: true, ct: true, cf: false }, cs, 8.0)
+  assert fa0.out[0] == fb0.out[0]
+  assert fa0.out[1] == fb0.out[1]
+  assert fa0.out[2] == fb0.out[2]
+  assert fa0.out[3] == fb0.out[3]
+  assert fa0.out[4] == fb0.out[4]
+  assert fa0.out[5] == fb0.out[5]
+  assert fa0.out[6] == fb0.out[6]
+  assert fa0.out[7] == fb0.out[7]
+  assert fa0.out[8] == fb0.out[8]
+  assert fa0.out[9] == fb0.out[9]
+  assert fa0.out[10] == fb0.out[10]
+  assert fa0.out[11] == fb0.out[11]
+  assert fa0.out[12] == fb0.out[12]
+  assert fa0.out[13] == fb0.out[13]
+  assert fa0.out[14] == fb0.out[14]
+  assert fa0.out[15] == fb0.out[15]
+  let fa1 = fa.render(fa.Config { ci: true, cti: true, cfi: false }, fa.Params { cb: false, ct: true, cf: false }, cs, 8.0)
+  let fb1 = fb.render(fb.Config { ci: true, cti: true, cfi: false }, fb.Params { cb: false, ct: true, cf: false }, cs, 8.0)
+  assert fa1.out[0] == fb1.out[0]
+  assert fa1.out[1] == fb1.out[1]
+  assert fa1.out[2] == fb1.out[2]
+  assert fa1.out[3] == fb1.out[3]
+  assert fa1.out[4] == fb1.out[4]
+  assert fa1.out[5] == fb1.out[5]
+  assert fa1.out[6] == fb1.out[6]
+  assert fa1.out[7] == fb1.out[7]
+  assert fa1.out[8] == fb1.out[8]
+  assert fa1.out[9] == fb1.out[9]
+  assert fa1.out[10] == fb1.out[10]
+  assert fa1.out[11] == fb1.out[11]
+  assert fa1.out[12] == fb1.out[12]
+  assert fa1.out[13] == fb1.out[13]
+  assert fa1.out[14] == fb1.out[14]
+  assert fa1.out[15] == fb1.out[15]
+  let fa2 = fa.render(fa.Config { ci: false, cti: true, cfi: false }, fa.Params { cb: true, ct: true, cf: false }, cs, 8.0)
+  let fb2 = fb.render(fb.Config { ci: false, cti: true, cfi: false }, fb.Params { cb: true, ct: true, cf: false }, cs, 8.0)
+  assert fa2.out[0] == fb2.out[0]
+  assert fa2.out[1] == fb2.out[1]
+  assert fa2.out[2] == fb2.out[2]
+  assert fa2.out[3] == fb2.out[3]
+  assert fa2.out[4] == fb2.out[4]
+  assert fa2.out[5] == fb2.out[5]
+  assert fa2.out[6] == fb2.out[6]
+  assert fa2.out[7] == fb2.out[7]
+  assert fa2.out[8] == fb2.out[8]
+  assert fa2.out[9] == fb2.out[9]
+  assert fa2.out[10] == fb2.out[10]
+  assert fa2.out[11] == fb2.out[11]
+  assert fa2.out[12] == fb2.out[12]
+  assert fa2.out[13] == fb2.out[13]
+  assert fa2.out[14] == fb2.out[14]
+  assert fa2.out[15] == fb2.out[15]
+}
+test "chunks" {
+  let cs: [Bool; 16] = [true, false, false, false, false, true, true, false, false, false, false, false, false, true, false, true]
+  var sfa0 = fa.init(fa.Config { ci: false, cti: true, cfi: false }, 8.0)
+  var ofa0_0: [F32; 1] = [0.0; 1]
+  fa.process(inout sfa0, fa.Params { cb: true, ct: true, cf: false }, cs.slice(0, 1), inout ofa0_0)
+  var ofa0_1: [F32; 10] = [0.0; 10]
+  fa.process(inout sfa0, fa.Params { cb: false, ct: true, cf: false }, cs.slice(1, 11), inout ofa0_1)
+  fa.reset(inout sfa0)
+  var ofa0_2: [F32; 5] = [0.0; 5]
+  fa.process(inout sfa0, fa.Params { cb: false, ct: true, cf: false }, cs.slice(11, 16), inout ofa0_2)
+  var sfb0 = fb.init(fb.Config { ci: false, cti: true, cfi: false }, 8.0)
+  var ofb0_0: [F32; 1] = [0.0; 1]
+  fb.process(inout sfb0, fb.Params { cb: true, ct: true, cf: false }, cs.slice(0, 1), inout ofb0_0)
+  var ofb0_1: [F32; 10] = [0.0; 10]
+  fb.process(inout sfb0, fb.Params { cb: false, ct: true, cf: false }, cs.slice(1, 11), inout ofb0_1)
+  fb.reset(inout sfb0)
+  var ofb0_2: [F32; 5] = [0.0; 5]
+  fb.process(inout sfb0, fb.Params { cb: false, ct: true, cf: false }, cs.slice(11, 16), inout ofb0_2)
+  assert ofa0_0[0] == ofb0_0[0]
+  assert ofa0_1[0] == ofb0_1[0]
+  assert ofa0_1[1] == ofb0_1[1]
+  assert ofa0_1[2] == ofb0_1[2]
+  assert ofa0_1[3] == ofb0_1[3]
+  assert ofa0_1[4] == ofb0_1[4]
+  assert ofa0_1[5] == ofb0_1[5]
+  assert ofa0_1[6] == ofb0_1[6]
+  assert ofa0_1[7] == ofb0_1[7]
+  assert ofa0_1[8] == ofb0_1[8]
+  assert ofa0_1[9] == ofb0_1[9]
+  assert ofa0_2[0] == ofb0_2[0]
+  assert ofa0_2[1] == ofb0_2[1]
+  assert ofa0_2[2] == ofb0_2[2]
+  assert ofa0_2[3] == ofb0_2[3]
+  assert ofa0_2[4] == ofb0_2[4]
+  var sfa1 = fa.init(fa.Config { ci: false, cti: true, cfi: false }, 8.0)
+  var ofa1_0: [F32; 6] = [0.0; 6]
+  fa.process(inout sfa1, fa.Params { cb: true, ct: true, cf: false }, cs.slice(0, 6), inout ofa1_0)
+  var ofa1_1: [F32; 5] = [0.0; 5]
+  fa.process(inout sfa1, fa.Params { cb: true, ct: true, cf: false }, cs.slice(6, 11), inout ofa1_1)
+  fa.reset(inout sfa1)
+  var ofa1_2: [F32; 5] = [0.0; 5]
+  fa.process(inout sfa1, fa.Params { cb: false, ct: true, cf: false }, cs.slice(11, 16), inout ofa1_2)
+  var sfb1 = fb.init(fb.Config { ci: false, cti: true, cfi: false }, 8.0)
+  var ofb1_0: [F32; 6] = [0.0; 6]
+  fb.process(inout sfb1, fb.Params { cb: true, ct: true, cf: false }, cs.slice(0, 6), inout ofb1_0)
+  var ofb1_1: [F32; 5] = [0.0; 5]
+  fb.process(inout sfb1, fb.Params { cb: true, ct: true, cf: false }, cs.slice(6, 11), inout ofb1_1)
+  fb.reset(inout sfb1)
+  var ofb1_2: [F32; 5] = [0.0; 5]
+  fb.process(inout sfb1, fb.Params { cb: false, ct: true, cf: false }, cs.slice(11, 16), inout ofb1_2)
+  assert ofa1_0[0] == ofb1_0[0]
+  assert ofa1_0[1] == ofb1_0[1]
+  assert ofa1_0[2] == ofb1_0[2]
+  assert ofa1_0[3] == ofb1_0[3]
+  assert ofa1_0[4] == ofb1_0[4]
+  assert ofa1_0[5] == ofb1_0[5]
+  assert ofa1_1[0] == ofb1_1[0]
+  var sfa2 = fa.init(fa.Config { ci: false, cti: true, cfi: false }, 8.0)
+  var ofa2_0: [F32; 14] = [0.0; 14]
+  fa.process(inout sfa2, fa.Params { cb: true, ct: true, cf: false }, cs.slice(0, 14), inout ofa2_0)
+  var ofa2_1: [F32; 0] = [0.0; 0]
+  fa.process(inout sfa2, fa.Params { cb: true, ct: true, cf: false }, cs.slice(14, 14), inout ofa2_1)
+  var ofa2_2: [F32; 2] = [0.0; 2]
+  fa.process(inout sfa2, fa.Params { cb: false, ct: true, cf: false }, cs.slice(14, 16), inout ofa2_2)
+  var sfb2 = fb.init(fb.Config { ci: false, cti: true, cfi: false }, 8.0)
+  var ofb2_0: [F32; 14] = [0.0; 14]
+  fb.process(inout sfb2, fb.Params { cb: true, ct: true, cf: false }, cs.slice(0, 14), inout ofb2_0)
+  var ofb2_1: [F32; 0] = [0.0; 0]
+  fb.process(inout sfb2, fb.Params { cb: true, ct: true, cf: false }, cs.slice(14, 14), inout ofb2_1)
+  var ofb2_2: [F32; 2] = [0.0; 2]
+  fb.process(inout sfb2, fb.Params { cb: false, ct: true, cf: false }, cs.slice(14, 16), inout ofb2_2)
+}
