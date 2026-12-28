@@ -1,0 +1,39 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§11.11"]
+
+// M11-10 U10r3 (R-680), from the break side: a clash of two events in what chooses a branch stays a clash when a condition
+// that is constant or tickless comes after it, as in the clock of an expression (§11.3: only a periodic clock settles it).
+// A call that takes events from outside is then E0815 (§11.5, the first condition), and a part that reads a binding of an
+// arm chosen by two events is E0815 (§11.3, no greatest clock; S-1566).
+
+flow ecnt(e: Bool at event) -> U32 at sample {
+  let n: U32 = prev~(^n) + (if e { 1 } else { 100 })
+  n
+}
+
+flow total(x: U32 at sample) -> U32 at sample {
+  let n = prev~(^n) + x
+  n
+}
+
+pub flow third_const(a: Bool at event, b: Bool at event, x: U32 at sample) -> U32 at sample {
+  if a { x } else if b { x } else if false {
+    ecnt~(a) //~ E0815
+  } else { x }
+}
+
+pub flow third_param(a: Bool at event, b: Bool at event, k: Bool at param, x: U32 at sample) -> U32 at sample {
+  if a { x } else if b { x } else if k {
+    ecnt~(a) //~ E0815
+  } else { x }
+}
+
+pub flow arm_param(a: Bool at event, b: Bool at event, m: U32 at event, k: Bool at param) -> U32 at sample {
+  match m {
+    0 if a => 0,
+    1 if b => 0,
+    v if k => total~(v), //~ E0815
+    _ => 0,
+  }
+}
