@@ -1,0 +1,262 @@
+diff --git a/crates/onsa_core/src/lower/flow/tests.rs b/crates/onsa_core/src/lower/flow/tests.rs
+index 9dd043ce7..8907e38ac 100644
+--- a/crates/onsa_core/src/lower/flow/tests.rs
++++ b/crates/onsa_core/src/lower/flow/tests.rs
+@@ -122,7 +122,7 @@ fn wide(n: usize) -> String {
+ /// [`wide`] of `n`: the least of three, apart from a pause of the machine.
+ fn lowering_time(n: usize) -> Duration {
+     let (_, pkg) = crate::tests::package(&wide(n));
+-    let a = onsa_sema::analyze(&pkg);
++    let a = crate::tests::analyze(&pkg);
+     assert!(a.diagnostics.is_empty(), "{} diagnostics", a.diagnostics.len());
+     let once = |_| {
+         let start = Instant::now();
+@@ -734,7 +734,7 @@ fn a_delay_a_guard_stops_with_no_field_of_its_run_is_an_internal_error() {
+   a + b
+ }";
+     let (sources, pkg) = crate::tests::package(src);
+-    let mut a = onsa_sema::analyze(&pkg);
++    let mut a = crate::tests::analyze(&pkg);
+     assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&sources, &a.diagnostics));
+     let lowered = crate::dump::dump(&crate::lower::lower(&pkg, &a).expect("the lowering"));
+     assert!(lowered.contains("a._ran: Bool") && !lowered.contains("b._ran"), "{lowered}");
+@@ -762,7 +762,7 @@ fn the_scope_of_a_replica_is_popped_after_its_body_and_an_empty_body_makes_no_lo
+   a[0] + a[1]
+ }";
+     let (_, pkg) = crate::tests::package(src);
+-    let a = onsa_sema::analyze(&pkg);
++    let a = crate::tests::analyze(&pkg);
+     let (flow, info) = plan_of(&pkg, &a, "f");
+     let par = (0..info.nodes.len() as u32).map(NodeId).find(|&p| matches!(info.node(p).kind, PlanKind::Par { .. }));
+     let (par, span) = (par.expect("the `par`"), a.def(flow).span);
+diff --git a/crates/onsa_core/src/lower/roots.rs b/crates/onsa_core/src/lower/roots.rs
+index 5851242fe..3df93f24a 100644
+--- a/crates/onsa_core/src/lower/roots.rs
++++ b/crates/onsa_core/src/lower/roots.rs
+@@ -363,7 +363,7 @@ mod tests {
+              pub fn blocked() -> S { S.default() }\n\
+              pub fn right() -> U32 { shared(2) }\n",
+         );
+-        let a = onsa_sema::analyze(&pkg);
++        let a = crate::tests::analyze(&pkg);
+         let held = a.held();
+         let blocked = crate::tests::own_def(&a, "blocked");
+         assert!(!held.defs.contains(&blocked));
+diff --git a/crates/onsa_core/src/tests.rs b/crates/onsa_core/src/tests.rs
+index d7ccf7648..074f7c89f 100644
+--- a/crates/onsa_core/src/tests.rs
++++ b/crates/onsa_core/src/tests.rs
+@@ -1,7 +1,9 @@
+ //! Unit tests for lowering, monomorphization and the verifier.
+ 
++use std::sync::{Arc, LazyLock, Mutex};
++
+ use onsa_diag::{FileId, SourceMap};
+-use onsa_sema::{Module as SModule, Package};
++use onsa_sema::{Base, Module as SModule, Package};
+ 
+ use crate::ir::*;
+ use crate::{dump, lower, verify};
+@@ -67,25 +69,31 @@ mod views_tests;
+ mod walk_tests;
+ mod writes_tests;
+ 
++/// The std of the tests and its one analysis, made once a process: every test continues it ([`analyze`]), as every check
++/// of the driver does.
++static STD: LazyLock<(Arc<Package>, Mutex<Base>)> = LazyLock::new(|| {
++    let module = |(i, m): (usize, &onsa_sema::StdModule)| {
++        let segments = m.segments.iter().map(|s| s.to_string()).collect();
++        SModule::new(segments, FileId(i as u32), m.text.to_string(), onsa_syntax::parse(FileId(i as u32), m.text))
++    };
++    let std = Arc::new(Package::std(onsa_sema::std_modules().iter().enumerate().map(module).collect()));
++    (std.clone(), Mutex::new(Base::new(std)))
++});
++
+ pub(crate) fn package(src: &str) -> (SourceMap, Package) {
+     let mut sources = SourceMap::default();
+-    let std_mods: Vec<SModule> = onsa_sema::std_modules()
+-        .iter()
+-        .map(|m| {
+-            let file = sources.add(format!("std/{}", m.file), m.text);
+-            SModule::new(
+-                m.segments.iter().map(|s| s.to_string()).collect(),
+-                file,
+-                m.text.to_string(),
+-                onsa_syntax::parse(file, m.text),
+-            )
+-        })
+-        .collect();
+-    let std = std::sync::Arc::new(Package::std(std_mods));
++    for m in onsa_sema::std_modules() {
++        sources.add(format!("std/{}", m.file), m.text);
++    }
+     let file = sources.add("t.onsa", src);
+     let parsed = onsa_syntax::parse(file, src);
+     let user = SModule::new(vec!["t".into()], file, src.to_string(), parsed);
+-    (sources, Package::new("t", vec![user], vec![std]))
++    (sources, Package::new("t", vec![user], vec![STD.0.clone()]))
++}
++
++/// The analysis of a package of [`package`].
++pub(crate) fn analyze(pkg: &Package) -> onsa_sema::Analysis {
++    onsa_sema::analyze_on(pkg, &STD.1)
+ }
+ 
+ /// Lower a one-module package (lowering verifies it); panics on check or
+@@ -117,7 +125,7 @@ pub(crate) fn normalized_body(m: &Module, f: &FnDef) -> Result<(Option<Block>, V
+ /// checked body.
+ pub(crate) fn checked(src: &str) -> (SourceMap, Package, onsa_sema::Analysis) {
+     let (sources, pkg) = package(src);
+-    let a = onsa_sema::analyze(&pkg);
++    let a = analyze(&pkg);
+     let parsed = pkg.modules.iter().flat_map(|m| &m.parsed.diagnostics);
+     let check: Vec<_> = parsed.chain(&a.diagnostics).cloned().collect();
+     assert!(check.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &check));
+@@ -529,7 +537,7 @@ fn a_placeholder_is_no_edge_and_the_e0200_goes_with_the_e0903() {
+ #[test]
+ fn a_cycle_of_what_lowering_makes_is_not_reported() {
+     let (_, pkg) = package("rt fn w() -> U32 {\n  1\n}\n");
+-    let a = onsa_sema::analyze(&pkg);
++    let a = analyze(&pkg);
+     let flat = onsa_sema::flatten(&pkg);
+     let span = onsa_diag::Span::new(FileId(0), 0, 0);
+     let call = |to: u32| Expr::new(Types::U32, span, ExprKind::Call { callee: Callee::Fn(FnId(to)), args: Vec::new() });
+diff --git a/crates/onsa_core/src/tests/prim_tests.rs b/crates/onsa_core/src/tests/prim_tests.rs
+index f2a1e09e5..686de8178 100644
+--- a/crates/onsa_core/src/tests/prim_tests.rs
++++ b/crates/onsa_core/src/tests/prim_tests.rs
+@@ -110,7 +110,7 @@ fn of_no_form(p: &Prim) -> bool {
+ #[test]
+ fn every_primitive_has_the_operands_of_its_declaration() {
+     let (_, pkg) = super::package("");
+-    let a = onsa_sema::analyze(&pkg);
++    let a = crate::tests::analyze(&pkg);
+     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+     let lists = type_arguments();
+     let (mut declarations, mut prims) = (0, 0);
+diff --git a/crates/onsa_syntax/src/fmt/print_tests.rs b/crates/onsa_syntax/src/fmt/print_tests.rs
+index 2ee34cc41..1a34d540c 100644
+--- a/crates/onsa_syntax/src/fmt/print_tests.rs
++++ b/crates/onsa_syntax/src/fmt/print_tests.rs
+@@ -178,15 +178,37 @@ struct Tally {
+     errors: Vec<String>,
+ }
+ 
++/// The parts the files are split in, a test each (every `PARTS`-th file), for the time on several cores.
++const PARTS: usize = 4;
++
++#[test]
++fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file_part_0() {
++    printer_on_the_files(0);
++}
++
++#[test]
++fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file_part_1() {
++    printer_on_the_files(1);
++}
++
++#[test]
++fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file_part_2() {
++    printer_on_the_files(2);
++}
++
+ #[test]
+-fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file() {
++fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_every_file_part_3() {
++    printer_on_the_files(3);
++}
++
++fn printer_on_the_files(part: usize) {
+     let started = Instant::now();
+-    let tally = onsa_diag::stack::run(|| {
++    let tally = onsa_diag::stack::run(move || {
+         let root = crate::cst_tests::root_dir();
+         let mut files = crate::cst_tests::repo_files();
+         files.extend(EXTRA.iter().map(|(name, text)| (name.to_string(), text.to_string())));
+         let mut tally = Tally::default();
+-        for (name, text) in &files {
++        for (name, text) in files.iter().skip(part).step_by(PARTS) {
+             let parsed = crate::parse(FileId(0), text);
+             if parsed.syntax_errors() {
+                 tally.skipped += 1;
+@@ -244,9 +266,9 @@ fn the_printer_writes_the_canonical_files_as_they_are_and_keeps_the_tokens_of_ev
+          syntax error not read), {elapsed:?}",
+         tally.canonical, tally.jittered, tally.lone_commas, tally.read, tally.skipped
+     );
+-    assert!(tally.canonical > 250, "only {} canonical files", tally.canonical);
+-    assert!(tally.read > 800, "only {} files read", tally.read);
+-    assert!(tally.lone_commas > 1000, "only {} `,` moved to lines of their own", tally.lone_commas);
++    assert!(tally.canonical > 250 / PARTS, "only {} canonical files", tally.canonical);
++    assert!(tally.read > 800 / PARTS, "only {} files read", tally.read);
++    assert!(tally.lone_commas > 1000 / PARTS, "only {} `,` moved to lines of their own", tally.lone_commas);
+     assert!(tally.errors.is_empty(), "{} failures:\n{}", tally.errors.len(), tally.errors.join("\n"));
+     assert!(elapsed < BUDGET, "the self-test took {elapsed:?}");
+ }
+diff --git a/crates/onsa_tests/src/case.rs b/crates/onsa_tests/src/case.rs
+index 242083dc7..c5a4ea81b 100644
+--- a/crates/onsa_tests/src/case.rs
++++ b/crates/onsa_tests/src/case.rs
+@@ -95,6 +95,13 @@ pub fn collect(root: &Path) -> (Vec<Case>, Vec<String>) {
+     (cases, errors)
+ }
+ 
++/// [`collect`] of this repository, once a process: reading every case takes seconds in a debug build, and each part of a
++/// split test asks for them.
++pub fn all() -> &'static (Vec<Case>, Vec<String>) {
++    static ALL: std::sync::OnceLock<(Vec<Case>, Vec<String>)> = std::sync::OnceLock::new();
++    ALL.get_or_init(|| collect(&repo_root()))
++}
++
+ /// Every case under `root/tests/heavy`, as [`collect`].
+ pub fn collect_heavy(root: &Path) -> (Vec<Case>, Vec<String>) {
+     scan(root, &root.join(HEAVY), None)
+diff --git a/crates/onsa_tests/src/flow_ref/flow.rs b/crates/onsa_tests/src/flow_ref/flow.rs
+index f9a4310af..765f85a19 100644
+--- a/crates/onsa_tests/src/flow_ref/flow.rs
++++ b/crates/onsa_tests/src/flow_ref/flow.rs
+@@ -188,6 +188,10 @@ pub(super) struct Asked {
+ impl Asked {
+     /// The names of `known` that are bound inside `root` (the arms and the indices the walk has gone through).
+     pub(super) fn scope(body: &Body, known: &Known, root: ExprId) -> Vec<LocalId> {
++        // A name or a literal binds nothing: no walk of every local for each `let l5 = l4` of a long body.
++        if matches!(body.ast.expr(root).kind, ExprKind::Path(_) | ExprKind::Lit(_)) {
++            return Vec::new();
++        }
+         let mut inside: Vec<LocalId> = known.keys().copied().filter(|l| body.bound_within(*l, root)).collect();
+         inside.sort_unstable();
+         inside
+diff --git a/crates/onsa_tests/tests/flow_ref.rs b/crates/onsa_tests/tests/flow_ref.rs
+index 1c42a24d9..48db81f4a 100644
+--- a/crates/onsa_tests/tests/flow_ref.rs
++++ b/crates/onsa_tests/tests/flow_ref.rs
+@@ -141,7 +141,7 @@ const PARTS: usize = 4;
+ /// The cases of the part `part` (below `PARTS`) that are tests (path, name, input), and how many cases of the roots all
+ /// the parts have.
+ fn cases_of(part: usize) -> (Vec<(String, String, PackageInput)>, usize) {
+-    let (cases, errors) = case::collect(&repo_root());
++    let (cases, errors) = case::all();
+     assert!(errors.is_empty(), "{errors:?}");
+     let mine = cases.iter().filter(|c| ROOTS.iter().any(|r| c.path.starts_with(r)) && !HELD.contains(&c.path.as_str()));
+     let tests = |c: &&case::Case| c.setup.as_ref().is_ok_and(|s| s.test.mode == Mode::Test);
+@@ -155,7 +155,7 @@ fn cases_of(part: usize) -> (Vec<(String, String, PackageInput)>, usize) {
+ #[test]
+ fn the_cases_held_are_still_not_read() {
+     onsa_diag::stack::run(|| {
+-        let (cases, errors) = case::collect(&repo_root());
++        let (cases, errors) = case::all();
+         assert!(errors.is_empty(), "{errors:?}");
+         let wrappers = Wrappers::default();
+         for path in HELD {
+diff --git a/crates/onsa_tests/tests/flow_ref/twin_part_tests.rs b/crates/onsa_tests/tests/flow_ref/twin_part_tests.rs
+index 8da42c070..d59f965aa 100644
+--- a/crates/onsa_tests/tests/flow_ref/twin_part_tests.rs
++++ b/crates/onsa_tests/tests/flow_ref/twin_part_tests.rs
+@@ -17,7 +17,7 @@ const CASES: &str = "tests/spec/flow_part/";
+ 
+ /// The cases of `CASES` that are tests: their paths and inputs.
+ fn cases() -> Vec<(String, PackageInput)> {
+-    let (cases, errors) = case::collect(&repo_root());
++    let (cases, errors) = case::all().clone();
+     assert!(errors.is_empty(), "{errors:?}");
+     let setup = |c: &case::Case| c.setup.as_ref().unwrap_or_else(|e| panic!("{}: {e}", c.path)).clone();
+     let list = onsa_tests::pending::Pending::load(&repo_root()).unwrap();

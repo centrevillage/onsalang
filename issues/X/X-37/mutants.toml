@@ -1,0 +1,79 @@
+[[mutant]]
+name = "never_take"
+path = "crates/onsa_sema/src/flow/never.rs"
+before = '''if take { self.not(f) } else { f }'''
+after = '''if take { f } else { self.not(f) }'''
+
+[[mutant]]
+name = "never_before"
+path = "crates/onsa_sema/src/flow/never.rs"
+before = '''let never = self.join(never, before, true);'''
+after = '''let never = self.join(never, Tri::Is(false), true); let _ = before;'''
+
+[[mutant]]
+name = "never_bound"
+path = "crates/onsa_sema/src/flow/never.rs"
+before = '''self.bound = object.zip(local.copied()).map(|(o, l)| (l, o));'''
+after = '''self.bound = object.zip(local.copied()).map(|(o, l)| (l, o)).filter(|_| false);'''
+
+[[mutant]]
+name = "never_guard_branch"
+path = "crates/onsa_sema/src/flow/never.rs"
+before = '''ExprKind::Match { tilde: None, .. }) => !guard,'''
+after = '''ExprKind::Match { tilde: None, .. }) => { let _ = guard; true }'''
+
+[[mutant]]
+name = "decided_lt"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''self.stage().is_some_and(|d| d <= s)'''
+after = '''self.stage().is_some_and(|d| d < s)'''
+
+[[mutant]]
+name = "admits_any_tick"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''Cond::Tick(t) => t == s,'''
+after = '''Cond::Tick(t) => { let _ = (t, s); true }'''
+
+[[mutant]]
+name = "join_ticks"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''(Cond::Tick(a), Cond::Tick(b)) if a != b => Cond::Late,'''
+after = '''(Cond::Tick(a), Cond::Tick(b)) if a != b => Cond::Tick(b),'''
+
+[[mutant]]
+name = "cond_not_copy"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''if !self.copy(c) {
+            return Cond::of(at);'''
+after = '''if !self.copy(c) && false {
+            return Cond::of(at);'''
+
+[[mutant]]
+name = "place_late"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''if s >= at || !self.hoistable(e) {'''
+after = '''if s > at || !self.hoistable(e) {'''
+
+[[mutant]]
+name = "tick_field_no_tick"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''|| self.nodes.contains_key(&e) || self.sample_tick.contains(&e),'''
+after = '''|| self.nodes.contains_key(&e),'''
+
+[[mutant]]
+name = "note_kind"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''(FlowStep::Arm { .. }, None) => Choosing::Match,'''
+after = '''(FlowStep::Arm { .. }, None) => Choosing::If,'''
+
+[[mutant]]
+name = "hoist_number"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''h.owner == owner) { n + 1 } else { 0 };'''
+after = '''h.owner == owner) { n + 2 } else { 0 };'''
+
+[[mutant]]
+name = "same_capacity"
+path = "crates/onsa_sema/src/flow/hoist.rs"
+before = '''let mut hoists: Vec<Hoist> = Vec::with_capacity(marked.len());'''
+after = '''let mut hoists: Vec<Hoist> = Vec::with_capacity(marked.len() + 1);'''
