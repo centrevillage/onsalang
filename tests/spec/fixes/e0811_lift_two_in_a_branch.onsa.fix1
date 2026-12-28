@@ -1,0 +1,63 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§2.6", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "38:5"
+// code = "E0811"
+// candidate = 1
+// leaves = ["40:7 E0811"]
+//
+// [[test.fix]]
+// at = "47:10"
+// code = "E0811"
+// candidate = 1
+// leaves = ["49:7 E0811"]
+//
+// [[test.fix]]
+// at = "55:10"
+// code = "E0811"
+// candidate = 1
+// leaves = ["57:7 E0811"]
+
+// M11-10 U10t3, S-1546, S-1183 (§11.5: "組込みの遅延（E0811）"; "前の `let` に出す修正候補は、書けないもの（組込みの遅延と、それを含む `par`…）のうち最も外の式（中の呼び出しと修飾子の連鎖を含む全体）を、それを含む本体の直下の
+// `let`（か出力の式）の直前の新しい `let` に移し、元の位置をその名前に置き換える"; §18.1: "一つの単位の中では、最初のエラーで検査を止める"): one branch holds two built-in delays that are both written there. The one error
+// of the flow is the first of them by position, and its one candidate lifts that one delay (`+` is writable in a branch, so it is not the outermost thing
+// that cannot be written). After it the other delay is the E0811 of the branch, one line down (the new `let` is a line). The second delay stands on a line of
+// its own, so its column does not depend on the name of the new `let`, which the spec does not fix. There is no candidate that writes `~`.
+// One error per flow; the marker is on the line of the first delay (the spec does not fix its column; the column in `at` and `leaves` is that of the delay).
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow two_in_an_if_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let prev_0 = prev~(x)
+  if c {
+    prev_0 + //~ E0811
+      prev~(x * 2.0)
+  } else {
+    x
+  }
+}
+
+pub flow two_in_an_arm(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  let delay_0 = delay~(x, 2)
+  match k {
+    0 => delay_0 + //~ E0811
+      vdelay~(x, 2.0, 4),
+    _ => x,
+  }
+}
+
+pub flow one_inside_a_call_before_one_outside(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let delay_0 = delay~(x, 2)
+  if c {
+    acc~(delay_0) + //~ E0811
+      prev~(x)
+  } else {
+    x
+  }
+}

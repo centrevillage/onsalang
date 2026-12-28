@@ -1,0 +1,109 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.6", "§9.2"]
+
+// M11-10 U10t3, S-1546 (§11.5: "部品の `init`・`param` の段と、その段で読む引数は、囲む枝のうち、選ぶ側の全てがその段までに決まる（§11.3）ものが取られないときは動かず、ほかは、…選びによらず動く"; "状態を持つものが読む腕の束縛の
+// クロックは、その束縛の腕の選ぶ側のクロックのうち最も速いものである"): the binding of an arm that a `param` input of a part in that arm reads. The `match` is chosen by a `param` (the object is made of `k`), so the binding
+// has the clock `param`, and the part's `param` stage, with its argument, runs only where the arm is taken. Its state is kept while the arm is not taken and goes on where it is taken again.
+
+pub flow scale(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  x * g
+}
+
+// A sum of `x * g`: what it got as `g` is seen in the sum.
+pub flow gsum(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  let y = x * g + prev~(^y)
+  y
+}
+
+pub flow binding_into_a_param_input(x: F32 at sample, k: U32 at param) -> F32 at sample {
+  let o: Option[U32] = if k > 0 { Some(k) } else { None }
+  match o {
+    Some(n) => gsum~(x, F32.from(n)),
+    None => 0.0,
+  }
+}
+
+// Two arms read their own bindings, one of them behind a guard of `param`: two instances.
+pub flow bindings_after_a_guard(x: F32 at sample, k: U32 at param) -> F32 at sample {
+  match k {
+    n if n > 2 => gsum~(x, F32.from(n)),
+    m => gsum~(x, F32.from(m) * 10.0),
+  }
+}
+
+// `100 / (n * (n - 4))` divides by 0 for `n` = 0 (a default binding, which an arm that is not taken must not evaluate) and for `n` = 4.
+pub flow binding_divides_at_param(x: F32 at sample, k: I32 at param) -> F32 at sample {
+  let o: Option[I32] = if k != 0 { Some(k) } else { None }
+  match o {
+    Some(n) => scale~(x, F32.from(100 / (n * (n - 4)))),
+    None => x,
+  }
+}
+
+test "the binding of the taken arm is the param input of its part, and the state is kept while the arm is not taken" {
+  // x = 1 each frame.  Call 1 (k = 3): g = 3: the sum 3, 6.  Call 2 (k = 0): None, the part does not run: the value is 0.0.  Call 3 (k = 2): the sum goes on from 6 with g = 2: 8, 10.
+  // After a reset: call 4 (k = 2): the sum starts again: 2, 4.
+  let xs: [F32; 6] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  var out: [F32; 6] = [0.0; 6]
+  var again: [F32; 2] = [0.0; 2]
+  var st = binding_into_a_param_input.init(8.0)
+  binding_into_a_param_input.process(inout st, binding_into_a_param_input.Params { k: 3 }, xs.slice(0, 2), inout out.slice(0, 2))
+  binding_into_a_param_input.process(inout st, binding_into_a_param_input.Params { k: 0 }, xs.slice(2, 4), inout out.slice(2, 4))
+  binding_into_a_param_input.process(inout st, binding_into_a_param_input.Params { k: 2 }, xs.slice(4, 6), inout out.slice(4, 6))
+  assert out[0] == 3.0
+  assert out[1] == 6.0
+  assert out[2] == 0.0
+  assert out[3] == 0.0
+  assert out[4] == 8.0
+  assert out[5] == 10.0
+  binding_into_a_param_input.reset(inout st)
+  binding_into_a_param_input.process(inout st, binding_into_a_param_input.Params { k: 2 }, xs.slice(0, 2), inout again)
+  assert again[0] == 2.0
+  assert again[1] == 4.0
+}
+
+test "each arm feeds its own instance with its own binding" {
+  // x = 1 each frame.  The arm A (`n > 2`, g = n) and the arm B (`m`, g = m * 10).  Call 1 (k = 5): A: 5, 10.  Call 2 (k = 1): B: g = 10: 10, 20.  Call 3 (k = 5): A goes on from 10: 15, 20.
+  let xs: [F32; 6] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  var out: [F32; 6] = [0.0; 6]
+  var st = bindings_after_a_guard.init(8.0)
+  bindings_after_a_guard.process(inout st, bindings_after_a_guard.Params { k: 5 }, xs.slice(0, 2), inout out.slice(0, 2))
+  bindings_after_a_guard.process(inout st, bindings_after_a_guard.Params { k: 1 }, xs.slice(2, 4), inout out.slice(2, 4))
+  bindings_after_a_guard.process(inout st, bindings_after_a_guard.Params { k: 5 }, xs.slice(4, 6), inout out.slice(4, 6))
+  assert out[0] == 5.0
+  assert out[1] == 10.0
+  assert out[2] == 10.0
+  assert out[3] == 20.0
+  assert out[4] == 15.0
+  assert out[5] == 20.0
+}
+
+test "a taken arm's part is made at param with the binding" {
+  // k = 5: 100 / (5 * 1) = 20; x = 1, 2: 20, 40.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = binding_divides_at_param.render(binding_divides_at_param.Params { k: 5 }, xs, 8.0)
+  assert o.out[0] == 20.0
+  assert o.out[1] == 40.0
+}
+
+test "an arm that is not taken does not divide by its default binding" {
+  // k = 0: None: the arm `Some` is not taken, in a call of 0 frames and in one that renders.
+  let xs: [F32; 2] = [1.0, 2.0]
+  var out: [F32; 1] = [7.0]
+  var st = binding_divides_at_param.init(8.0)
+  binding_divides_at_param.process(inout st, binding_divides_at_param.Params { k: 0 }, xs.slice(0, 0), inout out.slice(0, 0))
+  assert out[0] == 7.0
+  let o = binding_divides_at_param.render(binding_divides_at_param.Params { k: 0 }, xs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 2.0
+}
+
+test "the param stage of the taken arm panics in a call of 0 frames" {
+  let xs: [F32; 1] = [1.0]
+  var out: [F32; 1] = [7.0]
+  var st = binding_divides_at_param.init(8.0)
+  binding_divides_at_param.process(inout st, binding_divides_at_param.Params { k: 4 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "the param stage of the taken arm panics in a call of 0 frames"
+  assert out[0] == 7.0
+}

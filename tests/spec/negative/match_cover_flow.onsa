@@ -1,0 +1,52 @@
+// onsa.toml
+// [test]
+// spec = ["§7", "§11.5", "§18.1"]
+
+// M11-10 U10t3, S-1546 (§11.5: "`if c { a } else { b }` と `match` は点ごとの選択で、fn と同じく取る枝だけを評価する"; "腕は `match` と同じく、パターンとガードで選ぶ"; §7: "`match` は網羅的（E0501）"): a `match` in the body of a flow is
+// exhaustive by the same rules as one in a fn: the literal arms are not counted, nor are the missing `false`, `None` and variant; and a flow call in an arm does not change it (the arm is
+// picked only where the pattern matches, so there is no branch for the other values). The inputs of the flows are scalars (E0810 otherwise, §11.3), so the `Option` and the enum are made in
+// the body. One error per flow (P-01).
+
+pub enum Color {
+  Red,
+  Green,
+}
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow literals_only(k: U32 at sample) -> F32 at sample {
+  match k {                                         //~ E0501
+    0 => 1.0,
+    1 => 2.0,
+  }
+}
+
+pub flow bool_without_false(b: Bool at sample) -> F32 at sample {
+  match b {                                         //~ E0501
+    true => 1.0,
+  }
+}
+
+pub flow option_without_none(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  match o {                                         //~ E0501
+    Some(v) => v,
+  }
+}
+
+pub flow enum_without_a_variant(k: U32 at sample) -> F32 at sample {
+  let c = if k > 0 { Color.Red } else { Color.Green }
+  match c {                                         //~ E0501
+    Color.Red => 1.0,
+  }
+}
+
+pub flow a_flow_call_in_the_arm(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  match o {                                         //~ E0501
+    Some(v) => acc~(v),
+  }
+}

@@ -2,6 +2,8 @@
 // [test]
 // spec = ["§11.2", "§11.4", "§11.5", "§2.6", "§6.4"]
 
+// M11-10 U10t3 (S-1546): `if~` and `match~` are gone (the E0020 of the syntax stage is in fixes/e0020_if_tilde_*.onsa), and a branch that is not chosen does not run, so there is no E0812 for a branch and no E0816 for the binding of an
+// arm that is not taken.
 // Rejections that belong to the semantic rules of the flow tests in this directory (spec §11.2,
 // §11.4, §11.5, §2.6): state in a branch or where it is not always evaluated, `~` without state, no Default for a delay's value type,
 // `^` outside a delay's first argument, and the limits of the delay lengths and of `par`.
@@ -55,18 +57,6 @@ pub flow flow_without_tilde(x: F32 at sample) -> F32 at sample {
 
 // ---- E0812: ~ on something without state ----
 
-pub flow if_tilde_without_state(x: F32 at sample) -> F32 at sample {
-  if~ x > 0.0 { 1.0 } else { 0.0 }                                //~ E0812
-}
-
-pub flow match_tilde_without_state(k: U32 at sample) -> F32 at sample {
-  match~ k { 0 => 1.0, _ => 2.0 }                                 //~ E0812
-}
-
-pub flow else_if_tilde_without_state(x: F32 at sample) -> F32 at sample {
-  if~ x > 1.0 { 1.0 } else if x > 0.0 { 2.0 } else { 3.0 }       //~ E0812
-}
-
 pub flow tilde_on_rt_fn(x: F32 at sample) -> F32 at sample {
   wrap~(x)                                                        //~ E0812
 }
@@ -87,11 +77,6 @@ pub flow prev_option(x: F32 at sample) -> F32 at sample {
   let o: Option[F32] = Some(x)
   let p = prev~(o)                                                //~ E0816
   match p { Some(v) => v, None => 0.0 }
-}
-
-pub flow match_tilde_arm_without_default(x: F32 at sample) -> F32 at sample {
-  let o: Option[Plain] = if x > 0.0 { Some(Plain { a: x }) } else { None }
-  match~ o { Some(p) => acc~(p.a), None => 0.0 }                  //~ E0816
 }
 
 // ---- E0801: ^name outside a delay's first argument, or into a user flow, or a forward use ----
@@ -225,8 +210,8 @@ pub flow let_in_a_par_body(x: F32 at sample) -> F32 at sample {
   })
 }
 
-pub flow let_in_an_if_tilde_arm(x: F32 at sample) -> F32 at sample {
-  if~ x > 0.0 {
+pub flow let_in_an_if_arm(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 {
     let t = acc~(x)                                               //~ E0806
     t
   } else {
@@ -242,9 +227,4 @@ pub flow instance_of_itself(x: F32 at sample) -> F32 at sample {   //~ E0817
 
 pub flow instance_of_itself_in_a_par(x: F32 at sample) -> F32 at sample {   //~ E0817
   sum(par i in 0..<2 { instance_of_itself_in_a_par~(x) * F32.from(i) })
-}
-
-pub flow instance_of_itself_in_a_branch(x: F32 at sample) -> F32 at sample {   //~ E0817
-  let big = x > 1.0
-  if~ big { instance_of_itself_in_a_branch~(x) } else { acc~(x) }
 }
