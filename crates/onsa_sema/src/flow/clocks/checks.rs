@@ -395,7 +395,7 @@ impl Walk<'_> {
     /// (§11.5), in every mode (R-496): a built-in delay in no place that is not
     /// evaluated on every sample, another thing in a branch of `if` / `match`
     /// that no `^name` chooses only (§11.2). At `Check`, a part in a branch
-    /// is checked against the forms this version lowers ([`Walk::branch_site`]). Else,
+    /// is recorded by [`Walk::branch_site`]. Else,
     /// at `Check`, the error of the innermost place that forbids it, at `e`
     /// (S-392): the E0806 of the right of `&&` / `||`, the E0811 of a guard or
     /// a later condition of a chain or of a branch, a delay in a branch by the

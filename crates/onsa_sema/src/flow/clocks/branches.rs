@@ -21,12 +21,21 @@ impl Sel {
         self.with(Sel(Ok((c, Some(x)))))
     }
 
-    /// The join of the two, the first clash kept.
+    /// Keep both operands of a clash for the next join: a later tick
+    /// can settle a clash of events (§11.3).
+    fn operands(self) -> [Op; 2] {
+        match self.0 {
+            Ok((c, x)) => [(x, c), (None, None)],
+            Err(pair) => pair.map(|(x, c)| (x, Some(c))),
+        }
+    }
+
     pub(super) fn with(self, o: Sel) -> Sel {
-        let (Ok(a), Ok(b)) = (self.0, o.0) else { return if self.0.is_err() { self } else { o } };
-        Sel(match clock::join_by(&[a, b], |x| x.0) {
-            Ok(c) => Ok((c, if c == a.0 { a.1 } else { b.1 })),
-            Err(x) => Err([x.first, x.second].map(|(i, c)| ([a, b][i].1, c))),
+        let ([a, b], [c, d]) = (self.operands(), o.operands());
+        let ops = [a, b, c, d];
+        Sel(match clock::join_by(&ops, |o| o.1) {
+            Ok(k) => Ok((k, ops.into_iter().find(|o| o.1 == k).and_then(|o| o.0))),
+            Err(x) => Err([x.first, x.second].map(|(i, c)| (ops[i].0, c))),
         })
     }
 
@@ -56,35 +65,10 @@ pub(super) struct Outside {
 pub(super) type Raised = (ExprId, Clock, LocalId);
 
 impl Walk<'_> {
-    /// At `Check`, the part or the `par` at `e` in a branch (§11.5): the
-    /// E0200 of this version if a branch around is chosen in a
-    /// clash; else of a part its head, kept for [`Walked::branch_parts`] (a
-    /// `par` is of the parts in it). Linear in the places around.
+    /// At `Check`, keep the head of a part in a branch (§11.5) for
+    /// [`Walked::branch_parts`]. A `par` is counted by the parts in it.
     pub(super) fn branch_site(&mut self, e: ExprId) {
-        let branches = || {
-            self.sites.iter().filter_map(|s| match *s {
-                Site::Branch { sel, .. } => Some(sel),
-                Site::Choose | Site::Right => None,
-            })
-        };
-        let first = branches().next().and_then(|sel| sel.clock());
-        let fits = first.is_some_and(|c| c != Clock::Error) && branches().all(|sel| sel.0.is_ok());
-        match fits {
-            true => self.branch_parts.extend(self.calls.contains_key(&e).then_some(e)),
-            false => self.unlowered(e),
-        }
-    }
-
-    /// The E0200 of a part at `e` in a branch, of a form this version does
-    /// not lower ([`Walked::branch_part`]), the first in the file kept.
-    fn unlowered(&mut self, e: ExprId) {
-        let span = self.ast.expr(e).span;
-        // Of a chain, the whole first (its modifiers before its head).
-        if self.branch_part.as_ref().is_some_and(|d| d.span.start <= span.start) {
-            return;
-        }
-        let d = Feature::BranchParts.diagnostic(Stage::Flow, span, &[]);
-        self.branch_part = Some(d.with_found(self.src(span)));
+        self.branch_parts.extend(self.calls.contains_key(&e).then_some(e));
     }
 
     /// Whether a branch of `if` / `match` is around.

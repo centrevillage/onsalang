@@ -1,0 +1,17 @@
+# flow_ref 1 source=tests/spec/flow_branch/parts_chosen_by_two_events.onsa tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+@ a chain of two events runs the part only while the second condition chooses it
+render parts_chosen_by_two_events.chain_of_two_events sr=0x41000000 frames=10 events=[1:b=true 3:a=true 5:a=false 6:b=false 8:b=true]
+out=[200 1 2 100 100 3 200 200 4 5]
+render parts_chosen_by_two_events.chain_written_out sr=0x41000000 frames=10 events=[1:b=true 3:a=true 5:a=false 6:b=false 8:b=true]
+out=[200 1 2 100 100 3 200 200 4 5]
+@ a guard of another event than the scrutinee runs the part only while both choose it
+render parts_chosen_by_two_events.guard_of_another_event sr=0x41000000 frames=10 events=[1:b=true 2:m=5 4:m=0 6:m=7 7:b=false 9:b=true]
+out=[100 100 1 2 100 100 3 200 200 4]
+render parts_chosen_by_two_events.guard_written_out sr=0x41000000 frames=10 events=[1:b=true 2:m=5 4:m=0 6:m=7 7:b=false 9:b=true]
+out=[100 100 1 2 100 100 3 200 200 4]
+@ each branch of a chain of three events keeps its own state, a par in a branch included
+render parts_chosen_by_two_events.chain_of_three_events sr=0x41000000 frames=10 events=[0:c=true 2:b=true 4:a=true 5:a=false 7:b=false 8:c=false]
+out=[1 2 2 4 100 6 8 3 200 200]
+@ a binding read by a part under a guard of another event and a guard of sample
+render parts_chosen_by_two_events.arm_of_two_events sr=0x41000000 in s=[true true false true true true true true] events=[1:m=5 3:b=true 4:m=0 5:m=7 6:b=false 7:m=0]
+out=[0 5 200 10 100 17 24 24]

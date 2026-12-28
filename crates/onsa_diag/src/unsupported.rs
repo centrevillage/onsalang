@@ -116,9 +116,6 @@ features! {
     /// §11.10, S-1225: `{}`: the clock. A `.reset_if~` whose condition
     /// resets at a tick that, in a frame of the chain inside the caller
     /// (after an `.up~` outside it), is slower than `sample / 2^31`.
-    /// §11.5, S-1546: a part in a branch, which this version does not lower
-    /// yet (M11-10).
-    BranchParts: Language, "a flow call or a `par` that holds state in a branch of `if` / `match`", None;
     ResetTicksPastU32: Language, "a `.reset_if~` whose condition resets at a tick slower than `sample / 2^31` in the frame of the part it wraps (`sample / 2^{}`)", None;
     Iteration: Language, "iteration over types other than arrays, `Span`, `Buf` and `Array`", None;
     /// §7, S-1177 (4): the copies of a `par` have no order; this version

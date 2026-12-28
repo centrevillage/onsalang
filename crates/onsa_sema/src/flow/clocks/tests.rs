@@ -613,7 +613,6 @@ fn stage_one_knows_a_let_in_error() {
     );
     let f = walk_of(&src, "f");
     assert_eq!(f.code(), None, "{:?}", f.walked.diag);
-    assert!(f.walked.branch_part.is_none());
     assert!(f.complete);
     assert_eq!((f.walked.lets[0], f.walked.lets[1]), (S, S));
     assert_eq!((f.walked.checked[0], f.walked.checked[1]), (S, S));
@@ -684,8 +683,8 @@ fn the_note_of_a_thing_with_state_is_of_a_flow_call_there() {
     }
 }
 
-/// The E0713 of a call of an `inout self` method comes before the E0200 of a
-/// part in a branch, which waits for the flow checks and it (§18.1, §5.2).
+/// A part in a branch leaves the E0713 of a call of an `inout self`
+/// method visible (§18.1, §5.2).
 #[test]
 fn an_inout_call_comes_before_a_part_in_a_branch() {
     let src = "pub struct Pt { x: F32 }
@@ -905,8 +904,7 @@ fn a_guard_of_another_event_is_no_clash_of_the_match() {
 /// S-1556: the E0815 of an event computed in an argument of a part in a
 /// branch has the rule of the two fixes, which both hold; none of a part in
 /// no branch nor of a value that reads a binding of an arm. A part in a
-/// branch is in a field whatever chooses it (§11.5): no E0815, the E0200 of
-/// this version.
+/// branch is in a field whatever chooses it (§11.5): no E0815.
 #[test]
 fn the_rule_of_two_fixes_is_of_a_part_in_a_branch() {
     let head = "flow sm(x: U32 at sample) -> U32 at sample {\n  let y = prev~(^y) + x\n  y\n}\n\
@@ -960,51 +958,48 @@ fn an_e0815_of_a_branch_in_a_loop_is_no_internal_error() {
 /// The parts in a branch this version lowers (§11.5, M11-10 U5–U8): the
 /// outermost branch around chosen at a periodic tick, a constant, `init`,
 /// `param` or an event (a choice that folds a constant too, S-1555,
-/// U6b1: through `&&`, `!`, a name of a `let`, a guard). Only a clash
-/// between events choosing the branch still gives E0200.
+/// U6b1: through `&&`, `!`, a name of a `let`, a guard), or two events.
 #[test]
 fn the_parts_in_a_branch_this_version_lowers() {
-    use onsa_diag::Code::E0200;
     let head = "const NEVER: Bool = false\n\
                 flow lp(x: F32 at sample) -> F32 at sample {\n  prev~(x) + x\n}\n\
                 flow det(x: F32 at sample) -> F32 at event {\n  if x > 0.0 { Some(x) } else { None }\n}\n\
                 flow cnt(e: F32 at event) -> F32 at sample {\n  let c: F32 = prev~(^c) + e\n  c\n}\n";
     let flows = [
-        ("if c { lp~(x) } else { x }", None),
-        ("match n { 0 => lp~(x), 1 if c => lp~(x * 2.0), _ => x }", None),
-        ("if c { if k { lp~(x) } else { x } } else { x }", None),
-        ("let g = c && k\n  if g { lp~(x) } else { x }", None),
-        ("if c && x > 0.5 { lp~(x) } else { x }", None),
-        ("if c { lp~(x).when~(k).reset_if~(c) } else { x }", None),
-        ("if c { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }", None),
-        ("if k { if c { lp~(x) } else { x } } else { x }", None),
-        ("match k { true => lp~(x), false if c => x, _ => lp~(x * 2.0) }", None),
-        ("if NEVER { lp~(x) } else { lp~(x * 2.0) }", None),
-        ("if NEVER { if k { lp~(x) } else { x } } else { x }", None),
-        ("if k { if NEVER { lp~(x) } else { x } } else { x }", None),
-        ("let g = k && NEVER\n  if g { lp~(x) } else { x }", None),
-        ("let v = if m > 0.0 { lp~(x) } else { x }\n  v at sample", None),
-        ("if c && NEVER { lp~(x) } else { x }", None),
-        ("if c { if !NEVER { lp~(x) } else { x } } else { x }", None),
-        ("let g = c && NEVER\n  let h = g || k\n  if h { lp~(x) } else { x }", None),
-        ("match n { 1 if NEVER => lp~(x), _ => x }", None),
-        ("let v = if c { det~(x) } else { 0.0 }\n  v at sample", None),
-        ("if c { lp~(x).up~(2).down~(2) } else { x }", None),
-        ("if c { lp~(x).reset_if~(r) } else { x }", None),
-        ("let t = m > 0.0\n  if c { lp~(x).when~(t) } else { x }", None),
-        ("let t = m > 0.0\n  if c { if t { lp~(x) } else { x } } else { x }", None),
-        ("if (NEVER at sample) && x > 0.0 { lp~(x) } else { x }", None),
-        ("if c { cnt~(det~(x)) } else { x }", None),
-        ("if a { 0.0 } else if b { lp~(x) } else { 1.0 }", Some("lp~(x)")),
-        ("match a { true => 0.0, _ if b => lp~(x), _ => 1.0 }", Some("lp~(x)")),
+        "if c { lp~(x) } else { x }",
+        "match n { 0 => lp~(x), 1 if c => lp~(x * 2.0), _ => x }",
+        "if c { if k { lp~(x) } else { x } } else { x }",
+        "let g = c && k\n  if g { lp~(x) } else { x }",
+        "if c && x > 0.5 { lp~(x) } else { x }",
+        "if c { lp~(x).when~(k).reset_if~(c) } else { x }",
+        "if c { (par i in 0 ..< 2 { lp~(x) })[0] } else { x }",
+        "if k { if c { lp~(x) } else { x } } else { x }",
+        "match k { true => lp~(x), false if c => x, _ => lp~(x * 2.0) }",
+        "if NEVER { lp~(x) } else { lp~(x * 2.0) }",
+        "if NEVER { if k { lp~(x) } else { x } } else { x }",
+        "if k { if NEVER { lp~(x) } else { x } } else { x }",
+        "let g = k && NEVER\n  if g { lp~(x) } else { x }",
+        "let v = if m > 0.0 { lp~(x) } else { x }\n  v at sample",
+        "if c && NEVER { lp~(x) } else { x }",
+        "if c { if !NEVER { lp~(x) } else { x } } else { x }",
+        "let g = c && NEVER\n  let h = g || k\n  if h { lp~(x) } else { x }",
+        "match n { 1 if NEVER => lp~(x), _ => x }",
+        "let v = if c { det~(x) } else { 0.0 }\n  v at sample",
+        "if c { lp~(x).up~(2).down~(2) } else { x }",
+        "if c { lp~(x).reset_if~(r) } else { x }",
+        "let t = m > 0.0\n  if c { lp~(x).when~(t) } else { x }",
+        "let t = m > 0.0\n  if c { if t { lp~(x) } else { x } } else { x }",
+        "if (NEVER at sample) && x > 0.0 { lp~(x) } else { x }",
+        "if c { cnt~(det~(x)) } else { x }",
+        "if a { 0.0 } else if b { lp~(x) } else { 1.0 }",
+        "match a { true => 0.0, _ if b => lp~(x), _ => 1.0 }",
     ];
-    for (body, want) in flows {
+    for body in flows {
         let src = format!(
             "{head}pub flow f(x: F32 at sample, c: Bool at sample, k: Bool at param, n: I32 at sample, m: F32 at event, r: Bool at (sample / 4), a: Bool at event, b: Bool at event) -> F32 at sample {{\n  {body}\n}}\n"
         );
         let got = reported(&src);
-        let want: Vec<_> = want.map(|t| (E0200, t.to_string())).into_iter().collect();
-        assert_eq!(got, want, "{body}");
+        assert!(got.is_empty(), "{body}: {got:?}");
     }
 }
 

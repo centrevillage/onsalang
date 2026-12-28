@@ -56,8 +56,7 @@ fn constant_args(joined: Option<Clock>) -> bool {
 /// tables of the flow `id` (§11.2–§11.5). The diagnostic is the first in
 /// the order of the file of the walk, of the marking and of the error the
 /// check of the types held ([`FlowCx::held`]), else a call of an `inout
-/// self` method (the modes stage comes after the flow checks, §18.1), else
-/// the E0200 of a part in a branch ([`Walked::branch_part`]); with one, the
+/// self` method (the modes stage comes after the flow checks, §18.1). With a diagnostic the
 /// tables are partial. A body the check of the types did not end
 /// has the held error only when that check reported none (a type error
 /// comes first, §18.1; it stopped with no diagnostic at a name held as an
@@ -117,12 +116,10 @@ pub(crate) fn finish_flow(
     info.decl = Arc::new(FlowBody { body });
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
-    info.complete =
-        w.diag.is_none() && w.inout_call.is_none() && w.branch_part.is_none() && fcx.held.is_none() && !fcx.unread;
+    info.complete = w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() && !fcx.unread;
     super::plan::record(&mut info, std::mem::take(&mut w.recorded), &mut w);
-    // An erroneous walk may have read arguments without recording their node
-    // (E0816); one with a part in a branch is marked as one.
-    let partial = (w.diag.is_some() || w.branch_part.is_some()).then(|| {
+    // An erroneous walk may have read arguments without recording their node (E0816).
+    let partial = w.diag.is_some().then(|| {
         let args = w.node_of.iter().filter(|(e, _)| !info.node_of.contains_key(e));
         (fcx.node_exprs(), args.map(|(&e, &k)| (e, w.nodes[k].args.clone())).collect())
     });
@@ -154,8 +151,7 @@ pub(crate) fn finish_flow(
         info.roots = Default::default();
     }
     let diag = Diagnostic::first_in_file([w.diag, diag, fcx.held].into_iter().flatten(), ast.bare());
-    let diag = diag.or(w.inout_call).or(w.branch_part);
-    if let Some(d) = diag {
+    if let Some(d) = diag.or(w.inout_call) {
         a.diagnostics.push(d);
     }
     a.flows.plans.insert(id, info);
@@ -201,9 +197,6 @@ pub(super) struct Walked {
     /// Stage 2: the first call of an `inout self` method (E0713, §5.2),
     /// reported when the flow checks find no error.
     pub(super) inout_call: Option<Diagnostic>,
-    /// Stage 2: the first clash of a branch ([`Walk::branch_site`]), reported
-    /// when the flow checks and E0713 find no error.
-    pub(super) branch_part: Option<Diagnostic>,
     /// Heads of the parts stopped by a branch (§11.5).
     pub(super) branch_parts: HashSet<ExprId>,
     /// Stage 2: non-`rt` calls with a nonconstant value at `init` (§11.5).
@@ -278,7 +271,6 @@ pub(super) struct Walk<'a> {
     frame: ClockFrame,
     diag: Option<Diagnostic>,
     inout_call: Option<Diagnostic>,
-    branch_part: Option<Diagnostic>,
     non_rt: HashSet<ExprId>,
     recorder: NodeBuilder,
     /// A type → its kind and whether its drop needs `Alloc`
@@ -318,8 +310,7 @@ pub(super) struct Walk<'a> {
     /// At `Check`: call heads and whole calls for E0815 4, pending the
     /// joins of the statement ([`Walk::report_slow_choices`]).
     slow_choices: Vec<(ExprId, ExprId)>,
-    /// At `Check`: the heads of the parts in a branch of the forms this
-    /// version lowers by what chooses them ([`Walk::branch_site`]).
+    /// At `Check`: the heads of the parts in a branch ([`Walk::branch_site`]).
     branch_parts: HashSet<ExprId>,
 }
 
@@ -389,7 +380,6 @@ pub(super) fn walk(
         frame: ClockFrame::BODY,
         diag: None,
         inout_call: None,
-        branch_part: None,
         non_rt: HashSet::default(),
         recorder: NodeBuilder::new(&cx.pending, ast, body, names),
         kind_drops: HashMap::default(),
@@ -432,7 +422,6 @@ pub(super) fn walk(
         info: w.out,
         diag: w.diag,
         inout_call: w.inout_call,
-        branch_part: w.branch_part,
         branch_parts: w.branch_parts,
         non_rt: w.non_rt,
         nodes: w.node_clocks,

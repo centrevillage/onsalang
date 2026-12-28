@@ -1,0 +1,171 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.11", "§11.3"]
+
+// M11-10 U10r3/t, R-680: a part in a branch chosen by the values of two event inputs runs while the chain or the guard points
+// to it, as in the written-out nest (§11.5: "枝の **選ぶ側** は…（`if` はその条件、`match` は対象とその腕までのパターンとガード）と、囲む
+// 全ての分岐の同じ式である（`else if` は `else { if … }` と同じに数える）" and "枝の中の部品は、選ぶ側がその枝を指す間だけ動く…状態は
+// 保ち、選び直すと続きから動く"). The values of the events are read as their last values at sample, `false` or 0 before the first
+// event (§11.11: "その位置までの最後の値になる…最初のイベントの前は `T.default()`"); the events at a position come before its sample.
+// count~() counts the samples on which it runs, so the value says which samples chose it. Every value is worked out by hand.
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+flow total(x: U32 at sample) -> U32 at sample {
+  let n = prev~(^n) + x
+  n
+}
+
+pub flow chain_of_two_events(a: Bool at event, b: Bool at event) -> U32 at sample {
+  if a { 100 } else if b { count~() } else { 200 }
+}
+
+pub flow chain_written_out(a: Bool at event, b: Bool at event) -> U32 at sample {
+  if a {
+    100
+  } else {
+    if b { count~() } else { 200 }
+  }
+}
+
+pub flow guard_of_another_event(m: U32 at event, b: Bool at event) -> U32 at sample {
+  match m {
+    0 => 100,
+    _ if b => count~(),
+    _ => 200,
+  }
+}
+
+pub flow guard_written_out(m: U32 at event, b: Bool at event) -> U32 at sample {
+  match m {
+    0 => 100,
+    _ => if b { count~() } else { 200 },
+  }
+}
+
+// Three events: the second branch holds a `par` with state (two copies, [1] gives twice the count), the third its own count.
+pub flow chain_of_three_events(a: Bool at event, b: Bool at event, c: Bool at event) -> U32 at sample {
+  if a {
+    100
+  } else if b {
+    (par i in 0 ..< 2 { count~() * (i + 1) })[1]
+  } else if c {
+    count~()
+  } else {
+    200
+  }
+}
+
+// The binding read by the part has the clock of sample, the fastest of the choosing sides (§11.5: "状態を持つものが読む腕の束縛の
+// クロックは、その束縛の腕の選ぶ側のクロックのうち最も速いものである"): the guard of the first arm is another event, that of the second
+// is of sample.
+pub flow arm_of_two_events(m: U32 at event, b: Bool at event, s: Bool at sample) -> U32 at sample {
+  match m {
+    0 if b => 100,
+    v if s => total~(v),
+    _ => 200,
+  }
+}
+
+// A condition of `sample / 4` read at `sample` with `at` is not one of a slower period (§11.5, fourth condition of E0815).
+flow det(x: U32 at sample) -> U32 at event {
+  if x != 0 { Some(x) } else { None }
+}
+
+pub flow slow_condition_read_at_sample(x: U32 at sample, a: Bool at event, b: Bool at event, c4: Bool at (sample / 4)) -> U32 at sample {
+  if a { 0 } else if b { 1 } else if (c4 at sample) { det~(x) } else { 2 }
+}
+
+test "a chain of two events runs the part only while the second condition chooses it" {
+  // b on at 1, a on at 3, a off at 5, b off at 6, b on at 8. count runs on the samples 1, 2, 5, 8, 9.
+  let ev: [chain_of_two_events.Event; 5] = [
+    chain_of_two_events.Event.b(1, true),
+    chain_of_two_events.Event.a(3, true),
+    chain_of_two_events.Event.a(5, false),
+    chain_of_two_events.Event.b(6, false),
+    chain_of_two_events.Event.b(8, true),
+  ]
+  let wv: [chain_written_out.Event; 5] = [
+    chain_written_out.Event.b(1, true),
+    chain_written_out.Event.a(3, true),
+    chain_written_out.Event.a(5, false),
+    chain_written_out.Event.b(6, false),
+    chain_written_out.Event.b(8, true),
+  ]
+  let w: [U32; 10] = [200, 1, 2, 100, 100, 3, 200, 200, 4, 5]
+  let o = chain_of_two_events.render(ev, 10, 8.0)
+  let p = chain_written_out.render(wv, 10, 8.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == w[i]
+    assert p.out[i] == w[i]
+  }
+}
+
+test "a guard of another event than the scrutinee runs the part only while both choose it" {
+  // b on at 1, m = 5 at 2, m = 0 at 4, m = 7 at 6, b off at 7, b on at 9. count runs on the samples 2, 3, 6, 9.
+  let ev: [guard_of_another_event.Event; 6] = [
+    guard_of_another_event.Event.b(1, true),
+    guard_of_another_event.Event.m(2, 5),
+    guard_of_another_event.Event.m(4, 0),
+    guard_of_another_event.Event.m(6, 7),
+    guard_of_another_event.Event.b(7, false),
+    guard_of_another_event.Event.b(9, true),
+  ]
+  let wv: [guard_written_out.Event; 6] = [
+    guard_written_out.Event.b(1, true),
+    guard_written_out.Event.m(2, 5),
+    guard_written_out.Event.m(4, 0),
+    guard_written_out.Event.m(6, 7),
+    guard_written_out.Event.b(7, false),
+    guard_written_out.Event.b(9, true),
+  ]
+  let w: [U32; 10] = [100, 100, 1, 2, 100, 100, 3, 200, 200, 4]
+  let o = guard_of_another_event.render(ev, 10, 8.0)
+  let p = guard_written_out.render(wv, 10, 8.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == w[i]
+    assert p.out[i] == w[i]
+  }
+}
+
+test "each branch of a chain of three events keeps its own state, a par in a branch included" {
+  // c on at 0, b on at 2, a on at 4, a off at 5, b off at 7, c off at 8. The count of the third branch runs on the samples
+  // 0, 1, 7; the two copies of the second on 2, 3, 5, 6.
+  let ev: [chain_of_three_events.Event; 6] = [
+    chain_of_three_events.Event.c(0, true),
+    chain_of_three_events.Event.b(2, true),
+    chain_of_three_events.Event.a(4, true),
+    chain_of_three_events.Event.a(5, false),
+    chain_of_three_events.Event.b(7, false),
+    chain_of_three_events.Event.c(8, false),
+  ]
+  let w: [U32; 10] = [1, 2, 2, 4, 100, 6, 8, 3, 200, 200]
+  let o = chain_of_three_events.render(ev, 10, 8.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "a binding read by a part under a guard of another event and a guard of sample" {
+  // s is off at sample 2 alone. m = 5 at 1, b on at 3, m = 0 at 4, m = 7 at 5, b off at 6, m = 0 at 7. total adds the value
+  // of m on the samples that choose it: 0 (sample 0, m = 0 and b off), 5 (1), then 200 (2, s off), 10 (3), 100 (4, the first
+  // arm), 17 (5), 24 (6), and 24 (7, m = 0 and b off, adds 0).
+  let ev: [arm_of_two_events.Event; 6] = [
+    arm_of_two_events.Event.m(1, 5),
+    arm_of_two_events.Event.b(3, true),
+    arm_of_two_events.Event.m(4, 0),
+    arm_of_two_events.Event.m(5, 7),
+    arm_of_two_events.Event.b(6, false),
+    arm_of_two_events.Event.m(7, 0),
+  ]
+  let s: [Bool; 8] = [true, true, false, true, true, true, true, true]
+  let w: [U32; 8] = [0, 5, 200, 10, 100, 17, 24, 24]
+  let o = arm_of_two_events.render(ev, s, 8.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == w[i]
+  }
+}

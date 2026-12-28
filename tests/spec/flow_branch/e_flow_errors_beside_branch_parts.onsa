@@ -1,6 +1,6 @@
 // onsa.toml
 // [test]
-// spec = ["§11.5", "§11.7", "§11.9", "§11.11", "§18.1"]
+// spec = ["§11.5", "§11.7", "§11.9", "§11.11", "§11.3", "§18.1"]
 
 // M11-10 U5/t, R-680: a flow that holds a part in a branch chosen at sample still reports the errors of the flow that
 // come after the walk of its clocks: the call that is ticked only by its own output (§11.11: "呼び出しの出力を刻むもの…をたどって、
@@ -48,4 +48,45 @@ flow param_outside_its_range(
   c: Bool at sample,
 ) -> F32 at sample {
   if c { acc~(x) } else { g }
+}
+
+// M11-10 U10r3/t, R-680: the forms with two events that report their error already (kept apart from those that fail now).
+
+flow held(m: U32 at event) -> U32 at sample {
+  let v = prev~(m)
+  v
+}
+
+flow det(x: U32 at sample) -> U32 at event { if x != 0 { Some(x) } else { None } }
+
+pub flow rate_product_in_a_chain_of_two_events(x: F32 at sample, a: Bool at event, b: Bool at event) -> F32 at sample {
+  if a { 0.0 } else if b { acc~(x).up~(65536).down~(65536) } else { 1.0 } //~ E0808
+}
+
+// The first condition of the calls in a branch (§11.5): an event from outside, chosen by another event.
+pub flow an_outside_event_under_a_chain(m: U32 at event, a: Bool at event, b: Bool at event) -> U32 at sample {
+  if a { 0 } else if b { held~(m) } else { 1 } //~ E0815
+}
+
+pub flow an_outside_event_under_a_guard(m: U32 at event, k: U32 at event, b: Bool at event) -> U32 at sample {
+  match k { 0 => 0, _ if b => held~(m), _ => 1 } //~ E0815
+}
+
+// A condition of sample before or after the slow one in the chain: E0815, by the clocks of the operands (§11.3: "周期の刻みの
+// クロックの被演算子は揃っていること") and by the fourth condition of the call.
+pub flow sample_before_the_slow_condition(x: U32 at sample, s: Bool at sample, c4: Bool at (sample / 4)) -> U32 at sample {
+  let y = if s { 0 } else if c4 { det~(x) } else { 2 } //~ E0815
+  y at sample
+}
+
+pub flow sample_after_the_slow_condition(x: U32 at sample, s: Bool at sample, c4: Bool at (sample / 4)) -> U32 at sample {
+  let y = if c4 { 0 } else if s { det~(x) } else { 2 } //~ E0815
+  y at sample
+}
+
+// Accepted: the slow condition comes after the call in the chain, so it does not choose the call (§11.5: the choosing sides
+// are the condition of the branch and of the enclosing ones).
+pub flow call_before_a_slow_condition(x: U32 at sample, a: Bool at event, c4: Bool at (sample / 4)) -> U32 at sample {
+  let y = if a { det~(x) } else if c4 { 0 } else { 2 }
+  y at sample
 }

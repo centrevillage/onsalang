@@ -214,6 +214,7 @@ file par_values.tsv rows=13 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=
 file param_range_ok.tsv rows=28 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file param_value_typed.tsv rows=30 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file part_in_branch_event_match_argument.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
+file parts_chosen_by_two_events.tsv rows=17 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file passing_today.tsv rows=21 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file pattern_choice_bind_tilde_arms_values.tsv rows=27 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file pattern_choice_bind_tilde_nested_values.tsv rows=33 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
@@ -310,4 +311,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=311 rows=12529 tests=2274 evaluated=2190 unavailable=3 skipped=81 waiting=0
+total files=312 rows=12546 tests=2278 evaluated=2194 unavailable=3 skipped=81 waiting=0

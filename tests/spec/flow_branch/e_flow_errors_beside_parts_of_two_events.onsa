@@ -1,0 +1,75 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.7", "§11.9", "§11.11", "§11.3", "§18.1"]
+
+// M11-10 U10r3/t, R-680: the errors of a flow that holds a part in a branch chosen by two events (a chain, or a guard of another
+// event than the scrutinee) are reported, not the limit of this version: the call ticked only by its own output (§11.11:
+// "呼び出し自身に戻る形は…E0815"), the product of the N of a path (§11.9: "2^24 以内"), a value of `@param` outside its range
+// (§11.7: E0809), and the fourth condition of the calls in a branch (§11.5: "囲むいずれかの分岐の条件…のクロックが、本体の
+// `sample` より遅い周期の刻みのもの"). One error for a flow (§18.1).
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow acc_u32(x: U32 at sample) -> U32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow fwd(m: U32 at event) -> U32 at event { Some(m) }
+
+flow det(x: U32 at sample) -> U32 at event { if x != 0 { Some(x) } else { None } }
+
+// The product over the path passes 2^24 only across the flows (§11.9: "flow をまたいで数える"): `wide` alone is 2^24.
+flow wide(x: F32 at sample) -> F32 at sample {
+  acc~(x).up~(4096).down~(4096)
+}
+
+pub flow own_output_beside_a_chain(x: U32 at sample, a: Bool at event, b: Bool at event) -> U32 at sample {
+  let zz = if a { 0 } else if b { acc_u32~(x) } else { 1 }
+  let w: U32 = fwd~(prev~(^w)) //~ E0815
+  (w at sample) + zz
+}
+
+pub flow own_output_beside_a_guard(x: U32 at sample, m: U32 at event, b: Bool at event) -> U32 at sample {
+  let zz = match m { 0 => 0, _ if b => acc_u32~(x), _ => 1 }
+  let w: U32 = fwd~(prev~(^w)) //~ E0815
+  (w at sample) + zz
+}
+
+pub flow rate_product_beside_a_chain(x: F32 at sample, a: Bool at event, b: Bool at event) -> F32 at sample {
+  let zz = if a { 0.0 } else if b { acc~(x) } else { 1.0 }
+  zz + wide~(x).up~(2).down~(2) //~ E0808
+}
+
+pub flow rate_product_beside_a_guard(x: F32 at sample, m: U32 at event, b: Bool at event) -> F32 at sample {
+  let zz = match m { 0 => 0.0, _ if b => acc~(x), _ => 1.0 }
+  zz + wide~(x).up~(2).down~(2) //~ E0808
+}
+
+pub flow param_outside_its_range_beside_a_chain(
+  @param(min: 0.0, max: 1.0, default: 1.5) g: F32 at param, //~ E0809
+  x: F32 at sample,
+  a: Bool at event,
+  b: Bool at event,
+) -> F32 at sample {
+  if a { 0.0 } else if b { acc~(x) } else { g }
+}
+
+pub flow param_outside_its_range_beside_a_guard(
+  @param(min: 0.0, max: 1.0, default: -0.5) g: F32 at param, //~ E0809
+  x: F32 at sample,
+  m: U32 at event,
+  b: Bool at event,
+) -> F32 at sample {
+  match m { 0 => 0.0, _ if b => acc~(x), _ => g }
+}
+
+// The fourth condition: the condition of `sample / 4` comes after two events of the chain. The call gives events, so nothing
+// else is wrong: the constants, the events and the value of `det` meet at `sample / 4`.
+pub flow slow_condition_after_two_events(x: U32 at sample, a: Bool at event, b: Bool at event, c4: Bool at (sample / 4)) -> U32 at sample {
+  let y = if a { 0 } else if b { 1 } else if c4 { det~(x) } else { 2 } //~ E0815
+  y at sample
+}
