@@ -25,7 +25,8 @@ TIMED = {
     "onsa_core --lib": ("the_normalization_is_linear_in_a_wide_literal", "the_normalization_is_linear_in_a_chain_of_fields",
                         "the_verifier_is_linear_in_views"),
     "onsa_sema --lib": ("a_change_leaves_the_bindings_out_of_scope_as_they_are", "a_chain_of_two_sources_does_not_grow"),
-    "onsa_syntax --lib": ("a_long_run_of_comment_lines_is_read_in_linear_time",),
+    "onsa_syntax --lib": ("a_long_run_of_comment_lines_is_read_in_linear_time",
+                          "the_tables_of_the_spaces_and_of_the_lists_agree_with_every_canonical_file"),
 }
 RESULT = re.compile(rb"(?m)^test result: (\w+)\. (\d+) passed; (\d+) failed;")
 
