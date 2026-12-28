@@ -1,0 +1,10 @@
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+const ON: Bool = true
+pub flow f() -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if ON { cnt~().when~(s % 3 == 0) } else { 0.0 }
+}

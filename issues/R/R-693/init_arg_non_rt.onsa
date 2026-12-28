@@ -1,0 +1,48 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+const YES: Bool = true
+const NEVER: Bool = false
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow every() -> U32 at event {
+  let n = prev~(^n) + 1
+  Some(n)
+}
+
+flow mk(y: U32 at sample) -> U32 at event {
+  Some(y)
+}
+
+flow sum(x: U32 at sample) -> U32 at sample {
+  let y = prev~(^y) + x
+  y
+}
+
+flow addp(x: U32 at sample, g: U32 at param) -> U32 at sample {
+  let y = prev~(^y) + x
+  y + g
+}
+
+flow pinit(x: U32 at sample, g: U32 at init) -> U32 at sample {
+  let y = prev~(^y) + x
+  y + g
+}
+
+fn idf(a: U32) -> U32 { a }
+
+pub flow f(n: U32 at init, kp: Bool at param, x: U32 at sample) -> U32 at sample {
+ if kp { addp~(x, idf(n)) } else { 0 }
+}
+
+test "t" {
+  let xs: [U32; 3] = [2, 3, 4]
+  let o = f.render(f.Config { n: 0 }, f.Params { kp: false }, xs, 8.0)
+  assert o.out[0] == 0
+}
