@@ -1,0 +1,117 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.4", "§11.11"]
+
+// W8-06 Uc2/t, M11-10 U10t3 (S-1546): the order of the saves at the end of an event stage when a delay of the event clock is nested in a delay of `sample`. The inner delay `prev~(100 / ((^hd + d) - 3))` is in the first argument of the
+// `prev~` of `r` (read there `at sample`), `d` is an event: §11.3 saves it at the end of the event stage of `d`, in one order with the other delays of that stage, the order in which the delays are written in the text (§11.3's table: "遅延の名前が
+// 字面に現れる順（入れ子は外が先）"). So it is saved before the delay `w`, written after `r`: the first panic of the stage is the inner delay's. Both panic at the first event of every flow below (`x` = 1: `d` = 1, `hd` = 2), so the order is all
+// that tells where the call panics; the harness takes the place (the expression that is the first to panic) from the interpreter and holds the evaluator to it (`flow_ref`).
+//   b1: `(^hd + d) - 3` = 0 in the inner delay, written before `w` = `prev~(100 / (d - 1))`, `d - 1` = 0.
+//   b3: two such inner delays (in `r` and `r2`), then `w`: the one in `r` (`(^hd + d) - 4` is an underflow of U32) panics first.
+//   b5: the inner delay is in a `par`: the replica 0 (`((^hd + d) + i) - 3` = 0) is the first, `w` is after both replicas.
+//   b6: the inner delay is in a `prev~` that is in a `prev~` (two levels of nesting).
+//   b2: `w` is written before `r`: it panics first (the control: with b1 it tells the order).
+//   p8 (S-1245): the work of a call is done where the call is written (§11.3), also in an arm of a `match` that is taken: the call `gb~(x, bl)` does the work of its `param` stage (`bl` = 12: `100 / (k - 12)`, a division by 0) before `100 / (bl - 13)` (an
+//   underflow), which is written after the `match`.
+//   b1l: the same as `b1` with a first event and the second that do not panic (`x` = 1, 2) and the third (`x` = 4) that panics in both, the inner delay first: the order is the same at a later frame.
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const GS12: [U32; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+flow gb(x: U32 at sample, k: U32 at param) -> U32 at sample {
+  let d: U32 = 100 / (k - 12)
+  x + d
+}
+
+pub flow p8(x: U32 at sample, bl: U32 at param) -> U32 at sample {
+  let q = prev~((match bl { v if v > 5 => gb~(x, bl), _ => x }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow b1(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(((prev~(100 / ((^hd + d) - 3))) at sample) + x)
+  let w: U32 = prev~(100 / (d - 1))
+  let hd: U32 = d + 1
+  r + (w at sample)
+}
+
+pub flow b2(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let w: U32 = prev~(100 / (d - 1))
+  let r = prev~(((prev~(100 / ((^hd + d) - 3))) at sample) + x)
+  let hd: U32 = d + 1
+  r + (w at sample)
+}
+
+pub flow b3(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(((prev~(100 / ((^hd + d) - 4))) at sample) + x)
+  let r2 = prev~(((prev~(100 / ((^hd + d) - 3))) at sample) + x)
+  let w: U32 = prev~(100 / (d - 1))
+  let hd: U32 = d + 1
+  r + r2 + (w at sample)
+}
+
+pub flow b5(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = par i in 0 ..< 2 { prev~(((prev~(100 / ((^hd + d + i) - 3))) at sample) + x) }
+  let w: U32 = prev~(100 / (d - 1))
+  let hd: U32 = d + 1
+  r[0] + r[1] + (w at sample)
+}
+
+pub flow b6(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(prev~(((prev~(100 / ((^hd + d) - 3))) at sample) + x) + x)
+  let w: U32 = prev~(100 / (d - 1))
+  let hd: U32 = d + 1
+  r + (w at sample)
+}
+
+pub flow b1l(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(((prev~(100 / ((^hd + d) % 9))) at sample) + x)
+  let w: U32 = prev~(100 / (d % 4))
+  let hd: U32 = d + 1
+  r + (w at sample)
+}
+
+test "b1: the nested delay is saved before the delay written after the outer one" {
+  let _ = b1.render(GS12, 8.0) //~ PANIC "b1: the nested delay is saved before the delay written after the outer one"
+}
+
+test "b2: the delay written before the outer one is saved first" {
+  let _ = b2.render(GS12, 8.0) //~ PANIC "b2: the delay written before the outer one is saved first"
+}
+
+test "b3: the nested delay of the first of two is saved before the delay after them" {
+  let _ = b3.render(GS12, 8.0) //~ PANIC "b3: the nested delay of the first of two is saved before the delay after them"
+}
+
+test "b5: the nested delay of a replica of a par is saved before the delay after the par" {
+  let _ = b5.render(GS12, 8.0) //~ PANIC "b5: the nested delay of a replica of a par is saved before the delay after the par"
+}
+
+test "b6: a delay inside two delays is saved before the delay after them" {
+  let _ = b6.render(GS12, 8.0) //~ PANIC "b6: a delay inside two delays is saved before the delay after them"
+}
+
+test "b1l: the same order at the third event (x = 4: (2 * 4 + 1) % 9 = 0 and 4 % 4 = 0)" {
+  let _ = b1l.render(GS12, 8.0) //~ PANIC "b1l: the same order at the third event (x = 4: (2 * 4 + 1) % 9 = 0 and 4 % 4 = 0)"
+}
+
+test "b1l: the first two events do not panic (x = 1, 2: 3 % 9 = 3, 5 % 9 = 5, 1 % 4 = 1, 2 % 4 = 2)" {
+  let a = b1l.render(GS.slice(0, 2), 8.0)
+  assert a.out.len() == 2
+}
+
+test "p8: the call in the arm that bl chooses works where it is written" {
+  let _ = p8.render(p8.Params { bl: 12 }, GS, 8.0) //~ PANIC "p8: the call in the arm that bl chooses works where it is written"
+}
