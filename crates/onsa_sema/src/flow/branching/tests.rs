@@ -81,7 +81,7 @@ fn is_match(k: &ExprKind) -> bool {
 /// head; each later `if` is a node in the `else` before it, where a walk of
 /// the nodes stops.
 #[test]
-fn the_positions_of_a_chain_with_no_tilde() {
+fn the_positions_of_a_chain() {
     let body = "if a { 1 } else if b { 2 } else if c { 3 } else { 4 }";
     let link = |x: &str| (x.to_string(), "Link".to_string());
     let all = positions_of(body, is_if, false);
@@ -149,8 +149,7 @@ fn chain_parts(ast: &onsa_syntax::ast::Ast, e: onsa_syntax::ast::ExprId) -> Vec<
 /// Of every expression of the flow cases, the positions are of the parts
 /// the walks read, and of a chain as [`chain`] reads it (D-15: the two
 /// readings of a chain agree): in a walk of the nodes, the parts of
-/// `sub_exprs`, of an `if~` those of its chain; the whole positions of an
-/// `if` with no `~`, the parts of its chain and each later `if` once.
+/// `sub_exprs`. The whole positions of an `if` include each later `if` once.
 #[test]
 fn the_positions_are_the_parts_and_the_chain_of_every_expression() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/spec");
@@ -168,12 +167,9 @@ fn the_positions_are_the_parts_and_the_chain_of_every_expression() {
                 v
             };
             let node = sorted(super::positions(&ast, e).of_node().map(|(x, _)| x.0).collect());
-            let parts = match ast.expr(e).kind {
-                ExprKind::If { tilde: Some(_), .. } => chain_parts(&ast, e),
-                _ => ast.sub_exprs(e).into_iter().map(|x| x.0).collect(),
-            };
+            let parts = ast.sub_exprs(e).into_iter().map(|x| x.0).collect();
             assert_eq!(node, sorted(parts), "{} at {:?}", p.display(), ast.expr(e).span);
-            if let ExprKind::If { tilde: None, .. } = ast.expr(e).kind {
+            if let ExprKind::If { .. } = ast.expr(e).kind {
                 let whole = sorted(super::positions(&ast, e).map(|(x, _)| x.0).collect());
                 let mut want = chain_parts(&ast, e);
                 want.extend(chain(&ast, e).links.iter().skip(1).map(|l| l.at.0));

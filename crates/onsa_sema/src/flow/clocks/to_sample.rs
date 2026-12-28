@@ -50,7 +50,7 @@ fn joined_to_output(ast: &Ast, names: &BodyNames, body: ExprId, p: BindingId) ->
         let part = |y: ExprId| match &ast.expr(x).kind {
             ExprKind::Block(b) => b.tail == Some(y),
             ExprKind::Call { kind, .. } => matches!(kind, CallKind::Plain),
-            ExprKind::If { tilde, .. } => tilde.is_none(),
+            ExprKind::If { .. } => true,
             ExprKind::Unary { .. } | ExprKind::Binary { .. } | ExprKind::Cast { .. } => true,
             ExprKind::Field { .. } | ExprKind::TupleIndex { .. } | ExprKind::Index { .. } => true,
             ExprKind::Tuple(_) | ExprKind::Array(_) | ExprKind::Struct { .. } => true,

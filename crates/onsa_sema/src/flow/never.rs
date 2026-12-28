@@ -120,12 +120,10 @@ impl Build<'_> {
         }
     }
 
-    /// Whether `t`, a step into a part of `e`, is into a branch of `if` /
-    /// `match`: not into a guard, the right of `&&` / `||` or an arm of `match~`.
     fn branch(&self, e: ExprId, t: FlowStep) -> bool {
         match (t, &self.ast.expr(e).kind) {
-            (FlowStep::Test { .. }, ExprKind::If { tilde: None, .. }) => true,
-            (FlowStep::Arm { guard, .. }, ExprKind::Match { tilde: None, .. }) => !guard,
+            (FlowStep::Test { .. }, ExprKind::If { .. }) => true,
+            (FlowStep::Arm { guard, .. }, ExprKind::Match { .. }) => !guard,
             _ => false,
         }
     }

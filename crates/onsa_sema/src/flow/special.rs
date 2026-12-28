@@ -313,8 +313,6 @@ impl FlowInfo {
             edges: self.edges.clone(),
             sample_rate_calls: self.sample_rate_calls.clone(),
             sample_tick_calls: self.sample_tick_calls.clone(),
-            tilde_matches: self.tilde_matches.clone(),
-            store_bindings: self.store_bindings.clone(),
             output: self.output,
             out_stage: self.out_stage,
             derived_port: self.derived_port,

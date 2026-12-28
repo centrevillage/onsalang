@@ -3,7 +3,7 @@
 //! stage declares).
 
 use onsa_diag::hash::HashMap;
-use onsa_diag::{Code, Diagnostic, Span, Stage};
+use onsa_diag::{Code, Diagnostic, Stage};
 use onsa_syntax::ast::{
     Ast, Block, Clock, ExprId, ExprKind, Ident, Lit, MatchArm, Param, ParamName, PatId, PatKind, StmtId, StmtKind,
     StrLit, StrSeg, TypeId, TypeKind,
@@ -75,9 +75,6 @@ impl Walker<'_> {
                 Err(self.outside(Outside::Clock(ast.expr(*expr).span.end), clock.span))
             }
             ExprKind::Feedback(_) if !self.flow => Err(self.outside(Outside::Past, ast.expr(e).span)),
-            ExprKind::If { tilde: Some(t), .. } | ExprKind::Match { tilde: Some(t), .. } if !self.flow => {
-                Err(self.outside(Outside::Branches, Span { end: t.end, ..ast.token(e) }))
-            }
             ExprKind::Feedback(name) => self.feedback(e, name),
             ExprKind::At { expr, clock } => {
                 self.expr(*expr)?;
@@ -93,7 +90,7 @@ impl Walker<'_> {
                 self.exprs(ast.sub_exprs(e))
             }
             ExprKind::Block(b) => self.block(b),
-            ExprKind::Match { scrutinee, arms, tilde } => self.match_arms(e, *scrutinee, arms, tilde.is_some()),
+            ExprKind::Match { scrutinee, arms, .. } => self.match_arms(e, *scrutinee, arms),
             ExprKind::Closure { params, ret, ret_clock, body, effects } => {
                 self.closure(e, params, (*ret, ret_clock.as_ref()), effects.is_some(), *body)
             }
@@ -121,11 +118,13 @@ impl Walker<'_> {
             }
             // An `if` that chooses by a past value (§11.2); a later `if` of a
             // chain is one of its own, and the walk of the clocks reads a chain.
-            ExprKind::If { cond, .. } => {
+            ExprKind::If { cond, then, else_, .. } => {
                 if self.reads_past(*cond) {
                     self.out.past_chosen.insert(e);
                 }
-                self.exprs(ast.sub_exprs(e))
+                self.expr(*cond)?;
+                self.branch(*then)?;
+                else_.iter().try_for_each(|&x| self.branch(x))
             }
             _ => self.exprs(ast.sub_exprs(e)),
         }
@@ -305,25 +304,27 @@ impl Walker<'_> {
         Ok(())
     }
 
-    fn match_arms(&mut self, e: ExprId, scrutinee: ExprId, arms: &[MatchArm], tilde: bool) -> W {
+    fn branch(&mut self, e: ExprId) -> W {
+        let outer = std::mem::replace(&mut self.order.in_branch, true);
+        let result = self.expr(e);
+        self.order.in_branch = outer;
+        result
+    }
+
+    fn match_arms(&mut self, e: ExprId, scrutinee: ExprId, arms: &[MatchArm]) -> W {
         // The past values that choose, of the guards of all the arms too (§11.2, `flow_order.rs`).
-        let fed = self.feeds_args(arms);
-        self.chooser(scrutinee, fed && tilde)?;
+        self.expr(scrutinee)?;
         let past = arms.iter().filter_map(|a| a.guard).chain([scrutinee]).any(|x| self.reads_past(x));
         if past {
             self.out.past_chosen.insert(e);
         }
         for (k, arm) in arms.iter().enumerate() {
             self.open_scope();
-            let first = self.out.bindings.len() as u32;
             self.pattern(arm.pat, BindingKind::MatchBind, Origin::Arm { scrutinee, arm: k as u32 })?;
-            if past && tilde {
-                self.out.past.extend((first..self.out.bindings.len() as u32).map(BindingId));
-            }
             if let Some(g) = arm.guard {
-                self.chooser(g, fed && tilde)?;
+                self.expr(g)?;
             }
-            self.expr(arm.body)?;
+            self.branch(arm.body)?;
             self.close_scope();
         }
         Ok(())

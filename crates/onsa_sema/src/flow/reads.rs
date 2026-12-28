@@ -82,9 +82,6 @@ struct Marker<'a> {
     /// hold the expression marked now, the innermost last: its owner.
     par_of: HashMap<ExprId, NodeId>,
     pars: Vec<NodeId>,
-    /// The first arguments of the delays, and the bindings a `^name`
-    /// chooses (`BodyNames::past`, and of the `match`es marked with no `~`,
-    /// S-1249), of [`Marker::back`].
     firsts: HashSet<ExprId>,
     past: HashSet<LocalId>,
     /// The bindings of the arms of the `match~`s marked, the `match~`s whose
@@ -198,7 +195,7 @@ pub(super) fn mark_all(
         par_of,
         pars: Vec::new(),
         firsts,
-        past: a.names.get(&id).into_iter().flat_map(|n| n.past.iter().map(|b| LocalId(b.0))).collect(),
+        past: HashSet::default(),
         binding_of: HashMap::default(),
         selected: HashSet::default(),
         guard: None,
@@ -495,22 +492,11 @@ impl Marker<'_> {
                 None if self.missing.is_some() => self.mark(*body, at, g),
                 None => onsa_diag::internal::bug(Some(expr.span), "a `par` the walk of the clocks did not reach"),
             },
-            // The bindings of the arms of a `match` / `match~`, then its positions.
-            ExprKind::Match { scrutinee, arms, tilde } => {
+            ExprKind::Match { scrutinee, arms, .. } => {
                 if arms.iter().filter_map(|a| a.guard).chain([*scrutinee]).any(|x| self.back(x)) {
                     let (body, past) = (self.body, &mut self.past);
                     let mut bind = |q, _: &_| past.extend(body.pat_locals.get(&q));
                     arms.iter().for_each(|a| crate::pat::each_bind(ast, a.pat, true, &mut bind));
-                }
-                let arms_of = self.info.tilde_matches.get(&e).filter(|_| tilde.is_some());
-                if arms_of.is_some_and(|t| t.arms.iter().flatten().any(|b| self.past.contains(b))) {
-                    self.out.late.insert(e);
-                }
-                let frame = self.frames.len();
-                self.frames.extend(arms_of.map(|_| self.path.clone()));
-                for (arm, bound) in arms_of.into_iter().flat_map(|t| t.arms.iter().enumerate()) {
-                    let b = Bound { m: e, arm, at, g, frame };
-                    self.binding_of.extend(bound.iter().map(|&l| (l, b)));
                 }
                 for (i, a) in arms.iter().enumerate() {
                     let (body, arm_of) = (self.body, &mut self.arm_of);
@@ -523,18 +509,9 @@ impl Marker<'_> {
         }
     }
 
-    /// The parts of `e`, read at `at` under `g`, by their steps
-    /// ([`super::branching::steps`], §11.3): a condition marked under the ones
-    /// before it, and entered; a branch and the right of `&&` / `||` under the
-    /// conditions entered; after the conditions, a branch of `if~` / `match~`
-    /// (S-1094) under no more than `g`. A walk of the nodes: the later `if` of
-    /// a chain is a branch of the one before it.
     fn mark_positions(&mut self, e: ExprId, at: ClockStage, g: Cond) {
         let (depth, start, mut inner) = (self.conds.len(), self.path.len(), g);
         for s in branching::steps(self.ast, e) {
-            if s.after {
-                self.conds.truncate(depth);
-            }
             if s.fresh {
                 self.path.truncate(start);
             }
@@ -542,7 +519,7 @@ impl Marker<'_> {
                 inner = self.enter(s.x, at, inner, s.to);
             } else {
                 self.path.extend(s.to.map(|t| (t, s.x)));
-                self.mark(s.x, at, if s.after { g } else { inner });
+                self.mark(s.x, at, inner);
                 self.path.truncate(self.path.len() - usize::from(s.to.is_some()));
             }
             self.path.extend(s.keep.map(|t| (t, s.x)));
@@ -572,7 +549,7 @@ impl Marker<'_> {
             FlowStep::Test { cond, .. } => constant(cond).then_some(step),
             FlowStep::Arm { head, index, guard } => {
                 let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(head).kind else { unreachable!() };
-                if step.unconditional(self.ast) || constant(*scrutinee) {
+                if constant(*scrutinee) {
                     return Some(step);
                 }
                 // A runtime subject cannot bind a constant. Its arm may
@@ -892,8 +869,7 @@ impl Marker<'_> {
             Why::Cond(c) => {
                 // S-1565: before the first guard of this event, the branch
                 // contains its maker. Moving it out changes when it runs.
-                let made = matches!(s, ClockStage::Event(src)
-                    if self.path[..self.event_start(src)].iter().any(|(step, _)| !step.unconditional(self.ast)));
+                let made = matches!(s, ClockStage::Event(src) if self.event_start(src) > 0);
                 let names = !made && self.names_alone(e);
                 let fix = if made {
                     ""

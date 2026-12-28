@@ -35,7 +35,6 @@ use super::nodes::{NodeBuilder, Recorded};
 use super::plan::bounds::Ports;
 use super::plan::{Edge, Owner};
 use super::*;
-use crate::body::LocalKind;
 use crate::clock::{self, ClockFrame, EventSrc, Ratio, delay_out, grounded, loop_clock, rebase, rooted};
 use crate::names::body::BodyNames;
 
@@ -46,7 +45,7 @@ pub(super) mod stages;
 mod to_sample;
 
 use branches::{Outside, Raised, Sel};
-use checks::{Branching, Thing};
+use checks::Thing;
 
 /// Whether the receiver and arguments are all constant (§11.3, S-1049).
 fn constant_args(joined: Option<Clock>) -> bool {
@@ -118,7 +117,6 @@ pub(crate) fn finish_flow(
     info.decl = Arc::new(FlowBody { body });
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
-    info.tilde_matches = std::mem::take(&mut w.tilde);
     info.complete =
         w.diag.is_none() && w.inout_call.is_none() && w.branch_part.is_none() && fcx.held.is_none() && !fcx.unread;
     super::plan::record(&mut info, std::mem::take(&mut w.recorded), &mut w);
@@ -134,7 +132,6 @@ pub(crate) fn finish_flow(
     WALKED.with(|x| x.borrow_mut().push((id, checked, info.complete)));
     if info.complete {
         info.edges = Arc::new(w.edges);
-        info.store_bindings = w.store;
         // The only attribute of a checked `let` is `@mem(bulk)` (§12.4).
         for p in &fcx.pending {
             if matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()) {
@@ -155,7 +152,6 @@ pub(crate) fn finish_flow(
         info.nodes.clear();
         info.node_of.clear();
         info.roots = Default::default();
-        info.tilde_matches.clear();
     }
     let diag = Diagnostic::first_in_file([w.diag, diag, fcx.held].into_iter().flatten(), ast.bare());
     let diag = diag.or(w.inout_call).or(w.branch_part);
@@ -217,9 +213,6 @@ pub(super) struct Walked {
     pub(super) recorded: Vec<Recorded>,
     /// Stage 2: the edges of the plan ([`FlowInfo::edges`]).
     pub(super) edges: Vec<Edge>,
-    /// Stage 2: [`FlowInfo::tilde_matches`] and [`FlowInfo::store_bindings`].
-    pub(super) tilde: BTreeMap<ExprId, TildeMatch>,
-    pub(super) store: HashSet<LocalId>,
 }
 
 /// A place that is not evaluated on every sample (§11.5), around a part of
@@ -291,11 +284,6 @@ pub(super) struct Walk<'a> {
     /// A type → its kind and whether its drop needs `Alloc`
     /// ([`Walk::fault`]).
     kind_drops: HashMap<TyId, (Option<crate::kind::Kind>, bool)>,
-    /// At `Check`: the `match~`s, and the bindings of the arms read in the
-    /// first argument of a delay, the depth of which is `first`.
-    tilde: BTreeMap<ExprId, TildeMatch>,
-    store: HashSet<LocalId>,
-    first: u32,
     /// Stage 1: the first clash of the `let` walked ([`Walk::join`]).
     clash: Option<Clashed>,
     /// The clash of a loop by the `let` it is reported at (S-1198).
@@ -402,9 +390,6 @@ pub(super) fn walk(
         non_rt: HashSet::default(),
         recorder: NodeBuilder::new(&cx.pending, ast, body, names),
         kind_drops: HashMap::default(),
-        tilde: BTreeMap::new(),
-        store: HashSet::default(),
-        first: 0,
         clash: None,
         loop_clash: vec![None; n],
         loops: Vec::new(),
@@ -450,8 +435,6 @@ pub(super) fn walk(
         node_of: w.node_of,
         recorded,
         edges,
-        tilde: w.tilde,
-        store: w.store,
     }
 }
 
@@ -706,8 +689,8 @@ impl Walk<'_> {
                 None if ast.error_tail(b) => Some(Clock::Error),
                 None => Some(Clock::Const),
             },
-            ExprKind::If { tilde, .. } => self.if_chain(e, *tilde),
-            ExprKind::Match { scrutinee, arms, tilde } => self.match_arms(e, *scrutinee, arms, *tilde),
+            ExprKind::If { .. } => self.if_chain(e),
+            ExprKind::Match { scrutinee, arms, .. } => self.match_arms(e, *scrutinee, arms),
             ExprKind::Binary { .. } => {
                 let mut ops: [Op; 2] = [(None, None); 2];
                 for (o, (x, p)) in ops.iter_mut().zip(super::positions(ast, e)) {
@@ -737,9 +720,6 @@ impl Walk<'_> {
     fn local(&mut self, e: ExprId, id: LocalId) -> Option<Clock> {
         if self.mode == Mode::Check {
             self.recorder.read(id, self.ast.expr(e).span);
-            if self.first > 0 && self.body.locals[id.0 as usize].kind == LocalKind::MatchBind {
-                self.store.insert(id);
-            }
         }
         if let Some(&k) = self.cx.let_of_local.get(&id) {
             let feedback = matches!(self.ast.expr(e).kind, ExprKind::Feedback(_));
@@ -776,19 +756,8 @@ impl Walk<'_> {
         }
     }
 
-    /// The `if` chain `e` (§11.3, §11.5), `tilde` the `~` of its head, in
-    /// the order of the text: its first condition, evaluated every sample;
-    /// the later ones, which choose (S-1094, S-394); its branches, of a chain
-    /// with no `~` the places of the `if` at its head, of an `if~` evaluated
-    /// every sample, which holds state in one ([`Self::check_tilde`]). The
-    /// later `if`s of the chain have the clocks of their links, joined from
-    /// the last; with no `~`, one at the event clock of a call in its branch
-    /// is in error ([`Self::gives_clock`]). One loop over the chain.
-    fn if_chain(&mut self, e: ExprId, tilde: Option<Span>) -> Option<Clock> {
+    fn if_chain(&mut self, e: ExprId) -> Option<Clock> {
         let chain = super::branching::chain(self.ast, e);
-        if let (Some(t), Some(first)) = (tilde.filter(|_| self.checking()), chain.links.first()) {
-            self.check_tilde(t, Branching::If, chain.links.iter().map(|l| l.then).chain(chain.last), first.cond);
-        }
         // A branch is in the `else` of every link before it (§11.3, §11.5): a
         // `^name` chooses it when a condition of the links to it reads one
         // (§11.2), the last `else` of every link.
@@ -814,48 +783,29 @@ impl Walk<'_> {
         let later = if self.checking() { chain.links.len() } else { 1 };
         for (k, l) in chain.links.iter().enumerate().take(later).skip(1).rev() {
             c = self.join(l.at, &[(rest, c), ops[2 * k], ops[2 * k + 1]]);
-            if tilde.is_none() {
-                c = self.gives_clock(l.at, l.cond, c);
-            }
+            c = self.gives_clock(l.at, l.cond, c);
             rest = Some(l.at);
             Arc::make_mut(&mut self.out.exprs).insert(l.at, c.unwrap_or(Clock::Const));
         }
         let c = self.join(e, &ops);
         match chain.links.first() {
-            Some(l) if tilde.is_none() => self.gives_clock(e, l.cond, c),
+            Some(l) => self.gives_clock(e, l.cond, c),
             _ => c,
         }
     }
 
-    /// `match` / `match~` (§11.3, §11.5), `tilde` its `~`: the scrutinee, the
-    /// guards, which choose (S-1094, S-394), and the bodies, of a `match` the
-    /// places of its head, of a `match~` evaluated every sample, which holds
-    /// state in one ([`Self::check_tilde`]). The bindings of a pattern have
-    /// the clock of the scrutinee in the guard; in the body of a `match~`, the
-    /// join of it and the guards of the arms to this one (S-1131), the
-    /// default of their type on a sample that does not take it (E0816); in
-    /// the body of a `match`, a part reads them at the fastest clock of what
-    /// chooses the arm ([`Self::bind_fast`]). At `Check`, the record of a
-    /// `match~`.
-    fn match_arms(&mut self, e: ExprId, scrutinee: ExprId, arms: &[MatchArm], tilde: Option<Span>) -> Option<Clock> {
-        let record = tilde.is_some() && self.checking();
-        if let Some(t) = tilde.filter(|_| self.checking()) {
-            self.check_tilde(t, Branching::Match, arms.iter().map(|a| a.body), scrutinee);
-        }
+    /// A pattern binds at the scrutinee clock. Parts read it at the clock of the choice (§11.5).
+    fn match_arms(&mut self, e: ExprId, scrutinee: ExprId, arms: &[MatchArm]) -> Option<Clock> {
         // The scrutinee, then of each arm its guard and its body.
         let mut parts = super::positions(self.ast, e);
         let s = parts.next().and_then(|(x, p)| self.placed(x, p));
-        let (mut ops, mut chosen, mut bound) = (vec![(Some(scrutinee), s)], s, Vec::new());
+        let mut ops = vec![(Some(scrutinee), s)];
         // What chooses an arm of a `match`: the scrutinee and the guards to it,
         // joined with no report (§11.5, R-679).
         let mut sel = Sel::NONE.join(scrutinee, s);
         for arm in arms {
             self.bind_pat(arm.pat, s);
             for (x, p) in parts.by_ref() {
-                if p == Pos::Always {
-                    self.bind_pat(arm.pat, chosen);
-                    bound.push(self.check_arm_bindings(arm.pat));
-                }
                 let c = match p {
                     Pos::Branch { head } => {
                         self.bind_fast(arm.pat, sel);
@@ -868,17 +818,11 @@ impl Walk<'_> {
                 if x == arm.body {
                     break;
                 }
-                if tilde.is_some() {
-                    chosen = self.join(e, &[(Some(scrutinee), chosen), (Some(x), c)]);
-                }
                 sel = sel.join(x, c);
             }
         }
-        if record {
-            self.tilde.insert(e, TildeMatch { arms: bound, owner: self.recorder.owner_now() });
-        }
         let c = self.join(e, &ops);
-        if tilde.is_none() { self.gives_clock(e, scrutinee, c) } else { c }
+        self.gives_clock(e, scrutinee, c)
     }
 
     /// `par` (§11.5): its index at `init`, its body, and its node; one whose
@@ -1301,9 +1245,7 @@ impl Walk<'_> {
         if own {
             self.recorder.lookback(true);
         }
-        self.first += 1;
         let (c, partial) = self.bottoms(|w| w.expr(first));
-        self.first -= 1;
         if own {
             self.recorder.lookback(false);
         }

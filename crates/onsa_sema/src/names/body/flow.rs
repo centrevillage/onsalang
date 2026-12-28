@@ -6,9 +6,7 @@
 //! else is the E0812 of §2.6, whose candidate
 //! takes the `~` off only when the callee is called so (S-590, S-817). An
 //! instance of a flow is recorded here, the one place that decides it
-//! ([`super::BodyNames::instances`], D-15). The `~` of `par`, of
-//! the branches and of `if~` / `match~`, which their bodies decide, is the
-//! flow stage's (§18.1, S-1177).
+//! ([`super::BodyNames::instances`], D-15).
 //!
 //! Outside a flow body, what only a flow body holds is the E0821 of §11.1
 //! ([`outside_flow`], the one diagnostic of the walk, the signatures and
@@ -52,8 +50,6 @@ pub(crate) enum Outside {
     Flow,
     /// A builtin delay `prev~(…)` and `^name`: a past value.
     Past,
-    /// `if~`, `match~`.
-    Branches,
     /// A clock written after what ends at the offset (a type, an expression).
     Clock(u32),
 }
@@ -67,7 +63,6 @@ pub(crate) fn outside_flow(form: Outside, span: Span, text: &str) -> Diagnostic 
     let (what, note) = match form {
         Outside::Flow => ("a call of a flow", flow),
         Outside::Past => ("a past value", "outside a flow body, a past value is state kept in an `inout` argument"),
-        Outside::Branches => ("`if~` / `match~`", "outside a flow body, a branch is written with `if` / `match`"),
         Outside::Clock(_) => ("a clock", "a function, a test and a constant have no clocks (§11.3)"),
     };
     let found = span.text_in(text);

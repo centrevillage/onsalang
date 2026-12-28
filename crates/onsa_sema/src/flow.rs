@@ -192,9 +192,6 @@ impl MemSite {
     }
 }
 
-/// One step to a computed part, outermost first. A match arm stands
-/// for the preceding arms as well. A body of match~ needs its bindings
-/// but is unconditional (§11.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FlowStep {
     Test { cond: ExprId, take: bool },
@@ -217,18 +214,10 @@ pub struct FlowConst {
     pub choice: Option<(ExprId, usize, BTreeSet<LocalId>)>,
 }
 
-impl FlowStep {
-    /// A match~ body gets bindings from its choice, without testing any arm.
-    fn unconditional(self, ast: &onsa_syntax::ast::Ast) -> bool {
-        matches!(self, Self::Arm { head, guard: false, .. }
-            if matches!(ast.expr(head).kind, ExprKind::Match { tilde: Some(_), .. }))
-    }
-}
-
 impl FlowConst {
     /// Keep the original depth for the shared arm prefixes.
-    pub fn conditions(&self, ast: &onsa_syntax::ast::Ast) -> impl Iterator<Item = (usize, FlowStep)> {
-        self.path.iter().copied().enumerate().filter(|(_, step)| !step.unconditional(ast))
+    pub fn conditions(&self, _: &onsa_syntax::ast::Ast) -> impl Iterator<Item = (usize, FlowStep)> {
+        self.path.iter().copied().enumerate()
     }
 }
 

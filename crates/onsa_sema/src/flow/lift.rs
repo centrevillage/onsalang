@@ -8,8 +8,6 @@ use onsa_diag::hash::HashSet;
 use onsa_diag::{Edit, Fix};
 use onsa_syntax::ast::{Ast, CallKind, ExprId, ExprKind, Ident};
 
-use super::branching::{Pos, positions};
-use super::nodes::{holds_state, holds_state_but};
 use crate::flow_names::FlowBuiltin;
 use crate::names::body::{BindingKind, BodyNames, PathRes};
 use crate::{Analysis, DefId};
@@ -42,11 +40,7 @@ pub(in crate::flow) struct Stmt {
 /// computed on (§11.9; none of a delay, of the tick of its first argument).
 /// None when the thing is
 /// in the body of a replication or reads a binding of an arm (§11.5: the
-/// `let` would be outside them), or any binding the statement does not see,
-/// and when an `if~` / `match~` around it would hold no state without it
-/// (§11.5, S-1183 3: the E0812 of the predicate of its check). Linear in the
-/// statement and the names of the body, and in the bodies of each `if~` /
-/// `match~` around it.
+/// `let` would be outside them), or any binding the statement does not see.
 // S-1190: of two things with state side by side, the one at the place of
 // the diagnostic only is moved; the other stays, the error of the next
 // round.
@@ -55,9 +49,7 @@ pub(in crate::flow) fn lift(b: &Body, thing: ExprId, kind: &str, stmt: Stmt, per
     // what changes).
     let (ast, span) = (b.ast, b.ast.inside(thing));
     let around = around(ast, stmt.root, thing);
-    if around.iter().any(|&x| matches!(ast.expr(x).kind, ExprKind::Par { .. }) || emptied(ast, x, thing))
-        || !reads_seen(b, thing)
-    {
+    if around.iter().any(|&x| matches!(ast.expr(x).kind, ExprKind::Par { .. })) || !reads_seen(b, thing) {
         return None;
     }
     let name = free_name(b, kind, span);
@@ -88,16 +80,6 @@ fn around(ast: &Ast, root: ExprId, thing: ExprId) -> Vec<ExprId> {
         todo.extend(ast.sub_exprs(x).into_iter().map(|y| (y, depth + 1)));
     }
     onsa_diag::internal::bug(Some(ast.expr(thing).span), "a thing with state outside its statement")
-}
-
-/// Whether `x` is an `if~` / `match~` whose branches or arm bodies hold
-/// state, and none without `thing` ([`holds_state_but`]).
-fn emptied(ast: &Ast, x: ExprId, thing: ExprId) -> bool {
-    if !matches!(ast.expr(x).kind, ExprKind::If { tilde: Some(_), .. } | ExprKind::Match { tilde: Some(_), .. }) {
-        return false;
-    }
-    let mut bodies = positions(ast, x).filter_map(|(y, p)| (p == Pos::Always).then_some(y));
-    bodies.clone().any(|y| holds_state(ast, y)) && !bodies.any(|y| holds_state_but(ast, y, Some(thing)))
 }
 
 /// Whether every binding `thing` reads is an input or a `let` of the body,

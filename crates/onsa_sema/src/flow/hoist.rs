@@ -565,20 +565,6 @@ impl Walk<'_> {
             s.keep.into_iter().for_each(|k| self.push(k, s.x));
         }
         self.path.truncate(start);
-        // The later `if`s of a chain of `if~`, no nodes of the walk: what their parts hold.
-        if matches!(kind, ExprKind::If { tilde: Some(_), .. }) {
-            let chain = super::branching::chain(ast, e);
-            let of: HashMap<ExprId, &Here> = kids.iter().map(|(x, h)| (*x, h)).collect();
-            let mut acc = chain.last.and_then(|x| of.get(&x)).map_or_else(Here::default, |&h| h.clone());
-            for l in chain.links[1..].iter().rev() {
-                for (w, p) in [l.cond, l.then].iter().filter_map(|x| of.get(x)) {
-                    acc.0.extend(w);
-                    acc.1.extend(p);
-                }
-                acc = self.record(l.at, acc);
-                self.out.2.extend((par != Owner::Output).then_some((l.at, par)));
-            }
-        }
         for (_, (w, p)) in kids {
             here.extend(w);
             parts.extend(p);
@@ -635,8 +621,7 @@ impl Walk<'_> {
 /// The branches that guard the work of `init` and `param` of an expression
 /// (§11.5), of the steps to it, outermost first: from the outermost, those
 /// whose whole choosing sides ([`side`]) the stage decides, to the first it
-/// does not decide, from which the walk of the stage goes through the
-/// branches; an arm of `match~` is none (its body runs whatever is chosen).
+/// does not decide.
 /// The one judgment of the arguments a part reads at `init` and `param`
 /// (`reads`'s `mark_arg`, and so E0815) and of the writes ([`writes`]).
 /// Of each stage of [`GUARDED`]: `reach`, the steps to the first branch it does not
@@ -669,14 +654,13 @@ impl Guards {
             EventFrom::Call(id) => Some(ast.expr(info.node(id).expr).span),
             EventFrom::Input(_) => None,
         });
-        path.position(|(step, body)| !step.unconditional(ast) && !branching::made_in(ast, body, made))
+        path.position(|(_, body)| !branching::made_in(ast, body, made))
     }
 
     /// Of these steps, then `step`.
     fn then(mut self, decided: &HashMap<ExprId, Cond>, ast: &Ast, step: FlowStep) -> Guards {
-        let branch = !step.unconditional(ast);
         for (i, s) in GUARDED.into_iter().enumerate() {
-            let guards = branch.then(|| side(decided, ast, step).decided_by(s));
+            let guards = Some(side(decided, ast, step).decided_by(s));
             if self.reach[i] == self.len && guards == Some(false) {
                 self.cut[i] = Some(step);
             }

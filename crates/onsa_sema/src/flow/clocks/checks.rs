@@ -68,23 +68,6 @@ pub(super) enum Fault {
     Affine,
 }
 
-/// The branching an `if~` or a `match~` is ([`Walk::check_tilde`]): its
-/// word and what its parts are called.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Branching {
-    If,
-    Match,
-}
-
-impl Branching {
-    fn words(self) -> (&'static str, &'static str) {
-        match self {
-            Branching::If => ("if", "branches"),
-            Branching::Match => ("match", "arms"),
-        }
-    }
-}
-
 /// A thing with state ([`Walk::stateful_here`], §11.5): a built-in delay or
 /// a `par` whose body holds one, or another (an instance of a flow, a chain
 /// by its head, a `par` whose body holds state but no delay).
@@ -405,63 +388,6 @@ impl Walk<'_> {
                 shown(c, span)
             ),
         )
-    }
-
-    /// The `if~` / `match~` (`of` and its `~` `tilde`) whose branches or
-    /// arm bodies are `bodies` and whose first condition or scrutinee is
-    /// `next` (§11.5, S-1177): E0812 at its `~` (S-392) when no body holds
-    /// state, with the candidate that takes the `~` off (a space before a
-    /// `next` it touches). Its clock stays the join of its parts.
-    // S-392: the main place of the E0812 is the `~`.
-    // S-1191: a later condition or a guard with state is no branch, so not
-    // counted: E0812 too.
-    // S-1192: the `if~` / `match~` of the E0812 keeps its clock, as a `par`
-    // that holds none.
-    pub(super) fn check_tilde(
-        &mut self,
-        tilde: Span,
-        of: Branching,
-        mut bodies: impl Iterator<Item = ExprId>,
-        next: ExprId,
-    ) {
-        if bodies.any(|x| super::super::nodes::holds_state(self.ast, x)) {
-            return;
-        }
-        let (word, parts) = of.words();
-        let msg = format!("this `{word}~` holds no state in its {parts} and is written `{word}` (§2.6, §11.5)");
-        let touches = self.ast.expr(next).span.start == tilde.end;
-        let fix = Fix::replace("remove `~`", tilde, if touches { " " } else { "" });
-        let d = Diagnostic::new(Stage::Flow, Code::E0812, tilde, msg).with_found(self.src(tilde));
-        self.report(d.with_fix(fix));
-    }
-
-    /// The bindings of the pattern `pat` of an arm of `match~`, each the
-    /// default of its type on a sample that does not take the arm (§11.5):
-    /// at `Check`, E0816 at the binding of a type that does not satisfy
-    /// `Default`. Its bindings, in the order of the text (none but at
-    /// `Check`).
-    // S-1174: every binding of every arm, read or not.
-    // S-392: the main place of the E0816 is the binding.
-    pub(super) fn check_arm_bindings(&mut self, pat: PatId) -> Vec<LocalId> {
-        let mut bound = Vec::new();
-        if !self.checking() {
-            return bound;
-        }
-        let (a, ast, body) = (self.a, self.ast, self.body);
-        crate::pat::each_bind(ast, pat, true, &mut |q, name| {
-            let Some(&l) = body.pat_locals.get(&q) else { return };
-            // Of a choice, each branch binds it: once (W8-06 U7b).
-            if !bound.contains(&l) {
-                bound.push(l);
-            }
-            let (ty, span) = (body.locals[l.0 as usize].ty, ast.pat(q).span);
-            let what = format!("the binding `{}` of an arm of `match~`, on a sample that does not take it,", name.name);
-            if let Some(d) = crate::signal::no_default_signal(a, ty, span, &what, "§11.5") {
-                let found = self.src(span);
-                self.report(d.with_found(found));
-            }
-        });
-        bound
     }
 
     /// Whether the thing with state `thing` at `e`, of the kind `kind`

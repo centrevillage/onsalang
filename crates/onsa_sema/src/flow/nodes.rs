@@ -72,14 +72,6 @@ impl NodeBuilder {
         self.namer.apart(init);
     }
 
-    /// The part of the body that holds the place walked now.
-    pub(super) fn owner_now(&self) -> Owner {
-        let Some(&o) = self.owners.last() else {
-            onsa_diag::internal::bug(None, "a place outside a `let` and the output")
-        };
-        o
-    }
-
     /// The nodes of the body, in the order of their [`NodeId`]s, and the
     /// edges in the order of the text.
     pub(super) fn finish(self) -> (Vec<Recorded>, Vec<Edge>) {
@@ -238,16 +230,9 @@ impl NodeBuilder {
 /// replication holds state, and of its name ([`names::Namer`]).
 /// Linear in `e`.
 pub(in crate::flow) fn holds_state(ast: &Ast, e: ExprId) -> bool {
-    holds_state_but(ast, e, None)
-}
-
-/// [`holds_state`] of `e` with the subexpression `but` taken out (of a lift
-/// out of an `if~` / `match~`, S-1183 3).
-pub(in crate::flow) fn holds_state_but(ast: &Ast, e: ExprId, but: Option<ExprId>) -> bool {
     let mut todo = vec![e];
     while let Some(x) = todo.pop() {
         match ast.expr(x).kind {
-            _ if Some(x) == but => {}
             ExprKind::Call { kind: CallKind::Flow, .. } => return true,
             _ => todo.extend(ast.sub_exprs(x)),
         }

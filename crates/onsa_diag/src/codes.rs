@@ -415,13 +415,13 @@ codes! {
     E0810 = 810, Flow, [Names, Types, Flow], Optional, Optional,
         "a flow input or output without `at` or at a clock it may not have, a signal value type that is not Copy, a type that holds a function type (inputs, outputs, the body) or an Affine type in the body, a value type that cannot cross (a struct `sample` input), or an input named `_` (its name is a field of the generated types)";
     E0811 = 811, Flow, [Names, Flow], Optional, Optional,
-        "a flow call needs `~`, and nothing with state stands where it is not evaluated every sample";
+        "a flow call needs `~`, no delay is in a branch, and nothing with state is in a branch a `^name` chooses, a guard or a later condition";
     E0812 = 812, Flow, [Names, Flow], Optional, Optional,
-        "`~` used on something that is not a flow, or on an `if` / `match` with no state in it";
+        "`~` used on something that is not a flow";
     E0813 = 813, Flow, [Flow], Optional, Optional,
         "first argument of `prev~` / `delay~` / `vdelay~` must be at the clock `sample`";
     E0815 = 815, Flow, [Flow], Optional, Optional,
-        "a value's clock is faster than its place (flow input, delay `init`, non-`rt` fn argument)";
+        "a clock mismatch in an expression, an argument or a call in a branch";
     E0816 = 816, Flow, [Flow], Optional, Optional,
         "a value is the default of its type (an omitted `init`, the binding of a `match~` arm not taken), but the type does not satisfy `Default`";
     E0817 = 817, Flow, [Names], Optional, Optional,
@@ -467,6 +467,7 @@ fn explain_text(code: &str) -> Option<String> {
         "E0200" => Some(crate::unsupported::explain()),
         "E0806" => Some(include_str!("../explain/E0806.md").to_string()),
         "E0811" => Some(include_str!("../explain/E0811.md").to_string()),
+        "E0815" => Some(include_str!("../explain/E0815.md").to_string()),
         "E0819" => Some(include_str!("../explain/E0819.md").to_string()),
         "E0820" => Some(include_str!("../explain/E0820.md").to_string()),
         _ => None,
