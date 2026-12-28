@@ -1,0 +1,44 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§11.9", "§18.1"]
+
+// M11-10 U10r2/t, S-1573 (decided 2026-12-28): a `if` or `match` that chooses the value of a `.up~(N)` part (`sample * N`) on the call
+// side is one of the point-wise operations of §11.9 ("呼び出し側で `sample * N` の値に点ごとの演算をするか関数の引数にする形…は当面は誤り
+// （E0815）である"), as `if` and `match` take the condition and the branches as operands (§11.3). The same choice through a `let` before,
+// which holds no state, is the same error (as S-1083: flow_clock/e0815_up_chain_pointwise_s1083.onsa). Putting the choice around the
+// converting call, or inside the part, is accepted. `k` and `n` are `param`. One error per flow (§18.1). `osc` has no input, so
+// only the value of the branch is wrong.
+
+flow osc() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+flow last(x: F32 at (sample * 2)) -> F32 at sample {
+  x[1]
+}
+
+flow pick(k: Bool at param) -> F32 at sample {
+  if k { osc~() } else { 0.0 }
+}
+
+pub flow chosen_by_if(k: Bool at param) -> F32 at sample {
+  last~(if k { osc~().up~(2) } else { 0.0 }) //~ E0815
+}
+
+pub flow chosen_by_match(n: U32 at param) -> F32 at sample {
+  last~(match n { 0 => osc~().up~(2), _ => 0.0 }) //~ E0815
+}
+
+pub flow chosen_after_a_let(k: Bool at param) -> F32 at sample {
+  let u = osc~().up~(2)
+  last~(if k { u } else { 0.0 }) //~ E0815
+}
+
+pub flow the_choice_around_the_call(k: Bool at param) -> F32 at sample {
+  if k { last~(osc~().up~(2)) } else { 0.0 }
+}
+
+pub flow the_choice_inside_the_part(k: Bool at param) -> F32 at sample {
+  last~(pick~(k).up~(2))
+}

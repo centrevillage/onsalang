@@ -1,10 +1,13 @@
 // onsa.toml
 // [test]
-// spec = ["§11.3", "§11.5", "§11.11"]
+// spec = ["§11.3", "§11.5", "§11.10", "§11.11"]
 
 // W7-11 U2c/t, S-1239 (§11.3, §11.11). Each arm returns an event of its own clock. A condition, scrutinee or guard
 // at sample (including a param value with at sample) makes the expression periodic. The arms give their last values.
-// The slower condition at sample / 4 is tracked separately in R-695 (S-1576).
+// A call in a branch chosen by a condition of sample / 4 is E0815 (§11.5, the fourth condition, S-1576:
+// flow_branch/e0815_slow_selecting_side_s1576.onsa). The forms that stay accepted are here: the calls in lets before the branch,
+// `at sample` on the condition, `when~` on a call before, a branch without a call, `reset_if~`, an arm before a slow guard, and a
+// selecting side that is not a slow periodic clock (an event, `init`). `c4` and `g4` are of sample / 4.
 // See e0815_event_arms_without_a_periodic_clock.onsa for the cases without a periodic clock.
 
 pub flow det(x: F32 at sample, limit: F32 at param) -> F32 at event {
@@ -28,6 +31,60 @@ pub flow block_condition_with_an_at(x: F32 at sample, a: F32 at param, b: F32 at
 pub flow block_condition_through_a_let(x: F32 at sample, a: F32 at param, b: F32 at param, kb: Bool at param) -> F32 at sample {
   let g = kb at sample
   if g { det~(x, a) } else { det~(x, b) }
+}
+
+// ---------------------------------------------------------------- the condition is of sample / 4 (S-1576)
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let n = prev~(^n) + x
+  n
+}
+
+rt fn sq(v: F32) -> F32 {
+  v * v
+}
+
+pub flow slow_condition(x: F32 at sample, a: F32 at param, b: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let p = det~(x, a)
+  let q = det~(x, b)
+  let y = if c4 { p } else { q }
+  y at sample
+}
+
+pub flow slow_condition_with_an_at(x: F32 at sample, a: F32 at param, b: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  if (c4 at sample) { det~(x, a) } else { det~(x, b) }
+}
+
+pub flow slow_condition_on_a_when_before(x: F32 at sample, a: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let d = det~(x, a).when~(c4)
+  let y = if c4 { d } else { 0.0 }
+  y at sample
+}
+
+pub flow slow_condition_without_a_call(a: F32 at param, c4: Bool at (sample / 4)) -> F32 at sample {
+  let y = if c4 { sq(a) } else { 0.0 }
+  y at sample
+}
+
+pub flow slow_reset_outside_a_branch(x: F32 at sample, c4: Bool at (sample / 4)) -> F32 at sample {
+  acc~(x).reset_if~(c4)
+}
+
+pub flow an_arm_before_a_slow_guard(x: F32 at sample, a: F32 at param, k: U32 at param, g4: Bool at (sample / 4)) -> F32 at sample {
+  let y = match k {
+    1 => det~(x, a),
+    0 if g4 => 0.0,
+    _ => 0.0,
+  }
+  y at sample
+}
+
+pub flow chosen_by_an_event(x: F32 at sample, m: F32 at event) -> F32 at sample {
+  if m > 0.0 { acc~(x) } else { 0.0 }
+}
+
+pub flow chosen_by_init(x: F32 at sample, on: Bool at init) -> F32 at sample {
+  if on { acc~(x) } else { 0.0 }
 }
 
 // ---------------------------------------------------------------- three arms, a chain of `else if`
