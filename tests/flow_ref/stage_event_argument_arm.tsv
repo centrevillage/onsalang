@@ -1,0 +1,28 @@
+# flow_ref 1 source=tests/spec/flow_branch/stage_event_argument_arm.onsa tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
+@ an argument of an event stage reads the binding of the arm with the value of each call
+init 0 stage_event_argument_arm.only sr=0x41000000
+init 1 stage_event_argument_arm.second sr=0x41000000
+process 0 params d=10 frames=3 in x=[7 8 9]
+out=[11 23 36]
+process 0 params d=0 frames=1 in x=[7]
+out=[40]
+process 1 params d=10 frames=2 in x=[7 8]
+out=[11 23]
+process 1 params d=0 frames=2 in x=[7 8]
+out=[7 8]
+process 1 params d=100 frames=2 in x=[7 8]
+out=[126 230]
+@ a reset_if condition, an if, a par and two makers in the arm read its binding
+render stage_event_argument_arm.reset_cond sr=0x41000000 params d=2 in x=[2 3 4 5]
+out=[2 5 4 5]
+render stage_event_argument_arm.inner_if sr=0x41000000 params d=10 in x=[2 3 4 6]
+out=[11 1 23 36]
+render stage_event_argument_arm.inner_par sr=0x41000000 params d=10 in x=[2 3 4 5]
+out=[23 48 75 104]
+render stage_event_argument_arm.two_makers sr=0x41000000 params d=10 in x=[2 3 4 5]
+out=[32 66 102 140]
+@ a param expression over the binding is under the sample side inside the arm
+render stage_event_argument_arm.gated sr=0x41000000 params d=0 in gate=[false false false]
+out=[0 0 0]
+render stage_event_argument_arm.gated sr=0x41000000 params d=4 in gate=[true false true]
+out=[26 0 53]

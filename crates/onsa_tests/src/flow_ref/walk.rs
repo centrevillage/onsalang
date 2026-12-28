@@ -343,7 +343,7 @@ impl<'a> Walk<'_, 'a> {
         let given = sample_exprs(body, &sampled, &rest.iter().map(|a| a.expr).collect::<Vec<_>>())?;
         let columns = given.iter().map(|e| self.column(body, *e)).collect::<Result<Vec<_>, _>>()?;
         let call = (&args.config, &args.params);
-        let what = (sample_rate, frames, &columns[..], &given_events[..]);
+        let what = (sample_rate, frames, &columns[..], given_events);
         let (outcome, mut event) = render_run(&mut *self.host, view, flow, call, what)?;
         if let Event::Render { written, .. } = &mut event {
             *written = written_flow(body, e);
@@ -389,7 +389,8 @@ impl<'a> Walk<'_, 'a> {
         };
         let inputs = named_columns(&sampled, &columns);
         let (state, st) = Self::state(&mut self.states, body, args)?;
-        let outcome = st.process_given(params, &inputs, frames, &given_events, Some(&mut *self.host))?;
+        let events = given_events.as_deref().unwrap_or_default();
+        let outcome = st.process_given(params, &inputs, frames, events, Some(&mut *self.host))?;
         let mut run =
             run_of((&args.config, &args.params), Some(frames), &inputs, &outcome, io(body.view, decl, &sampled));
         run.events = given_events;
@@ -427,9 +428,9 @@ impl<'a> Walk<'_, 'a> {
         body: Body<'a>,
         decl: &FlowDef,
         args: &'e [&'e Arg],
-    ) -> Result<(Given, &'e [&'e Arg]), Halt> {
+    ) -> Result<(Option<Given>, &'e [&'e Arg]), Halt> {
         if decl.event_inputs().next().is_none() {
-            return Ok((Vec::new(), args));
+            return Ok((None, args));
         }
         let (first, rest) = args.split_first().ok_or(Fault::Internal("no events"))?;
         let (whole, part) = self.slice_of(body, first.expr)?;
@@ -444,7 +445,7 @@ impl<'a> Walk<'_, 'a> {
             },
             _ => Err(Fault::Internal("an event")),
         };
-        Ok((vs[cut(&vs, part)?.1].iter().map(one).collect::<Result<_, _>>()?, rest))
+        Ok((Some(vs[cut(&vs, part)?.1].iter().map(one).collect::<Result<_, _>>()?), rest))
     }
 
     /// The arguments of a call, the `Config` and the `Params` evaluated.
@@ -537,11 +538,11 @@ fn run_of(
 ) -> Run {
     let outs = if let Outcome::Ok(o) = outcome { Some(o.clone()) } else { None };
     let inputs = inputs.iter().map(|(n, c)| (n.to_string(), c.to_vec())).collect();
-    Run { shape, types, config: config.clone(), params: params.clone(), frames, inputs, events: Vec::new(), outs }
+    Run { shape, types, config: config.clone(), params: params.clone(), frames, inputs, events: None, outs }
 }
 
 /// The rate, the frames, the columns of the `sample` inputs and the events of a call of `render`.
-type Rate<'c> = (f32, Option<usize>, &'c [Vec<Value>], &'c [(usize, String, Value)]);
+type Rate<'c> = (f32, Option<usize>, &'c [Vec<Value>], Option<Given>);
 
 /// A call of `render` on the evaluator with its `Config` and `Params` and its rate, frames and input columns: what it gave,
 /// and the event it is in the data.
@@ -557,10 +558,11 @@ fn render_run<'a>(
     let inputs = named_columns(&sampled, columns);
     let (cfg, prm) = (by_name(config), by_name(params));
     let call = Call { config: &cfg, params: &prm, inputs: &inputs, frames };
+    let given = events.as_deref().unwrap_or_default();
     let outcome =
-        Instance::render_given(view, flow, sample_rate, &call, events, Some(host)).map_err(|stop| stop.fault)?;
+        Instance::render_given(view, flow, sample_rate, &call, given, Some(host)).map_err(|stop| stop.fault)?;
     let mut run = run_of((config, params), frames, &inputs, &outcome, io(view, decl, &sampled));
-    run.events = events.to_vec();
+    run.events = events;
     Ok((outcome, Event::Render { flow: view.qualified_name(flow), written: None, sample_rate, run }))
 }
 
@@ -607,7 +609,7 @@ impl FnHost for Door<'_> {
         let columns: Vec<Vec<Value>> =
             rest.iter().map(|v| if let Value::Array(vs) = v { vs.clone() } else { Vec::new() }).collect();
         let args = (&config, &params);
-        let (outcome, event) = render_run(&mut *self.host, view, flow, args, (*rate, frames, &columns, &[]))?;
+        let (outcome, event) = render_run(&mut *self.host, view, flow, args, (*rate, frames, &columns, None))?;
         self.events.push(event);
         *self.generated += 1;
         match outcome {

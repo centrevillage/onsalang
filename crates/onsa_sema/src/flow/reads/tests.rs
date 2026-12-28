@@ -169,6 +169,62 @@ pub flow f(x: F32 at sample, k: U32 at param) -> F32 at sample {
     assert_eq!(f.bound_at[&c].len(), 1, "{:?}", f.bound_at);
 }
 
+/// R-682: the condition is periodic even if the part gives an event.
+#[test]
+fn a_slow_modifier_condition_of_an_event_maker_is_selected_by_the_branch() {
+    for modifier in ["when", "reset_if"] {
+        let src = format!(
+            "flow give(x: U32 at sample) -> U32 at event {{ Some(x) }}
+pub flow f(g: Bool at sample, x: U32 at sample) -> U32 at sample {{
+  let s = sample_tick() at (sample / 4)
+  if g {{ give~(x).{modifier}~(s % 3 == 0) }} else {{ 0 }}
+}}"
+        );
+        let a = crate::tests::check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{modifier}: {:?}", a.diagnostics) };
+        assert_eq!((d.code, d.span.text_in(&src)), (Code::E0815, "s % 3 == 0"), "{modifier}");
+    }
+}
+
+/// R-681: suggest only fixes that apply to the refused expression.
+#[test]
+fn a_tick_in_a_branch_suggests_wrapping_its_maker_or_retiming_names() {
+    for (arg, wrap, names) in [
+        ("(every~() + 1) at sample", true, false),
+        ("sample_tick() at (sample / 4)", false, false),
+        ("(e + 1) at sample", false, true),
+    ] {
+        let before = if names { "let e = every~()" } else { "" };
+        let src = format!(
+            "flow every() -> U32 at event {{ Some(sample_tick()) }}
+flow sum(x: U32 at sample) -> U32 at sample {{ x + prev~(x) }}
+pub flow f(g: Bool at sample) -> U32 at sample {{
+  {before}
+  if g {{ sum~({arg}) }} else {{ 0 }}
+}}"
+        );
+        let a = crate::tests::check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{arg}: {:?}", a.diagnostics) };
+        assert_eq!(d.code, Code::E0815);
+        assert_eq!(d.notes.first().is_some_and(|n| n.message.contains("in one flow")), wrap, "{arg}");
+        assert_eq!(d.message.contains("`at`"), names, "{arg}");
+        assert_eq!(d.notes.iter().any(|n| n.message.contains("`at`")), names, "{arg}");
+    }
+}
+
+#[test]
+fn a_slow_tick_in_the_sample_argument_of_an_event_maker_keeps_the_branch() {
+    let src = "flow acc(e: U32 at event) -> U32 at sample { e at sample }
+flow mk(x: U32 at sample) -> U32 at event { Some(x) }
+pub flow f(x: U32 at sample) -> U32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if x > 0 { acc~(mk~(x + ((s + 1) at sample))) } else { 0 }
+}";
+    let a = crate::tests::check(src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!((d.code, d.span.text_in(src)), (Code::E0815, "(s + 1)"));
+}
+
 /// S-1158 (c), S-1186 #14, S-1195: a computed part of a tick a faster stage
 /// reads under a condition decided at `param` or `sample` is E0815 at the
 /// part, which names the stage of the condition; a value of a tick of a

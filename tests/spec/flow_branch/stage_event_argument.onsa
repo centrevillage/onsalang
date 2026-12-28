@@ -1,0 +1,266 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.11", "§11.10"]
+
+// A `param` expression inside an argument, or a modifier condition, that a part in a branch reads at the event stage (M11-10 U7; S-1546, S-1555; §11.5 as replaced: "部品が `init`・`param`・イベントの段で読む引数と、イベントの段で読む修飾子の条件は、条件の位置の式
+// （§11.3）として扱わず、部品のその段が動くときに評価する（段は §11.3 の読み替えの後で決める）", "部品の `init`・`param` の段と、その段で読む引数は、囲む枝のうち、選ぶ側の全てがその段までに決まる（§11.3）ものが取られないときは動かず", "指さない間は…引数も修飾子の
+// 条件も評価せず、部品のどの段も動かず、部品へのイベントは捨てて後から届けない。状態は保ち、選び直すと続きから動く"). S-1571 (c): such an expression is under all the choosing sides around its argument, and is made at its own stage only when they are all decided by it. Every value is worked out by hand: `every` gives 1, 2, 3, ... (one a frame it runs), `acc` sums the events it gets.
+
+const NEVER: Bool = false
+const ON: Bool = true
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow every() -> U32 at event {
+  let n = prev~(^n) + 1
+  Some(n)
+}
+
+flow mk(v: U32 at sample) -> U32 at event {
+  Some(v)
+}
+
+rt fn quot(d: U32) -> U32 {
+  100 / d
+}
+
+pub flow divide(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    acc~(every~() + 100 / d)
+  } else {
+    x
+  }
+}
+
+pub flow double(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    acc~(every~() + d * 2)
+  } else {
+    x
+  }
+}
+
+pub flow call(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    acc~(every~() + quot(d))
+  } else {
+    x
+  }
+}
+
+pub flow made(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    acc~(mk~(x + 100 / d))
+  } else {
+    x
+  }
+}
+
+pub flow arm(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  match d {
+    0 => x,
+    _ => acc~(every~() + 100 / d),
+  }
+}
+
+pub flow never(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if NEVER {
+    acc~(every~() + 100 / d)
+  } else {
+    x
+  }
+}
+
+pub flow never_sample(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if x == 0 && NEVER {
+    acc~(every~() + 100 / d)
+  } else {
+    x
+  }
+}
+
+pub flow on_outer(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if ON {
+    if d != 0 {
+      acc~(every~() + 100 / d)
+    } else {
+      x
+    }
+  } else {
+    x
+  }
+}
+
+pub flow nested(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if x % 2 == 0 {
+    if d != 0 {
+      acc~(every~() + 100 / d)
+    } else {
+      0
+    }
+  } else {
+    0
+  }
+}
+
+pub flow par_in_branch(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  let ys = if d != 0 {
+    par i in 0 ..< 2 {
+      acc~(every~() + 100 / d + i)
+    }
+  } else {
+    [x, x]
+  }
+  ys[0] + ys[1]
+}
+
+pub flow branch_in_par(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  let ys = par i in 0 ..< 2 {
+    if d != 0 {
+      acc~(every~() + 100 / d + i)
+    } else {
+      x + i
+    }
+  }
+  ys[0] + ys[1]
+}
+
+pub flow reset_in_branch(d: U32 at param, m: U32 at event, x: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    acc~(m).reset_if~(every~() > 100 / d)
+  } else {
+    x
+  }
+}
+
+test "a param expression in an argument of an event stage runs only where its branch is chosen" {
+  // d = 2: 100 / 2 = 50, every gives 1 2: events 51 52, acc 51 103. d = 4: 25, every goes on from 3: events 28 29, acc 131 160. d = 0: the output is x, 100 / d is not evaluated and nothing advances.
+  var st = divide.init(8.0)
+  let d0: divide.Params = divide.Params { d: 0 }
+  let d2: divide.Params = divide.Params { d: 2 }
+  let d4: divide.Params = divide.Params { d: 4 }
+  let xs: [U32; 2] = [7, 8]
+  var y1: [U32; 2] = [9; 2]
+  var y2: [U32; 2] = [9; 2]
+  var y3: [U32; 1] = [9; 1]
+  var y4: [U32; 2] = [9; 2]
+  divide.process(inout st, d0, xs, inout y1)
+  divide.process(inout st, d2, xs, inout y2)
+  divide.process(inout st, d0, xs.slice(0, 1), inout y3)
+  divide.process(inout st, d4, xs, inout y4)
+  assert y1 == [7, 8]
+  assert y2 == [51, 103]
+  assert y3 == [7]
+  assert y4 == [131, 160]
+  // d * 2 (d = 2): events 5 6 7, acc 5 11 18. quot(2) = 50: acc 51 103 156. mk(x + 50) over x = 1 2 3: events 51 52 53, acc 51 103 156. d = 0: x.
+  let zs: [U32; 3] = [1, 2, 3]
+  let a = double.render(double.Params { d: 2 }, zs, 8.0)
+  let b = call.render(call.Params { d: 2 }, zs, 8.0)
+  let c = made.render(made.Params { d: 2 }, zs, 8.0)
+  let a0 = double.render(double.Params { d: 0 }, zs, 8.0)
+  let b0 = call.render(call.Params { d: 0 }, zs, 8.0)
+  let c0 = made.render(made.Params { d: 0 }, zs, 8.0)
+  let wa: [U32; 3] = [5, 11, 18]
+  let wb: [U32; 3] = [51, 103, 156]
+  for i in 0 ..< 3 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+    assert c.out[i] == wb[i]
+    assert a0.out[i] == zs[i]
+    assert b0.out[i] == zs[i]
+    assert c0.out[i] == zs[i]
+  }
+}
+
+test "the same in an arm of a match on a param" {
+  // d = 0: x. d = 2: acc 51 103 156.
+  let xs: [U32; 3] = [7, 8, 9]
+  let o0 = arm.render(arm.Params { d: 0 }, xs, 8.0)
+  let o2 = arm.render(arm.Params { d: 2 }, xs, 8.0)
+  let w: [U32; 3] = [51, 103, 156]
+  for i in 0 ..< 3 {
+    assert o0.out[i] == xs[i]
+    assert o2.out[i] == w[i]
+  }
+}
+
+test "a branch of a constant or NEVER, and a param side under a sample side" {
+  // never and never_sample: the branch is not taken by the constant part, whatever d is: x (S-1555). on_outer: the sides are a constant and a param: d = 0 gives x, d = 2 gives 51 103 156.
+  // nested, d = 2, x = 2 3 4: the part runs at x even: 51, 0 (odd), 103 (every gives 2).
+  let xs: [U32; 3] = [0, 5, 6]
+  let n0 = never.render(never.Params { d: 0 }, xs, 8.0)
+  let n2 = never.render(never.Params { d: 2 }, xs, 8.0)
+  let s0 = never_sample.render(never_sample.Params { d: 0 }, xs, 8.0)
+  let s2 = never_sample.render(never_sample.Params { d: 2 }, xs, 8.0)
+  let p0 = on_outer.render(on_outer.Params { d: 0 }, xs, 8.0)
+  let p2 = on_outer.render(on_outer.Params { d: 2 }, xs, 8.0)
+  let wp: [U32; 3] = [51, 103, 156]
+  for i in 0 ..< 3 {
+    assert n0.out[i] == xs[i]
+    assert n2.out[i] == xs[i]
+    assert s0.out[i] == xs[i]
+    assert s2.out[i] == xs[i]
+    assert p0.out[i] == xs[i]
+    assert p2.out[i] == wp[i]
+  }
+  let es: [U32; 3] = [2, 3, 4]
+  let q = nested.render(nested.Params { d: 2 }, es, 8.0)
+  let wq: [U32; 3] = [51, 0, 103]
+  for i in 0 ..< 3 {
+    assert q.out[i] == wq[i]
+  }
+}
+
+test "the same with a par in a branch and a branch in a par" {
+  // d = 2: copy i gets every + 50 + i: copy 0 is 51 103 156, copy 1 is 52 105 159, the sum 103 208 315. d = 0: par_in_branch reads x + x = 14, branch_in_par x + (x + 1) = 15.
+  let xs: [U32; 3] = [7, 7, 7]
+  let a = par_in_branch.render(par_in_branch.Params { d: 2 }, xs, 8.0)
+  let b = branch_in_par.render(branch_in_par.Params { d: 2 }, xs, 8.0)
+  let a0 = par_in_branch.render(par_in_branch.Params { d: 0 }, xs, 8.0)
+  let b0 = branch_in_par.render(branch_in_par.Params { d: 0 }, xs, 8.0)
+  let w: [U32; 3] = [103, 208, 315]
+  for i in 0 ..< 3 {
+    assert a.out[i] == w[i]
+    assert b.out[i] == w[i]
+    assert a0.out[i] == 14
+    assert b0.out[i] == 15
+  }
+}
+
+test "the param expression of a reset_if condition of an event runs only where the branch is chosen" {
+  // Call 1 (d = 0): x, the event 100 is discarded and every does not run. Call 2 (d = 50, 100 / d = 2): the event is added, then every gives 1 2 3 4 and resets at 3 and 4 (> 2): 5, 11, 0, 0.
+  // Call 3 (d = 1, 100 / d = 100): every gives 5 6, no reset: acc is 3 from 0.
+  var st = reset_in_branch.init(8.0)
+  let d0: reset_in_branch.Params = reset_in_branch.Params { d: 0 }
+  let d50: reset_in_branch.Params = reset_in_branch.Params { d: 50 }
+  let d1: reset_in_branch.Params = reset_in_branch.Params { d: 1 }
+  let e1: [reset_in_branch.Event; 1] = [reset_in_branch.Event.m(0, 100)]
+  let e2: [reset_in_branch.Event; 4] = [reset_in_branch.Event.m(0, 5), reset_in_branch.Event.m(1, 6), reset_in_branch.Event.m(2, 7), reset_in_branch.Event.m(3, 8)]
+  let e3: [reset_in_branch.Event; 1] = [reset_in_branch.Event.m(0, 3)]
+  let x1: [U32; 2] = [1, 2]
+  let x2: [U32; 4] = [9, 9, 9, 9]
+  var y1: [U32; 2] = [9; 2]
+  var y2: [U32; 4] = [9; 4]
+  var y3: [U32; 2] = [9; 2]
+  reset_in_branch.process(inout st, d0, e1, x1, inout y1)
+  reset_in_branch.process(inout st, d50, e2, x2, inout y2)
+  reset_in_branch.process(inout st, d1, e3, x1, inout y3)
+  assert y1 == [1, 2]
+  assert y2 == [5, 11, 0, 0]
+  assert y3 == [3, 3]
+}
+
+// S-1571 (c): the `param` expression in the argument is under all the choosing sides around it, so `d != 0` guards it although
+// `x % 2 == 0` is decided at `sample`.
+test "a param side under a sample side guards the argument of an event stage" {
+  // d = 0: 100 / d is evaluated at no frame, x even or odd: 0.
+  let xs: [U32; 3] = [2, 3, 4]
+  let o = nested.render(nested.Params { d: 0 }, xs, 8.0)
+  for i in 0 ..< 3 {
+    assert o.out[i] == 0
+  }
+}

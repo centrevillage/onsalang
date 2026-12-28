@@ -11,7 +11,7 @@
 use onsa_diag::hash::HashSet;
 use onsa_syntax::ast::Ast;
 
-use super::hoist::{Choose, Cond, Place};
+use super::hoist::{Choose, Cond, Guards, Place};
 use super::special::{Inputs, Missing};
 use super::*;
 use crate::body::LocalKind;
@@ -46,6 +46,8 @@ pub(super) struct Marked {
     pub(super) konsts: Vec<FlowConst>,
     /// `FlowInfo::decided`.
     pub(super) decided: HashMap<ExprId, Cond>,
+    /// `FlowInfo::event_arms`.
+    pub(super) event_arms: HashSet<(ExprId, ClockStage)>,
 }
 
 struct Marker<'a> {
@@ -66,8 +68,8 @@ struct Marker<'a> {
     /// the conditions on its own path (§11.3: of an `if`, the left of `&&` /
     /// `||`, the scrutinee and the guards before of a `match`).
     conds: Vec<Condition>,
-    /// Unlike conds, just one step per match, however many guards.
-    path: Vec<FlowStep>,
+    /// Each step with the expression it enters. Unlike conds, one per match.
+    path: Vec<(FlowStep, ExprId)>,
     /// The conditions read at a stage, for a guarded part there.
     cond_read: HashSet<(ExprId, ClockStage)>,
     /// Subexpressions already in the hoist or constant table.
@@ -93,16 +95,16 @@ struct Marker<'a> {
     guard: Option<ExprId>,
     /// The path of each `match~` marked (`Bound::frame`): the conditions on it
     /// are those entered before its steps.
-    frames: Vec<Vec<FlowStep>>,
+    frames: Vec<Vec<(FlowStep, ExprId)>>,
     /// The `match` / `match~` and the arm that bind each binding of an arm
     /// marked ([`Marker::chain`]).
     arm_of: HashMap<LocalId, (ExprId, u32)>,
     /// The arguments of a part under a condition (in a branch, §11.5) are
     /// marked now, of the flow `def` ([`Marker::refuse`]).
     branch_arg: bool,
-    /// The arguments a part reads at `init` or `param` marked now, outermost
-    /// first: of each, the conditions kept on its path, which
-    /// [`Marker::mark_arg`] cuts there ([`Marker::konst_cond`]).
+    /// The arguments a part reads at `init`, `param` or an event marked now, outermost
+    /// first: the number of conditions kept by [`Marker::mark_arg`] for
+    /// each ([`Marker::konst_cond`]).
     args: Vec<usize>,
     def: DefId,
     out: Marked,
@@ -219,6 +221,7 @@ pub(super) fn mark_all(
             checks: HashMap::default(),
             konsts: Vec::new(),
             decided: HashMap::default(),
+            event_arms: HashSet::default(),
         },
     };
     // The `let`s and the output are evaluated at their stages whether and
@@ -373,7 +376,7 @@ impl Marker<'_> {
                     self.out.konsts.push(FlowConst {
                         expr: e,
                         cond: g,
-                        path: self.path.iter().filter_map(|&s| self.constant_step(s, at)).collect(),
+                        path: self.path.iter().filter_map(|&(s, _)| self.constant_step(s, at)).collect(),
                         binding: None,
                         choice: None,
                     });
@@ -425,11 +428,11 @@ impl Marker<'_> {
                     self.mark(receiver, at, g);
                 } else if self.choose.nodes.contains_key(&e) {
                     let info = self.info;
-                    let args = match (info.node_of.get(&e), self.missing) {
-                        (Some(&id), _) => {
-                            let node = info.node(id);
+                    let node = info.node_of.get(&e).map(|&id| info.node(id));
+                    let args = match (node, self.missing) {
+                        (Some(node), _) => {
                             if matches!(node.kind, PlanKind::Instance { .. }) {
-                                self.read_guards(e);
+                                self.read_guards(node);
                             }
                             if let PlanKind::Vdelay { d, split: VdelaySplit::Keep(s), .. } = node.kind {
                                 self.out.work.insert((self.consumer as u32, s));
@@ -449,6 +452,14 @@ impl Marker<'_> {
                             self.out.late.insert(r.expr);
                         }
                         if let Some(s) = r.stage.or_else(|| read_stage(r.at)) {
+                            // A periodic modifier condition in a branch is selected at
+                            // the body's sample, even for a call giving an event (§11.5).
+                            let cond = |n: &PlanNode| n.chain.iter().any(|m| m.cond == Some(r.expr));
+                            let s = if self.branch_arg && s.slow_tick() && node.is_some_and(cond) {
+                                ClockStage::SAMPLE
+                            } else {
+                                s
+                            };
                             self.mark_arg(r.expr, s, g);
                         }
                     }
@@ -528,11 +539,11 @@ impl Marker<'_> {
             if s.cond {
                 inner = self.enter(s.x, at, inner, s.to);
             } else {
-                self.path.extend(s.to);
+                self.path.extend(s.to.map(|t| (t, s.x)));
                 self.mark(s.x, at, if s.after { g } else { inner });
                 self.path.truncate(self.path.len() - usize::from(s.to.is_some()));
             }
-            self.path.extend(s.keep);
+            self.path.extend(s.keep.map(|t| (t, s.x)));
         }
         self.conds.truncate(depth);
         self.path.truncate(start);
@@ -710,20 +721,24 @@ impl Marker<'_> {
         }
     }
 
-    /// The argument `x` of a part read at `s` under `g` (§11.5): at `init`
+    /// The argument `x` read at `s` with its guards (§11.5): at `init`
     /// and `param`, under the conditions of the branches on its path from
     /// the outermost to the first whose choosing side is not decided by `s`
-    /// ([`super::hoist::Guards`], that of the writes), with its path to there, its
-    /// constant parts by [`Self::konst_cond`]; else under `g`. Linear in the
-    /// conditions and the arms on the path.
+    /// ([`Guards`], that of the writes); at an event (a reset condition too),
+    /// under all conditions, even those implied by the event (S-1571).
+    /// Constant parts by [`Self::konst_cond`]; at a periodic tick under
+    /// all enclosing conditions, even those the event skips (slower ticks, E0815).
     fn mark_arg(&mut self, x: ExprId, s: ClockStage, g: Cond) {
-        if !matches!(s, ClockStage::Init | ClockStage::Param) {
-            return self.mark(x, s, g);
-        }
-        let depth = super::hoist::Guards::of(&self.out.decided, self.ast, &self.path).reach(s);
+        let depth = match s {
+            ClockStage::Tick(_) => return self.mark(x, s, g),
+            ClockStage::Event(_) => self.path.len(),
+            _ => Guards::of(&self.out.decided, self.ast, &self.path).reach(s),
+        };
         // The conditions of a branch are entered before the step to it.
         let k = self.conds.iter().position(|c| c.depth >= depth).unwrap_or(self.conds.len());
         let inner = self.joined(k);
+        #[cfg(test)]
+        super::hoist::tests::marked_arg(s, inner);
         let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
         self.args.push(k);
         self.mark(x, s, inner);
@@ -732,15 +747,24 @@ impl Marker<'_> {
         self.path.extend(path);
     }
 
-    /// The conditions of the branches that guard the work of `init` and `param`
-    /// of the part at `e` ([`super::hoist::Guards`], that of the writes),
+    fn event_start(&self, src: crate::clock::EventSrc) -> usize {
+        Guards::at_event(self.info, self.ast, src, self.path.iter().copied()).unwrap_or(self.path.len())
+    }
+
+    /// The conditions of the branches that guard the work of `init`, `param`
+    /// and the events of this part ([`Guards`], that of the writes),
     /// read at that stage, where the lowering reads them (R-686).
-    fn read_guards(&mut self, #[cfg_attr(not(test), allow(unused_variables))] e: ExprId) {
-        let guards = super::hoist::Guards::of(&self.out.decided, self.ast, &self.path);
+    fn read_guards(&mut self, node: &PlanNode) {
+        let guards = Guards::of(&self.out.decided, self.ast, &self.path);
         #[cfg(test)]
-        super::hoist::tests::marked(self.ast, e, guards);
+        super::hoist::tests::marked(self.ast, node.expr, guards);
         for s in super::hoist::GUARDED.into_iter().filter(|&s| guards.top(s) == Some(true)) {
             self.read_conds(s, guards.reach(s));
+        }
+        for r in &node.args {
+            if let Clock::Event(src) = r.at {
+                self.read_range(ClockStage::Event(src), self.event_start(src), self.path.len());
+            }
         }
     }
 
@@ -756,7 +780,7 @@ impl Marker<'_> {
     /// outside the argument (a condition of a branch read again) has fewer
     /// conditions on its path than the argument.
     fn konst_cond(&self, g: Cond) -> Cond {
-        let Some(base) = self.args.last().copied().filter(|&b| b <= self.conds.len()) else { return g };
+        let Some(&base) = self.args.last().filter(|&&b| b <= self.conds.len()) else { return g };
         if !self.conds[base..].iter().all(|c| c.own == Cond::Const) {
             return g;
         }
@@ -786,9 +810,13 @@ impl Marker<'_> {
     /// (once each) by the guards of a guarded part there: each under the
     /// conditions before it.
     fn read_conds(&mut self, s: ClockStage, upto: usize) {
+        self.read_range(s, 0, upto);
+    }
+
+    fn read_range(&mut self, s: ClockStage, from: usize, upto: usize) {
         for k in 0..self.conds.len() {
             let c = self.conds[k];
-            if c.depth < upto && self.cond_read.insert((c.expr, s)) {
+            if (from..upto).contains(&c.depth) && self.cond_read.insert((c.expr, s)) {
                 let rest = self.conds.split_off(k);
                 let path = self.path.split_off(c.depth);
                 self.mark_condition(c, s);
@@ -800,7 +828,7 @@ impl Marker<'_> {
 
     /// A guard belongs to its own arm, before the test of the guard.
     fn mark_condition(&mut self, c: Condition, at: ClockStage) {
-        self.path.extend(c.guard);
+        self.path.extend(c.guard.map(|t| (t, c.expr)));
         self.mark(c.expr, at, c.outer);
         self.path.truncate(c.depth);
     }
@@ -812,7 +840,20 @@ impl Marker<'_> {
     /// once each, and not at the stage of the `match~`, which reads them.
     /// Of a binding slower than `s`, nothing: the walk reports it (E0815).
     fn read_select(&mut self, b: LocalId, s: ClockStage) {
-        let Some(&Bound { m, arm, at, g, frame }) = self.binding_of.get(&b) else { return };
+        let Some(&Bound { m, arm, at, g, frame }) = self.binding_of.get(&b) else {
+            // An event implies the arm around its maker, but a read of
+            // its binding still needs the match at this stage (§11.5).
+            if let ClockStage::Event(src) = s
+                && let Some(&(head, index)) = self.arm_of.get(&b)
+                && let Some(depth) = self.path[..self.event_start(src)]
+                    .iter()
+                    .position(|&(step, _)| step == FlowStep::Arm { head, index: index as usize, guard: false })
+                && self.out.event_arms.insert((self.path[depth].1, s))
+            {
+                self.read_range(s, depth, depth + 1);
+            }
+            return;
+        };
         if self.guard == Some(m) {
             return;
         }
@@ -847,14 +888,31 @@ impl Marker<'_> {
         let d = match why {
             Why::NotCopy => Feature::NonCopyTickParts.diagnostic(Stage::Flow, span, &[&s.shown(span)]),
             Why::Cond(c) => {
+                // S-1565: before the first guard of this event, the branch
+                // contains its maker. Moving it out changes when it runs.
+                let made = matches!(s, ClockStage::Event(src)
+                    if self.path[..self.event_start(src)].iter().any(|(step, _)| !step.unconditional(self.ast)));
+                let names = !made && self.names_alone(e);
+                let fix = if made {
+                    ""
+                } else if names {
+                    "; bind it with a `let` before the condition to compute it at each tick, or write `at` on the names it reads to compute it where it is reached"
+                } else {
+                    "; bind it with a `let` before the condition to compute it at each tick"
+                };
                 let msg = format!(
-                    "this value of the clock `{}` is computed at its ticks, and a condition decided at `{}` selects this place; bind it with a `let` before the condition to compute it at each tick, or write `at` on the names it reads to compute it where it is reached (§11.3)",
+                    "this value of the clock `{}` is computed at its ticks, and a condition decided at `{}` selects this place{fix} (§11.3)",
                     s.shown(span),
                     c.shown(span)
                 );
                 let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg);
-                let two = self.branch_arg && self.names_alone(e) && self.liftable(e);
-                if two { d.with_rule(TWO_FIXES) } else { d }
+                if made {
+                    d.with_rule("wrap the call that produces the event and the computation in one flow and call it here to keep the same value (§11.5)")
+                } else if self.branch_arg && names && self.liftable(e) {
+                    d.with_rule(TWO_FIXES)
+                } else {
+                    d
+                }
             }
         };
         Diagnostic::keep_first(&mut self.out.diag, d.with_found(span.text_in(self.text)), self.ast.bare());
@@ -865,8 +923,10 @@ impl Marker<'_> {
     /// a delay, `sample_tick()`) and no `at`.
     fn names_alone(&self, e: ExprId) -> bool {
         let mut todo = vec![e];
+        let mut name = false;
         while let Some(x) = todo.pop() {
             if self.choose.of_name(x).is_some() {
+                name = true;
                 continue;
             }
             let at = matches!(self.ast.expr(x).kind, ExprKind::At { .. });
@@ -875,7 +935,7 @@ impl Marker<'_> {
             }
             todo.extend(self.ast.sub_exprs(x));
         }
-        true
+        name
     }
 
     /// Whether `e` reads nothing a `let` before its statement does not see

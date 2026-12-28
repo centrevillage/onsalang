@@ -1,0 +1,46 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3"]
+
+// M11-10 U7, S-1571 (c): a part of `init` in an argument that a part in a branch reads at the event stage is under the guard of the
+// argument (all the choosing sides around it), so a side decided after `init` leaves it to a stage that is not `init`. A call of a
+// fn that is not `rt` is for `init` alone (§11.5, the table: E0815). The fix is a `let` before the branch.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow every() -> U32 at event {
+  let n = prev~(^n) + 1
+  Some(n)
+}
+
+fn mk(n: U32) -> U32 {
+  n + 1
+}
+
+pub flow chosen_at_sample(n: U32 at init, x: U32 at sample) -> U32 at sample {
+  if x % 2 == 0 { acc~(every~() + mk(n)) } else { 0 } //~ E0815
+}
+
+pub flow chosen_at_param(d: U32 at param, n: U32 at init) -> U32 at sample {
+  if d != 0 { acc~(every~() + mk(n)) } else { 0 } //~ E0815
+}
+
+pub flow chosen_nested(d: U32 at param, n: U32 at init, x: U32 at sample) -> U32 at sample {
+  if x % 2 == 0 { if d != 0 { acc~(every~() + mk(n)) } else { 0 } } else { 0 } //~ E0815
+}
+
+// --- no E0815 ---
+
+// No branch: the argument is read at the event stage in no conditional position, and its part of `init` is made at `init`.
+pub flow top(n: U32 at init) -> U32 at sample {
+  acc~(every~() + mk(n))
+}
+
+// The fix: the call is in a `let` before the branch.
+pub flow lifted(d: U32 at param, n: U32 at init, x: U32 at sample) -> U32 at sample {
+  let k = mk(n)
+  if x % 2 == 0 { if d != 0 { acc~(every~() + k) } else { 0 } } else { 0 }
+}

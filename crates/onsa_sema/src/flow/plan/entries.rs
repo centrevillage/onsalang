@@ -155,10 +155,9 @@ fn paths(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<FlowId, Mark
 
 /// Of the declaration `key`, before its paths: the E0200 of this version of
 /// the first part in a branch ([`FlowInfo::branch_parts`]) whose callee does
-/// not run at `init`, `param` and the tick of its call alone (§11.5): one with
-/// an input or the output at an event clock, or with a stage slower than its
-/// `sample` in its table, which has those of its callees and of its chains.
-/// An event it makes and reads inside is of the work of its tick. The flow is
+/// not run at `init`, `param`, events and the tick of its call alone (§11.5):
+/// one with a stage slower than its `sample` in its table, which has those of
+/// its callees and of its chains. The flow is
 /// then in error, not planned, so that its specialized plans are not taken
 /// (`special::walk_entries`). Its callees are done, closed before it whatever
 /// their order in the file; one with no table (in error, in a loop of calls)
@@ -169,8 +168,7 @@ fn branch_parts(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<Fl
         let Some(&PlanKind::Instance { callee, .. }) = info.node_of.get(e).map(|&id| &info.node(id).kind) else {
             return false;
         };
-        let f = a.def(callee.flow).as_flow();
-        f.is_some_and(|f| f.event_port().is_some()) || done(a, marks, callee).is_some_and(|g| !g.stages.is_empty())
+        done(a, marks, callee).is_some_and(|g| !g.stages.is_empty())
     };
     let first = info.branch_parts.iter().filter(|(e, _)| off(e)).map(|&(_, span)| span).min_by_key(|s| s.start);
     let Some(span) = first else { return };

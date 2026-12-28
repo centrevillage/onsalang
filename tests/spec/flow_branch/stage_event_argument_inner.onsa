@@ -1,0 +1,92 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.11", "§11.10"]
+
+// M11-10 U7, S-1571 (c): a `param` expression in an argument that a part in a branch reads at the event stage is under all the
+// sides around that argument, also when it is inside a call inside the argument (§11.5: "部品が段で読む引数と修飾子の条件の中の、
+// それより前の段（`init`・`param`）のクロックの式は、その引数と修飾子の条件が動くかを決める分岐の選ぶ側を条件とする条件の位置の式
+// （§11.3）として扱う"). `gate` is of `sample`, so `100 / d` is not made at `param`. Every value is worked out by hand: `every` gives
+// 1, 2, 3, ... (one a frame it runs), `acc` sums the events it gets, `mk` gives its input as an event, `relay` gives twice the event.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow every() -> U32 at event {
+  let n = prev~(^n) + 1
+  Some(n)
+}
+
+flow mk(v: U32 at sample) -> U32 at event {
+  Some(v)
+}
+
+flow relay(e: U32 at event) -> U32 at event {
+  Some(e * 2)
+}
+
+pub flow made(d: U32 at param, x: U32 at sample, gate: Bool at sample) -> U32 at sample {
+  if gate {
+    acc~(mk~(x + 100 / d))
+  } else {
+    0
+  }
+}
+
+pub flow relayed(d: U32 at param, x: U32 at sample, gate: Bool at sample) -> U32 at sample {
+  if gate {
+    acc~(relay~(every~() + 100 / d))
+  } else {
+    0
+  }
+}
+
+pub flow chained(d: U32 at param, x: U32 at sample, gate: Bool at sample) -> U32 at sample {
+  if gate {
+    acc~(every~() + 100 / d).reset_if~(x > 1000)
+  } else {
+    0
+  }
+}
+
+test "a param expression in a call inside an argument of an event stage is not evaluated while the branch is not chosen" {
+  // d = 0, gate false at every frame: 100 / d is nowhere evaluated, the output is 0.
+  let xs: [U32; 3] = [2, 3, 4]
+  let gs: [Bool; 3] = [false, false, false]
+  let a = made.render(made.Params { d: 0 }, made.In { x: xs, gate: gs }, 8.0)
+  let b = relayed.render(relayed.Params { d: 0 }, relayed.In { x: xs, gate: gs }, 8.0)
+  let c = chained.render(chained.Params { d: 0 }, chained.In { x: xs, gate: gs }, 8.0)
+  for i in 0 ..< 3 {
+    assert a.out[i] == 0
+    assert b.out[i] == 0
+    assert c.out[i] == 0
+  }
+}
+
+test "the values of the calls inside an argument of an event stage in the chosen branch" {
+  // d = 2 (100 / d = 50), the part runs at the frames 0 and 2. made: events x + 50 = 52, 54: 52, 0, 106. relayed: every gives 1, 2,
+  // events (1 + 50) * 2 = 102 and 104: 102, 0, 206. chained: events 51, 52, the condition never holds: 51, 0, 103.
+  let xs: [U32; 3] = [2, 3, 4]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = made.render(made.Params { d: 2 }, made.In { x: xs, gate: gs }, 8.0)
+  let b = relayed.render(relayed.Params { d: 2 }, relayed.In { x: xs, gate: gs }, 8.0)
+  let c = chained.render(chained.Params { d: 2 }, chained.In { x: xs, gate: gs }, 8.0)
+  let wa: [U32; 3] = [52, 0, 106]
+  let wb: [U32; 3] = [102, 0, 206]
+  let wc: [U32; 3] = [51, 0, 103]
+  for i in 0 ..< 3 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+    assert c.out[i] == wc[i]
+  }
+}
+
+test "a call inside an argument of an event stage panics at the tick of an event in the chosen branch" {
+  // Frame 1 is the first in the branch: every gives an event and 100 / 0 is evaluated.
+  let xs: [U32; 2] = [2, 3]
+  let gs: [Bool; 2] = [false, true]
+  let o = relayed.render(relayed.Params { d: 0 }, relayed.In { x: xs, gate: gs }, 8.0) //~ PANIC "a call inside an argument of an event stage panics at the tick of an event in the chosen branch"
+  assert o.out[0] == 0
+}

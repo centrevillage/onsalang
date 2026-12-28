@@ -1,0 +1,146 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.11", "§11.10"]
+
+// M11-10 U7, S-1571 (c): an argument, or a modifier condition, that a part in an arm of a `match` reads at the event stage reads the
+// binding of the arm (§11.5: "状態を持つものが読む腕の束縛のクロックは、その束縛の腕の選ぶ側のクロックのうち最も速いもの", here
+// `param`, the object `d`; "指さない間は…部品のどの段も動かず…状態は保ち、選び直すと続きから動く"). The binding has the value of `d` in
+// that call. Every value is worked out by hand: `every` gives 1, 2, 3, ... (one a frame it runs), `acc` sums the events it gets,
+// `sum` sums the samples of the ticks it runs.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow every() -> U32 at event {
+  let n = prev~(^n) + 1
+  Some(n)
+}
+
+flow sum(x: U32 at sample) -> U32 at sample {
+  let y = prev~(^y) + x
+  y
+}
+
+pub flow only(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  match d {
+    q => acc~(every~() + q),
+  }
+}
+
+pub flow second(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  match d {
+    0 => x,
+    q => acc~(every~() + q),
+  }
+}
+
+pub flow reset_cond(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  match d {
+    q => sum~(x).reset_if~(every~() > q),
+  }
+}
+
+pub flow inner_if(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  match d {
+    q => if x % 2 == 0 {
+      acc~(every~() + q)
+    } else {
+      1
+    },
+  }
+}
+
+pub flow inner_par(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  let ys = match d {
+    q => par i in 0 ..< 2 {
+      acc~(every~() + q + i)
+    },
+  }
+  ys[0] + ys[1]
+}
+
+pub flow two_makers(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  match d {
+    q => acc~(every~() + q) + acc~(every~() + q * 2),
+  }
+}
+
+pub flow gated(d: U32 at param, gate: Bool at sample) -> U32 at sample {
+  match d {
+    q => if gate {
+      acc~(every~() + 100 / q)
+    } else {
+      0
+    },
+  }
+}
+
+test "an argument of an event stage reads the binding of the arm with the value of each call" {
+  // only: d = 10: events 11 12 13: 11, 23, 36. d = 0: event 4: 40.
+  // second: d = 10: 11, 23. d = 0: the first arm, x, and every does not run. d = 100: every goes on with 3, 4: 126, 230.
+  var a = only.init(8.0)
+  var b = second.init(8.0)
+  let a10: only.Params = only.Params { d: 10 }
+  let a0: only.Params = only.Params { d: 0 }
+  let b10: second.Params = second.Params { d: 10 }
+  let b0: second.Params = second.Params { d: 0 }
+  let b100: second.Params = second.Params { d: 100 }
+  let x3: [U32; 3] = [7, 8, 9]
+  let x1: [U32; 1] = [7]
+  let x2: [U32; 2] = [7, 8]
+  var y1: [U32; 3] = [9; 3]
+  var y2: [U32; 1] = [9; 1]
+  var z1: [U32; 2] = [9; 2]
+  var z2: [U32; 2] = [9; 2]
+  var z3: [U32; 2] = [9; 2]
+  only.process(inout a, a10, x3, inout y1)
+  only.process(inout a, a0, x1, inout y2)
+  second.process(inout b, b10, x2, inout z1)
+  second.process(inout b, b0, x2, inout z2)
+  second.process(inout b, b100, x2, inout z3)
+  assert y1 == [11, 23, 36]
+  assert y2 == [40]
+  assert z1 == [11, 23]
+  assert z2 == [7, 8]
+  assert z3 == [126, 230]
+}
+
+test "a reset_if condition, an if, a par and two makers in the arm read its binding" {
+  // reset_cond, d = 2: every > 2 from the frame 2, which resets before the sample of the frame: 2, 5, 4, 5.
+  // inner_if, d = 10, x = 2 3 4 6: the part runs at x even: 11, 1, 23, 36.
+  // inner_par, d = 10: copy 0 is 11 23 36, copy 1 is 12 25 39. two_makers, d = 10: 11 23 36 and 21 43 66.
+  let xs: [U32; 4] = [2, 3, 4, 5]
+  let es: [U32; 4] = [2, 3, 4, 6]
+  let r = reset_cond.render(reset_cond.Params { d: 2 }, xs, 8.0)
+  let f = inner_if.render(inner_if.Params { d: 10 }, es, 8.0)
+  let p = inner_par.render(inner_par.Params { d: 10 }, xs, 8.0)
+  let t = two_makers.render(two_makers.Params { d: 10 }, xs, 8.0)
+  let wr: [U32; 4] = [2, 5, 4, 5]
+  let wf: [U32; 4] = [11, 1, 23, 36]
+  let wp: [U32; 3] = [23, 48, 75]
+  let wt: [U32; 3] = [32, 66, 102]
+  for i in 0 ..< 4 {
+    assert r.out[i] == wr[i]
+    assert f.out[i] == wf[i]
+  }
+  for i in 0 ..< 3 {
+    assert p.out[i] == wp[i]
+    assert t.out[i] == wt[i]
+  }
+}
+
+test "a param expression over the binding is under the sample side inside the arm" {
+  // d = 0: 100 / q is not evaluated while gate is false. d = 4 (100 / q = 25), the part runs at the frames 0 and 2: 26, 0, 53.
+  let off: [Bool; 3] = [false, false, false]
+  let gs: [Bool; 3] = [true, false, true]
+  let a = gated.render(gated.Params { d: 0 }, off, 8.0)
+  let b = gated.render(gated.Params { d: 4 }, gs, 8.0)
+  let w: [U32; 3] = [26, 0, 53]
+  for i in 0 ..< 3 {
+    assert a.out[i] == 0
+    assert b.out[i] == w[i]
+  }
+}

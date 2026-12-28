@@ -19,6 +19,7 @@ pub(super) mod names;
 mod stage;
 mod steps;
 
+pub(super) use events::sources;
 pub use events::{EventFrom, EventPlan};
 pub use fields::{Field, FieldOf, FieldTy, Part};
 pub use stage::FieldInit;
@@ -707,12 +708,11 @@ pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walke
     info.roots = roots;
 }
 
-/// The hoisted fields, slow stages and events of the body. The walk of
+/// The hoisted fields, slow stages and saved reads of the body. The walk of
 /// the entries adds the callees' stages and makes the state fields.
 pub(super) fn build(info: &mut FlowInfo, ast: &onsa_syntax::ast::Ast, hoisted: Vec<super::hoist::Marked>) {
     super::hoist::table(info, ast, hoisted);
     info.stages = stage::slow_stages(info);
-    info.events = events::sources(info);
     if info.events.is_empty() {
         return;
     }

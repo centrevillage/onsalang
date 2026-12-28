@@ -1,0 +1,127 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.10", "§11.4", "§11.9"]
+
+// M11-10 U7/t2, R-692: a branch chosen at `init` or by a constant holds a part whose `when~` reads a value computed at
+// `sample / 4`. §11.3 lets such a value be written at a place whose choosing conditions are all constants or `init`
+// ("その刻みで条件が成り立つときだけ評価する"), and computed at its ticks it is held between them.
+//
+// s = `sample_tick() at (sample / 4)` is computed at the samples 0, 4, 8, 12 (§11.9: the first tick of `sample / 4` is
+// the first step) and holds the number of samples since reset there (§11.4): 0, 4, 8, 12.
+// s % 3 == 0 at these ticks: true (0), false (1), false (2), true (0).
+// `when~` reads it at every sample, W = `sample` (§11.10), so the part runs on the samples 0 to 3 and 12 to 15, and
+// holds its last output on 4 to 11 (§11.10: "止まっている間は最後の出力を保つ"). cnt counts its own steps from 1.
+// Chosen: 1 2 3 4 4 4 4 4 4 4 4 4 5 6 7 8.
+
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+const ON: Bool = true
+const OFF: Bool = false
+
+pub flow by_init(k: Bool at init) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if k { cnt~().when~(s % 3 == 0) } else { -1.0 }
+}
+
+pub flow by_const() -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if ON { cnt~().when~(s % 3 == 0) } else { -1.0 }
+}
+
+pub flow by_false_const() -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if OFF { cnt~().when~(s % 3 == 0) } else { -1.0 }
+}
+
+pub flow by_arm(n: U32 at init) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  match n {
+    0 => -1.0,
+    _ => cnt~().when~(s % 3 == 0),
+  }
+}
+
+pub flow nested(k: Bool at init) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if k { if ON { cnt~().when~(s % 3 == 0) } else { -1.0 } } else { -2.0 }
+}
+
+pub flow in_a_par(k: Bool at init) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  let a = if k { par i in 0 ..< 2 { cnt~().when~(s % 3 == 0) } } else { [-1.0; 2] }
+  a[0] * 100.0 + a[1]
+}
+
+// s % 4 is 0 at every tick of `sample / 4`: the condition panics where it is computed.
+pub flow panics_if_computed(k: Bool at init) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if k { cnt~().when~(100 / (s % 4) > 0) } else { -1.0 }
+}
+
+pub flow never_computed() -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if OFF { cnt~().when~(100 / (s % 4) > 0) } else { -1.0 }
+}
+
+test "a branch chosen at init" {
+  let o = by_init.render(by_init.Config { k: true }, 16, 8.0)
+  assert o.out[0] == 1.0  // s = 0, true: first step
+  assert o.out[3] == 4.0  // held until the tick at 4: fourth step
+  assert o.out[4] == 4.0  // s = 4, false: held
+  assert o.out[8] == 4.0  // s = 8, false: held
+  assert o.out[11] == 4.0 // held
+  assert o.out[12] == 5.0 // s = 12, true: fifth step
+  assert o.out[15] == 8.0 // eighth step
+  let off = by_init.render(by_init.Config { k: false }, 16, 8.0)
+  assert off.out[0] == -1.0  // k is false: the else branch
+  assert off.out[15] == -1.0 // and so to the end
+}
+
+test "a branch chosen by a constant" {
+  let o = by_const.render(16, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[3] == 4.0
+  assert o.out[11] == 4.0
+  assert o.out[12] == 5.0
+  assert o.out[15] == 8.0
+  let off = by_false_const.render(16, 8.0)
+  assert off.out[0] == -1.0 // OFF: the else branch
+  assert off.out[15] == -1.0
+}
+
+test "an arm chosen at init, a nested branch, and two copies" {
+  let m = by_arm.render(by_arm.Config { n: 1 }, 16, 8.0)
+  assert m.out[3] == 4.0
+  assert m.out[11] == 4.0
+  assert m.out[15] == 8.0
+  let z = by_arm.render(by_arm.Config { n: 0 }, 16, 8.0)
+  assert z.out[0] == -1.0 // the arm of 0
+  let n = nested.render(nested.Config { k: true }, 16, 8.0)
+  assert n.out[3] == 4.0
+  assert n.out[11] == 4.0
+  assert n.out[15] == 8.0
+  let p = in_a_par.render(in_a_par.Config { k: true }, 16, 8.0)
+  assert p.out[0] == 101.0  // 1 * 100 + 1
+  assert p.out[11] == 404.0 // 4 * 100 + 4, held
+  assert p.out[15] == 808.0 // 8 * 100 + 8
+  let q = in_a_par.render(in_a_par.Config { k: false }, 16, 8.0)
+  assert q.out[0] == -101.0 // -1 * 100 + -1
+}
+
+test "the value of sample / 4 is not computed in a branch that is not chosen" {
+  let a = panics_if_computed.render(panics_if_computed.Config { k: false }, 16, 8.0)
+  assert a.out[0] == -1.0
+  assert a.out[15] == -1.0
+  let b = never_computed.render(16, 8.0)
+  assert b.out[0] == -1.0
+  assert b.out[15] == -1.0
+}
+
+test "the value of sample / 4 is computed in a chosen branch" {
+  let o = panics_if_computed.render(panics_if_computed.Config { k: true }, 1, 8.0) //~ PANIC "the value of sample / 4 is computed in a chosen branch"
+  assert o.out[0] == 1.0
+}

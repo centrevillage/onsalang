@@ -1000,11 +1000,11 @@ fn an_e0815_of_a_branch_in_a_loop_is_no_internal_error() {
     }
 }
 
-/// The parts in a branch this version lowers (§11.5, M11-10 U5, U6a): the
-/// outermost branch around chosen at a periodic tick, a constant, `init` or
-/// `param`, none at an event (a choice that folds a constant too, S-1555,
+/// The parts in a branch this version lowers (§11.5, M11-10 U5–U7): the
+/// outermost branch around chosen at a periodic tick, a constant, `init`,
+/// `param` or an event (a choice that folds a constant too, S-1555,
 /// U6b1: through `&&`, `!`, a name of a `let`, a guard), and a part
-/// whose work is at `init`, `param` and its tick alone. Else E0200, at
+/// whose work is at `init`, `param`, events and its tick alone. Else E0200, at
 /// the part (of a chain, the whole).
 #[test]
 fn the_parts_in_a_branch_this_version_lowers() {
@@ -1027,18 +1027,18 @@ fn the_parts_in_a_branch_this_version_lowers() {
         ("if NEVER { if k { lp~(x) } else { x } } else { x }", None),
         ("if k { if NEVER { lp~(x) } else { x } } else { x }", None),
         ("let g = k && NEVER\n  if g { lp~(x) } else { x }", None),
-        ("let v = if m > 0.0 { lp~(x) } else { x }\n  v at sample", Some("lp~(x)")),
+        ("let v = if m > 0.0 { lp~(x) } else { x }\n  v at sample", None),
         ("if c && NEVER { lp~(x) } else { x }", None),
         ("if c { if !NEVER { lp~(x) } else { x } } else { x }", None),
         ("let g = c && NEVER\n  let h = g || k\n  if h { lp~(x) } else { x }", None),
         ("match n { 1 if NEVER => lp~(x), _ => x }", None),
-        ("let v = if c { det~(x) } else { 0.0 }\n  v at sample", Some("det~(x)")),
+        ("let v = if c { det~(x) } else { 0.0 }\n  v at sample", None),
         ("if c { lp~(x).up~(2).down~(2) } else { x }", Some("lp~(x).up~(2).down~(2)")),
         ("if c { lp~(x).reset_if~(r) } else { x }", Some("lp~(x).reset_if~(r)")),
-        ("let t = m > 0.0\n  if c { lp~(x).when~(t) } else { x }", Some("lp~(x).when~(t)")),
-        ("let t = m > 0.0\n  if c { if t { lp~(x) } else { x } } else { x }", Some("lp~(x)")),
+        ("let t = m > 0.0\n  if c { lp~(x).when~(t) } else { x }", None),
+        ("let t = m > 0.0\n  if c { if t { lp~(x) } else { x } } else { x }", None),
         ("if (NEVER at sample) && x > 0.0 { lp~(x) } else { x }", None),
-        ("if c { cnt~(det~(x)) } else { x }", Some("cnt~(det~(x))")),
+        ("if c { cnt~(det~(x)) } else { x }", None),
     ];
     for (body, want) in flows {
         let src = format!(
@@ -1051,7 +1051,7 @@ fn the_parts_in_a_branch_this_version_lowers() {
 }
 
 /// The callee of a part in a branch (§11.5, M11-10 U5) runs at `init`,
-/// `param` and the tick of the call alone, through its callees and their
+/// `param`, events and the tick of the call alone, through its callees and their
 /// chains, a slow `.reset_if~` too, and in a `par`, whatever the order of
 /// the flows in the file: else E0200, at the part. An event it makes and
 /// reads inside, itself or in a callee, is of the work of its tick.

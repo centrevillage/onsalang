@@ -214,76 +214,6 @@ note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md)
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow_branch/event_output_in_branch.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_host_param_select.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_made_inside_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_modules_pkg"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_par_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_param_select_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_periodic_select_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_position_select_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_reset_if_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_same_event_select_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow_branch/modifier_values.onsa"
 reasons = ["S-1546"]
 until = "M11-10"
@@ -291,14 +221,7 @@ note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md)
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow_branch/arm_binding_in_branch.onsa"
-reasons = ["S-1546", "S-1556"]
+target = "tests/spec/flow_branch/slow_reset_condition_in_branch.onsa"
+reasons = ["R-682"]
 until = "M11-10"
-note = "M11-10 U4: forms that pass, written from the texts; an E0200 until the lowering of branches (U5 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/events_last_value.onsa"
-reasons = ["S-1557"]
-until = "M11-10"
-note = "M11-10 U2: the last value before the branch stopped, written from the texts; an E0200 until the lowering of branches (U5 to U8)"
+note = "M11-10 U7 fix 1: written from the texts; the lowering of a slow `reset_if~` in a branch waits for U8 (an E0200 today)"

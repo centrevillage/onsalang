@@ -89,7 +89,8 @@ pub struct Run {
     pub params: Named<Value>,
     pub frames: Option<usize>,
     pub inputs: Named<Vec<Value>>,
-    pub events: Given,
+    /// No argument, or the list the call was given (which can be empty).
+    pub events: Option<Given>,
     pub outs: Option<Vec<Value>>,
 }
 

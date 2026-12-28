@@ -138,13 +138,11 @@ fn zero_text(v: Option<&Value>, ty: &str) -> Result<String, String> {
     }
 }
 
-/// The `let` of the events the call is given and the argument they make (none for a flow with no event input, and for a list of none that the test gave).
+/// The `let` of the events the call is given and the argument they make, even for an empty list (§11.6).
 fn events(w: &mut Writer, (e, call): (usize, &str), f: &str, run: &Run) -> Result<Option<String>, String> {
-    if run.events.is_empty() {
-        return Ok(None);
-    }
+    let Some(events) = &run.events else { return Ok(None) };
     let one = |(n, input, v): &(usize, String, Value)| Ok(format!("{f}.Event.{input}({n}, {})", value(v)?));
-    let items = run.events.iter().map(one).collect::<Result<Vec<_>, String>>()?;
+    let items = events.iter().map(one).collect::<Result<Vec<_>, String>>()?;
     w.line(format!("let {LOCAL}e{e}: [{f}.Event; {}] = [{}]", items.len(), items.join(", ")), call, None);
     Ok(Some(format!("{LOCAL}e{e}")))
 }

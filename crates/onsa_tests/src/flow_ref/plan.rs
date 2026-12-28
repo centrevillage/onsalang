@@ -192,6 +192,8 @@ pub(super) fn stage_plan(
         here,
         asked: Asked::default(),
         chosen,
+        event_args: Vec::new(),
+        event_guard: None,
         ways: Vec::new(),
         shared: None,
         lets: Lets::new(),
@@ -219,6 +221,9 @@ struct Reg<'a> {
     /// The last set of clocks that an item was given, shared by the items that follow with the same.
     shared: Option<Rc<Known>>,
     lets: Lets,
+    /// The arguments and conditions of the calls in branches that the part reads at an event, and, while one is walked, all the choosing sides around it (S-1571 (c)).
+    event_args: Vec<ExprId>,
+    event_guard: Option<Clock>,
 }
 
 impl Reg<'_> {
@@ -299,6 +304,14 @@ impl Reg<'_> {
     /// What the stage does at `e`, under the guard `guard` and the steps `path`.
     fn walk(&mut self, known: &Known, e: ExprId, guard: Clock, path: Path, out: &mut Vec<Item>) -> Result<(), Fault> {
         let clock = stage_in(&mut self.asked, &self.body, known, self.root, e)?;
+        // S-1571 (c): an `init` or `param` part of an argument read at an event is under all the sides around the call. A side later than `param` leaves it to be evaluated where the argument is read.
+        let mut guard = guard;
+        if let Some(call) = self.event_guard.filter(|_| matches!(clock, Clock::Init | Clock::Param)) {
+            guard = guard.max(call);
+            if guard > Clock::Param && !has_state(&self.body, e) {
+                return Ok(());
+            }
+        }
         if clock == Clock::Const && guard == Clock::Const {
             // A part of the constant clock inside a bigger expression is evaluated at compile time, once, where the conditions on the way to it (all constants, S-888 (c')) take it (§11.3): the `Init` stage is the one the evaluator has for it.
             if self.here == Clock::Init && e != self.root && kept(&self.body, known, e)? {
@@ -414,6 +427,7 @@ impl Reg<'_> {
             return Ok(Vec::new());
         }
         let read = early_reads(&mut self.asked, &body, known, root, e)?;
+        self.event_args.extend(read.iter().filter(|(_, at)| matches!(at, Clock::Event(_))).map(|(x, _)| *x));
         let below = |(x, at): (ExprId, Clock)| {
             let steps = std::iter::successors(path, |i| self.ways[*i].up).map(|i| &self.ways[i]);
             let guard = steps
@@ -558,8 +572,19 @@ impl Reg<'_> {
                 let known = &seen;
                 self.decide_bindings(known, &guards, path, out)?;
                 for (i, x) in ops.iter().enumerate() {
+                    let outer_event = self.event_guard;
+                    // S-1571 (c): what the part reads at an event is under all the sides around its call, the arguments of the calls inside it too (their guard of an event leaves out the sides it does not read); what a part reads at
+                    // `init` or `param` is under the guard of that stage (§11.5), and the rest stays under what holds it. A chain of modifiers is a call of its head (`works`).
+                    if self.works(e) {
+                        if self.event_args.contains(x) {
+                            self.event_guard = Some(after(guard, outer_event.unwrap_or(Clock::Const)));
+                        } else if guards.iter().any(|(y, _)| y == x) {
+                            self.event_guard = None;
+                        }
+                    }
                     let guard = guards.iter().find(|(y, _)| y == x).map_or(guard, |(_, g)| *g);
                     self.walk(known, *x, guard, path, out)?;
+                    self.event_guard = outer_event;
                     if early_ok(&body, known, root, *x, (self.here, guard))? {
                         out.push(Item::Keep { call: e, ops: ops.clone(), i, path });
                     }

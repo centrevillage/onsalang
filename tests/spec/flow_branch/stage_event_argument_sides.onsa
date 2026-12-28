@@ -1,0 +1,224 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§11.11", "§11.10"]
+
+// M11-10 U7, S-1571 (c): an `init` / `param` expression in an argument, or a modifier condition, that a part in a branch reads at
+// the event stage is under the guard of that argument or condition, which is all the choosing sides around it (§11.3, the form of a
+// conditional position). It is made at its own stage only when all those sides are decided by that stage; else it is evaluated at
+// the ticks of the events where the part reads the argument, in the branch chosen. §11.5: "指さない間は…引数も修飾子の条件も評価せず、
+// 部品のどの段も動かず". Every value is worked out by hand: `every` gives 1, 2, 3, ... (one a frame it runs), `acc` sums the events it
+// gets, `big` gives x as an event where x > 100, `sum` sums the samples of the ticks it runs.
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow every() -> U32 at event {
+  let n = prev~(^n) + 1
+  Some(n)
+}
+
+flow big(x: U32 at sample) -> U32 at event {
+  if x > 100 { Some(x) } else { None }
+}
+
+flow sum(x: U32 at sample) -> U32 at sample {
+  let y = prev~(^y) + x
+  y
+}
+
+pub flow sequence(steps: U32 at param, gate: Bool at sample) -> U32 at sample {
+  if gate {
+    if steps != 0 {
+      acc~(every~() % (16 / steps))
+    } else {
+      0
+    }
+  } else {
+    0
+  }
+}
+
+pub flow in_par(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  let ys = if x % 2 == 0 {
+    if d != 0 {
+      par i in 0 ..< 2 {
+        acc~(every~() + 100 / d + i)
+      }
+    } else {
+      [0, 0]
+    }
+  } else {
+    [0, 0]
+  }
+  ys[0] + ys[1]
+}
+
+pub flow in_arm(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  match d {
+    0 => 0,
+    _ if x % 2 == 0 => acc~(every~() + 100 / d),
+    _ => 1,
+  }
+}
+
+pub flow reset_cond(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if x % 2 == 0 {
+    if d != 0 {
+      sum~(x).reset_if~(every~() > 100 / d)
+    } else {
+      0
+    }
+  } else {
+    0
+  }
+}
+
+pub flow chosen(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if x % 2 == 0 {
+    acc~(big~(x) + 100 / d)
+  } else {
+    0
+  }
+}
+
+pub flow by_init(n: U32 at init, x: U32 at sample) -> U32 at sample {
+  if n != 0 {
+    acc~(every~() + 100 / n)
+  } else {
+    x
+  }
+}
+
+pub flow param_outside(d: U32 at param, x: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    if x % 2 == 0 {
+      acc~(every~() + 100 / d)
+    } else {
+      0
+    }
+  } else {
+    0
+  }
+}
+
+pub flow init_part(d: U32 at param, n: U32 at init, x: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    acc~(every~() + 100 / n)
+  } else {
+    x
+  }
+}
+
+pub flow init_part_nested(d: U32 at param, n: U32 at init, x: U32 at sample) -> U32 at sample {
+  if x % 2 == 0 {
+    if d != 0 {
+      acc~(every~() + 100 / n)
+    } else {
+      0
+    }
+  } else {
+    0
+  }
+}
+
+test "a param side under a sample side guards the argument of an event stage in a sequence" {
+  // steps = 0: 0 at every frame, 16 / steps is not evaluated. steps = 4: the part runs at frames 0 1 3 4 5, every gives 1 2 3 4 5, mod 4: 1 2 3 0 1, acc 1 3 6 6 7.
+  let gs: [Bool; 6] = [true, true, false, true, true, true]
+  let a = sequence.render(sequence.Params { steps: 0 }, gs, 8.0)
+  let b = sequence.render(sequence.Params { steps: 4 }, gs, 8.0)
+  let w: [U32; 6] = [1, 3, 0, 6, 6, 7]
+  for i in 0 ..< 6 {
+    assert a.out[i] == 0
+    assert b.out[i] == w[i]
+  }
+}
+
+test "the same in a par, in an arm with a sample guard, and in a reset_if condition" {
+  // in_par, d = 2, x = 2 3 4: copy i gets every + 50 + i: 51 52 (sum 103), x odd: 0, 52 53 added: 103 105 (sum 208). d = 0: 0.
+  // in_arm, d = 0: the first arm. d = 5, x = 1 2 3 4: 1, 21 (every 1 + 20), 1, 21 + 22 = 43.
+  // reset_cond, x = 2 3 4 6: sum at the frames 0 2 3: 2, 6, 12; d = 1: every > 100 never holds. d = 0: 0, 100 / d is not evaluated.
+  let es: [U32; 3] = [2, 3, 4]
+  let p0 = in_par.render(in_par.Params { d: 0 }, es, 8.0)
+  let p2 = in_par.render(in_par.Params { d: 2 }, es, 8.0)
+  let wp: [U32; 3] = [103, 0, 208]
+  for i in 0 ..< 3 {
+    assert p0.out[i] == 0
+    assert p2.out[i] == wp[i]
+  }
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let a0 = in_arm.render(in_arm.Params { d: 0 }, xs, 8.0)
+  let a5 = in_arm.render(in_arm.Params { d: 5 }, xs, 8.0)
+  let wa: [U32; 4] = [1, 21, 1, 43]
+  let rs: [U32; 4] = [2, 3, 4, 6]
+  let r0 = reset_cond.render(reset_cond.Params { d: 0 }, rs, 8.0)
+  let r1 = reset_cond.render(reset_cond.Params { d: 1 }, rs, 8.0)
+  let wr: [U32; 4] = [2, 0, 6, 12]
+  for i in 0 ..< 4 {
+    assert a0.out[i] == 0
+    assert a5.out[i] == wa[i]
+    assert r0.out[i] == 0
+    assert r1.out[i] == wr[i]
+  }
+}
+
+test "a sample side alone: nothing is evaluated while no event arrives in the chosen branch" {
+  // d = 0: 101 is odd (the part does not run), at 4 and 6 big gives no event, so 100 / d is never evaluated: 0.
+  // d = 4: 102 + 25 = 127, odd: 0, 104 + 25 = 129 (acc 256), 2: no event (256), 106 + 25 = 131 (acc 387).
+  let qs: [U32; 3] = [101, 4, 6]
+  let a = chosen.render(chosen.Params { d: 0 }, qs, 8.0)
+  for i in 0 ..< 3 {
+    assert a.out[i] == 0
+  }
+  let xs: [U32; 5] = [102, 103, 104, 2, 106]
+  let b = chosen.render(chosen.Params { d: 4 }, xs, 8.0)
+  let w: [U32; 5] = [127, 0, 256, 256, 387]
+  for i in 0 ..< 5 {
+    assert b.out[i] == w[i]
+  }
+}
+
+test "a sample side alone: the argument panics at the tick of an event in the chosen branch" {
+  // Frame 1: x = 102 is even and big gives an event: 100 / 0.
+  let xs: [U32; 2] = [101, 102]
+  let o = chosen.render(chosen.Params { d: 0 }, xs, 8.0) //~ PANIC "a sample side alone: the argument panics at the tick of an event in the chosen branch"
+  assert o.out[0] == 0
+}
+
+test "a side of init, and a param side over a sample side" {
+  // by_init, n = 0: x. n = 4: every + 25: 26, 53, 81. param_outside, d = 0: 0. d = 5, x = 1 2 3 4: 0, 21, 0, 43.
+  let zs: [U32; 3] = [7, 8, 9]
+  let i0 = by_init.render(by_init.Config { n: 0 }, zs, 8.0)
+  let i4 = by_init.render(by_init.Config { n: 4 }, zs, 8.0)
+  let wi: [U32; 3] = [26, 53, 81]
+  for i in 0 ..< 3 {
+    assert i0.out[i] == zs[i]
+    assert i4.out[i] == wi[i]
+  }
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let p0 = param_outside.render(param_outside.Params { d: 0 }, xs, 8.0)
+  let p5 = param_outside.render(param_outside.Params { d: 5 }, xs, 8.0)
+  let wp: [U32; 4] = [0, 21, 0, 43]
+  for i in 0 ..< 4 {
+    assert p0.out[i] == 0
+    assert p5.out[i] == wp[i]
+  }
+}
+
+test "the part of init of an argument of an event stage under a param side is not made at init" {
+  // n = 0: init evaluates no 100 / n, and with d = 0 nothing does: x (0 in the nested flow). n = 4, d = 1: 26, 53, 81.
+  let zs: [U32; 3] = [2, 4, 6]
+  let a = init_part.render(init_part.Config { n: 0 }, init_part.Params { d: 0 }, zs, 8.0)
+  let b = init_part_nested.render(init_part_nested.Config { n: 0 }, init_part_nested.Params { d: 0 }, zs, 8.0)
+  let c = init_part.render(init_part.Config { n: 4 }, init_part.Params { d: 1 }, zs, 8.0)
+  let e = init_part_nested.render(init_part_nested.Config { n: 4 }, init_part_nested.Params { d: 1 }, zs, 8.0)
+  let w: [U32; 3] = [26, 53, 81]
+  for i in 0 ..< 3 {
+    assert a.out[i] == zs[i]
+    assert b.out[i] == 0
+    assert c.out[i] == w[i]
+    assert e.out[i] == w[i]
+  }
+}

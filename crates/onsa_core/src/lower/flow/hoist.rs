@@ -128,7 +128,11 @@ fn work_of(
             // One of no work of its own there whose arguments hold writes under the
             // conditions: under them, all of its work, lowered once.
             let (under, seen) = (info.part_under(cx.ast, e, s), info.see_through(cx.ast, e, s));
-            let held = guards.is_some() && !under && info.writes_under(cx.ast, e, s, saving);
+            // The node reads all its ports together, including the conditions of
+            // modifiers, which are outside the subtree of the head call.
+            let held = guards.is_some()
+                && !under
+                && info.node(id).args.iter().any(|r| info.writes_under(cx.ast, r.expr, s, saving));
             if saving || guards == Some(false) && (under || seen || held) {
                 return Ok(());
             }
@@ -450,7 +454,8 @@ pub(super) fn cond_value(
     let x = c;
     let span = cx.ast.expr(c).span;
     let late = |k: Clock| k.stage().is_some_and(|k| k > s);
-    if info.clocks.exprs.get(&c).copied().is_some_and(late) {
+    // The order of stages does not tell what an event can read (§11.11, E0815).
+    if !matches!(s, ClockStage::Event(_)) && info.clocks.exprs.get(&c).copied().is_some_and(late) {
         return Err(internal(span, "a field guarded by a condition decided after its stage"));
     }
     match info.hoist_of(x).filter(|&h| info.hoist(h).stage == s) {

@@ -398,6 +398,8 @@ pub struct FlowInfo {
     /// itself (§11.3, §11.5): of the stage it is first read at by the
     /// marking, which the arguments of the parts under it read too (D-15).
     pub(crate) decided: HashMap<ExprId, Cond>,
+    /// Arm bodies an event would skip over but whose bindings it reads (§11.5).
+    pub(crate) event_arms: HashSet<(ExprId, ClockStage)>,
     /// The constant `let`s and largest computed constant parts outside them.
     pub konsts: Vec<FlowConst>,
     /// Whether the branches around the parts are never taken (§11.5, [`never`]).

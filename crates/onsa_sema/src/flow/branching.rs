@@ -13,6 +13,12 @@ use super::FlowStep;
 #[cfg(test)]
 mod tests;
 
+/// Whether the call making an event is in this branch (§11.5, E0815 1).
+/// An input comes from outside every branch.
+pub(super) fn made_in(ast: &Ast, body: ExprId, call: Option<onsa_diag::Span>) -> bool {
+    call.is_some_and(|c| ast.expr(body).span.contains(c.start))
+}
+
 /// A link of a chain: a condition, its branch, and the `if` of the two.
 #[derive(Debug, Clone, Copy)]
 pub struct Link {

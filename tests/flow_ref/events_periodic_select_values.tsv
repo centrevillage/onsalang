@@ -1,4 +1,4 @@
-# flow_ref 1 source=tests/spec/flow_branch/events_periodic_select_values.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=1
+# flow_ref 1 source=tests/spec/flow_branch/events_periodic_select_values.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 @ an event value passed to a sample input in a branch chosen by sample is read as the last value, only while chosen
 render events_periodic_select_values.feed sr=0x41000000 in gate=[true true false true true] events=[1:m=2 3:m=5]
 out=[0 2 999 7 12]

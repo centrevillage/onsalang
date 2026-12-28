@@ -442,12 +442,11 @@ impl FlowInfo {
         self.writes.get_or_init(|| writes(self, ast)).1.contains(&(e, s))
     }
 
-    /// Whether the walk of the work of `init` or `param` (`s`) goes through
-    /// a branch of an `if` / `match` with no condition (§11.5) that is `x` or
-    /// holds it: one whose choosing side, with those of the branches around, is
-    /// not decided by `s` ([`writes`]). The parts in it run there whatever is
-    /// chosen, after the choosing side (§11.3), under the branches around that
-    /// `s` decides.
+    /// Whether the walk of `s` passes through the branch holding `x` without
+    /// testing its condition (§11.5). At `init` or `param`, from the first
+    /// branch `s` does not decide. At an event, only while every enclosing
+    /// branch contains the call that makes it ([`Guards::at_event`]), except
+    /// at an arm whose bindings it needs ([`FlowInfo::event_arms`]).
     pub fn see_through(&self, ast: &Ast, x: ExprId, s: ClockStage) -> bool {
         self.writes.get_or_init(|| writes(self, ast)).3.contains_key(&(x, s))
     }
@@ -507,11 +506,12 @@ pub(super) const GUARDED: [ClockStage; 2] = [ClockStage::Init, ClockStage::Param
 /// expression, the stages of the writes in its subtree, its own ([`write`],
 /// of a part in a branch of `if` / `match` its stages, [`part_write`]) and
 /// its parts'; the innermost `par` around it, `par`; the expressions in the
-/// branches the walk of `init` and `param` goes through
+/// branches the walk of `init`, `param` and the events goes through
 /// ([`FlowInfo::see_through`]); and the own stages of each part
 /// ([`FlowInfo::part_at`]), of the branches that guard it ([`Guards`]) on the
 /// path the marking takes (`reads`'s `mark_positions` and `mark_arg`).
-/// Linear in the body times the stages.
+/// Per expression and stage, an event also looks up its source and walks
+/// at most the depth of the branches around the expression.
 fn writes(info: &FlowInfo, ast: &Ast) -> Writes {
     let reads = info.nodes.iter().flat_map(|n| &n.args);
     let args = reads.filter_map(|r| Some((r.expr, r.stage.or_else(|| super::reads::read_stage(r.at))?)));
@@ -532,14 +532,14 @@ struct Walk<'a> {
     info: &'a FlowInfo,
     ast: &'a Ast,
     args: HashMap<ExprId, ClockStage>,
-    path: Vec<Guards>,
+    path: Vec<(Guards, (FlowStep, ExprId))>,
     out: Writes,
 }
 
 impl Walk<'_> {
     fn under(&mut self, e: ExprId, par: Owner) -> Here {
         let (info, ast) = (self.info, self.ast);
-        let g = self.path.last().copied().unwrap_or_default();
+        let g = self.guards();
         let mut here: Vec<_> = write(info, e).into_iter().collect();
         #[cfg(test)]
         tests::walked(info, ast, e, g);
@@ -561,7 +561,7 @@ impl Walk<'_> {
                 self.path.truncate(start);
             }
             kids.push((s.x, self.child(s.x, par, s.to)));
-            s.keep.into_iter().for_each(|k| self.push(k));
+            s.keep.into_iter().for_each(|k| self.push(k, s.x));
         }
         self.path.truncate(start);
         // The later `if`s of a chain of `if~`, no nodes of the walk: what their parts hold.
@@ -589,19 +589,23 @@ impl Walk<'_> {
     /// argument read at `init` or `param`, under the branches around that decide
     /// it alone, as the marking reads it (`reads`'s `mark_arg`).
     fn child(&mut self, x: ExprId, par: Owner, step: Option<FlowStep>) -> Here {
-        let g = self.path.last().copied().unwrap_or_default();
+        let g = self.guards();
         let cut = self.args.get(&x).map(|&s| self.path.split_off(g.reach(s)));
         let depth = self.path.len();
-        step.into_iter().for_each(|s| self.push(s));
+        step.into_iter().for_each(|s| self.push(s, x));
         let here = self.under(x, par);
         self.path.truncate(depth);
         self.path.extend(cut.into_iter().flatten());
         here
     }
 
-    fn push(&mut self, step: FlowStep) {
-        let g = self.path.last().copied().unwrap_or_default();
-        self.path.push(g.then(&self.info.decided, self.ast, step));
+    fn guards(&self) -> Guards {
+        self.path.last().map(|p| p.0).unwrap_or_default()
+    }
+
+    fn push(&mut self, step: FlowStep, x: ExprId) {
+        let g = self.guards().then(&self.info.decided, self.ast, step);
+        self.path.push((g, (step, x)));
     }
 
     /// The writes and the parts of `e`, with those of the work of its parts.
@@ -611,6 +615,16 @@ impl Walk<'_> {
         here.dedup();
         parts.sort_unstable();
         parts.dedup();
+        if let Some(&(_, (step, _))) = self.path.last() {
+            for &s in &parts {
+                if let ClockStage::Event(src) = s
+                    && !self.info.event_arms.contains(&(e, s))
+                    && Guards::at_event(self.info, self.ast, src, self.path.iter().map(|p| p.1)).is_none()
+                {
+                    self.out.3.insert((e, s), step);
+                }
+            }
+        }
         self.out.0.extend(here.iter().map(|&(s, late)| (e, s, late)));
         self.out.1.extend(parts.iter().map(|&s| (e, s)));
         (here, parts)
@@ -637,8 +651,24 @@ pub(super) struct Guards {
 
 impl Guards {
     /// Of the steps `path`.
-    pub(super) fn of(decided: &HashMap<ExprId, Cond>, ast: &Ast, path: &[FlowStep]) -> Guards {
-        path.iter().fold(Guards::default(), |g, &step| g.then(decided, ast, step))
+    pub(super) fn of(decided: &HashMap<ExprId, Cond>, ast: &Ast, path: &[(FlowStep, ExprId)]) -> Guards {
+        path.iter().fold(Guards::default(), |g, &(step, _)| g.then(decided, ast, step))
+    }
+
+    /// The first step guarding this event (§11.5). Branches containing its
+    /// maker form a prefix: the event already stops when any of them stops.
+    /// E0815 1 checks that the remaining choices can be read at this event.
+    pub(super) fn at_event(
+        info: &FlowInfo,
+        ast: &Ast,
+        src: crate::clock::EventSrc,
+        mut path: impl Iterator<Item = (FlowStep, ExprId)>,
+    ) -> Option<usize> {
+        let made = info.event(src).and_then(|p| match p.from {
+            EventFrom::Call(id) => Some(ast.expr(info.node(id).expr).span),
+            EventFrom::Input(_) => None,
+        });
+        path.position(|(step, body)| !step.unconditional(ast) && !branching::made_in(ast, body, made))
     }
 
     /// Of these steps, then `step`.

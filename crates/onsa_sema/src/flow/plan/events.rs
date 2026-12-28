@@ -40,7 +40,7 @@ pub struct EventPlan {
 /// The sources of the event clocks of `info`, in the order of their numbers,
 /// whatever the table of a callee: of each input at `event`, and of each call
 /// of an event output.
-pub(super) fn sources(info: &FlowInfo) -> Vec<EventPlan> {
+pub(in crate::flow) fn sources(info: &FlowInfo) -> Vec<EventPlan> {
     let plan = |src, from| EventPlan { src, from, parent: None, gives: false };
     let input = |(i, &l): (u32, &LocalId)| match info.own_stage(l) {
         Some(ClockStage::Event(src)) => Some(plan(src, EventFrom::Input(i))),

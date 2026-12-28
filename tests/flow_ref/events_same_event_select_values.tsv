@@ -1,8 +1,10 @@
-# flow_ref 1 source=tests/spec/flow_branch/events_same_event_select_values.onsa tests=6 evaluated=5 unavailable=1 skipped=0 waiting=1
+# flow_ref 1 source=tests/spec/flow_branch/events_same_event_select_values.onsa tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 @ a let of the event chooses the branch at the event, and the last value chooses the branch that is read
 render events_same_event_select_values.by_let sr=0x41000000 frames=6 events=[0:m=2 1:m=3 2:m=4 3:m=5 5:m=6]
 out=[2 103 6 108 108 12]
-? a generic fn in the condition gives the same values as the let	unavailable a case with no Core
+@ a generic fn in the condition gives the same values as the let
+render events_same_event_select_values.by_generic sr=0x41000000 frames=6 events=[0:m=2 1:m=3 2:m=4 3:m=5 5:m=6]
+out=[2 103 6 108 108 12]
 @ a binding of an arm is passed to the part of that arm, chosen by the guard at the event
 render events_same_event_select_values.by_binding sr=0x41000000 frames=6 events=[0:m=1 2:m=20 3:m=2 5:m=30]
 out=[1 1 1020 3 3 1050]

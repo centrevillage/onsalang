@@ -1,4 +1,4 @@
-# flow_ref 1 source=tests/spec/flow_branch/events_reset_if_values.onsa tests=4 evaluated=4 unavailable=0 skipped=0 waiting=1
+# flow_ref 1 source=tests/spec/flow_branch/events_reset_if_values.onsa tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 @ reset_if of an event does not act while the branch is not chosen, and acts again when it is chosen
 init 0 events_reset_if_values.count_on_param sr=0x41000000
 process 0 params k=true frames=4 events=[2:m=1]

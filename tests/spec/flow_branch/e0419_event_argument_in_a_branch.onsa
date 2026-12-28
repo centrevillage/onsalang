@@ -1,0 +1,46 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§9.2"]
+
+// M11-10 U7/t, S-1546: the argument that a part in a branch reads at its event stage is not read as an expression of a choosing place, so the constant expression in it is evaluated at compile time whatever chooses the branch (§11.5 as replaced: "部品が
+// `init`・`param`・イベントの段で読む引数…は、条件の位置の式（§11.3）として扱わず…その中の定数のクロックの式は、§11.3 の本則のとおりコンパイル時に評価する"). A branch that the constant parts say is never taken is in events_mixed_choice_values.onsa; `k || NEVER` is not such a branch.
+
+const ZERO: U32 = 0
+
+const NEVER: Bool = false
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+pub flow chosen_by_a_param(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k {
+    acc~(m + 1 / ZERO) //~ E0419
+  } else {
+    0
+  }
+}
+
+pub flow chosen_by_the_event(m: U32 at event) -> U32 at sample {
+  if m % 2 == 1 {
+    acc~(m + 1 / ZERO) //~ E0419
+  } else {
+    0
+  }
+}
+
+pub flow chosen_by_a_match_of_a_param(k: U32 at param, m: U32 at event) -> U32 at sample {
+  match k {
+    0 => acc~(m + 1 / ZERO), //~ E0419
+    _ => 0,
+  }
+}
+
+pub flow not_decided_by_never(k: Bool at param, m: U32 at event) -> U32 at sample {
+  if k || NEVER {
+    acc~(m + 1 / ZERO) //~ E0419
+  } else {
+    0
+  }
+}

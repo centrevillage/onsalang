@@ -1,4 +1,4 @@
-# flow_ref 1 source=tests/spec/flow_branch/events_param_select_values.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=1
+# flow_ref 1 source=tests/spec/flow_branch/events_param_select_values.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 @ an event reaches only the part of the chosen branch of the call's param, and is not given later
 init 0 events_param_select_values.by_bool sr=0x41000000
 process 0 params k=true frames=4 events=[1:m=3 3:m=5]

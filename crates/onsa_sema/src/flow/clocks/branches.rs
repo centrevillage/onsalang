@@ -57,7 +57,7 @@ pub(super) type Raised = (ExprId, Clock, LocalId);
 
 impl Walk<'_> {
     /// At `Check`, the part or the `par` at `e` in a branch (§11.5): the
-    /// E0200 of this version if a branch around is chosen at an event or in a
+    /// E0200 of this version if a branch around is chosen in a
     /// clash; else of a part its head, kept for [`Self::branch_line`] (a
     /// `par` is of the parts in it). Linear in the places around.
     pub(super) fn branch_site(&mut self, e: ExprId) {
@@ -67,10 +67,8 @@ impl Walk<'_> {
                 Site::Choose | Site::Right => None,
             })
         };
-        let event = |sel: Sel| sel.0.is_err() || sel.clock().is_some_and(Clock::is_event);
         let first = branches().next().and_then(|sel| sel.clock());
-        let fits = matches!(first, Some(Clock::Const | Clock::Init | Clock::Param | Clock::Tick(_)))
-            && branches().all(|sel| !event(sel));
+        let fits = first.is_some_and(|c| c != Clock::Error) && branches().all(|sel| sel.0.is_ok());
         match fits {
             true => self.lowered.extend(self.calls.contains_key(&e).then_some(e)),
             false => self.unlowered(e),
@@ -78,10 +76,8 @@ impl Walk<'_> {
     }
 
     /// After the walk at `Check`: the E0200 of the first part
-    /// [`Self::branch_site`] kept whose chain does not run at `init`, `param`
-    /// and the tick of its call alone, the stages this version runs in a
-    /// branch: with `.up~` / `.down~`, a condition at an event, or a
-    /// `.reset_if~` at another stage; the others, head and part, kept for the
+    /// [`Self::branch_site`] kept whose chain has a `.up~`, a `.down~` or a
+    /// `.reset_if~` at a different periodic tick. Keep the others for the
     /// check of their callees ([`FlowInfo::branch_parts`]). Linear in the
     /// parts and their chains.
     pub(super) fn branch_line(&mut self) {
@@ -98,11 +94,10 @@ impl Walk<'_> {
         if !matches!(self.calls.get(&e).map(|&i| &self.cx.calls[i].kind), Some(NodeKind::Instance(_))) {
             return true;
         }
-        let event = |c: Option<ExprId>| c.and_then(|c| self.out.exprs.get(&c)).is_some_and(|k| k.is_event());
         let mods = self.cx.chains.get(&e).map_or(&[][..], |c| c.mods.as_slice());
         let resets = self.node_of.get(&e).map_or(&[][..], |&k| self.node_clocks[k].resets.as_slice());
-        mods.iter().all(|m| m.plan.ratio.is_none() && !event(m.plan.cond))
-            && resets.iter().all(|&(_, s)| matches!(s, ClockStage::Init | ClockStage::Param) || s == ClockStage::SAMPLE)
+        mods.iter().all(|m| m.plan.ratio.is_none())
+            && resets.iter().all(|&(_, s)| !matches!(s, ClockStage::Tick(_)) || s == ClockStage::SAMPLE)
     }
 
     /// The E0200 of a part at `e` in a branch, of a form this version does
@@ -177,11 +172,10 @@ impl Walk<'_> {
         if !self.checking() || self.outside.contains_key(&head) {
             return;
         }
-        let made = src.place(self.cx.inputs.len()).ok().and_then(|i| self.cx.calls.get(i));
-        let made = made.map(|c| self.ast.expr(c.expr).span.start);
+        let made = self.event_call(src);
         let found = self.sites.iter().rev().find_map(|s| match *s {
             Site::Branch { head: of, body, sel, .. }
-                if !made.is_some_and(|m| self.ast.expr(body).span.contains(m)) && !sel.read_at(src) =>
+                if !branching::made_in(self.ast, body, made) && !sel.read_at(src) =>
             {
                 Some(Outside { src, head: of, sel })
             }

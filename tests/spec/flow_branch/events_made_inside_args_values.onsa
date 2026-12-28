@@ -1,0 +1,173 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.11", "§11.3"]
+
+// M11-10 U7/t, S-1546: an event that a part in a branch makes is passed to the event input of another part in the same branch (§11.5 as replaced: an argument that a part reads at its event stage is not an expression of a choosing place; "外から届くとは、そのイベントを
+// 出した呼び出しがその枝の中に無いことをいう"), so no E0815, with the branch chosen by a sample value or by another input's event. The last flow holds the maker in an outer branch and the receiver in an inner branch of a flow it calls, which is the way to
+// write it in this version (no `let` in a branch). Every value is worked out by hand.
+
+flow det(x: U32 at sample) -> U32 at event {
+  if x != 0 {
+    Some(x)
+  } else {
+    None
+  }
+}
+
+flow every() -> U32 at event {
+  let n = prev~(^n) + 1
+  Some(n)
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow acc_when_on(e: U32 at event, on: Bool at param) -> U32 at sample {
+  if on {
+    acc~(e)
+  } else {
+    0
+  }
+}
+
+pub flow scaled(g: Bool at sample, x: U32 at sample) -> U32 at sample {
+  if g {
+    acc~(det~(x) * 2)
+  } else {
+    0
+  }
+}
+
+pub flow scaled_maker(g: Bool at sample) -> U32 at sample {
+  if g {
+    acc~(every~() * 10)
+  } else {
+    0
+  }
+}
+
+pub flow by_other_event(m2: U32 at event, x: U32 at sample) -> U32 at sample {
+  if m2 != 0 {
+    acc~(det~(x))
+  } else {
+    0
+  }
+}
+
+pub flow by_other_event_maker(m2: U32 at event) -> U32 at sample {
+  if m2 != 0 {
+    acc~(every~())
+  } else {
+    0
+  }
+}
+
+pub flow inner_in_a_part(g: Bool at sample, on: Bool at param) -> U32 at sample {
+  if g {
+    acc_when_on~(every~(), on)
+  } else {
+    0
+  }
+}
+
+// The maker is in the outer branch (the scrutinee of the match) and the receiver in the inner one, which does not hold the maker; the binding `e` has the event's clock (the fastest of the scrutinee and the params, §11.5).
+pub flow inner_by_a_binding(k: Bool at param, on: Bool at param) -> U32 at sample {
+  if k {
+    match every~() {
+      e => if on {
+        acc~(e)
+      } else {
+        0
+      },
+    }
+  } else {
+    0
+  }
+}
+
+test "a computed value of an event made in the branch is given to a part of the same branch chosen by a sample value" {
+  // g = t t f t t, x = 1 2 3 0 4: the events 1*2, 2*2, (not chosen), (x = 0 makes none), 4*2: 2, 6, 0, 6, 14.
+  let g: [Bool; 5] = [true, true, false, true, true]
+  let x: [U32; 5] = [1, 2, 3, 0, 4]
+  let o = scaled.render(scaled.In { g: g, x: x }, 8.0)
+  let w: [U32; 5] = [2, 6, 0, 6, 14]
+  for i in 0 ..< 5 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "a maker with a state of its own stops with the branch and its value is still scaled when it is chosen again" {
+  // g = t t f t: the maker gives 1, 2, (stopped), 3; times 10: 10, 30, 0, 60.
+  let g: [Bool; 4] = [true, true, false, true]
+  let o = scaled_maker.render(g, 8.0)
+  let w: [U32; 4] = [10, 30, 0, 60]
+  for i in 0 ..< 4 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "a branch chosen by another event holds a maker of sample and its receiver: the last value of that event chooses at each frame" {
+  // m2: 1 at 1, 0 at 3, 7 at 5 (0 before the first). x = 1 2 3 4 5 6. Chosen at the frames 1 2 5: a = 2, 5, 11.
+  let ev: [by_other_event.Event; 3] = [by_other_event.Event.m2(1, 1), by_other_event.Event.m2(3, 0), by_other_event.Event.m2(5, 7)]
+  let x: [U32; 6] = [1, 2, 3, 4, 5, 6]
+  let o = by_other_event.render(ev, x, 8.0)
+  let w: [U32; 6] = [0, 2, 5, 0, 0, 11]
+  for i in 0 ..< 6 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "a maker with a state of its own stops while another event leaves the branch unchosen" {
+  // The same choices: the maker gives 1, 2 at the frames 1 2 and 3 at the frame 5: a = 1, 3, 6.
+  let ev: [by_other_event_maker.Event; 3] = [by_other_event_maker.Event.m2(1, 1), by_other_event_maker.Event.m2(3, 0), by_other_event_maker.Event.m2(5, 7)]
+  let o = by_other_event_maker.render(ev, 6, 8.0)
+  let w: [U32; 6] = [0, 1, 3, 0, 0, 6]
+  for i in 0 ..< 6 {
+    assert o.out[i] == w[i]
+  }
+}
+
+test "a part that holds an inner branch is chosen by the outer one: its maker runs although the inner branch drops the event" {
+  // Call 1 (on, g = t t f): the maker gives 1, 2: a = 1, 3, then 0. Call 2 (off, g = t t): the maker gives 3, 4 and they are dropped: 0, 0. Call 3 (on, g = t t f t): 5, 6, -, 7: a = 8, 14, 0, 21.
+  var st = inner_in_a_part.init(8.0)
+  let on: inner_in_a_part.Params = inner_in_a_part.Params { on: true }
+  let off: inner_in_a_part.Params = inner_in_a_part.Params { on: false }
+  let g1: [Bool; 3] = [true, true, false]
+  let g2: [Bool; 2] = [true, true]
+  let g3: [Bool; 4] = [true, true, false, true]
+  var y1: [U32; 3] = [9; 3]
+  var y2: [U32; 2] = [9; 2]
+  var y3: [U32; 4] = [9; 4]
+  inner_in_a_part.process(inout st, on, g1, inout y1)
+  inner_in_a_part.process(inout st, off, g2, inout y2)
+  inner_in_a_part.process(inout st, on, g3, inout y3)
+  assert y1 == [1, 3, 0]
+  assert y2 == [0, 0]
+  assert y3 == [8, 14, 0, 21]
+}
+
+test "a maker in an outer branch runs while the inner branch that receives its events is not chosen" {
+  // Call 1 (k, on): the maker gives 1 2 3: a = 1, 3, 6. Call 2 (not on): 4 and 5 are dropped: 0, 0. Call 3 (on): 6, 7: a = 12, 19. Call 4 (not k): the maker stops: 0, 0. Call 5 (k, on): 8, 9: a = 27, 36.
+  var st = inner_by_a_binding.init(8.0)
+  let both: inner_by_a_binding.Params = inner_by_a_binding.Params { k: true, on: true }
+  let no_on: inner_by_a_binding.Params = inner_by_a_binding.Params { k: true, on: false }
+  let no_k: inner_by_a_binding.Params = inner_by_a_binding.Params { k: false, on: true }
+  var y1: [U32; 3] = [9; 3]
+  var y2: [U32; 2] = [9; 2]
+  var y3: [U32; 2] = [9; 2]
+  var y4: [U32; 2] = [9; 2]
+  var y5: [U32; 2] = [9; 2]
+  inner_by_a_binding.process(inout st, both, inout y1)
+  inner_by_a_binding.process(inout st, no_on, inout y2)
+  inner_by_a_binding.process(inout st, both, inout y3)
+  inner_by_a_binding.process(inout st, no_k, inout y4)
+  inner_by_a_binding.process(inout st, both, inout y5)
+  assert y1 == [1, 3, 6]
+  assert y2 == [0, 0]
+  assert y3 == [12, 19]
+  assert y4 == [0, 0]
+  assert y5 == [27, 36]
+}

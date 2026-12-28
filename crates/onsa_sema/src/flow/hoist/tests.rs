@@ -734,13 +734,130 @@ pub flow f(x: F32 at sample, d: I32 at param, k: F32 at param, y: I32 at sample,
     assert_eq!(back.free_parts(ast), f.free_parts(ast));
 }
 
+/// The steps to the receiver, with the first one guarding its event (§11.5).
+/// Only the bodies before that step can be walked without a condition.
+fn at_event(inputs: &str, body: &str, depth: usize, first: Option<usize>) {
+    let text = format!(
+        "pub flow acc(e: U32 at event) -> U32 at sample {{ e at sample }}
+pub flow det(x: U32 at sample) -> U32 at event {{ Some(x) }}
+pub flow f({inputs}) -> U32 at sample {{ {body} }}"
+    );
+    let p = crate::tests::pkg(&[("main", &text)]);
+    let a = crate::tests::analyze(&p);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let (f, ast) = (info(&a), &p.modules[0].parsed.ast);
+    let n = f.nodes.iter().find(|n| ast.expr(n.expr).span.text_in(&text).starts_with("acc~")).unwrap();
+    let crate::clock::Clock::Event(src) = n.args.last().unwrap().at else { panic!("no event") };
+    let s = ClockStage::Event(src);
+    let mut path = Vec::new();
+    let mut x = f.output.unwrap();
+    while x != n.expr {
+        let mut parts = super::branching::steps(ast, x);
+        let child = parts.find(|p| ast.expr(p.x).span.contains(ast.expr(n.expr).span.start)).unwrap();
+        path.extend(child.to.map(|step| (step, child.x)));
+        x = child.x;
+    }
+    assert_eq!(path.len(), depth);
+    assert_eq!(super::Guards::at_event(f, ast, src, path.iter().copied()), first);
+    for (i, &(_, body)) in path.iter().enumerate() {
+        assert_eq!(f.see_through(ast, body, s), i < first.unwrap_or(depth));
+    }
+    assert!(f.part_at(ast, n.expr, s));
+}
+
+#[test]
+fn at_event_an_input_is_outside_every_branch() {
+    at_event("m: U32 at event", "if m != 0 { match m { v => acc~(v) } } else { 0 }", 2, Some(0));
+}
+
+#[test]
+fn at_event_a_reset_is_guarded_at_the_event_of_its_condition() {
+    at_event(
+        "m: U32 at event, r: U32 at event",
+        "if sample_tick() > 1 { acc~(m).reset_if~(r > 0) } else { 0 }",
+        1,
+        Some(0),
+    );
+}
+
+#[test]
+fn at_event_a_call_before_the_branch_is_outside_it() {
+    at_event("x: U32 at sample, k: Bool at param", "let e = det~(x)\nif k { acc~(e) } else { 0 }", 1, Some(0));
+}
+
+#[test]
+fn a_param_part_of_an_event_argument_needs_all_conditions_decided_at_param_to_hoist() {
+    for (outer, inner, hoisted) in
+        [("d != 0", "x % 2 == 0", false), ("x % 2 == 0", "d != 0", false), ("d != 4", "d != 0", true)]
+    {
+        let src = format!(
+            "flow acc(e: U32 at event) -> U32 at sample {{ e at sample }}
+flow every() -> U32 at event {{ Some(sample_tick()) }}
+pub flow f(d: U32 at param, x: U32 at sample) -> U32 at sample {{
+  if {outer} {{ if {inner} {{ acc~(every~() + 100 / d) }} else {{ 0 }} }} else {{ 0 }}
+}}"
+        );
+        let fields = guarded(&src);
+        let part = fields.iter().find(|h| h.3 == "100 / d");
+        assert_eq!(part.map(|h| (h.1, h.2)), hoisted.then_some((B, true)), "{outer}: {fields:?}");
+    }
+}
+
+#[test]
+fn a_sample_argument_of_the_maker_keeps_the_branches_around_the_event() {
+    for (outer, hoisted) in [("x % 2 == 0", false), ("d != 4", true)] {
+        let src = format!(
+            "flow acc(e: U32 at event) -> U32 at sample {{ e at sample }}
+flow mk(x: U32 at sample) -> U32 at event {{ Some(x) }}
+pub flow f(d: U32 at param, x: U32 at sample) -> U32 at sample {{
+  if {outer} {{ acc~(mk~(if d != 0 {{ x + 100 / d }} else {{ x }})) }} else {{ 7 }}
+}}"
+        );
+        let fields = guarded(&src);
+        assert_eq!(fields.iter().any(|h| h.3 == "100 / d"), hoisted, "{outer}: {fields:?}");
+    }
+}
+
+#[test]
+fn at_event_the_maker_is_inside_both_branches() {
+    at_event("x: U32 at sample", "if x > 1 { match x { 2 => acc~(det~(x)), _ => 0 } } else { 0 }", 2, None);
+}
+
+#[test]
+fn at_event_the_maker_in_the_scrutinee_is_outside_the_arm() {
+    at_event(
+        "k: Bool at param, x: U32 at sample",
+        "if k { match det~(x) { 1 => 0, v => acc~(v) } } else { 0 }",
+        2,
+        Some(1),
+    );
+}
+
 /// The guards of parts by their modules and expressions.
 type Seen = Vec<((usize, ExprId), super::Guards)>;
 
 thread_local! {
+    static EVENT_ARGS: std::cell::RefCell<BTreeSet<super::Cond>> = Default::default();
     /// The guards of the parts on the path of the marking ([`marked`]) and on that
     /// of the walk of the writes ([`walked`]), by the module and the part.
     static GUARDS: std::cell::RefCell<[Seen; 2]> = Default::default();
+}
+
+pub(in crate::flow) fn marked_arg(s: ClockStage, g: super::Cond) {
+    if matches!(s, ClockStage::Event(_)) {
+        EVENT_ARGS.with(|r| r.borrow_mut().insert(g));
+    }
+}
+
+#[test]
+fn an_event_argument_keeps_all_conditions_even_around_its_maker() {
+    let inputs = "d: U32 at param, x: U32 at sample";
+    EVENT_ARGS.with(|r| r.take());
+    for (outer, inner) in [("x > 0", "d != 0"), ("d != 0", "x > 0")] {
+        let body = format!("if {outer} {{ if {inner} {{ acc~(det~(x) + 100 / d) }} else {{ 0 }} }} else {{ 0 }}");
+        at_event(inputs, &body, 2, None);
+        assert_eq!(EVENT_ARGS.with(|r| r.take()), BTreeSet::from([super::Cond::Late]));
+    }
 }
 
 /// Keeps the guards of the part `e` of the module `ast` on the path the marking takes.

@@ -20,7 +20,7 @@ fn shaped(shape: &[(&str, Option<usize>)], inputs: Vec<(String, Vec<Value>)>, ou
         params: vec![],
         frames: None,
         inputs,
-        events: vec![],
+        events: None,
         outs,
     }
 }

@@ -474,6 +474,8 @@ pub(super) fn build(
             *init = InitArg::Const(e);
         }
     }
+    // The marking needs the sources of the events to tell which branches guard them.
+    info.events = plan::sources(info);
     let m = reads::mark_all((a, id), (ast, &module.text), info, &inputs, missing.as_ref());
     (info.read_at, info.bound_at, info.sample_rate_at) = (m.read_at, m.bound_at, m.sample_rate_at);
     (info.eval_at, info.time_at, info.work) = (m.eval_at, m.time_at, m.work);
@@ -484,6 +486,7 @@ pub(super) fn build(
     if info.complete {
         plan::build(info, ast, m.hoisted);
         (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);
+        info.event_arms = m.event_arms;
         info.folds = super::never::folds(info, ast);
     }
     m.diag
