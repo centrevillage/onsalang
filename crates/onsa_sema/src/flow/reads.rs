@@ -24,8 +24,6 @@ mod tests;
 /// What the marking gives.
 pub(super) struct Marked {
     pub(super) read_at: HashMap<LocalId, BTreeSet<ClockStage>>,
-    /// `FlowInfo::bound_at`.
-    pub(super) bound_at: HashMap<LocalId, BTreeSet<ClockStage>>,
     pub(super) sample_rate_at: Option<ClockStage>,
     /// `FlowInfo::eval_at`, `FlowInfo::time_at`, `FlowInfo::work` (of the
     /// hoisted fields and the checks), `FlowInfo::late` and `FlowInfo::back`.
@@ -57,7 +55,7 @@ struct Marker<'a> {
     info: &'a FlowInfo,
     choose: Choose<'a>,
     /// The walk had a diagnostic: it did not record the nodes it did not
-    /// reach (in a branch, in `match~`).
+    /// reach (in a branch).
     missing: Option<&'a Missing>,
     non_rt: &'a HashSet<ExprId>,
     /// The number of the `let`s, the `consumer` of the output.
@@ -84,17 +82,7 @@ struct Marker<'a> {
     pars: Vec<NodeId>,
     firsts: HashSet<ExprId>,
     past: HashSet<LocalId>,
-    /// The bindings of the arms of the `match~`s marked, the `match~`s whose
-    /// arms are chosen at a stage ([`Marker::read_select`]), and the one
-    /// whose guards are marked now.
-    binding_of: HashMap<LocalId, Bound>,
-    selected: HashSet<(ExprId, usize, ClockStage)>,
-    guard: Option<ExprId>,
-    /// The path of each `match~` marked (`Bound::frame`): the conditions on it
-    /// are those entered before its steps.
-    frames: Vec<Vec<(FlowStep, ExprId)>>,
-    /// The `match` / `match~` and the arm that bind each binding of an arm
-    /// marked ([`Marker::chain`]).
+    /// The `match` and arm of each pattern binding ([`Marker::chain`]).
     arm_of: HashMap<LocalId, (ExprId, u32)>,
     /// The arguments of a part under a condition (in a branch, §11.5) are
     /// marked now, of the flow `def` ([`Marker::refuse`]).
@@ -116,17 +104,6 @@ struct Condition {
     guard: Option<FlowStep>,
     /// The stage it is decided at, of itself (`FlowInfo::decided`).
     own: Cond,
-}
-
-/// The arm `arm` of the `match~` `m` marked at `at` under `g`, with the steps
-/// on its path in [`Marker::frames`] (`frame`).
-#[derive(Debug, Clone, Copy)]
-struct Bound {
-    m: ExprId,
-    arm: usize,
-    at: ClockStage,
-    g: Cond,
-    frame: usize,
 }
 
 /// The rule of an E0815 of a part of a tick refused in an argument of a part
@@ -196,17 +173,12 @@ pub(super) fn mark_all(
         pars: Vec::new(),
         firsts,
         past: HashSet::default(),
-        binding_of: HashMap::default(),
-        selected: HashSet::default(),
-        guard: None,
-        frames: Vec::new(),
         arm_of: HashMap::default(),
         branch_arg: false,
         args: Vec::new(),
         def: id,
         out: Marked {
             read_at: HashMap::default(),
-            bound_at: HashMap::default(),
             sample_rate_at: None,
             eval_at: BTreeSet::new(),
             time_at: BTreeSet::new(),
@@ -233,21 +205,11 @@ pub(super) fn mark_all(
         m.consumer = lets.len();
         m.mark(e, info.out_stage.expect("output of the walk"), Cond::None);
     }
-    m.choices();
     // A constant let is one entry, including an unused or destructured value.
     for (k, l) in lets.iter().enumerate().filter(|(_, l)| l.stage == Clock::Const) {
-        m.out.konsts.push(FlowConst {
-            expr: l.init,
-            cond: Cond::None,
-            path: Vec::new(),
-            binding: Some(k),
-            choice: None,
-        });
+        m.out.konsts.push(FlowConst { expr: l.init, cond: Cond::None, path: Vec::new(), binding: Some(k) });
     }
-    m.out.konsts.sort_by_key(|k| {
-        let span = ast.expr(k.expr).span;
-        if k.choice.is_some() { span.end } else { span.start }
-    });
+    m.out.konsts.sort_by_key(|k| ast.expr(k.expr).span.start);
     m.out
 }
 
@@ -375,7 +337,6 @@ impl Marker<'_> {
                         cond: g,
                         path: self.path.iter().filter_map(|&(s, _)| self.constant_step(s, at)).collect(),
                         binding: None,
-                        choice: None,
                     });
                 }
                 if g.compile_time() {
@@ -406,7 +367,7 @@ impl Marker<'_> {
             ExprKind::Path(_) | ExprKind::Feedback(_) | ExprKind::Field { .. } => {
                 if let Some(&Target::Local(id)) = self.body.targets.get(&e) {
                     self.out.read_at.entry(id).or_default().insert(at);
-                    self.read_select(id, at);
+                    self.read_event_arm(id, at);
                     let own = self.info.clocks.own_stage(id).filter(|s| s.stored_slower_than(at));
                     if let Some(s) = own.filter(|_| self.body.locals[id.0 as usize].kind != LocalKind::MatchBind) {
                         let name = expr.span.text_in(self.text);
@@ -529,8 +490,8 @@ impl Marker<'_> {
     }
 
     /// [`Choose::place`], but a field read of a binding with a value only
-    /// where its arm is taken (of a `match`, or of a `match~` in a guard) is
-    /// [`Place::Arm`], whatever the conditions on the path (§11.3, S-1247).
+    /// where its arm is taken is [`Place::Arm`], whatever the conditions
+    /// on the path (§11.3, S-1247).
     fn place(&mut self, e: ExprId, at: ClockStage, g: Cond) -> Place {
         match self.choose.place(e, at, g) {
             Place::Here if self.initializers.contains(&e) => Place::Const,
@@ -560,84 +521,6 @@ impl Marker<'_> {
         }
     }
 
-    /// A choice can itself read an outer arm, through its scrutinee or
-    /// guards. A guard's own bindings come from the pattern directly.
-    /// Extend the prefix of guards only once per arm, across all readers.
-    fn choices(&mut self) {
-        if self.binding_of.is_empty() {
-            return;
-        }
-        let mut choices = HashMap::default();
-        let mut todo = Vec::new();
-        let mut prefixes = HashMap::default();
-        // A constant binding needs its choice even for a bare name or field
-        // (§11.5, S-1368). Its body clock includes the guards up to its arm.
-        // As for reads in constants below, in_arm excludes the guard itself.
-        for (&x, target) in &self.body.targets {
-            if let Target::Local(b) = target
-                && self.binding_of.contains_key(b)
-                && self.info.clocks.locals.get(b) == Some(&Clock::Const)
-            {
-                todo.push(x);
-            }
-        }
-        for k in &self.out.konsts {
-            todo.push(k.expr);
-            // A name may occur only in a test, subject or guard on the path.
-            for (_, step) in k.conditions(self.ast) {
-                match step {
-                    FlowStep::Test { cond, .. } => todo.push(cond),
-                    FlowStep::Arm { head, index, guard } => {
-                        let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(head).kind else { unreachable!() };
-                        todo.push(*scrutinee);
-                        let end = index + usize::from(!guard);
-                        let start = prefixes.entry(head).or_insert(0);
-                        if end > *start {
-                            todo.extend(
-                                arms[*start..end]
-                                    .iter()
-                                    .filter_map(|a| a.guard)
-                                    .filter(|&g| self.info.clocks.constant_guard(g)),
-                            );
-                            *start = end;
-                        }
-                    }
-                }
-            }
-        }
-        let mut visited = HashSet::default();
-        while let Some(x) = todo.pop() {
-            if !visited.insert(x) {
-                continue;
-            }
-            if let Some(&Target::Local(b)) = self.body.targets.get(&x)
-                && let Some(&Bound { m, arm, .. }) = self.binding_of.get(&b)
-                && let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(m).kind
-                && !self.in_arm(x)
-            {
-                let (_, upto, reads) = choices.entry(m).or_insert_with(|| (*scrutinee, 0, BTreeSet::new()));
-                if *upto == 0 && !self.seen.contains(scrutinee) {
-                    todo.push(*scrutinee);
-                }
-                if arm >= *upto {
-                    todo.extend(arms[*upto..=arm].iter().filter_map(|a| a.guard));
-                    *upto = arm + 1;
-                }
-                reads.insert(b);
-            }
-            todo.extend(self.ast.sub_exprs(x));
-        }
-        for (m, (expr, upto, reads)) in choices {
-            self.out.konsts.push(FlowConst {
-                expr,
-                cond: Cond::None,
-                path: Vec::new(),
-                binding: None,
-                choice: Some((m, upto, reads)),
-            });
-        }
-    }
-
     /// The arms of the field read `e` of a binding of an arm (`Hoist::arms`),
     /// from its root up the scrutinees while they are such reads, the
     /// outermost first; each scrutinee read at `s`, the stage of its field,
@@ -661,14 +544,10 @@ impl Marker<'_> {
         arms
     }
 
-    /// Whether the name `x` is a binding that no place holds where it is read.
+    /// Whether the name `x` is bound by a match arm.
     fn in_arm(&self, x: ExprId) -> bool {
         let Some(&Target::Local(b)) = self.body.targets.get(&x) else { return false };
-        let body = |b: &Bound| match &self.ast.expr(b.m).kind {
-            ExprKind::Match { arms, .. } => self.ast.expr(arms[b.arm].body).span.contains(self.ast.expr(x).span.start),
-            _ => false,
-        };
-        self.body.locals[b.0 as usize].kind == LocalKind::MatchBind && !self.binding_of.get(&b).is_some_and(body)
+        self.body.locals[b.0 as usize].kind == LocalKind::MatchBind
     }
 
     /// Whether `e` reads a `^name`, or a binding one chooses, where it is
@@ -773,14 +652,7 @@ impl Marker<'_> {
         // Of the stage it is first read at (the walk of its root), once (D-15).
         let own = *self.out.decided.entry(c).or_insert(stage);
         let condition = Condition { expr: c, outer: g, depth: self.path.len(), guard, own };
-        // Bind the pattern on entry (S-1131). A later read at another
-        // stage reuses the path but keeps its own binding context.
-        let outer = self.guard;
-        if let Some(FlowStep::Arm { head, .. }) = guard {
-            self.guard = Some(head);
-        }
         self.mark_condition(condition, at);
-        self.guard = outer;
         self.conds.push(condition);
         g.join(stage)
     }
@@ -812,52 +684,18 @@ impl Marker<'_> {
         self.path.truncate(c.depth);
     }
 
-    /// The binding `b` of an arm of `match~` read at `s` (S-1131): in its
-    /// guard, the value of the pattern, nothing more; in a body, that arm is
-    /// chosen at `s` too (`bound_at`), so the scrutinee and the guards to it
-    /// are read there, under the conditions on the path of the `match~`;
-    /// once each, and not at the stage of the `match~`, which reads them.
-    /// Of a binding slower than `s`, nothing: the walk reports it (E0815).
-    fn read_select(&mut self, b: LocalId, s: ClockStage) {
-        let Some(&Bound { m, arm, at, g, frame }) = self.binding_of.get(&b) else {
-            // An event implies the arm around its maker, but a read of
-            // its binding still needs the match at this stage (§11.5).
-            if let ClockStage::Event(src) = s
-                && let Some(&(head, index)) = self.arm_of.get(&b)
-                && let Some(depth) = self.path[..self.event_start(src)]
-                    .iter()
-                    .position(|&(step, _)| step == FlowStep::Arm { head, index: index as usize, guard: false })
-                && self.out.event_arms.insert((self.path[depth].1, s))
-            {
-                self.read_range(s, depth, depth + 1);
-            }
-            return;
-        };
-        if self.guard == Some(m) {
-            return;
+    /// An event implies the arm around its maker, but a read of
+    /// its binding still needs the match at this stage (§11.5).
+    fn read_event_arm(&mut self, b: LocalId, s: ClockStage) {
+        if let ClockStage::Event(src) = s
+            && let Some(&(head, index)) = self.arm_of.get(&b)
+            && let Some(depth) = self.path[..self.event_start(src)]
+                .iter()
+                .position(|&(step, _)| step == FlowStep::Arm { head, index: index as usize, guard: false })
+            && self.out.event_arms.insert((self.path[depth].1, s))
+        {
+            self.read_range(s, depth, depth + 1);
         }
-        self.out.bound_at.entry(b).or_default().insert(s);
-        let ready = self.info.clocks.locals.get(&b).and_then(|&c| read_stage(c)).is_some_and(|c| c <= s);
-        if s == at || !ready || !self.selected.insert((m, arm, s)) {
-            return;
-        }
-        let Some(parts) = branching::selection(self.ast, m, arm) else { return };
-        // Under the guards the path now keeps of that of the `match~` (R-685, R-687: an argument
-        // and a scrutinee of a field read cut it): the steps the two share from the outermost, and
-        // the conditions entered before the last of them, as `mark_arg` cuts; all of them, its `g`.
-        let whole = &self.frames[frame];
-        let (p, all) = (whole.iter().zip(&self.path).take_while(|(a, b)| a == b).count(), whole.len());
-        let depth = self.conds.iter().position(|c| c.depth >= p).unwrap_or(self.conds.len());
-        let rest = self.conds.split_off(depth);
-        let path = self.path.split_off(p);
-        let mut inner = if p == all { g } else { self.joined(depth) };
-        // The one step not of [`branching::steps`]: that to a guard of the selection read here.
-        for (x, guard) in parts {
-            inner = self.enter(x, s, inner, guard.map(|index| FlowStep::Arm { head: m, index, guard: true }));
-        }
-        self.path.extend(path);
-        self.conds.truncate(depth);
-        self.conds.extend(rest);
     }
 
     /// The part `e` of the tick `s` that `place` refused, at it: E0815 of

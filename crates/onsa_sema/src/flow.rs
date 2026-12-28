@@ -209,9 +209,6 @@ pub struct FlowConst {
     pub path: Vec<FlowStep>,
     /// Index in `FlowInfo::lets` for an initializer.
     pub binding: Option<usize>,
-    /// One shared choice after its scrutinee (`expr`): the `match~`, how
-    /// many arms to test and the bindings read by constant expressions.
-    pub choice: Option<(ExprId, usize, BTreeSet<LocalId>)>,
 }
 
 impl FlowConst {
@@ -434,8 +431,7 @@ pub struct FlowInfo {
     /// What is evaluated at the end of its stage and not where it is written
     /// (§11.3, S-1244), with what the delays store, since it reads a `^name`
     /// of a `let` below or a binding one chooses: the hoisted fields and the
-    /// checks, the `init` of a delay, and the `match~` of such bindings, of
-    /// which the choice alone is there (S-1245).
+    /// checks and the `init` of a delay.
     pub late: HashSet<ExprId>,
     /// Of the hoisted fields and the checks of `late`, those that read a
     /// `^name` or a binding one chooses themselves, and not by the conditions
@@ -456,17 +452,6 @@ pub struct FlowInfo {
     /// tick); none of a flow with no table.
     pub out_stage: Option<ClockStage>,
     pub read_at: HashMap<LocalId, BTreeSet<ClockStage>>,
-    /// The stages each binding of an arm of `match~` is read at in a body,
-    /// not its guard (S-1131): where it has a place, which its arm chosen
-    /// there writes.
-    pub bound_at: HashMap<LocalId, BTreeSet<ClockStage>>,
-    /// The `match~`s of the body (§11.5, S-1131), whose arms the lowering
-    /// chooses at each stage their bindings are read at (`bound_at`).
-    pub tilde_matches: BTreeMap<ExprId, TildeMatch>,
-    /// The bindings of a `match~` read in the first argument of a delay,
-    /// which the end of `tick` reads (§11.4): of each replica of the `par`s
-    /// around it.
-    pub store_bindings: HashSet<LocalId>,
     pub output: Option<ExprId>,
     /// The event clocks of the body and the stage of each (§11.11), in the
     /// order of their sources ([`FlowInfo::event`]).
@@ -486,15 +471,6 @@ pub struct FlowInfo {
     /// E0815 (§11.11, S-1237; `plan`'s `events`). [`FlowInfo::planned`].
     pub(crate) unticked: bool,
     pub complete: bool,
-}
-
-/// A `match~` of a flow body (§11.5): the bindings of each arm in the order
-/// of the text, and the part of the body it is in, of the `par`s around it
-/// ([`FlowInfo::around`]).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TildeMatch {
-    pub arms: Vec<Vec<LocalId>>,
-    pub owner: Owner,
 }
 
 // ---------------------------------------------------------------- checker side

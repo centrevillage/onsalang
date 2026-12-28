@@ -57,7 +57,7 @@ impl FlowInfo {
 pub(super) fn folds(info: &FlowInfo, ast: &Ast) -> Folds {
     let bindings = info.konsts.iter().filter_map(|k| k.binding);
     let names = bindings.flat_map(|i| info.lets[i].locals.iter().copied()).collect();
-    let konsts = info.konsts.iter().enumerate().filter(|(_, k)| k.binding.is_none() && k.choice.is_none());
+    let konsts = info.konsts.iter().enumerate().filter(|(_, k)| k.binding.is_none());
     let konsts = konsts.map(|(i, k)| (k.expr, i));
     let (konsts, path, lets) = (konsts.collect(), Vec::new(), Vec::new());
     let (matches, bound) = (HashMap::default(), None);

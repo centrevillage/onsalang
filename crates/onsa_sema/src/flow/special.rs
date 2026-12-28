@@ -486,7 +486,7 @@ pub(super) fn build(
     // The marking needs the sources of the events to tell which branches guard them.
     info.events = plan::sources(info);
     let m = reads::mark_all((a, id), (ast, &module.text), info, &inputs, missing.as_ref());
-    (info.read_at, info.bound_at, info.sample_rate_at) = (m.read_at, m.bound_at, m.sample_rate_at);
+    (info.read_at, info.sample_rate_at) = (m.read_at, m.sample_rate_at);
     (info.eval_at, info.time_at, info.work) = (m.eval_at, m.time_at, m.work);
     (info.late, info.back) = (m.late, m.back);
     info.complete &= m.diag.is_none();

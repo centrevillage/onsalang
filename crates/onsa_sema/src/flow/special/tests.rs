@@ -11,7 +11,7 @@ fn same(old: &FlowInfo, new: &FlowInfo, path: &Path, name: &str) {
         };
     }
     compare!(clocks, lets, nodes, hoists, hoisted, checks, konsts, fields, places, default_pars, sample_rate_at);
-    compare!(eval_at, time_at, work, late, back, stages, time, out_stage, read_at, bound_at);
+    compare!(eval_at, time_at, work, late, back, stages, time, out_stage, read_at);
     compare!(events, emit, burst, out_per_frame, unticked, complete);
 }
 
