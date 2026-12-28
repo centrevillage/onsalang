@@ -200,7 +200,7 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 
 [[pending]]
 kind = "spec-example"
-target = "§11.5 508c66c7: use std.math.sum"
-reasons = ["S-1551"]
+target = "§11.5 e19dff35: // f の入力は param、d は param、x と gate は sample"
+reasons = ["S-1546", "S-1555"]
 until = "M11-10"
-note = "M11-10 U0b: the block writes `par~`, now the E0020; tests/spec has the copy with `par`. The prose of spec/ takes S-1551 in U10, with the texts of U0 (tasks/W/M11-10.md)."
+note = "M11-10 U10: the new example of section 11.5 (the guard of the init and param stages, the constant parts) is a fragment; its copy under tests/spec, with the flows and NEVER around it, is written by the test unit of U10."

@@ -307,7 +307,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
   AU のターゲットで `midi.Message` の入力が二つ以上なら E0200 である（AU には、ホストに複数の MIDI の入力を名前付きで示す口が無い。AUv2 の `MusicDeviceMIDIEventList` の UMP のグループと AUv3 の `cable` の番号はあるが、ホストが入力ごとに分けて送るかは確かめていない。後で緩めても壊れない）。
   `transport.Event` の入力には再生の状態の変化を写す（動き出した位置の `beat` が 0 なら `START`、それ以外は `CONTINUE`、止まると `STOP`）。
   ラッパーは、初期化のたびに停止と全ての鍵が離れた状態から数える（再生中の起動と `_reset` では、次の `_process` の呼び出しの位置 0 に `CONTINUE` か `START` を写す）。再生の情報を渡さないホストは停止と読む。位置の飛びと繰り返しは写さない（`@host(beat)` で読む）。
-  ボイスの割り当ては export する flow（利用者の Onsa のコード。イベントの段の状態と `par~`）が持ち、`render`・`onsa test` で確かめられる。ボイスの終わりは知らせない。§17.6 の `Poly`（struct と関数）は export できないので、プラグインの入口にはならない。
+  ボイスの割り当ては export する flow（利用者の Onsa のコード。イベントの段の状態と `par`）が持ち、`render`・`onsa test` で確かめられる。ボイスの終わりは知らせない。§17.6 の `Poly`（struct と関数）は export できないので、プラグインの入口にはならない。
 - 状態と構成: 状態は、パラメータの値だけを文字列の ID と値の組で保存する、次の文字の形である。
 
   ```
