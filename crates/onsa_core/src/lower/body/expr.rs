@@ -144,11 +144,6 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
     };
     let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, at)?;
     let ty = super::flow::burst_ty(clock, ty, &mut lw.m.tys);
-    match cx.expr(e).kind {
-        AK::If { tilde: Some(_), .. } => return super::flow::tilde_if(lw, cx, e, ty),
-        AK::Match { tilde: Some(_), .. } => return super::flow::tilde_match(lw, cx, e, ty),
-        _ => {}
-    }
     // Resolved names first (locals, consts, variants, builtin constants).
     if let Some(t) = cx.info.targets.get(&e).cloned()
         && !matches!(cx.expr(e).kind, AK::Call { .. })

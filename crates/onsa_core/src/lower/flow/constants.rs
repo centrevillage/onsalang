@@ -18,31 +18,11 @@ fn read_id(m: &Module, id: ConstId, span: Span) -> Expr {
     Expr::new(c.ty, span, if c.on_path { ExprKind::ConstOnPath(id) } else { ExprKind::Const(id) })
 }
 
-/// Keep source numbers, but move the guards of a match~ immediately
-/// before its choice. Its bodies alone use the bindings of the choice.
+/// Keep source numbers, but lower constant lets before the parts that read them.
 fn ordered(info: &FlowInfo) -> Vec<(usize, &FlowConst)> {
     let entries = info.konsts.iter().enumerate();
-    let mut guards: HashMap<_, Vec<_>> =
-        entries.clone().filter_map(|(_, k)| Some((k.choice.as_ref()?.0, Vec::new()))).collect();
     let mut out: Vec<_> = entries.clone().filter(|(_, k)| k.binding.is_some()).collect();
-    let mut rest = Vec::new();
-    'part: for (n, k) in entries.filter(|(_, k)| k.binding.is_none()) {
-        for step in &k.path {
-            if let FlowStep::Arm { head, guard: true, .. } = step
-                && let Some(group) = guards.get_mut(head)
-            {
-                group.push((n, k));
-                continue 'part;
-            }
-        }
-        rest.push((n, k));
-    }
-    for (n, k) in rest {
-        if let Some((head, ..)) = &k.choice {
-            out.append(guards.get_mut(head).unwrap());
-        }
-        out.push((n, k));
-    }
+    out.extend(entries.filter(|(_, k)| k.binding.is_none()));
     out
 }
 
@@ -182,39 +162,25 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         let e = k.expr;
         let key = match open {
             Some(o) => (flow, o.head, o.index),
-            None => (flow, k.choice.as_ref().map_or(e, |c| c.0), 0),
+            None => (flow, e, 0),
         };
         // S-67: an item retried with a hole keeps all completed entries.
-        let done = match &k.choice {
-            Some((_, _, reads)) => reads.first().is_some_and(|b| lw.clock_locals.contains_key(&(flow, b.0))),
-            None => lw.clock_consts.contains_key(&key),
-        };
-        if done {
+        if lw.clock_consts.contains_key(&key) {
             continue;
         }
         let span = cx.ast.expr(open.map_or(e, |o| o.head)).span;
-        let ty = if open.is_some() {
-            Types::BOOL
-        } else if let Some((_, _, reads)) = &k.choice {
-            let mut parts = Vec::with_capacity(reads.len());
-            for b in reads {
-                parts.push(lw.core_ty(info.body.locals[b.0 as usize].ty, &[], span)?);
-            }
-            if let [t] = parts.as_slice() { *t } else { lw.ty(TyKind::Tuple(parts.into())) }
-        } else {
-            lw.core_ty(cx.value_ty(e)?, &[], span)?
-        };
+        let ty = if open.is_some() { Types::BOOL } else { lw.core_ty(cx.value_ty(e)?, &[], span)? };
         let name = match open {
             Some(o) => generated_name(base, &format!("k{n}_open{}_{}", o.depth, o.index)),
             None => generated_name(base, &format!("k{n}")),
         };
-        let never = info.never_of(e).filter(|_| open.is_none() && k.choice.is_none());
+        let never = info.never_of(e).filter(|_| open.is_none());
         if let Some(r) = never {
             super::never::constant(lw, &mut cx, (flow, info, base), r, span)?;
         }
         cx.ret = ty;
         cx.placeholder = false;
-        let plain = k.choice.is_none() && k.cond == Cond::None && never.is_none();
+        let plain = k.cond == Cond::None && never.is_none();
         let trial = if plain { lw.try_initializer(&mut cx, e)? } else { None };
         let init = match trial {
             Some(v) => ConstInit::Expr(v),
@@ -225,27 +191,11 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
                     ty,
                     |lw| context(lw, flow, info, ty),
                     |lw, cx| {
-                        let Some((m, upto, ref reads)) = k.choice else {
-                            if !plain {
-                                return conditional(lw, cx, info, k, open);
-                            }
-                            return super::super::body::lower_fn_body(lw, cx, e);
-                        };
-                        let mut stmts = Vec::new();
-                        let pick = branches::Pick { upto, eval: upto, write: false };
-                        branches::choose(lw, cx, m, pick, branches::At::Clock(reads, info), &mut stmts)?;
-                        let slots = cx.clock_bindings.as_ref().unwrap();
-                        let mut parts = Vec::with_capacity(reads.len());
-                        for b in reads {
-                            let slot = slots.get(&b.0).ok_or_else(|| internal(span, "missing clock binding"))?;
-                            parts.push(local_expr(cx, *slot, span));
-                        }
-                        let value = if parts.len() == 1 {
-                            parts.remove(0)
+                        if plain {
+                            super::super::body::lower_fn_body(lw, cx, e)
                         } else {
-                            Expr::new(ty, span, ExprKind::Tuple(parts))
-                        };
-                        Ok(Block { stmts, value: Some(Box::new(value)) })
+                            conditional(lw, cx, info, k, open)
+                        }
                     },
                 )?;
                 ConstInit::Fn(g)
@@ -260,14 +210,6 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         entry.on_path = !k.cond.compile_time();
         lw.m.consts.push(entry);
         let value = Expr::new(ty, span, ExprKind::Const(id));
-        if let Some((_, _, reads)) = &k.choice {
-            // The choice supplies bindings, never the value of the match itself.
-            for (i, b) in reads.iter().enumerate() {
-                let part = if reads.len() == 1 { value.clone() } else { field(lw, value.clone(), i as u32)? };
-                lw.clock_locals.insert((flow, b.0), part);
-            }
-            continue;
-        }
         if let Some(i) = k.binding {
             super::super::body::bind_clock(lw, &mut cx, info.lets[i].pat, value)?;
         }

@@ -9,7 +9,6 @@ use onsa_sema::flow::{Hoist, HoistId, Pos, Written, positions};
 use onsa_syntax::ast::{BinOp, ExprKind as AK};
 
 use super::super::body::{arm_test, lower_match_with, pat_bind, push_expr_stmt};
-use super::branches::{Pick, choose};
 use super::*;
 
 #[cfg(test)]
@@ -152,13 +151,13 @@ fn work_of(
     let ast = cx.ast;
     let span = ast.expr(e).span;
     match &ast.expr(e).kind {
-        k if guards == Some(false) && !matches!(k, AK::Par { .. } | AK::Match { tilde: Some(_), .. }) => {
+        k if guards == Some(false) && !matches!(k, AK::Par { .. }) => {
             ast.sub_exprs(e).into_iter().try_for_each(|x| work(lw, cx, info, x, s, state, out))?;
             return if matches!(k, AK::Match { .. }) { arm_writes(lw, cx, info, e, at, out) } else { Ok(()) };
         }
         // A condition and the positions it chooses: of an `if`, its branches
         // (the later `if` of a chain is the one in its `else`); of `&&` / `||`, its right.
-        AK::If { tilde: None, .. } | AK::Binary { op: BinOp::And | BinOp::Or, .. } => {
+        AK::If { .. } | AK::Binary { op: BinOp::And | BinOp::Or, .. } => {
             let mut parts = positions(ast, e);
             let Some((cond, Pos::Cond)) = parts.next() else {
                 return Err(internal(span, "a choice with no condition"));
@@ -184,7 +183,7 @@ fn work_of(
                 out.push(stmt(span, StmtKind::If(c, t, f)));
             }
         }
-        AK::Match { scrutinee, arms, tilde: None } => {
+        AK::Match { scrutinee, arms, .. } => {
             let places: Vec<ExprId> = positions(ast, e).skip(1).map(|(x, _)| x).collect();
             placed(lw, cx, false, places.iter().copied(), at, out)?;
             work(lw, cx, info, *scrutinee, s, state, out)?;
@@ -231,8 +230,6 @@ fn work_of(
             push_expr_stmt(m, out);
             placed(lw, cx, true, seen, at, out)?;
         }
-        AK::If { tilde: Some(_), .. } => tilde_if_work(lw, cx, info, e, s, state, out)?,
-        AK::Match { tilde: Some(_), .. } => tilde_match_work(lw, cx, info, e, s, state, out)?,
         AK::Par { body, .. } => {
             let Some(&id) = info.node_of.get(&e) else { return Err(internal(span, "a `par` of no node")) };
             Replicas::scoped(lw, cx, (id, state, span), out, |lw, cx, _, elem, b| {
@@ -270,107 +267,10 @@ pub(super) fn placed(
     done
 }
 
-/// The fields of `s` of the `if~` chain `e` ([`work`]), as it evaluates
-/// them (S-1094): of its conditions, of a later one while the ones before
-/// it are false (§11.3); then of every branch, under no more condition
-/// (R-14). Nested from the last condition, in a loop.
-fn tilde_if_work(
-    lw: &mut Lowerer,
-    cx: &mut FnCx,
-    info: &FlowInfo,
-    e: ExprId,
-    s: ClockStage,
-    state: &Expr,
-    out: &mut Vec<Stmt>,
-) -> R<()> {
-    let parts: Vec<(ExprId, Pos)> = positions(cx.ast, e).collect();
-    let of = |q: Pos| parts.iter().filter(move |&&(_, p)| p == q).map(|&(x, _)| x);
-    placed(lw, cx, false, of(Pos::Choose), (s, state), out)?;
-    let mut conds = Vec::with_capacity(parts.len() / 2);
-    for &(c, p) in parts.iter().filter(|&&(_, p)| p != Pos::Always) {
-        let mut b = Vec::new();
-        match p {
-            Pos::Cond => work(lw, cx, info, c, s, state, &mut b)?,
-            _ => placed(lw, cx, true, [c], (s, state), &mut b)?,
-        }
-        conds.push((c, b));
-    }
-    let mut later = Vec::new();
-    for (c, mut b) in conds.into_iter().rev() {
-        if !later.is_empty() {
-            let v = cond_value(lw, cx, info, c, s, state)?;
-            let not = Expr::new(Types::BOOL, v.span, ExprKind::Unary(UnOp::Not, Box::new(v)));
-            let then = Block { stmts: std::mem::take(&mut later), value: None };
-            b.push(stmt(cx.ast.expr(c).span, StmtKind::If(not, then, Block::default())));
-        }
-        later = b;
-    }
-    out.extend(later);
-    for x in of(Pos::Always) {
-        work(lw, cx, info, x, s, state, out)?;
-    }
-    Ok(())
-}
-
-/// The work of `s` of the `match~` `e` ([`work`]), as it evaluates it
-/// (S-1094, S-1131): of its scrutinee; of a guard, while the arms before it
-/// are not taken and its pattern matches (§11.3); then of every arm body,
-/// under no more condition (R-14), after the places of the bindings of `s`
-/// ([`choose`], its arms to the last whose binding has one, or to the last
-/// guard with a field). One of `FlowInfo::late` is chosen at the end of the
-/// stage alone, and its bindings read there (E0801, S-1245). In the walk of
-/// the writes before the conditions ([`placed`]), those of its guards, and
-/// the places of the bindings its bodies read there, chosen with no write
-/// (R-689).
-fn tilde_match_work(
-    lw: &mut Lowerer,
-    cx: &mut FnCx,
-    info: &FlowInfo,
-    e: ExprId,
-    s: ClockStage,
-    state: &Expr,
-    out: &mut Vec<Stmt>,
-) -> R<()> {
-    let (ast, span) = (cx.ast, cx.ast.expr(e).span);
-    let (AK::Match { scrutinee, arms, .. }, Some(t)) = (&ast.expr(e).kind, info.tilde_matches.get(&e)) else {
-        return Err(internal(span, "a `match~` the plan did not record"));
-    };
-    let now = &cx.flow.as_ref().unwrap().now;
-    let (saving, free) = (now.saving, now.guards == Some(false));
-    let parts: Vec<(ExprId, Pos)> = positions(ast, e).collect();
-    let of = |q: Pos| parts.iter().filter(move |&&(_, p)| p == q).map(|&(x, _)| x);
-    match free {
-        true => of(Pos::Choose).try_for_each(|x| work(lw, cx, info, x, s, state, out))?,
-        false => placed(lw, cx, false, of(Pos::Choose), (s, state), out)?,
-    }
-    let mut bodies = Vec::new();
-    for x in of(Pos::Always) {
-        work(lw, cx, info, x, s, state, &mut bodies)?;
-    }
-    let guards = arms.iter().rposition(|a| a.guard.is_some_and(|g| info.writes_under(ast, g, s, saving)));
-    let guards = guards.filter(|_| !free).map_or(0, |w| w + 1);
-    let bound = t.arms.iter().rposition(|arm| arm.iter().any(|b| super::branches::has_slot(lw, cx, b)));
-    let bound = bound.map_or(0, |b| b + 1);
-    // The stores after it read the bindings of one chosen at the end (of a slower delay in an arm).
-    let read = if info.late.contains(&e) { saving } else { !bodies.is_empty() };
-    let bound = if read { bound } else { 0 };
-    if free || guards == 0 && bound == 0 {
-        work(lw, cx, info, *scrutinee, s, state, out)?;
-    }
-    if guards > 0 || bound > 0 {
-        let pick = Pick { upto: guards.max(bound), eval: guards.saturating_sub(1).max(bound), write: !free };
-        choose(lw, cx, e, pick, super::branches::At::Stage(s, state), out)?;
-    }
-    arm_writes(lw, cx, info, e, (s, state), out)?;
-    out.append(&mut bodies);
-    Ok(())
-}
-
-/// The fields of `s` of the reads of bindings of arms whose first `match` /
-/// `match~` is `m` (`Hoist::arms`, S-1247), of the work of the walk now (its
+/// The fields of `s` of the reads of bindings of arms whose first `match`
+/// is `m` (`Hoist::arms`, S-1247), of the work of the walk now (its
 /// guards, `FlowInfo::late`): each written when the patterns of its arms
-/// match their scrutinees, under no other condition. In a guard of `match~`
-/// a binding is the value of the pattern, not its place.
+/// match their scrutinees, under no other condition.
 fn arm_writes(
     lw: &mut Lowerer,
     cx: &mut FnCx,
@@ -388,12 +288,7 @@ fn arm_writes(
             && info.late.contains(&h.expr) == saving
     };
     for (i, h) in info.hoists.iter().enumerate().filter(|(_, h)| ours(h)) {
-        let bound = h.arms.iter().filter_map(|&(m, k)| info.tilde_matches.get(&m).map(|t| &t.arms[k as usize]));
-        let overrides = &mut cx.flow.as_mut().expect("flow context").now.local_override;
-        let held: Vec<_> = bound.flatten().filter_map(|b| overrides.remove_entry(&b.0)).collect();
-        let written = arm_write(lw, cx, info, (HoistId(i as u32), h), at);
-        cx.flow.as_mut().expect("flow context").now.local_override.extend(held);
-        out.extend(written?);
+        out.extend(arm_write(lw, cx, info, (HoistId(i as u32), h), at)?);
     }
     Ok(())
 }

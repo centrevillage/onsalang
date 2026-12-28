@@ -639,12 +639,11 @@ fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec
     Ok((c, shown))
 }
 
-/// An expression in statement position: `if` / blocks become statements
-/// (an `if~` is lowered as a value, [`super::flow::tilde_if`]).
+/// An expression in statement position: `if` / blocks become statements.
 fn lower_expr_stmt(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, out: &mut Vec<Stmt>) -> R<()> {
     let span = cx.expr(e).span;
     match &cx.expr(e).kind {
-        AK::If { cond, then, else_, tilde: None } => {
+        AK::If { cond, then, else_, .. } => {
             let c = lower_expr(lw, cx, *cond)?;
             let t = lower_block_expr(lw, cx, *then)?;
             let el = match else_ {

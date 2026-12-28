@@ -106,7 +106,6 @@ mod state;
 mod tests;
 
 use boundary::{gen_params_default, gen_process, gen_process_inplace, gen_render};
-pub(crate) use branches::{tilde_if, tilde_match};
 pub(crate) use generated::burst_ty;
 use generated::{Gen, Replicas, around, init_value, replicas_place, ring_len, sfield, spread};
 pub(crate) use hoist::HoistUses;
