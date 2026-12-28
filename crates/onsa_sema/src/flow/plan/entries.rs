@@ -69,7 +69,6 @@ pub(in crate::flow) fn walk(pkg: &Package, a: &mut Analysis, roots: &[FlowId], c
             let Some(n) = a.plan(f).and_then(|info| info.nodes.get(top.1)) else {
                 stack.pop();
                 if check_paths {
-                    branch_parts(pkg, a, f, &marks);
                     let path = paths(pkg, a, f.flow, &marks);
                     a.flows.paths.insert(f.flow, path);
                 }
@@ -120,6 +119,9 @@ fn paths(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<FlowId, Mark
         } else {
             let (entries, _) = instance(n, path.slow.iter().copied().map(ClockStage::Tick), None);
             slow.extend(entries.into_iter().filter_map(|e| tick(e.caller)));
+            if !n.guards.is_empty() {
+                slow.extend(composed(n, path).filter_map(|(_, k)| tick(ClockStage::Tick(k))));
+            }
         }
         unmade_at.extend(unmade(n, &path.slow).map(|(at, k, over)| (id, at, k, over)));
         let Some((inner, via)) = path.most else {
@@ -151,36 +153,6 @@ fn paths(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<FlowId, Mark
     };
     a.diagnostics.extend(found);
     Paths { most: counted.then_some(count), slow: slow.into_iter().collect() }
-}
-
-/// Of the declaration `key`, before its paths: the E0200 of this version of
-/// the first part in a branch ([`FlowInfo::branch_parts`]) whose callee does
-/// not run at `init`, `param`, events and the tick of its call alone (§11.5):
-/// one with a stage slower than its `sample` in its table, which has those of
-/// its callees and of its chains. The flow is
-/// then in error, not planned, so that its specialized plans are not taken
-/// (`special::walk_entries`). Its callees are done, closed before it whatever
-/// their order in the file; one with no table (in error, in a loop of calls)
-/// has its own error. Linear in the parts.
-fn branch_parts(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, Mark>) {
-    let Some(info) = a.plan(key).filter(|info| info.planned()) else { return };
-    let off = |e: &ExprId| {
-        let Some(&PlanKind::Instance { callee, .. }) = info.node_of.get(e).map(|&id| &info.node(id).kind) else {
-            return false;
-        };
-        done(a, marks, callee).is_some_and(|g| !g.stages.is_empty())
-    };
-    let first = info.branch_parts.iter().filter(|(e, _)| off(e)).map(|&(_, span)| span).min_by_key(|s| s.start);
-    let Some(span) = first else { return };
-    let Some(module) = crate::module_of_def(pkg, a, key.flow) else {
-        onsa_diag::internal::bug(Some(span), "a flow of no module")
-    };
-    let text = module.text.as_str();
-    let d = Feature::BranchParts.diagnostic(Stage::Flow, span, &[]).with_found(span.text_in(text).to_string());
-    a.diagnostics.push(d);
-    if let Some(info) = a.flows.plan_mut(key) {
-        info.complete = false;
-    }
 }
 
 fn done<'a>(a: &'a Analysis, marks: &HashMap<FlowId, Mark>, g: FlowId) -> Option<&'a FlowInfo> {
@@ -371,7 +343,7 @@ fn past_u32(pkg: &Package, a: &Analysis, f: DefId, (id, at, k, mut over): Unmade
         format!("this chain makes the clock `sample {op} 2^{}`, past `U32`: an N is 2^31 at most (§11.9)", k.0.abs());
     let (d, callee) = down_path(a, e0808(pkg, a, f, at, msg), (f, id), |g| match over {
         Over::Stage(s) => {
-            let (id, o) = source(a.plan(FlowId::decl(g)).expect("a closed declaration"), s)?;
+            let (id, o) = source(a, g, s)?;
             over = o;
             Some((g, id))
         }
@@ -391,16 +363,31 @@ fn past_u32(pkg: &Package, a: &Analysis, f: DefId, (id, at, k, mut over): Unmade
     d.with_note(span, format!("{what} `{}` is at `{}`", def.name, c.shown(span)))
 }
 
+/// A guard moves the work of a slow tick to W, but only the boundaries
+/// change its ratio on the declaration path (§11.9).
+fn composed<'a>(n: &'a PlanNode, path: &'a Paths) -> impl Iterator<Item = (Ratio, Ratio)> + 'a {
+    path.slow.iter().map(|&k| (k, n.bounds.iter().fold(k, |s, b| b.outside(s))))
+}
+
 /// The instance of `g` whose chain moves a stage of its callee slower than its
-/// `sample` to the stage of `g` of the ratio `s` ([`Entry::runs`]), with it
+/// `sample` to the stage of `g` of the ratio `s`, with it
 /// (not a delay, whose run is of its own stage).
-fn source(g: &FlowInfo, s: Ratio) -> Option<(NodeId, Over)> {
+fn source(a: &Analysis, g: DefId, s: Ratio) -> Option<(NodeId, Over)> {
+    let g = a.plan(FlowId::decl(g)).expect("a closed declaration");
     let run = |(body, at)| match body {
         ClockStage::Tick(k) if at == ClockStage::Tick(s) && k.slower_than_body() => Some(Over::Stage(k)),
         ClockStage::Init | ClockStage::Param | ClockStage::Event(_) | ClockStage::Tick(_) => None,
     };
-    let instances = (0u32..).zip(&g.nodes).filter(|(_, n)| matches!(n.kind, PlanKind::Instance { .. }));
-    instances.into_iter().find_map(|(i, n)| Some((NodeId(i), Entry::runs(&n.entries).into_iter().find_map(run)?)))
+    (0u32..).zip(&g.nodes).find_map(|(i, n)| {
+        let PlanKind::Instance { callee, .. } = n.kind else { return None };
+        if n.entries.is_empty() {
+            return None;
+        }
+        let stage = Entry::runs(&n.entries).into_iter().find_map(run).or_else(|| {
+            composed(n, &a.flows.paths[&callee.flow]).find_map(|(k, at)| (at == s).then_some(Over::Stage(k)))
+        });
+        Some((NodeId(i), stage?))
+    })
 }
 
 /// The time of the stages of `info` that read `sample_tick()` (§11.4,

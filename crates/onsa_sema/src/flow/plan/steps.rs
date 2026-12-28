@@ -33,7 +33,7 @@ pub(super) fn table(n: &PlanNode, heads: &[ClockStage], to: Option<(ClockStage, 
     let mut dealt = None;
     let (mut b, mut g) = (0u32, 0u32);
     // The chain inner first: each boundary by its arm, each guard by that of `.when~`.
-    for at in 0..n.chain.len() as u32 {
+    for at in 0..=n.chain.len() as u32 {
         if let Some(bound) = n.bounds.get(b as usize).filter(|x| x.at == at) {
             level = arm(n, b, bound, level, &mut dealt);
             b += 1;
@@ -128,18 +128,22 @@ fn arm(n: &PlanNode, b: u32, bound: &PlanBound, level: Level, dealt: &mut Option
 /// the stage W, which a `.reset_if~` outside puts back before (S-1228).
 fn when(n: &PlanNode, g: u32, guard: &PlanGuard, level: Level, dealt: &mut Option<u32>) -> Level {
     let (w, burst, nb) = (ClockStage::Tick(guard.w), burst(guard), n.inside(guard.at));
-    // Where the value of the part goes; the array of a boundary inside it the caller
-    // read is copied there of a burst, else held.
-    let tob = first_deal(n, nb);
-    let into_of = if burst { tob.map_or(To::Value, To::Array) } else { To::Held(g) };
-    let read = dealt.take().and_then(|from| copy(n, from, nb, into_of));
     let counted =
         level.keys().any(|&y| y < w) || n.bounds[..nb as usize].iter().any(|b| b.deals || !b.gathers.is_empty());
+    // A branch stops the whole entry. It only needs the grid, never a held output (§11.5).
+    let branch = guard.cond.is_none();
+    if branch && !counted {
+        return level;
+    }
+    let tob = first_deal(n, nb);
+    let direct = branch || burst;
+    let into_of = if direct { tob.map_or(To::Value, To::Array) } else { To::Held(g) };
+    let read = dealt.take().and_then(|from| copy(n, from, nb, into_of));
     let guarded = |cond, due, ops: Vec<Op>, advance| Op::When {
         guard: g,
         cond,
         due,
-        ops: ops.into_iter().map(|op| if burst { op } else { held(op, g, nb) }).collect(),
+        ops: ops.into_iter().map(|op| if direct { op } else { held(op, g, nb) }).collect(),
         advance,
     };
     let (mut next, mut slow, mut own) = (Level::new(), Vec::new(), Vec::new());
@@ -172,7 +176,7 @@ fn when(n: &PlanNode, g: u32, guard: &PlanGuard, level: Level, dealt: &mut Optio
         at_w.extend(slow.into_iter().map(|(y, ops)| guarded(CondRead::Local, Some(y), ops, false)));
         at_w.push(guarded(CondRead::Local, None, own, advance));
     }
-    if makes {
+    if !branch && makes {
         at_w.push(Op::Hold { guard: g, out: to });
     }
     next.insert(w, at_w);

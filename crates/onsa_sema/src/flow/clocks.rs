@@ -119,7 +119,6 @@ pub(crate) fn finish_flow(
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
     info.tilde_matches = std::mem::take(&mut w.tilde);
-    info.branch_parts = std::mem::take(&mut w.branch_parts);
     info.complete =
         w.diag.is_none() && w.inout_call.is_none() && w.branch_part.is_none() && fcx.held.is_none() && !fcx.unread;
     super::plan::record(&mut info, std::mem::take(&mut w.recorded), &mut w);
@@ -206,14 +205,11 @@ pub(super) struct Walked {
     /// Stage 2: the first call of an `inout self` method (E0713, §5.2),
     /// reported when the flow checks find no error.
     pub(super) inout_call: Option<Diagnostic>,
-    /// Stage 2: the E0200 of the first part in a branch (§11.5) of a form
-    /// this version does not lower ([`Walk::branch_site`],
-    /// [`Walk::branch_line`]), reported when the flow checks and E0713 find
-    /// no error.
+    /// Stage 2: the first clash of a branch ([`Walk::branch_site`]), reported
+    /// when the flow checks and E0713 find no error.
     pub(super) branch_part: Option<Diagnostic>,
-    /// Stage 2: the parts in a branch [`Walk::branch_line`] keeps for the
-    /// check of their callees ([`FlowInfo::branch_parts`]).
-    pub(super) branch_parts: Vec<(ExprId, Span)>,
+    /// Heads of the parts stopped by a branch (§11.5).
+    pub(super) branch_parts: HashSet<ExprId>,
     /// Stage 2: non-`rt` calls with a nonconstant value at `init` (§11.5).
     /// The marking checks whether a later condition selects them (E0815).
     pub(super) non_rt: HashSet<ExprId>,
@@ -333,8 +329,7 @@ pub(super) struct Walk<'a> {
     branch_hit: HashSet<ExprId>,
     /// At `Check`: the heads of the parts in a branch of the forms this
     /// version lowers by what chooses them ([`Walk::branch_site`]).
-    lowered: Vec<ExprId>,
-    branch_parts: Vec<(ExprId, Span)>,
+    branch_parts: HashSet<ExprId>,
 }
 
 /// An operand of a join: its expression (none for an implicit operand)
@@ -423,8 +418,7 @@ pub(super) fn walk(
         raised: None,
         outside: HashMap::default(),
         branch_hit: HashSet::default(),
-        lowered: Vec::new(),
-        branch_parts: Vec::new(),
+        branch_parts: HashSet::default(),
     };
     for (l, input) in cx.inputs.iter().zip(&decl.inputs) {
         Arc::make_mut(&mut w.out.locals).insert(*l, input.body_clock());
@@ -437,7 +431,6 @@ pub(super) fn walk(
         }
     }
     w.check();
-    w.branch_line();
     w.stmt = None;
     mix::check(&mut w);
     let solved = |c: Option<Clock>| c.unwrap_or_else(|| onsa_diag::internal::bug(span, "a `let` left unsolved"));

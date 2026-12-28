@@ -84,9 +84,13 @@ fn a_non_rt_call_in_a_late_branch_requires_constant_arguments() {
     let head = "pub fn make(v: F32) -> F32 { v * 2.0 }
 pub fn name_of(n: I32) -> Option[Str] { if n > 0 { Some(\"on\") } else { None } }
 pub rt fn pick(o: Option[Str], x: F32) -> F32 { match o { Some(_) => x, None => 0.0 } }
+flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
 pub flow f(x: F32 at sample, a: F32 at init, b: F32 at init, n: I32 at param, i: I32 at init) -> F32 at sample {\n";
     let cases = [
         ("if n != 0 { x * make(a) } else { x }", Some(Code::E0815)),
+        // R-693: only a whole argument of init is read before the param choice.
+        ("if n != 0 { gain~(x, make(a)) } else { x }", None),
+        ("if n != 0 { gain~(x, make(a) + F32.from(n)) } else { x }", Some(Code::E0815)),
         ("if x > 0.0 { x * make(a) } else { x }", Some(Code::E0815)),
         ("if n != 0 && make(a) > 1.0 { x } else { 0.0 }", Some(Code::E0815)),
         ("if b > 0.0 { x * make(a) } else { x }", None),
@@ -212,6 +216,21 @@ pub flow f(g: Bool at sample) -> U32 at sample {{
     }
 }
 
+/// §11.5: choosing the inner arm for the event also reads the outer
+/// binding in its scrutinee. Both arms must define their bindings there.
+#[test]
+fn an_event_reads_the_outer_binding_through_the_inner_match() {
+    let src = "flow acc(e: U32 at event) -> U32 at sample { e at sample }
+flow every() -> U32 at event { Some(sample_tick()) }
+pub flow f(p: U32 at param) -> U32 at sample {
+  match p { a => match a { b => acc~(every~() + b) } }
+}";
+    let a = crate::tests::check(src);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let f = a.plan(crate::FlowId::decl(crate::tests::own_def(&a, "f"))).unwrap();
+    assert_eq!(f.event_arms.len(), 2);
+}
+
 #[test]
 fn a_slow_tick_in_the_sample_argument_of_an_event_maker_keeps_the_branch() {
     let src = "flow acc(e: U32 at event) -> U32 at sample { e at sample }
@@ -271,4 +290,45 @@ pub flow f(x: F32 at sample, p: F32 at param, n: I32 at param, g: Bool at sample
         assert_eq!(got, [(code, found.to_string())], "{body}: {ds:?}");
         assert!(ds[0].message.contains(text), "{body}: {ds:?}");
     }
+}
+
+thread_local! {
+    static BRANCHES: std::cell::RefCell<Vec<(crate::DefId, super::ExprId, bool)>> = Default::default();
+}
+
+pub(super) fn branch(def: crate::DefId, e: super::ExprId, inside: bool) {
+    BRANCHES.with(|r| r.borrow_mut().push((def, e, inside)));
+}
+
+#[test]
+fn the_marking_and_the_outer_guard_see_the_same_branch_parts() {
+    let src = "flow step(x: F32 at sample) -> F32 at sample { prev~(x) + x }
+pub flow f(c: Bool at sample, k: Bool at param, n: Bool at init, x: F32 at sample) -> F32 at sample {
+  let a = step~(x).when~(c)
+  let b = if c { step~(step~(a)).when~(k) } else { x }
+  let d = match k { true => if n { step~(b) } else { x }, _ => x }
+  let e = if true { (par i in 0..<2 { step~(d) })[0] } else { x }
+  prev~(if c { step~(e).up~(2).down~(2) } else { x })
+}";
+    BRANCHES.with(|r| r.take());
+    let a = crate::tests::check(src);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let id = crate::tests::own_def(&a, "f");
+    let f = a.plan(crate::FlowId::decl(id)).unwrap();
+    let marked = BRANCHES.with(|r| r.take());
+    let mut counts = [0; 2];
+    for node in &f.nodes {
+        if !matches!(node.kind, super::PlanKind::Instance { .. }) {
+            continue;
+        }
+        let guards: Vec<_> = node.guards.iter().filter(|g| g.cond.is_none()).collect();
+        let mut seen = 0;
+        for &(_, _, inside) in marked.iter().filter(|&&(d, e, _)| d == id && e == node.expr) {
+            assert_eq!(guards.len(), usize::from(inside), "{}", node.path);
+            seen += 1;
+        }
+        assert!(seen > 0);
+        counts[guards.len()] += 1;
+    }
+    assert_eq!(counts, [1, 5]);
 }

@@ -356,22 +356,23 @@ fn ops(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &mut Walk, list:
             }
             Op::When { guard: g, cond, due, ops: ref inner, advance } => {
                 let on = match cond {
+                    _ if w.guard(g)?.cond.is_none() => None,
                     CondRead::Read => {
                         let v = w.cond(lw, cx, out, w.guard(g)?.at)?;
                         let v = materialize(cx, v, out, "__on", &mut lw.m);
                         if w.info.field_at(FieldOf::Node(w.id, Part::On(g))).is_some() {
                             assign(out, &w.field(lw, Part::On(g))?, v.clone())?;
                         }
-                        v
+                        Some(v)
                     }
-                    CondRead::Local => read
-                        .iter()
-                        .find(|x| x.0 == g)
-                        .map(|x| x.1.clone())
-                        .ok_or_else(|| internal(span, "a guard of a condition not read before it"))?,
-                    CondRead::Kept => w.field(lw, Part::On(g))?,
+                    CondRead::Local => Some(
+                        read.iter()
+                            .find(|x| x.0 == g)
+                            .map(|x| x.1.clone())
+                            .ok_or_else(|| internal(span, "a guard of a condition not read before it"))?,
+                    ),
+                    CondRead::Kept => Some(w.field(lw, Part::On(g))?),
                 };
-                read.push((g, on.clone()));
                 let mut body = Vec::new();
                 // The ops under a guard make no value: they write the held output or a local.
                 if ops(lw, cx, &mut body, w, inner)?.is_some() {
@@ -386,8 +387,13 @@ fn ops(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &mut Walk, list:
                     let t = w.field(lw, Part::Count(g))?;
                     assign(&mut body, &t, super::phases::wrap_add(t.clone(), span))?;
                 }
-                if !body.is_empty() {
-                    out.push(stmt(span, StmtKind::If(on, Block { stmts: body, value: None }, Block::default())));
+                if let Some(on) = on {
+                    read.push((g, on.clone()));
+                    if !body.is_empty() {
+                        out.push(stmt(span, StmtKind::If(on, Block { stmts: body, value: None }, Block::default())));
+                    }
+                } else {
+                    out.extend(body);
                 }
             }
             Op::Reset { at } => {
@@ -599,7 +605,11 @@ fn reads(lw: &Lowerer, w: &Walk, list: &[Op]) -> R<BTreeSet<Port>> {
         _ => {}
     });
     for guard in whens {
-        let at = w.guard(guard)?.at;
+        let guard = w.guard(guard)?;
+        if guard.cond.is_none() {
+            continue;
+        }
+        let at = guard.at;
         ports.extend(Some(Port::Cond(at)).filter(|_| w.ring(at).is_none()));
     }
     for body in bodies {

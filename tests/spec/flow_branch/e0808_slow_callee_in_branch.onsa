@@ -1,0 +1,37 @@
+// onsa.toml
+// [test]
+// spec = ["§11.9", "§11.5"]
+
+// M11-10 U8 (the break side): the slow ticks of a part in a branch of a callee count on the path of the
+// clocks (§11.9: "部品の中のインスタンスの刻みを含み、flow をまたいで数える"), as without the branch: the chain
+// makes `sample / 2^32`, past `U32` (E0808).
+
+flow deep() -> F32 at sample {
+  let n = prev~(^n) + (1.0 at (sample / 1048576))
+  n at sample
+}
+
+flow in_if(c: Bool at sample) -> F32 at sample {
+  if c { deep~() } else { 0.0 }
+}
+
+flow in_arm(c: Bool at sample) -> F32 at sample {
+  match c { true => deep~(), false => 0.0 }
+}
+
+flow in_par(c: Bool at sample) -> F32 at sample {
+  let a = if c { par i in 0 ..< 2 { deep~() } } else { [0.0; 2] }
+  a[0]
+}
+
+pub flow by_if(c: Bool at sample) -> F32 at sample {
+  in_if~(c).down~(4096).up~(4096) //~ E0808
+}
+
+pub flow by_arm(c: Bool at sample) -> F32 at sample {
+  in_arm~(c).down~(4096).up~(4096) //~ E0808
+}
+
+pub flow by_par(c: Bool at sample) -> F32 at sample {
+  in_par~(c).down~(4096).up~(4096) //~ E0808
+}

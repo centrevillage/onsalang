@@ -217,7 +217,7 @@ pub struct NodeShape {
     /// in error.
     pub bounds: Vec<PlanBound>,
     /// The guards of its chain, inner first (§11.10, S-1209): one of each
-    /// `.when~` of `chain`, of the same walk as `bounds`.
+    /// `.when~` of `chain`, then one for the enclosing branches (§11.5).
     pub guards: Vec<PlanGuard>,
 }
 
@@ -457,7 +457,8 @@ pub struct PlanBound {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanGuard {
     pub at: u32,
-    pub cond: ExprId,
+    /// None for the enclosing branches: at the end of the chain, W = sample.
+    pub cond: Option<ExprId>,
     pub w: Ratio,
     pub out: Option<Ratio>,
 }
@@ -677,6 +678,10 @@ pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walke
             }
             kind => kind,
         };
+        if w.branch_parts.contains(&r.expr) {
+            let (at, out) = (r.chain.len() as u32, bounds::exponent(clock));
+            r.guards.push(PlanGuard { at, cond: None, w: Ratio(0), out });
+        }
         let shape = NodeShape {
             bulk: false,
             expr: r.expr,

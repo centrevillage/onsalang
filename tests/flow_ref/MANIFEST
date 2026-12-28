@@ -196,7 +196,7 @@ file modifier_block_regress_kept.tsv rows=12 tests=2 evaluated=2 unavailable=0 s
 file modifier_block_twins.tsv rows=76 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file modifier_head_in_parentheses.tsv rows=29 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file modifier_names_not_reserved_values.tsv rows=11 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
-file modifier_values.tsv rows=30 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=1
+file modifier_values.tsv rows=30 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file module_pkg.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file nan_and_inf.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file never_bound_leaf.tsv rows=10 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
@@ -287,6 +287,7 @@ file slow_tick_module.tsv rows=10 tests=2 evaluated=2 unavailable=0 skipped=0 wa
 file slow_tick_node_values.tsv rows=45 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file slow_tick_panics.tsv rows=28 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file slow_tick_same_position.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file slow_ticks_in_branch_values.tsv rows=32 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file stage_argument_late_guard.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file stage_event_argument.tsv rows=63 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file stage_event_argument_arm.tsv rows=28 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
@@ -321,4 +322,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=322 rows=13700 tests=2592 evaluated=2509 unavailable=3 skipped=80 waiting=1
+total files=323 rows=13732 tests=2597 evaluated=2514 unavailable=3 skipped=80 waiting=0

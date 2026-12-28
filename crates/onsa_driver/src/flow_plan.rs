@@ -189,7 +189,9 @@ pub enum Link {
 fn chain(node: &PlanNode) -> Vec<Link> {
     let mut links: Vec<_> = node.chain.iter().map(|_| Link::ResetIf).collect();
     for (i, guard) in (0..).zip(&node.guards) {
-        links[guard.at as usize] = Link::When(i);
+        if guard.cond.is_some() {
+            links[guard.at as usize] = Link::When(i);
+        }
     }
     for (i, b) in (0..).zip(&node.bounds) {
         let at = b.at as usize;

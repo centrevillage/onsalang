@@ -496,11 +496,6 @@ pub struct FlowInfo {
     /// The tables are not made: of calls that nothing outside them ticks, an
     /// E0815 (§11.11, S-1237; `plan`'s `events`). [`FlowInfo::planned`].
     pub(crate) unticked: bool,
-    /// Of the parts in a branch of `if` / `match` whose chains this version
-    /// lowers (§11.5, [`clocks::Walk::branch_line`]), the head and the span of
-    /// the part, for the check of their callees in the walk of the tables.
-    #[serde(skip)]
-    pub(crate) branch_parts: Vec<(ExprId, Span)>,
     pub complete: bool,
 }
 

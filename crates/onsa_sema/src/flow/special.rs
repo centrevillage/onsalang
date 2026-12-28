@@ -384,8 +384,7 @@ pub(crate) fn walk_entries(pkg: &Package, a: &mut Analysis) {
     let expanded = (enabled() != Specialization::Off).then(|| expand(pkg, a, &roots));
     // §11.9, S-1424: check the complete declaration paths, including
     // ticks that disappear several calls below the offending boundary.
-    // A flow the walk finds in error (E0815, S-1237; the E0200 of a part in a
-    // branch) keeps its table of the declaration.
+    // A flow the walk finds in error (E0815, S-1237) keeps its declaration table.
     let planned = |a: &Analysis| roots.iter().filter(|id| a.flows.plans[&id.flow].planned()).count();
     let before = planned(a);
     plan::entries::walk(pkg, a, &roots, true);
@@ -451,6 +450,18 @@ pub(super) fn build(
     }
     // Only now are the stages through lets known (§11.3).
     for node in &mut info.nodes {
+        // The declaration is marked before Requests::calls specializes the
+        // ports. A param port cannot be gathered: use the same §11.3 stage
+        // for its argument's branch guards already here (R-693).
+        if matches!(node.kind, PlanKind::Instance { .. }) {
+            for r in &mut node.args {
+                if r.at == Clock::Param
+                    && let Some(s) = stage(info.clocks.stage(r.expr), r.at)
+                {
+                    r.stage = s.clock().stage();
+                }
+            }
+        }
         // Split d at its value stage, also in a specialized body.
         // Keep k and f at init or param as tickless values across resets (§11.4, §11.10).
         if let PlanKind::Vdelay { d, split, .. } = &mut node.kind {

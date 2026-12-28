@@ -11,7 +11,7 @@ use crate::flow_names::Modifier;
 
 /// The exponent of a declared clock (`sample * 2^k`); none of a parameter
 /// kind and of a clock in error.
-fn exponent(c: Clock) -> Option<Ratio> {
+pub(super) fn exponent(c: Clock) -> Option<Ratio> {
     match c {
         Clock::Tick(k) => Some(k),
         _ => None,
@@ -183,7 +183,7 @@ pub(in crate::flow) fn bounds<'a>(
         let Some(r) = m.ratio else {
             let w = reads_at(out);
             match (m.modifier, m.cond) {
-                (Modifier::When, Some(cond)) => guards.push(PlanGuard { at, cond, w, out }),
+                (Modifier::When, Some(cond)) => guards.push(PlanGuard { at, cond: Some(cond), w, out }),
                 (Modifier::ResetIf, _) => resets.push(PlanReset { at, w }),
                 _ => {}
             }

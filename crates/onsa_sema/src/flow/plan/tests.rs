@@ -1270,6 +1270,27 @@ pub flow t(p: F32 at param) -> F32 at sample { m2~(p).down~(2) at sample }
     assert!(past(alone)[0].2 == 1, "the E0808 of `m2` alone, with the note of its chain");
 }
 
+/// §11.9: a guard counts the slow tick locally, but it still contributes
+/// to the composed clock at each boundary of the caller.
+#[test]
+fn a_guarded_callees_slow_tick_counts_on_the_path() {
+    for body in ["if c { deep~() } else { 0.0 }", "deep~().when~(c)"] {
+        let src = format!(
+            "flow deep() -> F32 at sample {{
+  let n = prev~(^n) + (1.0 at (sample / 1048576))
+  n at sample
+}}
+flow mid(c: Bool at sample) -> F32 at sample {{ {body} }}
+pub flow f(c: Bool at sample) -> F32 at sample {{ mid~(c).down~(4096).up~(4096) }}
+"
+        );
+        let a = check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{body}: {:?}", a.diagnostics) };
+        assert_eq!((d.code, d.span.text_in(&src)), (onsa_diag::Code::E0808, "down"));
+        assert!(d.notes.last().unwrap().message.contains("`deep`"), "{d:?}");
+    }
+}
+
 /// The places of E0808 the parent read of S-1089 and §18.1 (W7-16 U5b1):
 /// (1) on a path through flows, the modifier of the caller's chain past
 /// which the N are, multiplied from the count of the callee in the order
@@ -1740,5 +1761,39 @@ flow h4(c: Bool at sample) -> Bool at (sample / 4) { pk4~(c).down~(4) }
         let n = f.nodes.iter().find(|n| n.chain.len() > 1).unwrap_or_else(|| panic!("t{k}: no chain"));
         let ring = n.ring_of(n.inside(*place) as usize, super::Port::Cond(*place));
         assert_eq!(ring.is_some(), *gathered, "`{chain}`, the condition at {place}");
+    }
+}
+
+/// §11.5, §11.10, R-682: the marking of the argument and the entry
+/// reading its port agree, even if the choice never changes.
+#[test]
+fn a_slow_reset_condition_in_a_branch_is_read_at_sample() {
+    use super::Op;
+    for choice in ["c", "k", "n", "true"] {
+        let src = format!(
+            "flow cnt() -> U32 at sample {{ prev~(sample_tick()) }}
+pub flow f(c: Bool at sample, k: Bool at param, n: Bool at init) -> U32 at sample {{
+  let r = (sample_tick() at (sample / 4)) % 3 == 0
+  if {choice} {{ cnt~().reset_if~(r) }} else {{ 0 }}
+}}"
+        );
+        let a = check(&src);
+        assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+        let f = flow(&a, "f");
+        let node = &f.nodes[0];
+        let r = &node.args[0];
+        assert_eq!(r.at, Clock::Tick(Ratio(-2)));
+        assert_eq!(f.read_at[&f.lets[0].locals[0]], [ClockStage::SAMPLE].into());
+        let mut reads = Vec::new();
+        for e in &node.entries {
+            Op::walk(&e.ops, &mut |op| {
+                if let Op::When { due: Some(s), ops, .. } = op
+                    && matches!(ops.as_slice(), [Op::Reset { at }] if node.chain[*at as usize].cond == Some(r.expr))
+                {
+                    reads.push((e.caller, *s));
+                }
+            });
+        }
+        assert_eq!(reads, [(ClockStage::SAMPLE, ClockStage::Tick(Ratio(-2)))], "{choice}");
     }
 }

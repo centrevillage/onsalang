@@ -446,6 +446,8 @@ impl Marker<'_> {
                     // Its arguments are roots of their own, under the body of
                     // a `par` around it and the conditions on its path.
                     let outer = std::mem::replace(&mut self.branch_arg, g != Cond::None);
+                    #[cfg(test)]
+                    tests::branch(self.def, e, self.branch_arg);
                     for r in args {
                         // The `init` of a delay in the first argument of another.
                         if r.at == Clock::Init && self.back(r.expr) {

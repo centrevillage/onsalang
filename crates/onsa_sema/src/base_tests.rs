@@ -798,7 +798,7 @@ fn declared_ticks_through_std_wrappers() {
         ("g", over, "w", 2, past),
         ("g", one, "w", 2048, None),
         ("mid", &one.replace("g~", "mid~"), "w", 4096, None),
-        ("g", guarded, "w", 4096, None),
+        ("g", guarded, "w", 4096, past),
     ] {
         let src = format!(
             "use std.trial.{{{name}}}

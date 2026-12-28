@@ -58,7 +58,7 @@ pub(super) type Raised = (ExprId, Clock, LocalId);
 impl Walk<'_> {
     /// At `Check`, the part or the `par` at `e` in a branch (§11.5): the
     /// E0200 of this version if a branch around is chosen in a
-    /// clash; else of a part its head, kept for [`Self::branch_line`] (a
+    /// clash; else of a part its head, kept for [`Walked::branch_parts`] (a
     /// `par` is of the parts in it). Linear in the places around.
     pub(super) fn branch_site(&mut self, e: ExprId) {
         let branches = || {
@@ -70,34 +70,9 @@ impl Walk<'_> {
         let first = branches().next().and_then(|sel| sel.clock());
         let fits = first.is_some_and(|c| c != Clock::Error) && branches().all(|sel| sel.0.is_ok());
         match fits {
-            true => self.lowered.extend(self.calls.contains_key(&e).then_some(e)),
+            true => self.branch_parts.extend(self.calls.contains_key(&e).then_some(e)),
             false => self.unlowered(e),
         }
-    }
-
-    /// After the walk at `Check`: the E0200 of the first part
-    /// [`Self::branch_site`] kept whose chain has a `.up~`, a `.down~` or a
-    /// `.reset_if~` at a different periodic tick. Keep the others for the
-    /// check of their callees ([`FlowInfo::branch_parts`]). Linear in the
-    /// parts and their chains.
-    pub(super) fn branch_line(&mut self) {
-        for e in std::mem::take(&mut self.lowered) {
-            let whole = self.cx.chains.get(&e).and_then(|x| x.mods.last()).map_or(e, |m| m.call);
-            match self.chain_at_its_tick(e) {
-                true => self.branch_parts.push((e, self.ast.expr(whole).span)),
-                false => self.unlowered(whole),
-            }
-        }
-    }
-
-    fn chain_at_its_tick(&self, e: ExprId) -> bool {
-        if !matches!(self.calls.get(&e).map(|&i| &self.cx.calls[i].kind), Some(NodeKind::Instance(_))) {
-            return true;
-        }
-        let mods = self.cx.chains.get(&e).map_or(&[][..], |c| c.mods.as_slice());
-        let resets = self.node_of.get(&e).map_or(&[][..], |&k| self.node_clocks[k].resets.as_slice());
-        mods.iter().all(|m| m.plan.ratio.is_none())
-            && resets.iter().all(|&(_, s)| !matches!(s, ClockStage::Tick(_)) || s == ClockStage::SAMPLE)
     }
 
     /// The E0200 of a part at `e` in a branch, of a form this version does

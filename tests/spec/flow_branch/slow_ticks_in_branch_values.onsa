@@ -1,0 +1,186 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.9", "§11.10"]
+
+// M11-10 U8/t, S-1546, R-682: the values of parts in branches that tick slower than `sample`. §11.5: "中の刻みの数え方と順…は、
+// 連鎖の一番外に `when~`…を書いた形と同じである。出力は保持しない". §11.10: "`when~` の内（左）の `reset_if~` の条件の刻みも、
+// `sample / N` の格子なら同じで、動いた刻みで数え、条件は呼び出し側の値をその時点で読む". §11.9: "`when~` の中と枝で止まる部品
+// （§11.5）の中の格子は動いた刻みで数える". `cnt` counts its own steps from 1 since it was initialized.
+//
+// s = `sample_tick() at (sample / 4)` is computed at the samples 0, 4, 8, 12 of the caller (§11.9) and holds the number of
+// samples since reset there (§11.4): 0, 4, 8, 12. r = s % 3 == 0 at these ticks: true, false, false, true.
+
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+// A branch chosen at `sample`: the slow condition is a name (a computed `s % 3 == 0` there is an E0815, §11.3).
+pub flow reset_in_a_sample_branch(c: Bool at sample) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  let r = s % 3 == 0
+  if c { cnt~().reset_if~(r) } else { -1.0 }
+}
+
+pub flow two_copies_in_a_sample_branch(c: Bool at sample) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  let r = s % 3 == 0
+  let a = if c { par i in 0 ..< 2 { cnt~().reset_if~(r) } } else { [-1.0; 2] }
+  a[0] * 100.0 + a[1]
+}
+
+// A branch chosen at `init` or by a constant: the condition may be computed (§11.3), and the part runs at every
+// sample, so its grid of `sample / 4` is the one of the caller.
+const ON: Bool = true
+const OFF: Bool = false
+
+pub flow reset_chosen_at_init(k: Bool at init) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if k { cnt~().reset_if~(s % 3 == 0) } else { -1.0 }
+}
+
+pub flow reset_chosen_by_a_constant() -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if ON { cnt~().reset_if~(s % 3 == 0) } else { -1.0 }
+}
+
+pub flow reset_in_an_arm_chosen_at_init(n: U32 at init) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  match n {
+    0 => -1.0,
+    _ => cnt~().reset_if~(s % 3 == 0),
+  }
+}
+
+pub flow reset_in_no_branch() -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  cnt~().reset_if~(s % 3 == 0)
+}
+
+// s % 4 is 0 at every tick of `sample / 4`: the condition panics where it is computed.
+pub flow reset_panics_if_computed(k: Bool at init) -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if k { cnt~().reset_if~(100 / (s % 4) > 0) } else { -1.0 }
+}
+
+pub flow reset_never_computed() -> F32 at sample {
+  let s = sample_tick() at (sample / 4)
+  if OFF { cnt~().reset_if~(100 / (s % 4) > 0) } else { -1.0 }
+}
+
+// A callee with a state at `sample / 4`: m counts its ticks and k its samples, both from 1.
+flow quarter() -> U32 at sample {
+  let m: U32 = prev~(^m) + (1 at (sample / 4))
+  let k: U32 = prev~(^k) + 1
+  (m at sample) * 100 + k
+}
+
+pub flow quarter_in_a_branch(c: Bool at sample) -> U32 at sample {
+  if c { quarter~() } else { 0 }
+}
+
+pub flow quarter_in_nested_branches(a: Bool at sample, b: Bool at sample) -> U32 at sample {
+  if a { if b { quarter~() } else { 0 } } else { 0 }
+}
+
+test "a slow reset_if~ in a branch chosen at sample: its ticks are counted in the samples that run" {
+  // The part runs on the samples 0 1 3 4 5 8 9 10 .. 15, its samples 0 .. 12. Its ticks of sample / 4 are its samples
+  // 0, 4, 8, 12, the samples 0, 5, 11, 15, where the r of the caller is true, false, false, true.
+  let cs: [Bool; 16] = [true, true, false, true, true, true, false, false, true, true, true, true, true, true, true, true]
+  let want: [F32; 16] = [
+    1.0, // r true: initialized, first step
+    2.0,
+    -1.0, // not chosen
+    3.0,  // no tick of the part: the tick of the caller at 4 is not the one of the part
+    4.0,
+    5.0, // the second tick of the part, r = false (computed at 4)
+    -1.0,
+    -1.0,
+    6.0, // a tick of the caller, not of the part
+    7.0,
+    8.0,
+    9.0,  // the third tick of the part, r = false (computed at 8)
+    10.0, // r is true from 12, but the part has no tick here
+    11.0,
+    12.0,
+    1.0, // the fourth tick of the part reads r = true: initialized
+  ]
+  let o = reset_in_a_sample_branch.render(cs, 8.0)
+  let p = two_copies_in_a_sample_branch.render(cs, 8.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+    assert p.out[i] == want[i] * 101.0 // two copies with the same steps (-101 where not chosen)
+  }
+  // The part runs on 0 1 2 3 13 14 15: its second tick is the sample 13, where r is the value computed at 12 (true),
+  // though the branch was not chosen at 12.
+  let cs2: [Bool; 16] = [true, true, true, true, false, false, false, false, false, false, false, false, false, true, true, true]
+  let q = reset_in_a_sample_branch.render(cs2, 8.0)
+  assert q.out[0] == 1.0   // first tick, r true
+  assert q.out[3] == 4.0   // fourth step
+  assert q.out[12] == -1.0 // not chosen
+  assert q.out[13] == 1.0  // the second tick of the part, r = true: initialized (5.0 without it)
+  assert q.out[15] == 3.0  // third step since then
+}
+
+test "a slow reset_if~ in a branch chosen at init or by a constant: the grid of the caller" {
+  // The ticks are the samples 0, 4, 8, 12 with r = true, false, false, true: cnt is 1 .. 12, then 1 .. 4 from 12.
+  let want: [F32; 16] = [
+    1.0, 2.0, 3.0, 4.0,    // initialized at 0
+    5.0, 6.0, 7.0, 8.0,    // r false at 4
+    9.0, 10.0, 11.0, 12.0, // r false at 8
+    1.0, 2.0, 3.0, 4.0,    // r true at 12: initialized once, not at 13 .. 15
+  ]
+  let a = reset_chosen_at_init.render(reset_chosen_at_init.Config { k: true }, 16, 8.0)
+  let b = reset_chosen_by_a_constant.render(16, 8.0)
+  let m = reset_in_an_arm_chosen_at_init.render(reset_in_an_arm_chosen_at_init.Config { n: 1 }, 16, 8.0)
+  let u = reset_in_no_branch.render(16, 8.0)
+  for i in 0 ..< 16 {
+    assert a.out[i] == want[i]
+    assert b.out[i] == want[i]
+    assert m.out[i] == want[i]
+    assert u.out[i] == want[i] // the same form with no branch
+  }
+  let off = reset_chosen_at_init.render(reset_chosen_at_init.Config { k: false }, 16, 8.0)
+  assert off.out[0] == -1.0 // the else branch
+  assert off.out[15] == -1.0
+}
+
+test "the slow condition of a branch that is not chosen is not computed" {
+  let a = reset_panics_if_computed.render(reset_panics_if_computed.Config { k: false }, 16, 8.0)
+  assert a.out[0] == -1.0
+  assert a.out[15] == -1.0
+  let b = reset_never_computed.render(16, 8.0)
+  assert b.out[0] == -1.0
+  assert b.out[15] == -1.0
+}
+
+test "the slow condition of a chosen branch is computed" {
+  let o = reset_panics_if_computed.render(reset_panics_if_computed.Config { k: true }, 1, 8.0) //~ PANIC "the slow condition of a chosen branch is computed"
+  assert o.out[0] == 1.0
+}
+
+test "a callee with a state at sample / 4 in a branch: its ticks are counted in the samples that run" {
+  // The part runs on the samples 0 1 2 8 9 11 12 13 14 15, its samples 0 .. 9. m steps at its samples 0, 4, 8 (the
+  // samples 0, 9, 14); k counts its samples.
+  let cs: [Bool; 16] = [true, true, true, false, false, false, false, false, true, true, false, true, true, true, true, true]
+  let want: [U32; 16] = [
+    101, 102, 103, // m = 1
+    0, 0, 0, 0, 0, // not chosen
+    104,           // the tick of the caller at 8 is not one of the part
+    205,           // its fifth sample: m = 2
+    0,
+    206, 207, 208,
+    309, // its ninth sample: m = 3
+    310,
+  ]
+  let o = quarter_in_a_branch.render(cs, 8.0)
+  // a && b is the c above: the grid is the one of the samples where both choose the part.
+  let xa: [Bool; 16] = [true, true, true, false, true, false, true, true, true, true, true, true, true, true, true, true]
+  let xb: [Bool; 16] = [true, true, true, true, false, true, false, false, true, true, false, true, true, true, true, true]
+  let n = quarter_in_nested_branches.render(quarter_in_nested_branches.In { a: xa, b: xb }, 8.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+    assert n.out[i] == want[i]
+  }
+}

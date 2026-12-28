@@ -1,0 +1,32 @@
+# flow_ref 1 source=tests/spec/flow_branch/slow_ticks_in_branch_values.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+@ a slow reset_if~ in a branch chosen at sample: its ticks are counted in the samples that run
+render slow_ticks_in_branch_values.reset_in_a_sample_branch sr=0x41000000 in c=[true true false true true true false false true true true true true true true true]
+out=[0x3f800000 0x40000000 0xbf800000 0x40400000 0x40800000 0x40a00000 0xbf800000 0xbf800000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000 0x41300000 0x41400000 0x3f800000]
+render slow_ticks_in_branch_values.two_copies_in_a_sample_branch sr=0x41000000 in c=[true true false true true true false false true true true true true true true true]
+out=[0x42ca0000 0x434a0000 0xc2ca0000 0x43978000 0x43ca0000 0x43fc8000 0xc2ca0000 0xc2ca0000 0x44178000 0x4430c000 0x444a0000 0x44634000 0x447c8000 0x448ae000 0x44978000 0x42ca0000]
+render slow_ticks_in_branch_values.reset_in_a_sample_branch sr=0x41000000 in c=[true true true true false false false false false false false false false true true true]
+out=[0x3f800000 0x40000000 0x40400000 0x40800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0x3f800000 0x40000000 0x40400000]
+@ a slow reset_if~ in a branch chosen at init or by a constant: the grid of the caller
+render slow_ticks_in_branch_values.reset_chosen_at_init sr=0x41000000 cfg k=true frames=16
+out=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000 0x41300000 0x41400000 0x3f800000 0x40000000 0x40400000 0x40800000]
+render slow_ticks_in_branch_values.reset_chosen_by_a_constant sr=0x41000000 frames=16
+out=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000 0x41300000 0x41400000 0x3f800000 0x40000000 0x40400000 0x40800000]
+render slow_ticks_in_branch_values.reset_in_an_arm_chosen_at_init sr=0x41000000 cfg n=1 frames=16
+out=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000 0x41300000 0x41400000 0x3f800000 0x40000000 0x40400000 0x40800000]
+render slow_ticks_in_branch_values.reset_in_no_branch sr=0x41000000 frames=16
+out=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000 0x41300000 0x41400000 0x3f800000 0x40000000 0x40400000 0x40800000]
+render slow_ticks_in_branch_values.reset_chosen_at_init sr=0x41000000 cfg k=false frames=16
+out=[0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000]
+@ the slow condition of a branch that is not chosen is not computed
+render slow_ticks_in_branch_values.reset_panics_if_computed sr=0x41000000 cfg k=false frames=16
+out=[0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000]
+render slow_ticks_in_branch_values.reset_never_computed sr=0x41000000 frames=16
+out=[0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000]
+@ the slow condition of a chosen branch is computed
+render slow_ticks_in_branch_values.reset_panics_if_computed sr=0x41000000 cfg k=true frames=1
+panic sample 0
+@ a callee with a state at sample / 4 in a branch: its ticks are counted in the samples that run
+render slow_ticks_in_branch_values.quarter_in_a_branch sr=0x41000000 in c=[true true true false false false false false true true false true true true true true]
+out=[101 102 103 0 0 0 0 0 104 205 0 206 207 208 309 310]
+render slow_ticks_in_branch_values.quarter_in_nested_branches sr=0x41000000 in a=[true true true false true false true true true true true true true true true true] b=[true true true true false true false false true true false true true true true true]
+out=[101 102 103 0 0 0 0 0 104 205 0 206 207 208 309 310]

@@ -204,24 +204,3 @@ target = "§11.5 508c66c7: use std.math.sum"
 reasons = ["S-1551"]
 until = "M11-10"
 note = "M11-10 U0b: the block writes `par~`, now the E0020; tests/spec has the copy with `par`. The prose of spec/ takes S-1551 in U10, with the texts of U0 (tasks/W/M11-10.md)."
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/accepted_forms.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/modifier_values.onsa"
-reasons = ["S-1546"]
-until = "M11-10"
-note = "M11-10 U1: written from the texts of U0 (tasks/branch_flow/spec_text.md) before the units that make the meaning (U3 to U8)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_branch/slow_reset_condition_in_branch.onsa"
-reasons = ["R-682"]
-until = "M11-10"
-note = "M11-10 U7 fix 1: written from the texts; the lowering of a slow `reset_if~` in a branch waits for U8 (an E0200 today)"

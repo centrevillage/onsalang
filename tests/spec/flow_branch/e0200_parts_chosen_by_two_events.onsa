@@ -1,0 +1,20 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.11"]
+
+// M11-10 U8/t, S-1546: two forms of §11.5 that this version does not lower (E0200, a limit that stays after M11-10 U8):
+// a part in a branch chosen by the values of two event inputs, where the second is read only when the first does not
+// choose (the second condition of an `if` chain, and a guard beside the scrutinee of a `match`). One E0200 for each flow.
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+pub flow chain_of_two_events(a: Bool at event, b: Bool at event) -> U32 at sample {
+  if a { 0 } else if b { count~() } else { 1 } //~ E0200
+}
+
+pub flow guard_of_another_event(m: U32 at event, b: Bool at event) -> U32 at sample {
+  match m { 0 => 0, _ if b => count~(), _ => 1 } //~ E0200
+}
