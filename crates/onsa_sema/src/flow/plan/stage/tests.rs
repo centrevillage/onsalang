@@ -149,7 +149,7 @@ pub flow nest(x: F32 at sample, a: Bool at init) -> F32 at sample {
     let fixed = ["_poisoned", "_initialized"];
     let f_set = ["_sample_rate", "o", "u", "p", "p.held", "r", "g._hoist_0", "prev_0", "prev_0.init", "prev_0.held"];
     let f_later = ["w", "p._ran", "g._hoist_1", "m._hoist_0", "_out._hoist_0", "prev_0._ran"];
-    assert_eq!(later("f"), want(&[&f_set[..], &fixed, &["_hoist_0"]].concat(), &f_later));
+    assert_eq!(later("f"), want(&[&f_set[..], &fixed].concat(), &f_later));
     let late_set = ["e.prev_0", "q.buf", "q.w", "q._open", "q._back_0", "d.gen_0"];
     assert_eq!(later("late"), want(&[&late_set[..], &fixed].concat(), &[]));
     let slow_set =

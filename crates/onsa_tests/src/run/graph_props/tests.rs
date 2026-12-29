@@ -9,11 +9,11 @@ const NEST: &str = r#"digraph "nest" {
   "_out" [label="out: F32 at sample" shape=doubleoctagon color="black" fontcolor="black"]
   subgraph "cluster_m" {
     label="par i in 1..<3（×2）"
-    "m.i" [label="i: U32 at init" shape=ellipse color="gray40" fontcolor="gray40"]
+    "m.i" [label="i: U32" shape=ellipse color="gray40" fontcolor="gray40"]
     "m.par_0" [label="par_0 = par 0..<2: [F32; 2] at sample" style=rounded color="black" fontcolor="black"]
     subgraph "cluster_m.par_0" {
       label="par j in 0..<2（×2）"
-      "m.par_0.j" [label="j: U32 at init" shape=ellipse color="gray40" fontcolor="gray40"]
+      "m.par_0.j" [label="j: U32" shape=ellipse color="gray40" fontcolor="gray40"]
       "m.par_0.acc_0" [label="acc_0 = acc~: F32 at sample" style=rounded color="black" fontcolor="black"]
     }
   }
@@ -36,7 +36,7 @@ fn finds(problems: &[String], text: &str) {
     assert!(problems.iter().any(|p| p.contains(text)), "no problem has `{text}`: {problems:#?}");
 }
 
-const M_I: &str = "    \"m.i\" [label=\"i: U32 at init\" shape=ellipse color=\"gray40\" fontcolor=\"gray40\"]\n";
+const M_I: &str = "    \"m.i\" [label=\"i: U32\" shape=ellipse color=\"gray40\" fontcolor=\"gray40\"]\n";
 const M_PAR: &str = "    \"m.par_0\" [label=\"par_0 = par 0..<2: [F32; 2] at sample\" style=rounded color=\"black\" fontcolor=\"black\"]\n";
 const ACC: &str = "      \"m.par_0.acc_0\" [label=\"acc_0 = acc~: F32 at sample\" style=rounded color=\"black\" fontcolor=\"black\"]\n";
 const M: &str = "  \"m\" [label=\"m = par 1..<3: [[F32; 2]; 2] at sample\" color=\"black\" fontcolor=\"black\"]\n";
@@ -75,16 +75,14 @@ fn an_edge_to_a_name_with_no_vertex_is_found() {
 
 #[test]
 fn a_frame_has_one_vertex_of_its_index() {
-    let clock = broken("\"m.par_0.j\" [label=\"j: U32 at init\"", "\"m.par_0.j\" [label=\"j: U32 at param\"");
-    finds(&clock, "the frame `m.par_0` has 0 vertices of its index `j: U32 at init`");
-    let shape =
-        broken("\"m.i\" [label=\"i: U32 at init\" shape=ellipse", "\"m.i\" [label=\"i: U32 at init\" shape=box");
+    let clock = broken("\"m.par_0.j\" [label=\"j: U32\"", "\"m.par_0.j\" [label=\"j: U32 at param\"");
+    finds(&clock, "the frame `m.par_0` has 0 vertices of its index `j: U32`");
+    let shape = broken("\"m.i\" [label=\"i: U32\" shape=ellipse", "\"m.i\" [label=\"i: U32\" shape=box");
     finds(&shape, "the frame `m` has 0 vertices");
-    let second = format!("{M_PAR}    \"m.i2\" [label=\"i: U32 at init\" shape=ellipse color=\"gray40\"]\n");
+    let second = format!("{M_PAR}    \"m.i2\" [label=\"i: U32\" shape=ellipse color=\"gray40\"]\n");
     finds(&dot_problems(&NEST.replace(M_PAR, &second)).1, "the frame `m` has 2 vertices");
     // Out of the frame, and with a name that no path qualifies.
-    let outside =
-        NEST.replace(M_I, "").replace(EDGE, &format!("  \"m.i\" [label=\"i: U32 at init\" shape=ellipse]\n{EDGE}"));
+    let outside = NEST.replace(M_I, "").replace(EDGE, &format!("  \"m.i\" [label=\"i: U32\" shape=ellipse]\n{EDGE}"));
     finds(&dot_problems(&outside).1, "the frame `m` has 0 vertices");
     let name = broken("\"m.i\" [label", "\"i\" [label");
     finds(&name, "the frame `m` has 0 vertices");
@@ -114,8 +112,7 @@ fn a_vertex_is_in_the_frame_its_name_gives() {
         "the vertex `m.par_0` is in the frame `m.par_0`, and its name puts it in the frame `m`",
     );
     // The index of the outer frame at the top.
-    let top =
-        NEST.replace(M_I, "").replace(EDGE, &format!("  \"m.i\" [label=\"i: U32 at init\" shape=ellipse]\n{EDGE}"));
+    let top = NEST.replace(M_I, "").replace(EDGE, &format!("  \"m.i\" [label=\"i: U32\" shape=ellipse]\n{EDGE}"));
     finds(&dot_problems(&top).1, "the vertex `m.i` is in no frame");
 }
 

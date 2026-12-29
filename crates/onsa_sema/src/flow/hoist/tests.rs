@@ -248,8 +248,7 @@ fn the_fields_are_numbered_per_let_and_follow_the_nodes() {
 /// S-1140 (its provisional form): a field of the body of a `par` is of
 /// each replica: numbered in that body by itself in the order of the
 /// starts, after the scope of the `par` (of a nested one too, and of one
-/// in the output), in an argument of a node of the body (read at `param`
-/// by `lp~`, its part at `init`), guarded under the conditions in that
+/// in the output), guarded under the conditions in that
 /// body; the replica
 /// holds it after its nodes, also a replica with no node, and the `State`
 /// does not. A `par` whose body holds no node is named as one with no name,
@@ -269,9 +268,7 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at para
         guarded(src),
         [
             g("m._hoist_0", B, false, "(level + 1.0)"),
-            g("saws._hoist_0", I, false, "make(F32.from(i))"),
-            g("saws._hoist_1", I, false, "(a * 2.0)"),
-            g("w.par_0.par_0._hoist_0", I, false, "make(F32.from(i + j))"),
+            g("saws._hoist_0", I, false, "(a * 2.0)"),
             g("c.par_0._hoist_0", B, false, "n != 0"),
             g("c.par_0._hoist_1", B, true, "F32.from(100 / n)"),
             g("_out.par_0._hoist_0", B, false, "(level * 3.0)"),
@@ -280,7 +277,7 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at para
     let (a, _) = flow(src);
     let f = info(&a);
     let names: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
-    assert_eq!(names, ["saws", "w.par_0", "c.par_0", "_out.par_0", "m._hoist_0", "_poisoned", "_initialized"]);
+    assert_eq!(names, ["saws", "c.par_0", "_out.par_0", "m._hoist_0", "_poisoned", "_initialized"]);
     let replica = |path: &str| {
         let p = f.nodes.iter().find(|n| n.path == path).expect("the `par`");
         let owner = Owner::Par(f.node_of[&p.expr]);
@@ -288,9 +285,9 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at para
         let owned = f.hoists.iter().filter(|h| h.owner == owner).count();
         (fields, owned)
     };
-    assert_eq!(replica("saws"), (vec!["lp_0", "_hoist_0", "_hoist_1"], 2));
-    assert_eq!(replica("w.par_0"), (vec!["par_0"], 0));
-    assert_eq!(replica("w.par_0.par_0"), (vec!["_hoist_0"], 1));
+    assert_eq!(replica("saws"), (vec!["lp_0", "_hoist_0"], 1));
+    assert_eq!(replica("w.par_0"), (vec![], 0));
+    assert_eq!(replica("w.par_0.par_0"), (vec![], 0));
     assert_eq!(replica("_out.par_0"), (vec!["_hoist_0"], 1));
     let h = f.hoist_of(f.hoists[1].expr).expect("its field");
     assert_eq!((f.field(FieldOf::Hoist(h)), f.field_at(FieldOf::Hoist(h))), (Some("_hoist_0"), Some(1)));

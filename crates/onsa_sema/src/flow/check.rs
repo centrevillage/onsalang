@@ -268,7 +268,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `par i in a..<b { e }` and `par i in a..=b { e }` (§11.5): `i` is
-    /// an `Init`-rate `U32`, the result is `[T; N]` of the `N` instances
+    /// a constant `U32` per replica, the result is `[T; N]` of the `N` instances
     /// (`b - a`, `b - a + 1`), counted without an end past `b` (S-257).
     fn check_par(
         &mut self,
@@ -300,6 +300,11 @@ impl<'a> Checker<'a> {
             // The plan reads the first and the count, and a flow with an error has none.
             let (from, n) = lo.zip(count).unwrap_or_default();
             self.fcx().pars.insert(e, (lid, from, n, range.end));
+            // A constant par is lowered as a value (§7), including in a flow.
+            if let Some((lo, hi)) = lo.zip(hi) {
+                let bounds = [lo, hi].map(|v| self.a.types.intern(Ty::ConstVal(v)));
+                self.info.pars.insert(e, (bounds[0], bounds[1]));
+            }
             self.check_expr(body, exp_elem)
         })();
         let t = r?;

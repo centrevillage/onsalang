@@ -136,7 +136,7 @@ fn arm<'a>(
         let test = arm_test(lw, cx, arms[j].pat, &place)?.0.unwrap_or_else(|| bool_lit(span, true));
         Ok(Block { stmts, value: Some(Box::new(test)) })
     };
-    lw.init_body(g, Types::BOOL, |lw| context(lw, flow, info, Types::BOOL), body)?;
+    lw.init_body(g, Types::BOOL, &[], |lw| context(lw, flow, info, Types::BOOL), body)?;
     Ok(push(lw, ConstDef::new(name, Types::BOOL, span, flow, ConstInit::Fn(g)), true))
 }
 

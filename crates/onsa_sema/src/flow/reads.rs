@@ -48,6 +48,39 @@ pub(super) struct Marked {
     pub(super) event_arms: HashSet<(ExprId, ClockStage)>,
 }
 
+impl FlowInfo {
+    /// A shared prefix ends at its last test, before any tests or
+    /// expressions specific to its first reader.
+    pub fn prefix_pars(&self, ast: &Ast, k: &FlowConst, head: ExprId, index: usize) -> Vec<NodeId> {
+        if k.pars.is_empty() {
+            return Vec::new();
+        }
+        let (last, _) = branching::selection(ast, head, index - 1).unwrap().last().unwrap();
+        let end = k.selectors.iter().position(|&c| c == last).unwrap();
+        self.replicas(ast, &k.pars, k.selectors[..=end].iter().copied())
+    }
+
+    /// Project the surrounding replicas onto the indices read by the expression
+    /// and all the conditions selecting it (including runtime conditions, §12.5).
+    pub fn replicas(&self, ast: &Ast, pars: &[NodeId], roots: impl Iterator<Item = ExprId>) -> Vec<NodeId> {
+        if pars.is_empty() {
+            return Vec::new();
+        }
+        let mut todo: Vec<_> = roots.collect();
+        let mut reads = HashSet::default();
+        while let Some(x) = todo.pop() {
+            if let Some(&Target::Local(l)) = self.body.targets.get(&x) {
+                reads.insert(l);
+            }
+            todo.extend(ast.sub_exprs(x));
+        }
+        pars.iter()
+            .copied()
+            .filter(|&p| matches!(self.node(p).kind, PlanKind::Par { var, .. } if reads.contains(&var)))
+            .collect()
+    }
+}
+
 struct Marker<'a> {
     ast: &'a Ast,
     text: &'a str,
@@ -207,7 +240,14 @@ pub(super) fn mark_all(
     }
     // A constant let is one entry, including an unused or destructured value.
     for (k, l) in lets.iter().enumerate().filter(|(_, l)| l.stage == Clock::Const) {
-        m.out.konsts.push(FlowConst { expr: l.init, cond: Cond::None, path: Vec::new(), binding: Some(k) });
+        m.out.konsts.push(FlowConst {
+            selectors: Vec::new(),
+            pars: Vec::new(),
+            expr: l.init,
+            cond: Cond::None,
+            path: Vec::new(),
+            binding: Some(k),
+        });
     }
     m.out.konsts.sort_by_key(|k| ast.expr(k.expr).span.start);
     m.out
@@ -332,8 +372,15 @@ impl Marker<'_> {
             }
             Place::Check(_) | Place::Const => {
                 if self.seen.insert(e) {
+                    let mut selectors = Vec::new();
+                    if !self.pars.is_empty() {
+                        selectors.extend(self.conds.iter().map(|c| c.expr));
+                    }
+                    let roots = std::iter::once(e).chain(selectors.iter().copied());
                     self.out.konsts.push(FlowConst {
                         expr: e,
+                        pars: self.info.replicas(self.ast, &self.pars, roots),
+                        selectors,
                         cond: g,
                         path: self.path.iter().filter_map(|&(s, _)| self.constant_step(s, at)).collect(),
                         binding: None,

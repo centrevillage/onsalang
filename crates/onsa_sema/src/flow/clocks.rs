@@ -820,7 +820,7 @@ impl Walk<'_> {
         self.gives_clock(e, scrutinee, c)
     }
 
-    /// `par` (§11.5): its index at `init`, its body, and its node; one whose
+    /// `par` (§11.5): its constant index, its body, and its node; one whose
     /// body holds state is a thing with state, of a delay if it holds one.
     fn par(&mut self, e: ExprId, body: ExprId) -> Option<Clock> {
         let Some(&(var, from, count, end)) = self.cx.pars.get(&e) else {
@@ -832,7 +832,7 @@ impl Walk<'_> {
         if holds && !self.stateful_here(e, thing, crate::flow_names::PAR, Some(ClockFrame::BODY)) {
             return Some(Clock::Error);
         }
-        self.bind_local(var, Some(Clock::Init));
+        self.bind_local(var, Some(Clock::Const));
         if check {
             self.recorder.enter_par(e, span, var, (from, count, end), (body, holds));
         }
@@ -850,7 +850,7 @@ impl Walk<'_> {
             }
             return Some(Clock::Error);
         }
-        self.join(e, &[(Some(body), b), (None, Some(Clock::Init))])
+        self.join(e, &[(Some(body), b), (None, Some(Clock::Const))])
     }
 
     fn bind_pat(&mut self, p: PatId, c: Option<Clock>) {

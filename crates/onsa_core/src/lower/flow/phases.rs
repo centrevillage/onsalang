@@ -126,7 +126,7 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
             if late(init) != cx.flow.as_ref().expect("flow context").now.saving => {}
         PlanKind::Prev { init, ty, .. } | PlanKind::Delay { init, ty, .. } | PlanKind::Vdelay { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
-            let mut v = init_value(lw, cx.def, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
+            let mut v = init_value(lw, cx, init, t, span, lower_expr)?;
             if info.field(at(Part::Init)).is_some() {
                 let saved = sfield(lw, info, state, at(Part::Init), span)?;
                 if matches!(n.kind, PlanKind::Delay { .. }) && lw.m.tys.is_aggregate(t) {
@@ -297,13 +297,13 @@ pub(super) fn reset_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
     match &n.kind {
         PlanKind::Prev { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
-            let v = init_value(lw, cx.def, init, t, span, |lw, _| sfield(lw, info, s, at(Part::Init), span))?;
+            let v = init_value(lw, cx, init, t, span, |lw, _, _| sfield(lw, info, s, at(Part::Init), span))?;
             assign(out, &sfield(lw, info, s, at(Part::Own), span)?, v)?;
         }
         PlanKind::Delay { init, ty, .. } | PlanKind::Vdelay { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
             let len = ring_len(&n.kind, span)?;
-            let v = init_value(lw, cx.def, init, t, span, |lw, _| sfield(lw, info, s, at(Part::Init), span))?;
+            let v = init_value(lw, cx, init, t, span, |lw, _, _| sfield(lw, info, s, at(Part::Init), span))?;
             let buf = sfield(lw, info, s, at(Part::Buf), span)?;
             let fill = Expr::new(buf.ty, span, ExprKind::Repeat { elem: Box::new(v), n: len });
             assign(out, &buf, fill)?;

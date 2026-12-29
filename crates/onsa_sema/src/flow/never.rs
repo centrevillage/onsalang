@@ -255,7 +255,11 @@ impl Build<'_> {
             }
             let k = self.konsts.get(&x).copied();
             if self.info.clocks.exprs.get(&x) == Some(&Clock::Const) && (k.is_some() || self.plain_leaf(x)) {
-                done.push(Some(self.push(Never::Leaf((x, k)))));
+                if k.is_some_and(|i| !self.info.konsts[i].pars.is_empty()) {
+                    done.push(None);
+                } else {
+                    done.push(Some(self.push(Never::Leaf((x, k)))));
+                }
                 continue;
             }
             let v = match &self.ast.expr(x).kind {

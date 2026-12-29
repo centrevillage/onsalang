@@ -7,7 +7,7 @@ use onsa_diag::Span;
 
 use crate::place::{ArgVal, Frame, Loc, PlaceRef};
 use crate::value::{Slot, Value, slot, unset};
-use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, Signal, internal, panic};
+use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, Signal, internal};
 
 pub(super) const MAX_STEPS: u32 = 1 << 20;
 
@@ -66,23 +66,24 @@ impl<'m> Interp<'m> {
             ConstState::Unevaluated => {}
         }
         // Outside evaluation materialize the recorded value once on demand.
-        self.load_const(id)
+        self.load_const(id, &mut vec![0; self.m.const_(id).replicas.len()])
     }
 
     /// One top-level initializer (§12.5). Every dependency has a result.
-    pub(super) fn eval_const(&self, id: ConstId) -> Result<Slot, Failure> {
+    pub(super) fn eval_const(&self, id: ConstId, indices: &mut [u32]) -> Result<Slot, Failure> {
         let at = self.m.const_(id).span;
         self.enter(|| {
             self.steps.set(Some(MAX_STEPS));
-            self.load_const(id)
+            self.load_const(id, indices)
         })
         .map_err(|s| Self::failure_of(s, at))
     }
 
-    fn load_const(&self, id: ConstId) -> R<Slot> {
+    fn load_const(&self, id: ConstId, indices: &mut [u32]) -> R<Slot> {
         let c = self.m.const_(id);
         let result = match c.init() {
             Some(ConstInit::Expr(e)) => self.execute_expr(e),
+            Some(ConstInit::Fn(g)) if !indices.is_empty() => self.table(id, *g, indices),
             Some(ConstInit::Fn(g)) => self.execute_body(*g, Vec::new()),
             // Of the outcomes of its leaves, before any reader (`consts::evaluate`).
             Some(ConstInit::Fold(_)) => internal(c.span, "a fold read before its evaluation"),
@@ -212,5 +213,97 @@ fn step_limit(at: Span) -> R<()> {
 #[cold]
 #[inline(never)]
 fn depth_limit(site: Span) -> R<()> {
-    panic(site, format!("the call depth reached its limit of {MAX_CALL_DEPTH}"))
+    crate::panic_from(
+        onsa_core::PanicOrigin::DepthLimit,
+        site,
+        format!("the call depth reached its limit of {MAX_CALL_DEPTH}"),
+    )
+}
+
+pub(super) fn defer_on_path(c: &onsa_core::ConstDef, origin: onsa_core::PanicOrigin) -> bool {
+    use onsa_core::PanicOrigin::{DepthLimit, StepLimit};
+    c.on_path && origin != StepLimit && (c.replicas.is_empty() || origin != DepthLimit)
+}
+
+impl Interp<'_> {
+    // S-1355: keep the site and kind, without compared values.
+    pub(super) fn defer(&self, p: &crate::Panic) -> onsa_core::Deferred {
+        let mut messages = self.messages.borrow_mut();
+        let msg = onsa_core::MsgId((self.m.messages.len() + messages.len()) as u32);
+        messages.push(p.message.clone());
+        onsa_core::Deferred { msg, at: p.span, origin: p.origin }
+    }
+
+    /// An initializer reading another table must see a hole before the
+    /// filler value, even when there is no value in the entire table.
+    pub(super) fn replica(&self, id: ConstId, at: Vec<u32>) -> R<PlaceRef> {
+        let root = if matches!(*self.consts[id.0 as usize].borrow(), ConstState::Skipped) {
+            None
+        } else {
+            Some(self.const_slot(id))
+        };
+        if let Some(hole) = self.holes.borrow().get(&id).and_then(|h| h.get(&at)) {
+            return match hole {
+                None => crate::panic_from(onsa_core::PanicOrigin::Untaken, self.m.const_(id).span, "unreachable"),
+                Some(d) => {
+                    let msg = &self.messages.borrow()[d.msg.0 as usize - self.m.messages.len()];
+                    crate::panic_from(d.origin, d.at, msg)
+                }
+            };
+        }
+        let projs = at.into_iter().map(crate::value::Proj::Index).collect();
+        Ok(PlaceRef { root: root.expect("non-hole replica")?, projs })
+    }
+
+    /// One entry, first index varying slowest (§12.5). Charge the leaves
+    /// of one replica at a time, so a panic can precede a later limit.
+    fn table(&self, id: ConstId, g: FnId, at: &mut [u32]) -> R<Value> {
+        use onsa_core::PanicOrigin::Untaken;
+        let c = self.m.const_(id);
+        let depth = self.depth.get();
+        let elem = self.m.fn_(g).ret;
+        let mut values = Vec::new();
+        let mut holes = std::collections::BTreeMap::new();
+        loop {
+            self.array_steps(elem, 1, c.span)?;
+            let args = c.replicas.iter().zip(at.iter()).map(|(r, i)| ArgVal::Val(Value::U32(r.from + i))).collect();
+            match self.execute_body(g, args) {
+                Ok(v) => values.push(Some(v)),
+                Err(s) => {
+                    let f = Self::failure_of(s, c.span);
+                    let hole = match &f {
+                        Failure::Panic(p) if p.origin == Untaken => None,
+                        Failure::Panic(p) if defer_on_path(c, p.origin) => Some(self.defer(p)),
+                        _ => return Err(Signal::Fail(Box::new(f))),
+                    };
+                    self.depth.set(depth);
+                    holes.insert(at.to_vec(), hole);
+                    values.push(None);
+                }
+            }
+            let more = c.replicas.iter().zip(at.iter_mut()).rev().any(|(r, i)| {
+                *i = (*i + 1) % r.count;
+                *i != 0
+            });
+            if !more {
+                break;
+            }
+        }
+        if !holes.is_empty() {
+            self.holes.borrow_mut().insert(id, holes);
+        }
+        let Some(fill) = values.iter().flatten().next().cloned() else {
+            return crate::panic_from(Untaken, c.span, "unreachable");
+        };
+        let mut row: Vec<_> = values.into_iter().map(|v| v.unwrap_or_else(|| fill.clone())).collect();
+        for r in c.replicas.iter().rev() {
+            let mut items = row.into_iter();
+            row = Vec::new();
+            while items.len() > 0 {
+                let xs = items.by_ref().take(r.count as usize).collect();
+                row.push(Value::Array(crate::ArrayData::Any(xs)));
+            }
+        }
+        Ok(row.pop().expect("nonempty replica table"))
+    }
 }

@@ -21,7 +21,7 @@ use super::{Broken, R, Rule, V, VerifyError};
 use crate::effects::{self, Own};
 use crate::ir::*;
 use crate::paths::{self, Path};
-use crate::walk::{Child, Eval, Of, PlaceRole, Shape, Stand, built_apart, chain, read_as_place, shape, stand};
+use crate::walk::{Child, Eval, Of, PlaceRole, Shape, Stand, built_apart, chain_in, read_as_place, shape, stand};
 use crate::writes::{Known, Seen, SeenMark};
 
 #[derive(Default)]
@@ -134,7 +134,7 @@ impl<'a> V<'a> {
         if let Child::Expr(x, ..) = c
             && self.normal.observed == 0
             && read_as_place(of, c, &self.m.tys)
-            && !chain(x)
+            && !chain_in(x, self.m)
         {
             self.fail(Rule::V31, Some(x.span), "a child read as a place is no chain of a local or a constant".into())?;
         }

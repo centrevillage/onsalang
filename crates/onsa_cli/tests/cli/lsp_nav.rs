@@ -505,7 +505,7 @@ fn hover_definition_and_the_text_of_std() {
     s.hover(m, "soft * ⟦k⟧ +", text("k: F32"));
     s.hover(m, "prev~(^⟦y⟧)\n  let tail", text("y: F32 at sample"));
     s.hover(m, "let ⟦bank⟧ =", text("bank: [F32; 4] at sample"));
-    s.hover(m, "if ⟦i⟧ == 0 { y }", text("i: U32 at init"));
+    s.hover(m, "if ⟦i⟧ == 0 { y }", text("i: U32"));
     s.hover(m, "filter.⟦lp⟧~(", text(LP_HEADING));
     s.hover(f, "  ⟦x⟧: F32 at sample,", text("/// The input.\nx: F32 at sample"));
     let smooth = format!("{}\n{SMOOTH_HEADING}", docs_above(STD_DSP, "pub flow smooth("));

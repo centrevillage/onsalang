@@ -1466,7 +1466,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 }
 '''
 moves = ["v[0].acc_0.y.prev_0", "v[1].acc_0.y.prev_0"]
-init = ["v[2].acc_0.y.prev_0", "v[0]._hoist_0", "v[1]._hoist_0", "v[2]._hoist_0"]
+init = ["v[2].acc_0.y.prev_0"]
 
 [[case]]
 name = "par_count_shrinks"
@@ -1514,7 +1514,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 }
 '''
 moves = ["v[0].acc_0.y.prev_0", "v[1].acc_0.y.prev_0", "v[2].acc_0.y.prev_0"]
-init = ["v[0]._hoist_0", "v[1]._hoist_0", "v[2]._hoist_0"]
+init = []
 
 [[case]]
 name = "par_part_added_inside"
@@ -1610,7 +1610,7 @@ pub flow f(x: F32 at sample, n: F32 at event) -> F32 at sample {
 }
 '''
 moves = ["g.par_0[0]._hoist_0", "g.par_0[1]._hoist_0"]
-init = ["g.par_0[0]._hoist_1", "g.par_0[1]._hoist_1", "g.par_0[2]._hoist_0", "g.par_0[2]._hoist_1"]
+init = ["g.par_0[2]._hoist_0"]
 
 [[case]]
 name = "value_param_recomputed"
@@ -2370,7 +2370,7 @@ pub flow f(x: F32 at sample, k: Bool at init) -> F32 at sample {
 }
 '''
 moves = ["w[0].acc1_0.y.prev_0", "w[1].acc1_0.y.prev_0"]
-init = ["k", "w[0]._hoist_0", "w[1]._hoist_0"]
+init = ["k"]
 ready = ["w[0].acc1_0.y.prev_0 if w.acc1_0", "w[1].acc1_0.y.prev_0 if w.acc1_0"]
 
 [[case]]

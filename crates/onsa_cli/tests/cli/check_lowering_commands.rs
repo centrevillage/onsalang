@@ -217,3 +217,25 @@ fn the_commands_that_lower_give_the_e0419_of_the_evaluation_beside_the_e0200_of_
     assert_eq!(built.code, 1, "build: {}{}", built.stdout, built.stderr);
     assert_eq!(printed(&built.stdout), both, "build: {}", built.stdout);
 }
+
+/// §11.3, §12.5: (4, 9) precedes (5, 8). Only the expression inside
+/// the sample computation has replicas, the entire constant par has none.
+#[test]
+fn e0419_names_only_the_first_failing_replica() {
+    let d = Dir::bare("replica_note");
+    let path = d.file(
+        "replica_note.onsa",
+        "const T: [F32; 2] = [1.0, 2.0]
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = par i in 4 ..= 5 { par j in 7 ..= 9 { x * T[i + j - 11] } }
+  let w = par k in 4 ..= 5 { T[k] }
+  a[0][0] + w[0]
+}
+",
+    );
+    let out = run(&std::env::temp_dir(), &["check", &path]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert_eq!(printed(&out.stdout), want(&[("E0419", 3), ("E0419", 4)]), "{}", out.stdout);
+    let notes: Vec<_> = out.stdout.lines().filter(|l| l.contains("replica:")).collect();
+    assert_eq!(notes, ["  note: replica: i = 4, j = 9"], "{}", out.stdout);
+}

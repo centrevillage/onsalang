@@ -7,7 +7,7 @@ digraph "with_a_let" {
   "_out" [label="out: F32 at sample" shape=doubleoctagon color="black" fontcolor="black"]
   subgraph "cluster_ps" {
     label="par i in 0..<2（×2）"
-    "ps.i" [label="i: U32 at init" shape=ellipse color="gray40" fontcolor="gray40"]
+    "ps.i" [label="i: U32" shape=ellipse color="gray40" fontcolor="gray40"]
     "ps.prev_0" [label="prev_0 = prev~: F32 at sample" style=rounded color="black" fontcolor="black"]
   }
   "q.prev_0" [label="prev_0 = prev~: F32 at sample" style=rounded color="black" fontcolor="black"]

@@ -22,17 +22,17 @@ pub(super) fn sfield(lw: &Lowerer, info: &FlowInfo, state: &Expr, of: FieldOf, s
 /// copy).
 pub(super) fn init_value(
     lw: &mut Lowerer,
-    flow: DefId,
+    cx: &mut FnCx,
     init: &InitArg,
     ty: CTy,
     span: Span,
-    of: impl FnOnce(&mut Lowerer, ExprId) -> R<Expr>,
+    of: impl FnOnce(&mut Lowerer, &mut FnCx, ExprId) -> R<Expr>,
 ) -> R<Expr> {
     match init {
-        InitArg::Const(e) => super::constants::read(lw, flow, *e, span)
+        InitArg::Const(e) => super::constants::read(lw, cx, *e, span)?
             .ok_or_else(|| internal(span, "a delay without its initial constant")),
         InitArg::Default => crate::lower::derived::default_value(lw, ty, span),
-        InitArg::Init(e) => of(lw, *e),
+        InitArg::Init(e) => of(lw, cx, *e),
     }
 }
 
@@ -89,7 +89,7 @@ pub(super) struct Replicas {
 type Range = (onsa_sema::LocalId, u32, u32);
 
 /// The [`Range`] of the `par` `id`.
-fn range(info: &FlowInfo, id: NodeId, span: Span) -> R<Range> {
+pub(super) fn range(info: &FlowInfo, id: NodeId, span: Span) -> R<Range> {
     match info.node(id).kind {
         PlanKind::Par { var, from, count, .. } => Ok((var, from, count)),
         _ => Err(internal(span, "the replicas of no `par`")),
@@ -148,8 +148,12 @@ pub(super) fn replicas_place(
 /// and the stage of the bounds proves below their number (§9.2): the
 /// variable is at least `from` in a loop over them ([`Replicas::each`]), and
 /// pinned, a parameter of the values its callers give (V-37).
-fn var_index(cx: &FnCx, var: onsa_sema::LocalId, from: u32, span: Span) -> Expr {
-    let v = local_expr(cx, LocalId(var.0), span);
+pub(super) fn var_index(cx: &FnCx, var: onsa_sema::LocalId, from: u32, span: Span) -> Expr {
+    let id = match &cx.clock_bindings {
+        Some(ids) => ids[&var.0],
+        None => LocalId(var.0),
+    };
+    let v = local_expr(cx, id, span);
     if from == 0 {
         return v;
     }

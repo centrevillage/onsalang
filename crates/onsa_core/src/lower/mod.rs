@@ -1240,7 +1240,7 @@ impl<'a> Lowerer<'a> {
                 g
             }
         };
-        self.init_body(g, ty, context, |lw, cx| body::lower_fn_body(lw, cx, v))?;
+        self.init_body(g, ty, &[], context, |lw, cx| body::lower_fn_body(lw, cx, v))?;
         Ok((ConstInit::Fn(g), span))
     }
 
@@ -1263,6 +1263,7 @@ impl<'a> Lowerer<'a> {
         &mut self,
         g: FnId,
         ty: CTy,
+        replicas: &[Replica],
         context: impl FnOnce(&mut Self) -> R<body::FnCx<'a>>,
         build: impl FnOnce(&mut Self, &mut body::FnCx<'a>) -> R<Block>,
     ) -> R<()> {
@@ -1272,9 +1273,15 @@ impl<'a> Lowerer<'a> {
         let caller = self.lowering.replace(g);
         let result = context(self).and_then(|mut cx| {
             cx.fid = Some(g);
+            let mut params = Vec::new();
+            for r in replicas {
+                let local = cx.temp(&r.name, Types::U32);
+                cx.clock_bindings.as_mut().expect("clock initializer").insert(r.var.0, local);
+                params.push(Param { local, mode: Mode::Borrow, ty: Types::U32 });
+            }
             let block = build(self, &mut cx)?;
             self.lower_closures()?;
-            self.fill_fn(g, Vec::new(), ty, false, cx.locals, Some(block));
+            self.fill_fn(g, params, ty, false, cx.locals, Some(block));
             Ok(())
         });
         self.lowering = caller;

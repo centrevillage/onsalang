@@ -6,7 +6,7 @@
 use super::{Mark, Position, Rest, Stack, Step, Walk};
 use crate::effects;
 use crate::ir::{Expr, ExprKind, Lit, Local, LocalKind, Stmt, StmtKind};
-use crate::walk::{Role, chain};
+use crate::walk::{Role, chain_in};
 
 impl Walk<'_> {
     /// `x`, of `role`, read as a place when `place` (N6), its value stored
@@ -54,7 +54,15 @@ impl Walk<'_> {
     pub(super) fn end_expr(&mut self, x: &mut Expr, pos: Position, rest: Rest) -> Rest {
         let Position { tree, place, role, m, .. } = pos;
         // Once it is walked, as V-09 and V-31 read it: a `Logic` made a form (R4) too.
-        if tree && !self.dead && self.observed == 0 && (effects::rooted(x, &self.m.tys) || place && !chain(x)) {
+        // Resolving a deferred hole can put statements here (V-09).
+        // An entirely skipped table can leave a panic in place of a chain (V-31).
+        if tree
+            && !self.dead
+            && self.observed == 0
+            && (effects::rooted(x, &self.m.tys)
+                || place && !chain_in(x, self.m)
+                || x.replica(&self.m.consts).is_some_and(|k| place || self.m.const_(k).on_path))
+        {
             self.extract(x, role, &rest, m);
             return Rest::default();
         }

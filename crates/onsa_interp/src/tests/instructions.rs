@@ -653,7 +653,7 @@ fn check_steps(m: &mut Module, f: FnDef, cost: u32) {
     m.fns.push(f);
     let it = Interp::new(m);
     for i in 0..m.consts.len() {
-        it.eval_const(ConstId(i as u32)).unwrap();
+        it.eval_const(ConstId(i as u32), &mut []).unwrap();
     }
     it.steps.set(Some(1 << 20));
     it.execute_body(g, vec![]).unwrap();

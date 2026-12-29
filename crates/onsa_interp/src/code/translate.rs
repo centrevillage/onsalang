@@ -252,6 +252,16 @@ impl<'m> Translation<'_, 'm> {
                 self.emit(Op::Place(PlaceOp::Addr(l, e.span)));
                 true
             }
+            E::ConstOnPath(c) if !self.it.m.const_(c).replicas.is_empty() => {
+                // Read through all table dimensions before applying any
+                // projections of the element itself.
+                for _ in &self.it.m.const_(c).replicas {
+                    let E::Index { index, .. } = &links.pop().expect("replica index").kind else { unreachable!() };
+                    self.todo.push(WExpr(index));
+                }
+                self.emit(Op::Place(PlaceOp::Replica(c)));
+                true
+            }
             E::Const(c) => {
                 self.emit(Op::Place(PlaceOp::Constant(c)));
                 true

@@ -251,7 +251,7 @@ flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
             ),
         ],
     );
-    sites(&p.bodies[2], &[(binding("b"), vec![], "(p*F32.from(i))"), (binding("b"), vec![], "F32.from(i)")]);
+    sites(&p.bodies[2], &[(binding("b"), vec![], "(p*F32.from(i))")]);
 }
 
 #[test]

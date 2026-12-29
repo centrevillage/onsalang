@@ -567,6 +567,13 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
     }
 }
 
+/// Keep a table and its indices together through normalization. A plain
+/// conditional constant may become a panic at the root of a chain.
+pub(crate) fn chain_in(e: &Expr, m: &crate::Module) -> bool {
+    chain(e)
+        || matches!(e.kind, ExprKind::ConstOnPath(id) if m.consts.get(id.0 as usize).is_some_and(|c| !c.replicas.is_empty()))
+}
+
 /// Whether `e` is a link of a chain (N6): a local or a constant, or a
 /// `Field`, an `Index` or a `Payload` of a base that is one. One level is
 /// looked at: the base is a child [`read_as_place`] itself.

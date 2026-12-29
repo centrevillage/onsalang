@@ -222,6 +222,8 @@ pub struct Interp<'m> {
     observer: Option<&'m Observer<'m>>,
     started: Cell<bool>,
     consts: Vec<RefCell<ConstState>>,
+    holes: RefCell<onsa_core::ReplicaHoles>,
+    messages: RefCell<Vec<String>>,
     /// Of each type of `m`, whether it is of the state of a flow
     /// ([`value::state_types`]).
     states: Vec<bool>,
@@ -259,6 +261,8 @@ impl<'m> Interp<'m> {
             code: m.fns.iter().map(|_| std::cell::OnceCell::new()).collect(),
             observer: None,
             started: Cell::new(false),
+            holes: RefCell::default(),
+            messages: RefCell::default(),
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),
             states: value::state_types(m),
             depth: Cell::new(0),
@@ -330,7 +334,7 @@ impl<'m> Interp<'m> {
     /// Evaluate a single initializer from outside (§12.5).
     pub fn const_value(&self, id: ConstId) -> Result<Value, Failure> {
         if matches!(*self.consts[id.0 as usize].borrow(), ConstState::Unevaluated) {
-            self.eval_const(id)?;
+            self.eval_const(id, &mut vec![0; self.m.const_(id).replicas.len()])?;
         }
         let span = self.m.const_(id).span;
         self.const_val(id, span).map_err(|s| Self::failure_of(s, span))

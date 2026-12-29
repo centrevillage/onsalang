@@ -66,7 +66,18 @@ pub fn tables(m: &Module) -> Tables {
         let hi = u64::from(r.from) + u64::from(r.count.checked_sub(1)?);
         Some(((r.fn_, r.param), Iv { lo: u64::from(r.from), hi }))
     });
-    let (rets, below, params) = (rets(m), below(m), params.collect());
+    // A table initializer is called only by the evaluator, with exactly
+    // the indices of its dimensions. Its reads use the same proof as a stage.
+    let mut params: HashMap<_, _> = params.collect();
+    for c in &m.consts {
+        let Some(g) = c.replica_init() else { continue };
+        let Some(f) = m.fns.get(g.0 as usize) else { continue };
+        for (p, r) in f.params.iter().zip(&c.replicas) {
+            let lo = u64::from(r.from);
+            params.insert((g, p.local), Iv { lo, hi: lo + u64::from(r.count) - 1 });
+        }
+    }
+    let (rets, below) = (rets(m), below(m));
     let mut tables = Tables { consts: vec![None; m.consts.len()], rets, below, params, facts: false };
     consts(m, &mut tables, 0..m.consts.len());
     tables.facts = m.form == crate::verify::Form::Normal;

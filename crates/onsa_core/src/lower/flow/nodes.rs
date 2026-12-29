@@ -13,7 +13,7 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
         if let Some(v) = f.now.expr_override.get(&e) {
             return Ok(Some(v.clone()));
         }
-        if let Some(v) = super::constants::read(lw, cx.def, e, span) {
+        if let Some(v) = super::constants::read(lw, cx, e, span)? {
             return Ok(Some(v));
         }
         if f.sample_rate_calls.contains(&e) {
@@ -406,7 +406,7 @@ fn vdelay_read(
             let get = |p| sfield(lw, info, state, FieldOf::Node(id, p), span);
             (get(Part::K)?, get(Part::F)?)
         }
-        VdelaySplit::Const => super::constants::distance(lw, cx.def, node.expr, span)?,
+        VdelaySplit::Const => super::constants::distance(lw, cx, node.expr, span)?,
     };
     let one = float_lit(f.ty, 1.0, span, &lw.m.tys)?;
     let len = ring_len(&node.kind, span)?;

@@ -246,8 +246,8 @@ pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
     let a = check(src);
     let f = flow(&a, "f");
     let names: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
-    assert_eq!(names, ["v0", "v0.par_0", "m", "_poisoned", "_initialized"]);
-    assert_eq!(whats(f, Owner::Output), ["let v0", "par", "par", "poisoned", "initialized"]);
+    assert_eq!(names, ["v0", "m", "_poisoned", "_initialized"]);
+    assert_eq!(whats(f, Owner::Output), ["let v0", "par", "poisoned", "initialized"]);
 }
 
 /// What the Core asked before `FlowInfo::starts_default_in` (its

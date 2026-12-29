@@ -82,9 +82,10 @@ pub flow h() -> [F32; 2] at sample {
   let vs = par i in 0 ..< 3 { ramp~(F32.from(i + 1)) }
   [vs[0] + vs[2], vs[1]]
 }";
-    let first = "  let _out.par_0 at __out: [F32; 4] = build __i < 4 {\n    (x * s.0[known __i].0)\n  }\n";
+    let first = "  let _out.par_0 at __out: [F32; 4] = build __i < 4 {\n    (x * const t.f.__k0[known __i])\n  }\n";
     assert!(tick(src, "f").contains(first), "{}", tick(src, "f"));
-    let from = "build __k < 4 {\n    let __i: U32 = (__k +% 2:U32)\n    (x + s.0[known (__i -% 2:U32)].0)\n  }\n";
+    let from =
+        "build __k < 4 {\n    let __i: U32 = (__k +% 2:U32)\n    (x + const t.g.__k0[known (__i -% 2:U32)])\n  }\n";
     assert!(tick(src, "g").contains(from), "{}", tick(src, "g"));
     let t = tick(src, "h");
     let made = "  let vs@0: [F32; 3] = build __i < 3 {\n    let vs.ramp_0: F32 = t.ramp.__at_i.__tick(inout s.0[known __i].0)\n";
@@ -967,4 +968,24 @@ fn a_match_in_the_argument_of_a_delay_chooses_once() {
     let t = tick(&src, "q");
     assert_eq!(t.matches("> 2:I32").count(), 1, "{t}");
     assert_eq!(t.matches("if __early.__chosen@6 {").count(), 2, "{t}");
+}
+
+/// §12.5: the condition of the match reads i even though it is
+/// decided at sample. The shared arm prefix also reads j.
+#[test]
+fn a_shared_arm_prefix_keeps_the_indices_of_its_runtime_conditions() {
+    let m = crate::tests::core(
+        "pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = par i in 0 ..< 2 {
+    par j in 0 ..< 2 {
+      if x > F32.from(i) {
+        match j + 1 { 1 => x, n => x * F32.from(n) }
+      } else { x }
+    }
+  }
+  a[0][1]
+}",
+    );
+    let c = m.consts.iter().find(|c| c.name.contains("_open")).unwrap();
+    assert_eq!(c.replicas.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["i", "j"]);
 }

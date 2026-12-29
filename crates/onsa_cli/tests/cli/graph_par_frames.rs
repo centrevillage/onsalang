@@ -8,8 +8,8 @@
 //!   (`N` is the number of replicas, §11.5) and a `par` inside a `par` is a cluster inside the cluster; the cluster of
 //!   `let saws = par …` is `cluster_saws` (the text of the example of the spec); a flow with no `par` has no cluster;
 //! - §1.3: the index is a vertex inside the frame, named by the name of the `par` and the index (`saws.i`, for the inner `par` of
-//!   `m` the name of the `par` is `m.par_0`, so `m.par_0.j`; §11.6), an ellipse of the colour of `init` (gray) with the label
-//!   `i: U32 at init`, and the vertices of the body that read the index have an edge from it; the vertices do not collide when
+//!   `m` the name of the `par` is `m.par_0`, so `m.par_0.j`; §11.6), an ellipse of the colour of a constant (gray) with the label
+//!   `i: U32`, and the vertices of the body that read the index have an edge from it; the vertices do not collide when
 //!   two `par` have an index of one name;
 //! - §1.3: an edge from the result of the body to the vertex of the `par`; the body does not read the result (no edge back);
 //! - §1.2: no cycle of the solid edges (the edges that are not `style=dashed`), for every flow; the look-back of a delay and the
@@ -429,7 +429,7 @@ fn assert_cycle_free(dot: &Dot, what: &str) {
 const SPEC_EXAMPLE: &str = r#"digraph "unison" {
 subgraph cluster_saws {
   label="par i in 0..<4（×4）"
-  "saws.i" [label="i: U32 at init" shape=ellipse color="gray40"]
+  "saws.i" [label="i: U32" shape=ellipse color="gray40"]
   "saws.saw_0" [label="saw_0 = saw~: F32 at sample" style=rounded]
 }
 "f0" -> "saws.saw_0"; "detune" -> "saws.saw_0"; "saws.i" -> "saws.saw_0"
@@ -442,7 +442,7 @@ fn the_reader_reads_the_example_of_the_spec() {
     assert_eq!(dot.frames.len(), 1);
     assert_eq!(dot.frames[0].id, "cluster_saws");
     assert_eq!(dot.frames[0].label.as_deref(), Some("par i in 0..<4（×4）"));
-    assert_eq!(dot.label("saws.i"), "i: U32 at init");
+    assert_eq!(dot.label("saws.i"), "i: U32");
     assert_eq!(dot.frame_of("saws.i").id, "cluster_saws");
     assert_eq!(dot.frame_of("saws.saw_0").id, "cluster_saws");
     assert_eq!(attr(dot.node("saws.i"), "shape"), Some("ellipse"));
@@ -487,10 +487,10 @@ fn a_par_is_a_frame_with_the_heading_of_the_range_and_the_number_of_replicas() {
 }
 
 #[test]
-fn the_index_is_an_init_input_vertex_in_the_frame_named_by_the_par() {
+fn the_index_is_a_constant_input_vertex_in_the_frame_named_by_the_par() {
     let dot = graph_of(FRAMES, "unison");
     let i = dot.node("saws.i");
-    assert_eq!(dot.label("saws.i"), "i: U32 at init");
+    assert_eq!(dot.label("saws.i"), "i: U32");
     assert_eq!(attr(i, "shape"), Some("ellipse"), "an input is an ellipse");
     assert_eq!(clock_of_color(i), "init");
     assert_eq!(dot.frame_of("saws.i").id, "cluster_saws");
@@ -561,7 +561,7 @@ fn the_indices_of_nested_pars_are_qualified_by_the_name_of_their_par() {
     let outer = dot.frame_with_label("par i in 1..<3（×2）");
     let inner = dot.frame_with_label("par j in 0..<2（×2）");
     // The inner `par` is the node `m.par_0` (§11.6), so its index is `m.par_0.j`.
-    for (id, label, frame) in [("m.i", "i: U32 at init", outer), ("m.par_0.j", "j: U32 at init", inner)] {
+    for (id, label, frame) in [("m.i", "i: U32", outer), ("m.par_0.j", "j: U32", inner)] {
         let n = dot.node(id);
         assert_eq!(dot.label(id), label);
         assert_eq!(attr(n, "shape"), Some("ellipse"), "{id}");
@@ -759,9 +759,9 @@ fn the_indices_of_two_pars_with_one_index_name_are_two_vertices_in_two_frames() 
     );
     // `a` and `b` are the names of their `par`; the `par` inside the output expression is `_out.par_0` (§11.6).
     for (idx, label, frame, body) in [
-        ("a.i", "i: U32 at init", fa, "a.lp_0"),
-        ("b.i", "i: U32 at init", fb, "b.lp_0"),
-        ("_out.par_0.k", "k: U32 at init", fk, "_out.par_0.lp_0"),
+        ("a.i", "i: U32", fa, "a.lp_0"),
+        ("b.i", "i: U32", fb, "b.lp_0"),
+        ("_out.par_0.k", "k: U32", fk, "_out.par_0.lp_0"),
     ] {
         assert_eq!(dot.label(idx), label, "{idx}");
         assert_eq!(dot.frame_index_of(idx), frame, "the frame of {idx}");
@@ -787,7 +787,7 @@ fn an_index_named_like_a_node_of_its_body_is_not_that_node() {
     let of_label = |label: &str| -> Vec<&str> {
         dot.nodes.iter().filter(|n| n.attrs.get("label").is_some_and(|l| l == label)).map(|n| n.id.as_str()).collect()
     };
-    let index = of_label("lp_0: U32 at init");
+    let index = of_label("lp_0: U32");
     let node = of_label("lp_0 = lp~: F32 at sample");
     assert_eq!((index.len(), node.len()), (1, 1), "the index and the node: {:?}", dot.ids());
     assert_ne!(index[0], node[0], "the index and the node of the body are different vertices");
@@ -858,7 +858,7 @@ fn a_par_with_no_state_that_is_the_value_of_a_let_is_a_node_named_after_the_let(
     assert!(dot.find("ys").is_some(), "the vertex of the `let`: {:?}", dot.ids());
     assert_eq!(dot.frames.len(), 1, "{:?}", dot.frames);
     assert_eq!(dot.frames[0].label.as_deref(), Some("par i in 0..<2（×2）"));
-    assert_eq!(dot.label("ys.par_0.i"), "i: U32 at init");
+    assert_eq!(dot.label("ys.par_0.i"), "i: U32");
     assert_eq!(dot.frame_index_of("ys.par_0.i"), 0);
     dot.solid("ys.par_0", "ys");
     assert_cycle_free(&dot, "stateless");

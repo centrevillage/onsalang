@@ -28,7 +28,7 @@ pub fn evaluate(
     }
     let mut table = Values::default();
     let interp = Interp::new(module);
-    let mut messages = Vec::new();
+
     let mut outcomes = vec![Outcome::Failed; module.consts.len()];
     let mut seen = vec![false; module.consts.len()];
     for id in module.graph.const_order() {
@@ -45,6 +45,7 @@ pub fn evaluate(
             *interp.consts[i].borrow_mut() = ConstState::Failed;
             continue;
         }
+        let mut indices = vec![0; c.replicas.len()];
         let result = if let Some(ConstInit::Fold(nodes)) = c.init() {
             // S-1564: a leaf of no value (failed, skipped, deferred) is unknown.
             let leaf = |k: ConstId| match &*interp.consts[k.0 as usize].borrow() {
@@ -62,7 +63,7 @@ pub fn evaluate(
             *interp.consts[i].borrow_mut() = ConstState::Done(slot.clone());
             Ok(slot)
         } else {
-            interp.eval_const(id)
+            interp.eval_const(id, &mut indices)
         };
         failed[i] = result.is_err();
         match result {
@@ -75,16 +76,22 @@ pub fn evaluate(
                 outcomes[i] = Outcome::Skipped;
                 *interp.consts[i].borrow_mut() = ConstState::Skipped;
             }
-            Err(Failure::Panic(p)) if c.on_path && p.origin != onsa_core::PanicOrigin::StepLimit => {
+            Err(Failure::Panic(p)) if crate::calls::defer_on_path(c, p.origin) => {
                 failed[i] = false;
-                let msg = onsa_core::MsgId((module.messages.len() + messages.len()) as u32);
-                messages.push(p.message.clone());
-                // S-1355: keep the site and kind, without compared values.
-                outcomes[i] = Outcome::Deferred(onsa_core::Deferred { msg, at: p.span, origin: p.origin });
+                outcomes[i] = Outcome::Deferred(interp.defer(&p));
                 *interp.consts[i].borrow_mut() = ConstState::Deferred(Box::new(p));
             }
             Err(Failure::Panic(p)) => {
-                let d = initializer_panic(c, &p);
+                let mut d = initializer_panic(c, &p);
+                if !indices.is_empty() {
+                    let at = c
+                        .replicas
+                        .iter()
+                        .zip(indices)
+                        .map(|(r, i)| format!("{} = {}", r.name, r.from + i))
+                        .collect::<Vec<_>>();
+                    d = d.with_rule(format!("replica: {}", at.join(", ")));
+                }
                 if p.origin == onsa_core::PanicOrigin::StepLimit {
                     limits.push((id, d));
                 } else {
@@ -99,7 +106,8 @@ pub fn evaluate(
     if let Some(i) = seen.iter().position(|&done| !done) {
         onsa_diag::internal::bug(Some(module.consts[i].span), format!("constant {i} missing from evaluation order"));
     }
-    drop(interp);
+    table.holes = interp.holes.into_inner();
+    let messages = interp.messages.into_inner();
     module.messages.extend(messages);
     module.values = table;
     for (i, outcome) in (0..).zip(outcomes) {

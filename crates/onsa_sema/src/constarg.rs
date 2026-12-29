@@ -274,6 +274,13 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId, mut body: Option<&mut crate::
                 return Err(d.clone().into());
             }
             let records: Vec<PathRes> = c.names.iter().map_while(|(n, _)| cx.names.paths.get(n).cloned()).collect();
+            if let [PathRes::Local(l)] = &records[..]
+                && matches!(cx.names.bindings[l.0 as usize].origin, crate::names::body::Origin::Par(_))
+                && matches!(a.def(cx.reader.0).kind, crate::def::DefKind::Flow(_))
+            {
+                let d = value_not_constant(shown(), "a local", expr.span);
+                return Err(d.with_rule("all replicas of a flow par have the same state type (§11.5)").into());
+            }
             let at = (&c.names[0].1.name[..], shown(), expr.span);
             settle(chain(a, cx.reader, (cx.m, cx.ast, cx.text), &records, c.names.len(), at))
         }

@@ -152,7 +152,7 @@ fn the_bindings_of_a_match_and_the_index_of_a_par() {
     );
     assert!(f.complete);
     assert_eq!((f.local("x"), f.local("c")), (S, Clock::Param));
-    assert_eq!((f.local("p"), f.local("i")), (S, Clock::Init));
+    assert_eq!((f.local("p"), f.local("i")), (S, Clock::Const));
     assert_eq!((f.local("m"), f.local("v")), (Clock::Param, Clock::Param));
 }
 

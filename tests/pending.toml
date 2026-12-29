@@ -200,20 +200,6 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow/par_index_pkg"
-reasons = ["S-1581"]
-until = "M11-11"
-note = "the index of a par read by a constant of another file (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/par_index_e0419.onsa"
-reasons = ["S-1581"]
-until = "M11-11"
-note = "an expression of the index that panics in a replica is one E0419 (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow/par_index_const_values.onsa"
 reasons = ["S-1581", "S-1555"]
 until = "M11-11"
@@ -274,3 +260,10 @@ target = "tests/spec/flow/flow_const_limit_values.onsa"
 reasons = ["S-1586"]
 until = "M11-11"
 note = "a constant that hits a limit is an expression of init (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_const_limit_index_values.onsa"
+reasons = ["S-1586"]
+until = "M11-11"
+note = "an expression of the index that hits a limit is an E0419 from U1 and U2a until the fallback of U3 (M11-11)"

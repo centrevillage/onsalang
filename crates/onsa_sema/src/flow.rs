@@ -17,7 +17,7 @@
 //! - `clocks: ClockInfo` — `exprs`, the clock of every expression (§11.3),
 //!   and `locals`, the clock of every local (inputs: the body's view of the
 //!   declared one, [`FlowInput::body_clock`]; `let`s: the clock of the `let`; `par`
-//!   variables: `Init`; match bindings: the clock of the scrutinee).
+//!   variables: `Const`; match bindings: the clock of the scrutinee).
 //! - `inputs: Vec<LocalId>` — locals of the inputs, in signature order.
 //! - `lets: Vec<FlowLet>` — the top-level `let`s in source order. `state`
 //!   is set when a local of the `let` is read at a stage that is not its own
@@ -202,6 +202,10 @@ pub enum FlowStep {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct FlowConst {
+    /// Enclosing indices read by this expression or its conditions, outermost first.
+    pub pars: Vec<NodeId>,
+    /// Including runtime conditions, for the dimensions of shared match prefixes.
+    selectors: Vec<ExprId>,
     pub expr: ExprId,
     /// All conditions, including runtime ones. The path keeps only the
     /// steps needed by the initializer.

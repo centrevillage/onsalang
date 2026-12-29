@@ -171,7 +171,7 @@ fn unison_par_nests_instances() {
     let inner: Vec<(&str, &str)> =
         f.roots(Owner::Par(par)).iter().map(|&id| (f.node(id).name.as_str(), f.node(id).path.as_str())).collect();
     assert_eq!(inner, vec![("saw_0", "saws.saw_0")]);
-    assert_eq!(f.clocks.locals[var], Clock::Init);
+    assert_eq!(f.clocks.locals[var], Clock::Const);
 }
 
 // ---------------------------------------------------------------- rates
@@ -304,9 +304,8 @@ fn read_at_par_variables() {
         "use std.math.{sum}\npub flow g(k: F32 at param) -> F32 at sample { k }\npub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {\n  let p = par i in 0..<2 { g~(c + F32.from(i)) }\n  let q = par j in 0..<2 { x * F32.from(if x > 0.0 { j } else { 0 }) }\n  sum(p) + sum(q)\n}\n",
     );
     let f = flow(&a, "f");
-    // `i` in an argument of an instance whose input is at `param`, in the
-    // part `F32.from(i)` hoisted to `init` in each replica (S-1140).
-    assert_eq!(read_at(f, "i"), Some(ClockStage::Init));
+    // Only the constant F32.from(i) reads i (§11.5).
+    assert_eq!(read_at(f, "i"), None);
     assert_eq!(read_at(f, "j"), Some(ClockStage::Tick(Ratio(0))));
 }
 

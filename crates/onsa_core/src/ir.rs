@@ -31,7 +31,7 @@ pub struct LocalId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MsgId(pub u32);
 
-/// Where a panic comes from: a failed `assert`, the step limit or another
+/// Where a panic comes from: a failed `assert`, an evaluation limit or another
 /// panic. The message cannot tell them apart (§18.1 promises `assert
 /// <source>` and the `msg` of `panic(msg)`, and messages are shared by text).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,6 +40,7 @@ pub enum PanicOrigin {
     Panic,
     /// Only during compile-time evaluation (§12.5).
     StepLimit,
+    DepthLimit,
     /// A generated exit from a clock initializer on an untaken path (§11.3).
     Untaken,
 }
@@ -49,7 +50,7 @@ impl PanicOrigin {
     pub fn kind(self) -> &'static str {
         match self {
             PanicOrigin::Assert => "assert",
-            PanicOrigin::Panic | PanicOrigin::StepLimit | PanicOrigin::Untaken => "panic",
+            PanicOrigin::Panic | PanicOrigin::DepthLimit | PanicOrigin::StepLimit | PanicOrigin::Untaken => "panic",
         }
     }
 }
@@ -293,7 +294,20 @@ pub enum ConstKind {
 }
 
 #[derive(Debug, Clone)]
+pub struct Replica {
+    pub var: onsa_sema::LocalId,
+    pub name: String,
+    pub from: u32,
+    pub count: u32,
+}
+
+/// Zero-based coordinates of skipped (None) and panicking replicas.
+pub type ReplicaHoles = BTreeMap<ConstId, BTreeMap<Vec<u32>, Option<Deferred>>>;
+
+#[derive(Debug, Clone)]
 pub struct ConstDef {
+    /// One parameter per dimension of a clock constant, outermost first.
+    pub replicas: Vec<Replica>,
     pub name: String,
     pub ty: CTy,
     /// The initializer's position survives evaluation.
@@ -311,7 +325,7 @@ pub struct ConstDef {
 #[derive(Debug, Clone)]
 enum ConstBody {
     Init(ConstInit),
-    Done(Outcome),
+    Done(Outcome, Option<FnId>),
 }
 
 #[derive(Debug, Clone)]
@@ -360,12 +374,22 @@ impl ConstDef {
             kind: ConstKind::Declaration,
             hot: false,
             on_path: false,
+            replicas: Vec::new(),
             body: ConstBody::Init(init),
         }
     }
 
     pub fn init(&self) -> Option<&ConstInit> {
         if let ConstBody::Init(i) = &self.body { Some(i) } else { None }
+    }
+
+    /// Keep the parameter ranges available to the bounds pass after evaluation.
+    pub(crate) fn replica_init(&self) -> Option<FnId> {
+        match self.body {
+            ConstBody::Init(ConstInit::Fn(g)) if !self.replicas.is_empty() => Some(g),
+            ConstBody::Done(_, g) => g,
+            _ => None,
+        }
     }
 
     pub fn init_expr(&self) -> Option<&Expr> {
@@ -379,7 +403,7 @@ impl ConstDef {
     }
 
     pub fn outcome(&self) -> Option<&Outcome> {
-        if let ConstBody::Done(o) = &self.body { Some(o) } else { None }
+        if let ConstBody::Done(o, _) = &self.body { Some(o) } else { None }
     }
 
     pub(crate) fn value(&self) -> Option<crate::values::ValueId> {
@@ -804,7 +828,7 @@ impl Module {
         if c.outcome().is_some() {
             onsa_diag::internal::bug(Some(c.span), "constant evaluated twice");
         }
-        c.body = ConstBody::Done(outcome);
+        c.body = ConstBody::Done(outcome, c.replica_init());
     }
 
     pub fn const_value(&self, id: ConstId) -> Option<crate::values::ValueId> {
@@ -1495,6 +1519,18 @@ pub enum ExprKind {
 }
 
 impl Expr {
+    /// A read of exactly one replica, before projections of its own value.
+    pub(crate) fn replica(&self, defs: &[ConstDef]) -> Option<ConstId> {
+        let mut root = self;
+        let mut rank = 0;
+        while let ExprKind::Index { base, .. } = &root.kind {
+            root = base;
+            rank += 1;
+        }
+        let ExprKind::ConstOnPath(id) = root.kind else { return None };
+        (rank > 0 && rank == defs.get(id.0 as usize)?.replicas.len()).then_some(id)
+    }
+
     pub fn new(ty: CTy, span: Span, kind: ExprKind) -> Expr {
         Expr { ty, span, kind }
     }

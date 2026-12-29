@@ -174,10 +174,21 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             }
             Some(ConstInit::Fn(g)) => {
                 let f = v.callee(*g)?;
-                if !f.params.is_empty() {
-                    return Err(v.err(Rule::V01, "const initializer with parameters"));
+                if f.params.len() != c.replicas.len() || f.params.iter().any(|p| p.ty != Types::U32) {
+                    return Err(v.err(Rule::V01, "wrong const initializer parameters"));
                 }
-                f.ret
+                let mut elem = c.ty;
+                for r in &c.replicas {
+                    let TyKind::Array(t, n) = *m.tys.kind(elem) else {
+                        return Err(v.err(Rule::V01, "missing replica dimension"));
+                    };
+                    if n != r.count {
+                        return Err(v.err(Rule::V01, "wrong replica count"));
+                    }
+                    elem = t;
+                }
+                v.same(f.ret, elem, "const element")?;
+                c.ty
             }
             Some(ConstInit::Fold(nodes)) => {
                 let fits = |i: usize, n: &FoldNode| match *n {

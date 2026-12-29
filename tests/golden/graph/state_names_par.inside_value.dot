@@ -7,7 +7,7 @@ digraph "inside_value" {
   "a.par_0" [label="par_0 = par 0..<2: [F32; 2] at sample" style=rounded color="black" fontcolor="black"]
   subgraph "cluster_a.par_0" {
     label="par i in 0..<2（×2）"
-    "a.par_0.i" [label="i: U32 at init" shape=ellipse color="gray40" fontcolor="gray40"]
+    "a.par_0.i" [label="i: U32" shape=ellipse color="gray40" fontcolor="gray40"]
     "a.par_0.lp_0" [label="lp_0 = lp~: F32 at sample" style=rounded color="black" fontcolor="black"]
   }
   "a.par_0" -> "a"

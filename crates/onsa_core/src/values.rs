@@ -39,6 +39,8 @@ pub enum ScalarBits {
 
 #[derive(Debug, Clone, Default)]
 pub struct Values {
+    /// Per constant, separate from the values that may be shared between tables.
+    pub holes: crate::ReplicaHoles,
     tys: Vec<CTy>,
     nodes: Vec<ValueNode>,
     index: HashMap<u64, Vec<ValueId>>,

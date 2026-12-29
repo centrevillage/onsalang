@@ -8,14 +8,10 @@ use super::*;
 use onsa_sema::flow::{Cond, FlowConst, FlowStep};
 use onsa_syntax::ast::ExprKind as AK;
 
-pub(in crate::lower) fn read(lw: &Lowerer, flow: DefId, e: ExprId, span: Span) -> Option<Expr> {
-    let &id = lw.clock_consts.get(&(flow, e, 0))?;
-    Some(read_id(&lw.m, id, span))
-}
+use super::replicas::{dimensions, read_id, table};
 
-fn read_id(m: &Module, id: ConstId, span: Span) -> Expr {
-    let c = m.const_(id);
-    Expr::new(c.ty, span, if c.on_path { ExprKind::ConstOnPath(id) } else { ExprKind::Const(id) })
+pub(in crate::lower) fn read(lw: &Lowerer, cx: &FnCx, e: ExprId, span: Span) -> R<Option<Expr>> {
+    lw.clock_consts.get(&(cx.def, e, 0)).map(|&id| read_id(&lw.m, cx, id, span)).transpose()
 }
 
 /// Keep source numbers, but lower constant lets before the parts that read them.
@@ -103,7 +99,7 @@ pub(super) fn path(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowCon
         let index = last.map_or(index, |o| o.index - 1);
         if index > 0 {
             let id = lw.clock_consts[&(cx.def, head, index)];
-            let test = read_id(&lw.m, id, span);
+            let test = read_id(&lw.m, cx, id, span)?;
             stmts.push(require(lw, test, true, last.map(|_| false)));
         }
         let arm = &arms[index];
@@ -180,8 +176,13 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         }
         cx.ret = ty;
         cx.placeholder = false;
+        let pars = match open {
+            None => k.pars.clone(),
+            Some(o) => info.prefix_pars(cx.ast, k, o.head, o.index),
+        };
+        let replicas = dimensions(info, &pars, span)?;
         let plain = k.cond == Cond::None && never.is_none();
-        let trial = if plain { lw.try_initializer(&mut cx, e)? } else { None };
+        let trial = if plain && replicas.is_empty() { lw.try_initializer(&mut cx, e)? } else { None };
         let init = match trial {
             Some(v) => ConstInit::Expr(v),
             None => {
@@ -189,6 +190,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
                 lw.init_body(
                     g,
                     ty,
+                    &replicas,
                     |lw| context(lw, flow, info, ty),
                     |lw, cx| {
                         if plain {
@@ -208,6 +210,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         let mut entry = ConstDef::new(name, ty, span, flow, init);
         entry.kind = ConstKind::Clock;
         entry.on_path = !k.cond.compile_time();
+        table(lw, &mut entry, replicas);
         lw.m.consts.push(entry);
         let value = Expr::new(ty, span, ExprKind::Const(id));
         if let Some(i) = k.binding {
@@ -233,7 +236,7 @@ fn distance_key(flow: DefId, e: ExprId) -> (DefId, ExprId, usize) {
 /// Lower each distance after any constants it reads.
 fn lower_distances<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, base: &str) -> R<()> {
     for (i, node) in info.nodes.iter().enumerate() {
-        let PlanKind::Vdelay { split: VdelaySplit::Const, ty, .. } = node.kind else { continue };
+        let PlanKind::Vdelay { split: VdelaySplit::Const, ty, d, .. } = node.kind else { continue };
         let key = distance_key(flow, node.expr);
         if lw.clock_consts.contains_key(&key) {
             continue;
@@ -243,9 +246,12 @@ fn lower_distances<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, ba
         let t = lw.core_ty(ty, &[], span)?;
         let pair = lw.ty(TyKind::Tuple(vec![Types::U32, t].into()));
         let g = clock_init(lw, key, &name, span);
+        let replicas =
+            lw.clock_consts.get(&(flow, d, 0)).map(|&id| lw.m.const_(id).replicas.clone()).unwrap_or_default();
         lw.init_body(
             g,
             pair,
+            &replicas,
             |lw| context(lw, flow, info, pair),
             |lw, cx| {
                 let mut stmts = Vec::new();
@@ -257,15 +263,17 @@ fn lower_distances<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, ba
         let id = ConstId(lw.m.consts.len() as u32);
         let mut entry = ConstDef::new(name, pair, span, flow, ConstInit::Fn(g));
         entry.kind = ConstKind::Clock;
+        table(lw, &mut entry, replicas);
         lw.m.consts.push(entry);
         lw.clock_consts.insert(key, id);
     }
     Ok(())
 }
 
-pub(super) fn distance(lw: &Lowerer, flow: DefId, e: ExprId, span: Span) -> R<(Expr, Expr)> {
-    let &id = lw.clock_consts.get(&distance_key(flow, e)).ok_or_else(|| internal(span, "missing constant distance"))?;
-    let pair = read_id(&lw.m, id, span);
+pub(super) fn distance(lw: &Lowerer, cx: &FnCx, e: ExprId, span: Span) -> R<(Expr, Expr)> {
+    let &id =
+        lw.clock_consts.get(&distance_key(cx.def, e)).ok_or_else(|| internal(span, "missing constant distance"))?;
+    let pair = read_id(&lw.m, cx, id, span)?;
     Ok((field(lw, pair.clone(), 0)?, field(lw, pair, 1)?))
 }
 
@@ -274,11 +282,11 @@ pub(super) fn distance(lw: &Lowerer, flow: DefId, e: ExprId, span: Span) -> R<(E
 /// effects from the normalized trees (V-10).
 pub(in crate::lower) fn resolve(m: &mut Module) -> bool {
     use crate::walk::*;
-    if !m.consts.iter().any(|c| c.on_path) {
+    if !m.consts.iter().any(replicas::needs_resolution) {
         return false;
     }
-    fn visit(c: ChildMut<'_>, defs: &[ConstDef], unreachable: MsgId) {
-        let each = &mut |c| visit(c, defs, unreachable);
+    fn visit(c: ChildMut<'_>, defs: &[ConstDef], holes: &ReplicaHoles, unreachable: MsgId) {
+        let each = &mut |c| visit(c, defs, holes, unreachable);
         match c {
             ChildMut::Block(b, ..) => block_children_mut(b, Role::Read, &mut |p| match p {
                 PartMut::Stmt(s) => stmt_children_mut(s, each),
@@ -286,6 +294,9 @@ pub(in crate::lower) fn resolve(m: &mut Module) -> bool {
             }),
             ChildMut::Place(p, role) => place_children_mut(p, role, each),
             ChildMut::Expr(e, ..) => {
+                if replicas::resolve(e, defs, holes, unreachable) {
+                    return;
+                }
                 let ExprKind::ConstOnPath(id) = e.kind else { return expr_children_mut(e, each) };
                 let panic = |msg, origin| ExprKind::Panic { msg, origin, shown: Vec::new() };
                 e.kind = match defs[id.0 as usize].outcome() {
@@ -303,7 +314,7 @@ pub(in crate::lower) fn resolve(m: &mut Module) -> bool {
     let unreachable = MsgId(m.messages.len() as u32);
     m.messages.push("unreachable".into());
     for b in m.fns.iter_mut().filter_map(|f| f.body.as_mut()) {
-        visit(ChildMut::Block(b, Scope::Opens, Eval::Always), &m.consts, unreachable);
+        visit(ChildMut::Block(b, Scope::Opens, Eval::Always), &m.consts, &m.values.holes, unreachable);
     }
     true
 }

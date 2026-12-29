@@ -126,7 +126,7 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
     let span = cx.expr(e).span;
     // A choice can read an earlier constant inside its subject (a block's tail).
     if cx.clock_bindings.is_some()
-        && let Some(v) = flow::constants::read(lw, cx.def, e, span)
+        && let Some(v) = flow::constants::read(lw, cx, e, span)?
     {
         return Ok(v);
     }
@@ -469,6 +469,13 @@ fn lower_par(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, (var, body): (Span, Exp
     // Even an end cancelled out of the count must fit (§7).
     lw.const_value(hi, &cx.args, at)?;
     let (i, l) = (cx.temp("__i", Types::U32), cx.local_by_span(var)?);
+    let l = if cx.clock_bindings.is_some() {
+        let id = cx.temp(&cx.info.locals[l.0 as usize].name, Types::U32);
+        cx.clock_bindings.as_mut().unwrap().insert(l.0, id);
+        id
+    } else {
+        l
+    };
     let mut index = local_expr(cx, i, span);
     if from != 0 {
         index = wrapping_binary(BinOp::Add, index, u32_lit(span, from), span);

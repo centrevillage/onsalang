@@ -1012,14 +1012,10 @@ fn par_replicates_state_and_loops() {
         d.contains("type t.uni.State = struct { saws: [t.uni.saws.__State; 4], _poisoned: Bool, _initialized: Bool }"),
         "{d}"
     );
-    // The part at `init` of the argument is hoisted in each replica (S-1140),
-    // in the one loop of the body, before the `init` of the call (S-1233).
-    assert!(d.contains("type t.uni.saws.__State = struct { saw_0: t.saw.State, _hoist_0: F32 }"), "{d}");
-    let field = "for i in 0:U32..4:U32 {\n    s.0[known i].1 = (1.0:F32 + (round.U32.F32(i) * 0.01:F32))\n";
-    // Borrowed structs go to a `let` each (N6).
-    let init = "    s.0[known i].0 = t.saw.init(sample_rate)";
-    assert!(d.contains(&format!("{field}{init}")), "{d}");
-    let params = "let __t: t.saw.Params = t.saw.Params { f0: (p.0 * s.0[known i].1) }\n    t.saw.__ctl(inout s.0[known i].0, __t)";
+    // Only the instance has state. The argument reads the constant of its replica.
+    assert!(d.contains("type t.uni.saws.__State = struct { saw_0: t.saw.State }"), "{d}");
+    assert!(d.contains("for i in 0:U32..4:U32 {\n    s.0[known i].0 = t.saw.init(sample_rate)"), "{d}");
+    let params = "let __t: t.saw.Params = t.saw.Params { f0: (p.0 * const t.uni.__k0[known i]) }\n    t.saw.__ctl(inout s.0[known i].0, __t)";
     assert!(d.contains(params), "{d}");
     assert!(d.contains("= t.saw.__tick(inout s.0[known __i].0)"), "{d}");
     assert!(d.contains("t.saw.reset(inout s.0[known i].0)"), "{d}");

@@ -6,7 +6,7 @@
 //! - one frame (a cluster, §1.3) of each `par`, named by the path of
 //!   its node, which is a vertex of the enclosing frame; the heading
 //!   `par i in a..<b（×N）` (or `..=`) counts `N` as the range does;
-//! - in a frame, one vertex of its index (an ellipse of `i: U32 at init`
+//! - in a frame, one vertex of its index (an ellipse of `i: U32`
 //!   named by the path of the frame), and each vertex named by a path
 //!   `P.x` of a frame `P` is in the innermost such frame;
 //! - the flows drawn are the flows of the package that are complete, and a
@@ -173,7 +173,7 @@ fn frame_problems(k: usize, f: &Frame, frames: &[Frame], verts: &HashMap<String,
             f.heading
         ));
     }
-    let label = format!("{index}: U32 at init");
+    let label = format!("{index}: U32");
     let own: Vec<&String> = verts
         .iter()
         .filter(|(n, v)| v.frame == Some(k) && v.ellipse && v.label == label && n.starts_with(&format!("{path}.")))

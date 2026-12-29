@@ -122,11 +122,8 @@ fn a_guarded_field_is_written_under_its_condition() {
     assert!(!tick.contains("100:I32"), "{tick}");
 }
 
-/// S-1140: a field of the body of a `par` is of each replica: the stage
-/// writes it in a loop over the replicas, of the nested one too, one at
-/// `param` reading one at `init` of its replica, and `tick` reads it of the
-/// replica it lowers. A replica with hoisted fields only gets no loop to
-/// set, reset or run its nodes.
+/// The nested call of make is constant (§11.5); the field at param
+/// reads a table and is written in the loop of the replicas.
 #[test]
 fn the_fields_of_the_body_of_a_par_are_written_and_read_in_each_replica() {
     let src = "pub fn make(v: F32) -> F32 { v * 2.0 }
@@ -137,23 +134,16 @@ pub flow f(x: F32 at sample, level: F32 at param) -> F32 at sample {
   a[0] + b[1]
 }";
     let d = crate::dump::dump(&crate::tests::core(src));
-    // S-1175: a `par` whose body holds no node is named as one with no name.
-    assert!(d.contains("type t.f.a.par_0.par_0.__State = struct { _hoist_0: F32 }"), "{d}");
-    assert!(d.contains("type t.f.a.par_0.__State = struct { par_0: [t.f.a.par_0.par_0.__State; 2] }"), "{d}");
-    assert!(d.contains("type t.f.b.par_0.__State = struct { _hoist_0: F32, _hoist_1: F32 }"), "{d}");
-    let init = phase(src, "init");
-    // The argument of `make` with the check of `i + j` is taken before the
-    // call (the normal form, R2).
-    let nested = "for i@4 in 0:U32..2:U32 {\n    for j in 0:U32..2:U32 {\n      let __t: F32 = round.U32.F32((i@4 + j))\n      s.0[known i@4].0[known j].0 = t.make(__t)\n";
-    assert!(init.contains(nested), "{init}");
-    assert!(init.contains("for i@6 in 0:U32..2:U32 {\n    s.1[known i@6].1 = round.U32.F32(i@6)\n"), "{init}");
-    assert_eq!(init.matches("for ").count(), 3, "{init}");
+    assert!(!d.contains("type t.f.a.par_0"), "{d}");
+    assert!(d.contains("type t.f.b.par_0.__State = struct { _hoist_0: F32 }"), "{d}");
+    assert!(d.contains("const t.f.__k0: [[F32; 2]; 2]"), "{d}");
+    assert!(d.contains("fn t.f.__k0.__init(i: U32, j: U32) -> F32"), "{d}");
+    assert!(!phase(src, "init").contains("for "));
     let ctl = phase(src, "__ctl");
-    assert!(ctl.contains("for i@6 in 0:U32..2:U32 {\n    s.1[known i@6].0 = (p.0 * s.1[known i@6].1)\n"), "{ctl}");
+    assert!(ctl.contains("s.0[known i@6].0 = (p.0 * const t.f.__k1[known i@6])"), "{ctl}");
     assert_eq!(ctl.matches("for ").count(), 1, "{ctl}");
     let tick = phase(src, "__tick");
-    // The values of the `par`s are `Build`s, each of a variable of its own (`Replicas::build`).
-    let (a, b) = ("(x * s.0[known __i@8].0[known __j].0)", "(x * s.1[known __i@12].0)");
+    let (a, b) = ("(x * const t.f.__k0[known __i@8][known __j])", "(x * s.0[known __i@12].0)");
     assert!(tick.contains(a) && tick.contains(b), "{tick}");
     assert!(!tick.contains("make") && !tick.contains("round"), "{tick}");
     assert!(!phase(src, "reset").contains("for "), "the replicas have no node");

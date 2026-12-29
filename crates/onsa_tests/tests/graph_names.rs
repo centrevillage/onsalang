@@ -96,7 +96,7 @@ fn a_node_of_the_name_of_its_frames_index_is_drawn_beside_it() {
     let dot = onsa_driver::graph(&analyzed, &title, None).unwrap();
     let in_frame = dot.lines().filter(|l| l.trim_start().starts_with("\"m.")).filter(|l| l.contains("[label=")).count();
     assert_eq!(in_frame, 2, "the index and the node of the body: {dot}");
-    let indices = dot.lines().filter(|l| l.contains("[label=\"lp_0: U32 at init\"")).count();
+    let indices = dot.lines().filter(|l| l.contains("[label=\"lp_0: U32\"")).count();
     assert_eq!(indices, 1, "{dot}");
     let nodes = dot.lines().filter(|l| l.contains("[label=\"lp_0 = lp~: F32 at sample\"")).count();
     assert_eq!(nodes, 1, "{dot}");

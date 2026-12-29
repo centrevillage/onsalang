@@ -4,8 +4,9 @@ type unison.unison.Rendered = struct { out: Buf[F32] }
 type unison.saw.State = struct { _sample_rate: F32, phase.prev_0: F32, phase._hoist_0: F32, _poisoned: Bool, _initialized: Bool }
 type unison.saw.Params = struct { f0: F32 }
 type unison.saw.Rendered = struct { out: Buf[F32] }
-type unison.unison.saws.__State = struct { saw_0: unison.saw.State, _hoist_0: F32 }
+type unison.unison.saws.__State = struct { saw_0: unison.saw.State }
 const unison.UNISON: U32 = 4:U32
+const unison.unison.__k0: [F32; 4] = [-0.5:F32, -0.16666666:F32, 0.16666669:F32, 0.5:F32]
 const std.core.num.F32.ZERO: F32 = 0.0:F32
 rt fn unison.saw.__ctl(inout s: unison.saw.State, p: unison.saw.Params) -> () {
   s.2 = (p.0 / s.0)
@@ -46,9 +47,15 @@ fn unison.saw.render(params: unison.saw.Params, frames: U32, sample_rate: F32) -
 rt fn unison.wrap01(x: F32) -> F32 {
   (x - math.floor.F32(x))
 }
+fn unison.unison.__k0.__init(i: U32) -> F32 {
+  unison.spread(i, const unison.UNISON)
+}
+rt fn unison.spread(i: U32, n: U32) -> F32 {
+  ((round.U32.F32(i) / round.U32.F32((n - 1:U32))) - 0.5:F32)
+}
 rt fn unison.unison.__ctl(inout s: unison.unison.State, p: unison.unison.Params) -> () {
   for i in 0:U32..4:U32 {
-    let __t: unison.saw.Params = unison.saw.Params { f0: (p.0 * (1.0:F32 + (p.1 * s.0[known i].1))) }
+    let __t: unison.saw.Params = unison.saw.Params { f0: (p.0 * (1.0:F32 + (p.1 * const unison.unison.__k0[known i]))) }
     unison.saw.__ctl(inout s.0[known i].0, __t)
   }
 }
@@ -62,7 +69,6 @@ rt fn unison.unison.__tick(inout s: unison.unison.State) -> F32 {
 }
 fn unison.unison.init(sample_rate: F32) -> unison.unison.State sret s {
   for i in 0:U32..4:U32 {
-    s.0[known i].1 = unison.spread(i, const unison.UNISON)
     s.0[known i].0 = unison.saw.init(sample_rate)
   }
   s.1 = false
@@ -89,9 +95,6 @@ fn unison.unison.render(params: unison.unison.Params, frames: U32, sample_rate: 
   let out: Buf[F32] = buf.zeroed(n)
   unison.unison.process(inout s, params, inout span(out))
   unison.unison.Rendered { out: move out }
-}
-rt fn unison.spread(i: U32, n: U32) -> F32 {
-  ((round.U32.F32(i) / round.U32.F32((n - 1:U32))) - 0.5:F32)
 }
 rt fn std.math.sum__F32__4(xs: [F32; 4]) -> F32 {
   if false {

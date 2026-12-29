@@ -115,7 +115,7 @@ impl Stages<'_> {
     /// conditions by their clocks; `c` when one reads a tick.
     fn rule(&mut self, e: ExprId, c: Clock) -> Clock {
         let ast = self.ast;
-        let (mut conds, mut parts, mut init) = (Vec::new(), Vec::new(), false);
+        let (mut conds, mut parts) = (Vec::new(), Vec::new());
         match &ast.expr(e).kind {
             ExprKind::Path(_) | ExprKind::Feedback(_) => return self.name(e, c),
             ExprKind::Field { .. } if self.body.targets.contains_key(&e) => return self.name(e, c),
@@ -135,13 +135,13 @@ impl Stages<'_> {
                     }
                 }
             }
-            ExprKind::Par { body, .. } => (parts, init) = (vec![*body], true),
+            ExprKind::Par { body, .. } => parts.push(*body),
             _ => parts = ast.sub_exprs(e),
         }
         let out = self.out;
         let conds = conds.into_iter().filter_map(|x| out.exprs.get(&x).copied());
         let parts: Vec<Clock> = parts.into_iter().filter_map(|x| self.of(x)).collect();
-        let mut s = if init { Clock::Init } else { Clock::Const };
+        let mut s = Clock::Const;
         for k in conds.chain(parts) {
             match (param(k), param(s)) {
                 (None, _) => return c,

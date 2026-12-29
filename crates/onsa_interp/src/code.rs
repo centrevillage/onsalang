@@ -59,6 +59,7 @@ pub(super) enum PlaceOp<'m> {
     Alias(LocalId),
     Addr(LocalId, Span),
     Constant(onsa_core::ConstId),
+    Replica(onsa_core::ConstId),
     Field(u32, Span),
     RefOf,
     Payload(u32, u32, Span),

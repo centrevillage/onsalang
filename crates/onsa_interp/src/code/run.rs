@@ -252,6 +252,15 @@ impl<'i, 'm> Run<'i, 'm> {
             PlaceOp::Alias(l) => self.frame.locals[l.0 as usize] = Some(Loc::Alias(self.addr())),
             PlaceOp::Addr(l, s) => self.stack.push(A::Place(self.it.local_place(&self.frame, l, s)?)),
             PlaceOp::Constant(c) => self.stack.push(A::Place(PlaceRef { root: self.it.const_slot(c)?, projs: vec![] })),
+            PlaceOp::Replica(c) => {
+                let n = self.it.m.const_(c).replicas.len();
+                let at = self
+                    .stack
+                    .drain(self.stack.len() - n..)
+                    .map(|v| value(v).as_u32().expect("replica index"))
+                    .collect();
+                self.stack.push(A::Place(self.it.replica(c, at)?));
+            }
             PlaceOp::Field(i, s) => {
                 let p = self.it.project_field(self.addr(), i, s)?;
                 self.stack.push(A::Place(p));

@@ -9,11 +9,11 @@ digraph "named" {
   "ys.par_0" [label="par_0 = par 0..<2: [F32; 2] at sample" style=rounded color="black" fontcolor="black"]
   subgraph "cluster_ys.par_0" {
     label="par i in 0..<2（×2）"
-    "ys.par_0.i" [label="i: U32 at init" shape=ellipse color="gray40" fontcolor="gray40"]
+    "ys.par_0.i" [label="i: U32" shape=ellipse color="gray40" fontcolor="gray40"]
   }
   subgraph "cluster_zs" {
     label="par j in 0..<2（×2）"
-    "zs.j" [label="j: U32 at init" shape=ellipse color="gray40" fontcolor="gray40"]
+    "zs.j" [label="j: U32" shape=ellipse color="gray40" fontcolor="gray40"]
     "zs.prev_0" [label="prev_0 = prev~: F32 at sample" style=rounded color="black" fontcolor="black"]
   }
   "ys.par_0" -> "ys"
