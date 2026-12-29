@@ -113,8 +113,10 @@ pub fn records(path: &str, input: PackageInput) -> Result<Option<Vec<String>>, S
     };
     let (normal, entered) = run(false)?;
     let (before, skipped) = run(true)?;
-    if entered.is_some_and(|n| n != 1) || skipped.is_some_and(|n| n != 0) {
-        return Err(format!("{path}: the stage ran {entered:?} and {skipped:?} times (1 and 0 expected)"));
+    // A program whose clock constant hits a limit is lowered once more for each
+    // round of the fallback (S-1586, M11-11 U3), so the stage runs once a round.
+    if entered.is_some_and(|n| n == 0) || skipped.is_some_and(|n| n != 0) {
+        return Err(format!("{path}: the stage ran {entered:?} and {skipped:?} times (1 or more and 0 expected)"));
     }
     // Only the normal form passes an aggregate by its address (R-383): before
     // it each argument is copied, and the copies alone can pass the limit of
