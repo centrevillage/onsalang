@@ -80,7 +80,7 @@ pub(super) fn path(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowCon
     let mut stmts = Vec::new();
     // Of a part whose branch is never taken, none (§11.5, S-1555); an open entry is shared.
     if open.is_none()
-        && let Some(never) = super::never::read(lw, cx.def, info, k.expr, cx.ast.expr(k.expr).span)?
+        && let Some(never) = super::never::read(lw, cx, info, k.expr, cx.ast.expr(k.expr).span)?
     {
         stmts.push(require(lw, never, false, None));
     }

@@ -28,10 +28,15 @@ pub(super) fn constant<'a>(
             continue;
         }
         // Its own nodes, to those of another fold: each before those that read it.
+        // Nested arm bodies may read the same folded object more than once.
+        let mut seen = HashSet::new();
         let mut own = vec![r];
         let mut i = 0;
         while let Some(&x) = own.get(i) {
             i += 1;
+            if !seen.insert(x) {
+                continue;
+            }
             match nodes[x as usize] {
                 Never::Not(a) => own.push(a),
                 Never::And(a, b) | Never::Or(a, b) => own.extend([a, b]),
@@ -72,7 +77,18 @@ pub(super) fn constant<'a>(
             fold.push(node);
         }
         let name = generated_name(base, &format!("never{r}"));
-        let id = push(lw, ConstDef::new(name, Types::BOOL, span, flow, ConstInit::Fold(fold)), false);
+        // A leaf may read just part of the surrounding indices. Keep their union.
+        let mut dims = Vec::new();
+        for n in &fold {
+            if let FoldNode::Leaf(id) = n {
+                dims.extend_from_slice(&lw.m.const_(*id).replicas);
+            }
+        }
+        dims.sort_unstable_by_key(|r| r.var.0);
+        dims.dedup_by_key(|r| r.var);
+        let mut c = ConstDef::new(name, Types::BOOL, span, flow, ConstInit::Fold(fold));
+        replicas::table(lw, &mut c, dims);
+        let id = push(lw, c, false);
         lw.never_consts.insert((flow, r), id);
     }
     Ok(lw.never_consts[&(flow, root)])
@@ -82,8 +98,16 @@ fn clock(lw: &Lowerer, flow: DefId, e: ExprId, span: Span) -> R<ConstId> {
     lw.clock_consts.get(&(flow, e, 0)).copied().ok_or_else(|| internal(span, "a fold before its clock constant"))
 }
 
+/// Indices of a synthetic leaf (a bare index or part of a returned condition).
+fn indices(info: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId) -> R<Vec<Replica>> {
+    let pars: Vec<_> =
+        info.nodes.iter().filter(|n| matches!(n.kind, PlanKind::Par { .. })).map(|n| info.node_of[&n.expr]).collect();
+    let used = info.replicas(ast, &pars, std::iter::once(e));
+    replicas::dimensions(info, &used, ast.expr(e).span)
+}
+
 /// The constant of the leaf `e`, the node `x` (S-1569 (1)): the one the flow
-/// reads for it, or a value needing no locals. A skipped or deferred
+/// reads for it, or a value needing at most replica indices. A skipped or deferred
 /// constant is unknown to the fold (S-1564).
 fn leaf<'a>(
     lw: &mut Lowerer<'a>,
@@ -98,7 +122,9 @@ fn leaf<'a>(
     }
     let name = generated_name(base, &format!("leaf{x}"));
     (cx.ret, cx.placeholder) = (Types::BOOL, false);
-    let init = match lw.try_initializer(cx, e)? {
+    let dims = indices(info, cx.ast, e)?;
+    let trial = if dims.is_empty() { lw.try_initializer(cx, e)? } else { None };
+    let init = match trial {
         Some(Expr { kind: ExprKind::Const(id) | ExprKind::ConstOnPath(id), .. }) => return Ok(id),
         Some(v @ Expr { kind: ExprKind::Lit(_) | ExprKind::Field { .. }, .. }) => ConstInit::Expr(v),
         _ => {
@@ -106,7 +132,7 @@ fn leaf<'a>(
             lw.init_body(
                 g,
                 Types::BOOL,
-                &[],
+                &dims,
                 |lw| context(lw, flow, info, Types::BOOL),
                 |lw, cx| super::super::body::lower_fn_body(lw, cx, e),
             )?;
@@ -116,7 +142,9 @@ fn leaf<'a>(
     if !cx.locals.is_empty() {
         *cx = context(lw, flow, info, Types::UNIT)?;
     }
-    Ok(push(lw, ConstDef::new(name, Types::BOOL, span, flow, init), true))
+    let mut c = ConstDef::new(name, Types::BOOL, span, flow, init);
+    replicas::table(lw, &mut c, dims);
+    Ok(push(lw, c, true))
 }
 
 /// The constant that the pattern of the arm `j` of the `match` `h` matches
@@ -134,6 +162,10 @@ fn arm<'a>(
     };
     let name = generated_name(base, &format!("leaf{x}"));
     let g = clock_init(lw, (flow, h, usize::MAX - 1 - j), &name, span);
+    let dims = match k {
+        Some(i) => replicas::dimensions(info, &info.konsts[i].pars, span)?,
+        None => indices(info, ast, e)?,
+    };
     let body = |lw: &mut Lowerer<'a>, cx: &mut FnCx<'a>| {
         let mut stmts = if let Some(i) = k {
             clock(lw, flow, e, ast.expr(e).span)?;
@@ -146,8 +178,10 @@ fn arm<'a>(
         let test = arm_test(lw, cx, arms[j].pat, &place)?.0.unwrap_or_else(|| bool_lit(span, true));
         Ok(Block { stmts, value: Some(Box::new(test)) })
     };
-    lw.init_body(g, Types::BOOL, &[], |lw| context(lw, flow, info, Types::BOOL), body)?;
-    Ok(push(lw, ConstDef::new(name, Types::BOOL, span, flow, ConstInit::Fn(g)), true))
+    lw.init_body(g, Types::BOOL, &dims, |lw| context(lw, flow, info, Types::BOOL), body)?;
+    let mut c = ConstDef::new(name, Types::BOOL, span, flow, ConstInit::Fn(g));
+    replicas::table(lw, &mut c, dims);
+    Ok(push(lw, c, true))
 }
 
 fn push(lw: &mut Lowerer, mut c: ConstDef, on_path: bool) -> ConstId {
@@ -158,10 +192,10 @@ fn push(lw: &mut Lowerer, mut c: ConstDef, on_path: bool) -> ConstId {
 
 /// The read of the fold of the part or the constant `e`, none of one in no
 /// branch a leaf folds.
-pub(super) fn read(lw: &Lowerer, def: DefId, info: &FlowInfo, e: ExprId, span: Span) -> R<Option<Expr>> {
+pub(super) fn read(lw: &Lowerer, cx: &FnCx, info: &FlowInfo, e: ExprId, span: Span) -> R<Option<Expr>> {
     let Some(r) = info.never_of(e) else { return Ok(None) };
-    let &id = lw.never_consts.get(&(def, r)).ok_or_else(|| internal(span, "a fold of a branch with no constant"))?;
-    Ok(Some(Expr::new(Types::BOOL, span, ExprKind::Const(id))))
+    let &id = lw.never_consts.get(&(cx.def, r)).ok_or_else(|| internal(span, "a fold of a branch with no constant"))?;
+    replicas::read_id(&lw.m, cx, id, span).map(Some)
 }
 
 /// `stmts`, the work of the part `e`, into `out`: where its fold is `true`,
@@ -169,7 +203,7 @@ pub(super) fn read(lw: &Lowerer, def: DefId, info: &FlowInfo, e: ExprId, span: S
 pub(super) fn wrap(lw: &Lowerer, cx: &FnCx, e: ExprId, mut stmts: Vec<Stmt>, out: &mut Vec<Stmt>) -> R<()> {
     let span = cx.ast.expr(e).span;
     let info = cx.flow.as_ref().ok_or_else(|| internal(span, "a part outside a flow"))?.info;
-    match read(lw, cx.def, info, e, span)? {
+    match read(lw, cx, info, e, span)? {
         Some(never) if !stmts.is_empty() => {
             out.push(stmt(span, StmtKind::If(never, Block::default(), Block { stmts, value: None })))
         }

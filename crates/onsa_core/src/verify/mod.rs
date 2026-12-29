@@ -167,6 +167,16 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             name: c.name.clone(),
             at: Some(c.span),
         };
+        let mut elem = c.ty;
+        for r in &c.replicas {
+            let TyKind::Array(t, n) = *m.tys.kind(elem) else {
+                return Err(v.err(Rule::V01, "missing replica dimension"));
+            };
+            if n != r.count {
+                return Err(v.err(Rule::V01, "wrong replica count"));
+            }
+            elem = t;
+        }
         let ty = match c.init() {
             Some(ConstInit::Expr(e)) => {
                 v.expr(e)?;
@@ -176,16 +186,6 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
                 let f = v.callee(*g)?;
                 if f.params.len() != c.replicas.len() || f.params.iter().any(|p| p.ty != Types::U32) {
                     return Err(v.err(Rule::V01, "wrong const initializer parameters"));
-                }
-                let mut elem = c.ty;
-                for r in &c.replicas {
-                    let TyKind::Array(t, n) = *m.tys.kind(elem) else {
-                        return Err(v.err(Rule::V01, "missing replica dimension"));
-                    };
-                    if n != r.count {
-                        return Err(v.err(Rule::V01, "wrong replica count"));
-                    }
-                    elem = t;
                 }
                 v.same(f.ret, elem, "const element")?;
                 c.ty
@@ -200,7 +200,8 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
                 if !nodes.iter().enumerate().all(|(i, n)| fits(i, n)) {
                     return Err(v.err(Rule::V01, "a node of a fold of no node before it"));
                 }
-                Types::BOOL
+                v.same(Types::BOOL, elem, "fold element")?;
+                c.ty
             }
             None => match *c.outcome().unwrap() {
                 Outcome::Value(root) => m.values.ty(root),

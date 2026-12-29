@@ -56,11 +56,15 @@ impl FlowInfo {
 /// for each branch on the path, and of each `let` once, in their order.
 pub(super) fn folds(info: &FlowInfo, ast: &Ast) -> Folds {
     let bindings = info.konsts.iter().filter_map(|k| k.binding);
-    let names = bindings.flat_map(|i| info.lets[i].locals.iter().copied()).collect();
+    let indices = info.nodes.iter().filter_map(|n| match n.kind {
+        PlanKind::Par { var, .. } => Some(var),
+        _ => None,
+    });
+    let names = bindings.flat_map(|i| info.lets[i].locals.iter().copied()).chain(indices).collect();
     let konsts = info.konsts.iter().enumerate().filter(|(_, k)| k.binding.is_none());
     let konsts = konsts.map(|(i, k)| (k.expr, i));
     let (konsts, path, lets) = (konsts.collect(), Vec::new(), Vec::new());
-    let (matches, bound) = (HashMap::default(), None);
+    let (matches, bound) = (HashMap::default(), HashMap::default());
     let mut b = Build { info, ast, konsts, names, lets, path, matches, bound, out: Folds::default() };
     if info.nodes.iter().any(|n| matches!(n.kind, PlanKind::Instance { .. })) {
         info.lets.iter().map(|l| l.init).chain(info.output).for_each(|e| b.walk(e, false));
@@ -88,8 +92,8 @@ struct Build<'a> {
     path: Vec<(FlowStep, Option<Option<u32>>)>,
     /// Of each `match` an arm of which is on a path, that each arm is never taken.
     matches: HashMap<ExprId, Vec<Option<u32>>>,
-    /// In a guard, its arm's binding of the whole folded object and the object.
-    bound: Option<(LocalId, u32)>,
+    /// Whole-object bindings in guards and arm bodies, keyed by their distinct locals.
+    bound: HashMap<LocalId, u32>,
     out: Folds,
 }
 
@@ -176,8 +180,8 @@ impl Build<'_> {
     /// folds to false. A pattern of a constant object is a leaf, one of an
     /// object folded through names is a `Bool` literal, a binding, `_` or
     /// `|` (else unknown), and its binding of the whole object is the object
-    /// in its guard (S-1568 (2)). Linear in the arms: that an arm before is
-    /// surely taken is a fold of its own.
+    /// in its guard and body (S-1568 (1)). Linear in the arms: whether
+    /// an earlier arm is surely taken is a fold of its own.
     fn arms(&mut self, head: ExprId) -> Vec<Option<u32>> {
         let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(head).kind else { return Vec::new() };
         let object = self.cond(*scrutinee);
@@ -185,9 +189,8 @@ impl Build<'_> {
         for (j, arm) in arms.iter().enumerate() {
             let whole = matches!(self.ast.pat(arm.pat).kind, PatKind::Bind(_));
             let local = self.info.body.pat_locals.get(&arm.pat).filter(|_| whole);
-            self.bound = object.zip(local.copied()).map(|(o, l)| (l, o));
+            self.bound.extend(local.copied().zip(object));
             let guard = arm.guard.map_or(Tri::Is(true), |g| Tri::Node(self.cond(g)));
-            self.bound = None;
             let Some(o) = object else {
                 let g = self.tri_not(guard);
                 out.push(node(g));
@@ -256,11 +259,7 @@ impl Build<'_> {
             }
             let k = self.konsts.get(&x).copied();
             if self.info.clocks.exprs.get(&x) == Some(&Clock::Const) && (k.is_some() || self.plain_leaf(x)) {
-                if k.is_some_and(|i| !self.info.konsts[i].pars.is_empty()) {
-                    done.push(None);
-                } else {
-                    done.push(Some(self.push(Never::Leaf((x, k)))));
-                }
+                done.push(Some(self.push(Never::Leaf((x, k)))));
                 continue;
             }
             let v = match &self.ast.expr(x).kind {
@@ -282,12 +281,8 @@ impl Build<'_> {
                     self.not(a)
                 }
                 ExprKind::At { .. } => done.pop().flatten(),
-                ExprKind::Path(_) => match (self.bound, self.info.body.targets.get(&x)) {
-                    (Some((l, o)), Some(&Target::Local(t))) if t == l => Some(o),
-                    _ => self.name(x),
-                },
+                ExprKind::Path(_) => self.name(x),
                 // §11.5: fold the leaves of a returned condition separately.
-                // A free replica index needs the per-replica fold.
                 _ if x != root
                     && self.info.clocks.returned.contains_key(&x)
                     && super::reads::locals(&self.info.body, self.ast, std::iter::once(x)).is_subset(&self.names) =>
@@ -306,6 +301,9 @@ impl Build<'_> {
     /// `let` reads the ones before it alone).
     fn name(&mut self, x: ExprId) -> Option<u32> {
         let Some(&Target::Local(id)) = self.info.body.targets.get(&x) else { return None };
+        if let Some(&o) = self.bound.get(&id) {
+            return Some(o);
+        }
         let k = self.info.lets.iter().position(|l| l.name.is_some() && l.locals == [id])?;
         while self.lets.len() <= k {
             let f = self.cond(self.info.lets[self.lets.len()].init);

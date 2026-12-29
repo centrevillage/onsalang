@@ -76,3 +76,11 @@ fn a_fold_of_an_unknown_leaf_is_false() {
     ];
     assert_eq!(values(&folds), [false; 6]);
 }
+
+#[test]
+fn a_fold_read_through_a_name_keeps_unknown() {
+    use FoldNode::*;
+    // S-1568 (1): let c = k && true; match c { b => if b { ... } else { ... } }.
+    let folds = [vec![Unknown, Leaf(ConstId(0)), And(0, 1)], vec![Leaf(ConstId(4)), Not(0)]];
+    assert_eq!(values(&folds), [false, false]);
+}

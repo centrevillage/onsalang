@@ -95,3 +95,24 @@ test "only valid replicas take the branch" {
   let g = asym.render(xs, 8.0)
   assert g.out[1] == 8.0
 }
+
+// S-1581 (3). The argument table has no value at i = 0.
+flow add(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  x + g
+}
+
+@export
+pub flow gate_then_index(x: F32 at sample, @param(default: true) k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if k && i != 0 { add~(x, F32.from(100 / i)) } else { x } })
+}
+
+test "the gate selects only replicas with an argument" {
+  // k true: x (replica 0) + (x + 100) + (x + 50) = 3x + 150. k false: 3x.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = gate_then_index.render(gate_then_index.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 153.0
+  assert a.out[1] == 156.0
+  let b = gate_then_index.render(gate_then_index.Params { k: false }, xs, 8.0)
+  assert b.out[0] == 3.0
+  assert b.out[1] == 6.0
+}

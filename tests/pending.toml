@@ -200,13 +200,6 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow/par_index_const_values.onsa"
-reasons = ["S-1581", "S-1555"]
-until = "M11-11"
-note = "the values of the expressions of the index, folded per replica (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow/par_index_state.onsa"
 reasons = ["S-1581", "S-1582", "S-1588"]
 until = "M11-11"
@@ -232,13 +225,6 @@ target = "tests/spec/flow/never_part_hoist.onsa"
 reasons = ["S-1555", "S-1589"]
 until = "M11-11"
 note = "no hoist field of a part a constant does not take (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/never_arm_binding.onsa"
-reasons = ["S-1568"]
-until = "M11-11"
-note = "the binding of the whole object of an arm folds in its body (M11-11 U0/t)"
 
 [[pending]]
 kind = "test-case"

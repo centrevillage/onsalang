@@ -83,7 +83,11 @@ impl<'m> Interp<'m> {
         let c = self.m.const_(id);
         let result = match c.init() {
             Some(ConstInit::Expr(e)) => self.execute_expr(e),
-            Some(ConstInit::Fn(g)) if !indices.is_empty() => self.table(id, *g, indices),
+            Some(ConstInit::Fn(g)) if !indices.is_empty() => self.table(id, indices, |at| {
+                self.array_steps(self.m.fn_(*g).ret, 1, c.span)?;
+                let args = c.replicas.iter().zip(at).map(|(r, i)| ArgVal::Val(Value::U32(r.from + i))).collect();
+                self.execute_body(*g, args)
+            }),
             Some(ConstInit::Fn(g)) => self.execute_body(*g, Vec::new()),
             // Of the outcomes of its leaves, before any reader (`consts::evaluate`).
             Some(ConstInit::Fold(_)) => internal(c.span, "a fold read before its evaluation"),
@@ -257,17 +261,14 @@ impl Interp<'_> {
 
     /// One entry, first index varying slowest (§12.5). Charge the leaves
     /// of one replica at a time, so a panic can precede a later limit.
-    fn table(&self, id: ConstId, g: FnId, at: &mut [u32]) -> R<Value> {
+    pub(super) fn table(&self, id: ConstId, at: &mut [u32], mut eval: impl FnMut(&[u32]) -> R<Value>) -> R<Value> {
         use onsa_core::PanicOrigin::Untaken;
         let c = self.m.const_(id);
         let depth = self.depth.get();
-        let elem = self.m.fn_(g).ret;
         let mut values = Vec::new();
         let mut holes = std::collections::BTreeMap::new();
         loop {
-            self.array_steps(elem, 1, c.span)?;
-            let args = c.replicas.iter().zip(at.iter()).map(|(r, i)| ArgVal::Val(Value::U32(r.from + i))).collect();
-            match self.execute_body(g, args) {
+            match eval(at) {
                 Ok(v) => values.push(Some(v)),
                 Err(s) => {
                     let f = Self::failure_of(s, c.span);

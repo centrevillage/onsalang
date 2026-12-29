@@ -4,8 +4,7 @@
 // spec = ["§11.3", "§11.5", "§12.5"]
 
 // M11-11 U0/t, S-1581 (the index of a `par` of a flow is a constant of each replica; "添字と定数だけで決まる式は、`const` の式と同じくクロックを持たず、
-// 状態に置かない", "評価は複製ごとに、その添字の値で行う", "取らないと決まる枝は複製ごとに添字をその複製の値として畳む") and S-1555 (2026-12-28 の補い:
-// `if k && i != 0 { … 100 / i … }` の 0 番の複製の部品はどの段も動かない). Every value is worked out by hand in the test that reads it. A division by zero, an
+// 状態に置かない", "評価は複製ごとに、その添字の値で行う", "取らないと決まる枝は複製ごとに添字をその複製の値として畳む"). Every value is worked out by hand in the test that reads it. A division by zero, an
 // underflow of `i - 1` or a read past the end of `T` would be a compile-time E0419 if the replica that does not take the branch were evaluated.
 
 use std.array
@@ -24,10 +23,6 @@ fn pick_first[U: AnyNum](a: U, b: U, first: Bool) -> U {
 fn ramp(k: U32) -> F32 {
   let r: [F32; 4] = array.from_fn(fn(j) { F32.from(j) * 0.25 })
   r[k]
-}
-
-flow add(x: F32 at sample, g: F32 at param) -> F32 at sample {
-  x + g
 }
 
 // ---- guards of the index: the replica that does not take a branch evaluates nothing of it
@@ -109,16 +104,6 @@ pub flow call_in_an_arm(x: F32 at sample, o: Option[F32] at param) -> F32 at sam
 
 pub flow generic_and_closure(x: F32 at sample) -> F32 at sample {
   sum(par i in 0 ..< 4 { x * ramp(i) + pick_first(10.0, 1.0, i == 0) })
-}
-
-// ---- a part under a condition of the index and `k`: the replica of index 0 never takes it, so `100 / i` is not evaluated there
-
-pub flow gate_then_index(x: F32 at sample, k: Bool at param) -> F32 at sample {
-  sum(par i in 0 ..< 3 { if k && i != 0 { add~(x, F32.from(100 / i)) } else { x } })
-}
-
-pub flow index_then_gate(x: F32 at sample, k: Bool at param) -> F32 at sample {
-  sum(par i in 0 ..< 3 { if i != 0 && k { add~(x, F32.from(100 / i)) } else { x } })
 }
 
 test "a guard of the index: i - 1 is read by the replicas after the first one only" {
@@ -232,18 +217,4 @@ test "a generic function and a closure called with the index" {
   let o = generic_and_closure.render(xs, 8.0)
   assert o.out[0] == 16.0
   assert o.out[1] == 19.0
-}
-
-test "a part under a condition of the index and a param: the replica 0 never evaluates 100 / i" {
-  // k true: x (replica 0) + (x + 100) + (x + 50) = 3x + 150. k false: 3x.
-  let xs: [F32; 2] = [1.0, 2.0]
-  let a = gate_then_index.render(gate_then_index.Params { k: true }, xs, 8.0)
-  assert a.out[0] == 153.0
-  assert a.out[1] == 156.0
-  let b = gate_then_index.render(gate_then_index.Params { k: false }, xs, 8.0)
-  assert b.out[0] == 3.0
-  assert b.out[1] == 6.0
-  let c = index_then_gate.render(index_then_gate.Params { k: true }, xs, 8.0)
-  assert c.out[0] == 153.0
-  assert c.out[1] == 156.0
 }

@@ -33,7 +33,7 @@ fn a_part_is_folded_where_a_leaf_chooses_a_branch_around_it() {
         ("let c = gate && NEVER\n  let k = !c\n  if k { x } else { add~(x, d) }", (1, 0)),
         ("if NEVER { if gate { add~(x, d) } else { add~(x, 1) } } else { x }", (2, 0)),
         ("if gate { x } else if NEVER { add~(x, d) } else { add~(x, 2) }", (2, 0)),
-        // The object is a constant (U6b2), and its binding in the guard is the object (S-1568 (2)).
+        // The object is a constant (U6b2), and its whole binding carries it in the guard and body (S-1568 (1)).
         ("match ZERO { 0 if NEVER => add~(x, d), _ => x }", (1, 0)),
         ("match ZERO { 0 => x, _ if gate => add~(x, d), _ => x }", (1, 0)),
         ("match NEVER { b if b && gate => add~(x, d), _ => x }", (1, 0)),

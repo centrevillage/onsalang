@@ -4,6 +4,7 @@ use onsa_core::values::{ScalarBits, ValueId, ValueNode, Values};
 use onsa_core::{
     CTy, ConstDef, ConstId, ConstInit, ConstKind, FloatKind, FoldNode, IntKind, Module, Outcome, TyKind, Types,
 };
+use onsa_diag::hash::HashSet;
 use onsa_diag::{Code, Diagnostic, Stage, unsupported::Feature};
 
 use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports, std_fns::unsupported_at};
@@ -31,6 +32,9 @@ pub fn evaluate(module: &mut Module, (mut failed, mut diagnostics): (Vec<bool>, 
     let mut table = Values::default();
     let interp = Interp::new(module);
 
+    // A fold guards work only when true, but as a leaf of another fold
+    // (e.g. a let read through an arm binding) it must retain the third value.
+    let mut unknown = HashSet::default();
     let mut outcomes = vec![Outcome::Failed; module.consts.len()];
     let mut seen = vec![false; module.consts.len()];
     for id in module.graph.const_order() {
@@ -50,14 +54,15 @@ pub fn evaluate(module: &mut Module, (mut failed, mut diagnostics): (Vec<bool>, 
         let mut indices = vec![0; c.replicas.len()];
         let result = if let Some(ConstInit::Fold(nodes)) = c.init() {
             // S-1564: a leaf of no value (failed, skipped, deferred) is unknown.
-            let leaf = |k: ConstId| match &*interp.consts[k.0 as usize].borrow() {
-                ConstState::Done(s) => match *s.borrow() {
-                    Value::Bool(b) => Some(b),
-                    _ => None,
-                },
-                _ => None,
+            let eval = |at: &[u32]| {
+                let result = fold(nodes, |k| interp.fold_leaf(k, c, at, &unknown));
+                if result.is_none() {
+                    unknown.insert((id, at.to_vec()));
+                }
+                Ok(Value::Bool(result == Some(true)))
             };
-            let slot = crate::slot(Value::Bool(fold(nodes, leaf) == Some(true)));
+            let value = interp.table(id, &mut indices, eval).expect("folds cannot panic");
+            let slot = crate::slot(value);
             *interp.consts[i].borrow_mut() = ConstState::Done(slot.clone());
             Ok(slot)
         } else if let Some(&v) = module.given.get(&id) {
@@ -130,6 +135,30 @@ pub fn evaluate(module: &mut Module, (mut failed, mut diagnostics): (Vec<bool>, 
         module.settle(ConstId(i), outcome);
     }
     (failed, diagnostics, limits, fallen)
+}
+
+impl Interp<'_> {
+    /// Project the fold's coordinates onto the leaf before checking its holes (S-1581).
+    fn fold_leaf(&self, k: ConstId, c: &ConstDef, at: &[u32], unknown: &HashSet<(ConstId, Vec<u32>)>) -> Option<bool> {
+        let state = self.consts[k.0 as usize].borrow();
+        let ConstState::Done(s) = &*state else { return None };
+        let slot = s.borrow();
+        let mut value = &*slot;
+        let mut key = Vec::new();
+        for r in &self.m.const_(k).replicas {
+            let i = at[c.replicas.iter().position(|d| d.var == r.var).expect("fold index")];
+            key.push(i);
+            let Value::Array(ArrayData::Any(xs)) = value else { return None };
+            value = &xs[i as usize];
+        }
+        if self.holes.borrow().get(&k).is_some_and(|h| h.contains_key(&key)) || unknown.contains(&(k, key)) {
+            return None;
+        }
+        match value {
+            Value::Bool(b) => Some(*b),
+            _ => None,
+        }
+    }
 }
 
 /// The value of the fold `nodes` in three values, of the value of each leaf

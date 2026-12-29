@@ -1,0 +1,34 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§12.5"]
+
+use std.math.sum
+
+flow add(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  x + g
+}
+
+// ---- a part under a condition of the index and `k`: the replica of index 0 never takes it, so `100 / i` is not evaluated there
+
+pub flow gate_then_index(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if k && i != 0 { add~(x, F32.from(100 / i)) } else { x } })
+}
+
+pub flow index_then_gate(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if i != 0 && k { add~(x, F32.from(100 / i)) } else { x } })
+}
+
+test "a part under a condition of the index and a param: the replica 0 never evaluates 100 / i" {
+  // k true: x (replica 0) + (x + 100) + (x + 50) = 3x + 150. k false: 3x.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = gate_then_index.render(gate_then_index.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 153.0
+  assert a.out[1] == 156.0
+  let b = gate_then_index.render(gate_then_index.Params { k: false }, xs, 8.0)
+  assert b.out[0] == 3.0
+  assert b.out[1] == 6.0
+  let c = index_then_gate.render(index_then_gate.Params { k: true }, xs, 8.0)
+  assert c.out[0] == 153.0
+  assert c.out[1] == 156.0
+}
