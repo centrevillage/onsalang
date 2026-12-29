@@ -341,3 +341,14 @@ test "DelayLine: with N = 0 the first push panics" {
   let m = l.push(1.0) //~ PANIC "DelayLine: with N = 0 the first push panics"
   assert m.tap(0) == 0.0
 }
+
+test "read and read4 at a huge place keep it at N - 1, with a NaN newest" {
+  // M11-04 U1 break side: the place is kept between 0 and N - 1 also past U32
+  var l: DelayLine[F32, 4] = DelayLine.default()
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  for x in xs { l = l.push(x) }
+  l = l.push(F32.NAN)
+  let d: F32 = 1.0e30
+  assert l.read(d) == 1.0
+  assert l.read4(d) == 1.0
+}
