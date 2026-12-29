@@ -24,8 +24,8 @@ use super::reread::stages_of;
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, input_clock};
 use super::stage::{
-    Way, after, arm_clocks, cond_clock_in, early_ok, has_state, kept, kids_in, made_at, operands, seen_of_in, stage_in,
-    with_index,
+    Way, after, arm_clocks, cond_clock_in, const_part, early_ok, has_state, kept, kids_in, made_at, operands,
+    seen_of_in, stage_in, with_index,
 };
 
 /// A path: the last node of the steps on the way to an item, or none (nothing chooses it).
@@ -296,7 +296,7 @@ impl Reg<'_> {
         }
         if clock == Clock::Const && guard == Clock::Const {
             // A part of the constant clock inside a bigger expression is evaluated at compile time, once, where the conditions on the way to it (all constants, S-888 (c')) take it (§11.3): the `Init` stage is the one the evaluator has for it.
-            if self.here == Clock::Init && e != self.root && kept(&self.body, known, e)? {
+            if self.here == Clock::Init && const_part(&self.body, known, self.root, e)? {
                 let late = self.late(path) || self.is_late(e);
                 out.push(Item::Part { e, path, late, known: self.rc(known) });
             }

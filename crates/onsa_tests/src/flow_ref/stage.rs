@@ -262,6 +262,12 @@ pub(super) fn kept(body: &Body, known: &Known, e: ExprId) -> Result<bool, Fault>
     Ok(copy && (!atom(body, e) || slow_event) && !read_in_place && !reads_unknown(body, known, e, e))
 }
 
+/// Is `e` (a part of `root`), of the constant clock where every condition on the way to it is a constant (the callers ask only then), a part of its own that the `init` stage makes, whatever part is around it (§11.3, S-888 (c'))? `plan.rs` makes it
+/// and `hoist::part_clock` gives its stage.
+pub(super) fn const_part(body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<bool, Fault> {
+    Ok(e != root && kept(body, known, e)?)
+}
+
 /// Is the call `call` in a branch of an `if` or an arm of a `match` of its flow (§11.5)? What chooses (a condition, an object, a guard) is not in one.
 pub(super) fn in_branch(body: &Body, call: ExprId) -> Result<bool, Fault> {
     fn find(body: &Body, e: ExprId, call: ExprId, inside: bool) -> Option<bool> {
@@ -313,10 +319,10 @@ pub(super) fn arm_clocks(
     Ok(known)
 }
 
-/// The clocks of the names in scope in the body of a `par` whose variable is written at `at`: the index is of `init` (§11.5).
+/// The clocks of the names in scope in the body of a `par` whose variable is written at `at`: the index is a constant, one of each replica (§11.3, §11.5, S-1581).
 pub(super) fn with_index(body: &Body, known: &Known, at: Span) -> Result<Known, Fault> {
     let mut inside = known.clone();
-    inside.insert(body.par_var(at)?, Seen::both(Clock::Init));
+    inside.insert(body.par_var(at)?, Seen::both(Clock::Const));
     Ok(inside)
 }
 

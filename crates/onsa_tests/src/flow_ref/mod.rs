@@ -122,6 +122,8 @@ mod order_tests;
 #[cfg(test)]
 mod par_arm_tests;
 #[cfg(test)]
+mod par_const_tests;
+#[cfg(test)]
 mod pattern_tests;
 #[cfg(test)]
 mod plan_tests;

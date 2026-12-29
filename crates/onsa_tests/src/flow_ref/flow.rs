@@ -10,7 +10,8 @@
 //! the second phase of each frame stores what they save, after the stage and before `tick` goes up. The instances of
 //! flows (`Inst`), `reset` (`Instance::reset`) and `render` are here too. A panic of a value of the clock
 //! of a constant is E0419 in the spec (compile time, §11.3): the evaluator makes it at `init` and gives the panic of
-//! `init`; the entry of the comparison (W7-19) reads it as an error of the compile time.
+//! `init`; the entry of the comparison (W7-19) reads it as an error of the compile time. The index of a `par` is of that
+//! clock too. The evaluator counts no steps of the compile time (`never.rs`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -30,7 +31,7 @@ use super::rate::{Conds, Level, chain_of, components, derived, levels, on_tick, 
 use super::reread::Stages;
 use super::scalar::{Fault, PanicKind};
 use super::sema_view::{Body, Called, Stage, View, clock_stage, input_clock, inputs_at, inputs_in, output_stage};
-use super::stage::{has_state, kids_in, seen_of, stage_of};
+use super::stage::{has_state, kids_in, seen_of, stage_of, with_index};
 use super::state::{InstState, Run};
 use super::value::Value;
 
@@ -244,11 +245,9 @@ fn clock_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
                 },
             })
         }
-        // The index of a `par` is a value of `init` (§11.5), not a constant: the body is clocked with it.
+        // The body is clocked with the index of the `par` (`with_index`).
         ExprKind::Par { var, body: inner, .. } => {
-            let mut inside = known.clone();
-            inside.insert(body.par_var(var.span)?, Seen::both(Clock::Init));
-            clock_in(asked, body, &inside, root, *inner)
+            clock_in(asked, body, &with_index(body, known, var.span)?, root, *inner)
         }
         ExprKind::At { expr, clock } => {
             clock_in(asked, body, known, root, *expr)?;

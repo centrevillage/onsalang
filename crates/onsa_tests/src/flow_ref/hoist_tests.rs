@@ -361,7 +361,7 @@ fn a_struct_of_copy_elements_is_copy_and_a_part_of_its_own() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// W7-05 U3/t, S-1157, S-1140 (§11.3, §11.5): the body of a `par`. The index `i` is a value of `init`, so a part of the body that reads it
+// W7-05 U3/t, S-1157, S-1140 (§11.3, §11.5): the body of a `par`. The index `i` is a constant of each replica (S-1581), so a part of the body that reads it
 // and a part of `param` are parts of each replica, made by their stage, once for each replica (S-1140, provisional: the field of the part is
 // one for each replica). `100 / (d - i)` is made for i = 0, 1 and is a division by zero for d = 1 at i = 1; `d - i` is a `U32`.
 
@@ -487,15 +487,15 @@ fn a_condition_in_a_par_body_guards_the_part_of_each_replica() {
 }
 
 #[test]
-fn the_index_of_a_par_is_of_init_not_a_constant() {
-    // The `par` of `c` reads the index only: its clock is `init` (§11.5: a value of `init`, not a compile-time constant).
+fn the_index_of_a_par_is_a_constant() {
+    // The `par` of `c` reads the index only: its clock is that of a constant (§11.3, §11.5, S-1581), made at `init`.
     let src = "flow f(x: U32 at sample) -> U32 at sample {
   let c = par i in 0 ..< 2 { i * 2 }
   x + c[0] + c[1]
 }";
     with_flow(src, "f", |view, def| {
         let me = Instance::init(view, def, 8.0, &[], None).expect("init");
-        assert_eq!(me.clocks(), [super::flow::Clock::Init, super::flow::Clock::Sample]);
+        assert_eq!(me.clocks(), [super::flow::Clock::Const, super::flow::Clock::Sample]);
     });
 }
 

@@ -31,7 +31,9 @@ use super::plan::{Item, Node, Path, Site, StagePlan, decided_by, early_reads, ev
 use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
-use super::stage::{Kid, Way, arm_clocks, cond_clock_in, has_state, kept, kids, operands, stage_of, with_index};
+use super::stage::{
+    Kid, Way, arm_clocks, cond_clock_in, const_part, has_state, kept, kids, operands, stage_of, with_index,
+};
 use super::state::NodeKey;
 use super::value::Value;
 
@@ -64,7 +66,8 @@ pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> 
     loop {
         let clock = stage_of(body, &known, root, e)?;
         if clock == Clock::Const && guard == Clock::Const {
-            return Ok(found);
+            // The `init` plan goes down into the parts of `param` too, so such a part is of `init` whatever is around it.
+            return Ok(if const_part(body, &known, root, e)? { Some(Clock::Init) } else { found });
         }
         let made = clock.max(guard);
         if matches!(made, Clock::Init | Clock::Param) && kept(body, &known, e)? {
@@ -284,7 +287,7 @@ pub(super) fn gather_args(
     })
 }
 
-/// What a run of a stage has decided (§11.3: a condition is decided once, where the stage meets it), by the expression, what of it (0 a condition, `usize::MAX` the object of a `match`, `usize::MAX - 1` the folded value of a `let`, with no replicas) and the replicas.
+/// What a run of a stage has decided (§11.3: a condition is decided once, where the stage meets it), by the expression, what of it (0 a condition, `usize::MAX` the object of a `match`, `usize::MAX - 1` the folded value of a name) and the replicas.
 #[derive(Default)]
 pub(super) struct Decided(HashMap<(ExprId, usize, Vec<u32>), Memo>);
 
@@ -541,13 +544,13 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// The value of the tree of the `let` whose value is `init` (`never::Fold`), asked the first time in a run.
+    /// The value of the tree of the expression `init` that a name stands for (`never::Fold::Let`), asked the first time in a run of each replica: it may read the index of a `par`.
     pub(super) fn folded_once(
         &mut self,
         init: ExprId,
         make: impl FnOnce(&mut Self) -> Result<Option<Value>, Stop>,
     ) -> Result<Option<Value>, Stop> {
-        let key = (init, usize::MAX - 1, Vec::new());
+        let key = self.memo_key(init, usize::MAX - 1);
         if let Some(Memo::Folded(v)) = self.decided.0.get(&key) {
             return Ok(v.clone());
         }
