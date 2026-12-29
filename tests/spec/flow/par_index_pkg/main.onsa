@@ -1,0 +1,26 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§6.6", "§15.1"]
+
+// M11-11 U0/t, S-1581: an expression of the index alone is a constant of the replica also when the table and the generic function are of another module, by a `use` or by a qualified name:
+// a read past the end is E0419 at the expression in the flow. Where the condition of the index keeps the replica out (the last flow), nothing is evaluated.
+
+use std.math.sum
+use tables
+use tables.{TABLE, pick}
+
+pub flow by_use(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { x * TABLE[i + 1] })   //~ E0419
+}
+
+pub flow by_path(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { x * tables.TABLE[i + 1] })   //~ E0419
+}
+
+pub flow by_a_generic_function(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { x * pick(TABLE, i + 1) })   //~ E0419
+}
+
+pub flow guarded(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if i < 3 { x * pick(TABLE, i + 1) } else { x } })
+}

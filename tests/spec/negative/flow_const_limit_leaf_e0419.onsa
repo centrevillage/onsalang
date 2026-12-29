@@ -1,0 +1,47 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§6.6", "§12.5"]
+
+// M11-11 U0/t, S-1586 (6): "取らないと決まる枝の畳みでは、戻った葉は不明". The condition of the branch is a written constant that hits the steps, so it is an expression of `init` and the
+// fold does not read it: the branch may be taken, and the constant argument `1 / ZERO` of its part is evaluated at compile time (E0419, at the argument). The condition itself is no error.
+
+const ZERO: I32 = 0
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+flow add(x: F32 at sample, g: I32 at param) -> F32 at sample {
+  x + F32.from(g)
+}
+
+pub flow in_the_condition(x: F32 at sample) -> F32 at sample {
+  if heavy(1100000) < 0.0 {
+    add~(x, 1 / ZERO)   //~ E0419
+  } else {
+    x
+  }
+}
+
+pub flow by_a_let(x: F32 at sample) -> F32 at sample {
+  let c = heavy(1100000) < 0.0
+  if c {
+    add~(x, 1 / ZERO)   //~ E0419
+  } else {
+    x
+  }
+}
+
+pub flow by_a_binding(x: F32 at sample) -> F32 at sample {
+  match heavy(1100000) {
+    v => if v < 0.0 {
+      add~(x, 1 / ZERO)   //~ E0419
+    } else {
+      x
+    },
+  }
+}

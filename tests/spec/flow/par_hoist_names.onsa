@@ -1,0 +1,45 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.6", "§12.4"]
+// golden = ["interface"]
+
+// M11-11 U0/t, S-1587 (§11.6: "巻き上げの番号は、修飾の名前ごとに（`par` を値に持つ `let` では、複製の中のフィールドと外のフィールドを通して）、部分式の始まりの字面の順に
+// 0 から振る（フィールドを置かない部分式は数えない）") and S-1582. The layout is by hand from §12.4.
+//
+//   outer_first:  `exp(a)` is outside the `par`, `exp(a * F32.from(i))` in each replica; both are qualified `saws`, and `exp(a)` starts first: saws._hoist_0 outside, _hoist_1 inside.
+//                 replica = prev 4 + prev 4 + 4 = 12; 2 * 12 = 24, + saws._hoist_0 4 = 28, + 2 flags: 30, aligned: 32.
+//   inner_first:  the other order in the text: _hoist_0 inside, saws._hoist_1 outside. The same size.
+//   two_levels:   the fields of `m` (the replica of the outer `par`, and outside it) are numbered together: `exp(a * F32.from(i))` m._hoist_0 (in the replica), `exp(a)` m._hoist_1
+//                 (outside). The inner `par` has its own qualifier: `exp(a * F32.from(j))` is _hoist_0 of its replica. `exp(a * F32.from(i))` reads `i` only, so it is a field
+//                 of the replica of the outer `par`, not of the inner one. inner replica = prev 4 + 4 = 8; par_0 = 16; replica of m = 16 + 4 = 20; m = 40; + 4 + 2 = 46, aligned: 48.
+//   in_the_output: the `par` in the output is `_out.par_0`; the fields outside it are qualified `_out`: _out._hoist_0 (`exp(a)`), _out._hoist_1 (`exp(a * 2.0)`).
+//                 _out.par_0 = 2 * prev 4 = 8; + 4 + 4 = 16, + 2: 18, aligned: 20.
+//   in_a_value:   a `par` inside the value of the `let` `s` is `s.par_0`; the fields outside it are s._hoist_0 (`exp(a)`) and s._hoist_1 (`exp(a * 2.0)`, which reads no index).
+
+use std.math.{exp, sum}
+
+pub flow outer_first(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let saws = par i in 0 ..< 2 { prev~(x) * exp(a) + prev~(x) * exp(a * F32.from(i)) }
+  saws[0] + saws[1]
+}
+
+pub flow inner_first(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let saws = par i in 0 ..< 2 { prev~(x) * exp(a * F32.from(i)) + prev~(x) * exp(a) }
+  saws[0] + saws[1]
+}
+
+pub flow two_levels(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let m = par i in 0 ..< 2 {
+    sum(par j in 0 ..< 2 { prev~(x) * exp(a * F32.from(j)) * exp(a * F32.from(i)) * exp(a) })
+  }
+  m[0] + m[1]
+}
+
+pub flow in_the_output(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  sum(par i in 0 ..< 2 { prev~(x) * exp(a) }) + x * exp(a * 2.0)
+}
+
+pub flow in_a_value(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let s = x * exp(a) + sum(par i in 0 ..< 2 { prev~(x) * exp(a * 2.0) })
+  s
+}

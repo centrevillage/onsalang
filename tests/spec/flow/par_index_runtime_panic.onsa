@@ -1,0 +1,82 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§9.2"]
+
+// M11-11 U0/t, S-1581 (2): "条件の位置の式は、今の字のとおり、条件が成り立つ複製でだけ評価する", "条件の位置の中の定数のクロックの式は、その位置を選ぶ条件が決まる段で、
+// 条件が成り立つときだけ評価する". So a panic of an expression of the index under a condition decided later than the compile time is a panic of that stage, not E0419.
+// T has 4 elements, so `T[i + 1]` is past the end for the last replica; `i - 1` underflows for the first one.
+
+use std.math.sum
+
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+const NONE: [F32; 0] = []
+
+pub flow past_at_sample(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if x > 0.9 { x * T[i + 1] } else { x } })
+}
+
+pub flow past_at_param(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if k > 0.5 { x * T[i + 1] } else { x } })
+}
+
+pub flow past_at_init(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if a > 0.5 { x * T[i + 1] } else { x } })
+}
+
+pub flow under_at_param(x: F32 at sample, n: U32 at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if n != 0 { x * F32.from(100 / (i - 1)) } else { x } })
+}
+
+// The last replica never takes the branch: the condition of the index is a constant of the replica.
+pub flow sample_then_index(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if x > 0.9 && i < 3 { x * T[i + 1] } else { x } })
+}
+
+pub flow index_then_sample(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if i < 3 && x > 0.9 { x * T[i + 1] } else { x } })
+}
+
+test "where the condition of sample does not hold nothing is evaluated: 4x" {
+  let xs: [F32; 1] = [0.5]
+  let o = past_at_sample.render(xs, 8.0)
+  assert o.out[0] == 2.0
+}
+
+test "the last replica reads past the end in the frame that takes the branch" {
+  let xs: [F32; 2] = [0.5, 1.0]
+  let _ = past_at_sample.render(xs, 8.0) //~ PANIC "the last replica reads past the end in the frame that takes the branch"
+}
+
+test "where the condition of param does not hold nothing is evaluated" {
+  let xs: [F32; 1] = [0.5]
+  let o = past_at_param.render(past_at_param.Params { k: 0.0 }, xs, 8.0)
+  assert o.out[0] == 2.0
+}
+
+test "a condition of param that holds panics at the param stage, in a call of 0 frames" {
+  let _ = past_at_param.render(past_at_param.Params { k: 1.0 }, NONE, 8.0) //~ PANIC "a condition of param that holds panics at the param stage, in a call of 0 frames"
+}
+
+test "a condition of init that does not hold: no panic" {
+  let _ = past_at_init.init(past_at_init.Config { a: 0.0 }, 8.0)
+}
+
+test "a condition of init that holds panics at init" {
+  let _ = past_at_init.init(past_at_init.Config { a: 1.0 }, 8.0) //~ PANIC "a condition of init that holds panics at init"
+}
+
+test "an underflow of the index under a condition of param that holds" {
+  let _ = under_at_param.render(under_at_param.Params { n: 0 }, NONE, 8.0)
+  let _ = under_at_param.render(under_at_param.Params { n: 1 }, NONE, 8.0) //~ PANIC "an underflow of the index under a condition of param that holds"
+}
+
+test "a condition of the index keeps the last replica out: 2 + 3 + 4 + 1" {
+  let xs: [F32; 2] = [0.5, 1.0]
+  let a = sample_then_index.render(xs, 8.0)
+  assert a.out[0] == 2.0
+  assert a.out[1] == 10.0
+  let b = index_then_sample.render(xs, 8.0)
+  assert b.out[0] == 2.0
+  assert b.out[1] == 10.0
+}

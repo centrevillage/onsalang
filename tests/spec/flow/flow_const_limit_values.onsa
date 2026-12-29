@@ -1,0 +1,121 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§12.5", "§9.2"]
+
+// M11-11 U0/t, S-1586: a written constant expression whose compile-time evaluation hits the steps or the call depth of §12.5 is an expression of `init` (§11.3): it is accepted, computed
+// at `init`, and its value is the value of the computation. `onsa test` has no limit of the steps, and keeps the depth of 128 (§12.5), so a depth of 300 panics at `init`. `heavy(n)`
+// counts `n` times 1.0, which `F32` holds exactly up to 2^24.
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+rt fn rheavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+fn dive(n: U32) -> U32 {
+  if n == 0 { 0 } else { 1 + dive(n - 1) }
+}
+
+pub flow written(x: F32 at sample) -> F32 at sample {
+  x * heavy(1100000)
+}
+
+pub flow written_let(x: F32 at sample) -> F32 at sample {
+  let h = heavy(1100000)
+  x * h
+}
+
+pub flow in_a_delay_initial_value(x: F32 at sample) -> F32 at sample {
+  prev~(x, heavy(1100000))
+}
+
+pub flow under_init(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  if a > 0.5 { x * heavy(1100000) } else { x }
+}
+
+pub flow rt_under_sample(x: F32 at sample) -> F32 at sample {
+  if x > 0.5 { x * rheavy(1100000) } else { x }
+}
+
+pub flow rt_under_param(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  if k > 0.5 { x * rheavy(1100000) } else { x }
+}
+
+// The condition is a written constant expression that hits the limit too: its branch is a place of a condition of `init`.
+pub flow condition_at_init(x: F32 at sample) -> F32 at sample {
+  if heavy(1100000) > 0.0 { x * heavy(1100001) } else { x }
+}
+
+pub flow depth_at_init(x: F32 at sample) -> F32 at sample {
+  x * F32.from(dive(300))
+}
+
+pub flow depth_under_init(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  if a > 0.5 { x * F32.from(dive(300)) } else { x }
+}
+
+test "a written constant over the steps is computed at init" {
+  let xs: [F32; 2] = [1.0, 0.5]
+  let a = written.render(xs, 8.0)
+  assert a.out[0] == 1100000.0
+  assert a.out[1] == 550000.0
+  let b = written_let.render(xs, 8.0)
+  assert b.out[0] == 1100000.0
+  assert b.out[1] == 550000.0
+  let c = condition_at_init.render(xs, 8.0)
+  assert c.out[0] == 1100001.0
+}
+
+test "a delay starts with the value, and reset gives it again" {
+  let xs: [F32; 2] = [3.0, 4.0]
+  var st = in_a_delay_initial_value.init(8.0)
+  var out: [F32; 2] = [0.0; 2]
+  in_a_delay_initial_value.process(inout st, xs, inout out)
+  assert out[0] == 1100000.0
+  assert out[1] == 3.0
+  in_a_delay_initial_value.reset(inout st)
+  in_a_delay_initial_value.process(inout st, xs, inout out)
+  assert out[0] == 1100000.0
+  assert out[1] == 3.0
+}
+
+test "a condition of init, and rt calls under conditions of sample and param" {
+  let xs: [F32; 2] = [0.25, 1.0]
+  let a = under_init.render(under_init.Config { a: 1.0 }, xs, 8.0)
+  assert a.out[0] == 275000.0
+  assert a.out[1] == 1100000.0
+  let b = under_init.render(under_init.Config { a: 0.0 }, xs, 8.0)
+  assert b.out[1] == 1.0
+  let c = rt_under_sample.render(xs, 8.0)
+  assert c.out[0] == 0.25
+  assert c.out[1] == 1100000.0
+  let d = rt_under_param.render(rt_under_param.Params { k: 1.0 }, xs, 8.0)
+  assert d.out[0] == 275000.0
+  let e = rt_under_param.render(rt_under_param.Params { k: 0.0 }, xs, 8.0)
+  assert e.out[0] == 0.25
+}
+
+test "a depth over 128 panics at init" {
+  let _ = depth_at_init.init(8.0) //~ PANIC "a depth over 128 panics at init"
+}
+
+test "a depth over 128 under a condition of init that does not hold: no panic" {
+  let xs: [F32; 1] = [2.0]
+  let o = depth_under_init.render(depth_under_init.Config { a: 0.0 }, xs, 8.0)
+  assert o.out[0] == 2.0
+}
+
+test "a depth over 128 under a condition of init that holds panics at init" {
+  let _ = depth_under_init.init(depth_under_init.Config { a: 1.0 }, 8.0) //~ PANIC "a depth over 128 under a condition of init that holds panics at init"
+}

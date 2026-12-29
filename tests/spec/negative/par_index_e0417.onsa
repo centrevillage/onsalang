@@ -1,0 +1,33 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§4.5", "§18.1"]
+
+// M11-11 U0/t, S-1581 (4): the index is a constant of each replica, but not a constant expression of §4.5 ("定数式（§4.5）には書けない（E0417）"): the replicas have the same type,
+// so a length of a delay, the maximum of `vdelay~`, a repeat count, the ends of a `par` and the ratio of `.down~` cannot read it. These are E0417 today and stay E0417.
+
+use std.math.sum
+
+flow lp(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow delay_length(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { delay~(x, i + 2) })   //~ E0417
+}
+
+pub flow delay_time_maximum(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  sum(par i in 0 ..< 2 { vdelay~(x, d, i + 4) })   //~ E0417
+}
+
+pub flow repeat_count(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { [x; i + 1][0] })   //~ E0417
+}
+
+pub flow inner_range(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { sum(par j in 0 ..< i + 1 { x }) })   //~ E0417
+}
+
+pub flow down_ratio(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { lp~(x).down~(i + 2) at sample })   //~ E0417
+}

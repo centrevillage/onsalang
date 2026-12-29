@@ -197,3 +197,80 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 # --- W5-24 U6a: const 引数と型の引数の中の `X::[…]`・`X[a, b]`、入れ子、他言語の数の形の事例と、W5-16 U1d の控えの事例（2026-11-11）
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/par_index_pkg"
+reasons = ["S-1581"]
+until = "M11-11"
+note = "the index of a par read by a constant of another file (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/par_index_e0419.onsa"
+reasons = ["S-1581"]
+until = "M11-11"
+note = "an expression of the index that panics in a replica is one E0419 (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/par_index_const_values.onsa"
+reasons = ["S-1581", "S-1555"]
+until = "M11-11"
+note = "the values of the expressions of the index, folded per replica (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/par_index_state.onsa"
+reasons = ["S-1581", "S-1582", "S-1588"]
+until = "M11-11"
+note = "the state without the fields of the index, the field outside the replicas, a delay per replica (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/par_hoist_names.onsa"
+reasons = ["S-1581", "S-1582", "S-1587"]
+until = "M11-11"
+note = "the numbers of the hoists through the replicas and outside (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/never_part_state.onsa"
+reasons = ["S-1555", "S-1581", "S-1568"]
+until = "M11-11"
+note = "no field of a part a constant does not take (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/never_part_hoist.onsa"
+reasons = ["S-1555", "S-1589"]
+until = "M11-11"
+note = "no hoist field of a part a constant does not take (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/never_arm_binding.onsa"
+reasons = ["S-1568"]
+until = "M11-11"
+note = "the binding of the whole object of an arm folds in its body (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/flow_const_limit_e0815.onsa"
+reasons = ["S-1586"]
+until = "M11-11"
+note = "a constant that hits a limit under a condition decided after init calls a fn that is not rt (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/flow_const_limit_leaf_e0419.onsa"
+reasons = ["S-1586"]
+until = "M11-11"
+note = "a condition that hits a limit is not folded (M11-11 U0/t)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_const_limit_values.onsa"
+reasons = ["S-1586"]
+until = "M11-11"
+note = "a constant that hits a limit is an expression of init (M11-11 U0/t)"

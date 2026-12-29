@@ -1,0 +1,60 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§6.6", "§9.2"]
+
+// M11-11 U0/t, S-1568: only a name that binds the whole object takes the folded value; a destructuring binding is unknown ("分解する束縛（`Some(v)` など）は今までどおり不明"), and a
+// whole binding of an object that is not folded is unknown too. A part that is not ruled out has its constant argument `1 / ZERO` evaluated at compile time (E0419, §11.5).
+
+const NEVER: Bool = false
+const ALWAYS: Bool = true
+const ZERO: I32 = 0
+
+pub struct Pair {
+  a: Bool,
+  b: Bool,
+}
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+pub flow a_tuple_pattern(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  match (k && NEVER, ALWAYS) {
+    (b, _) => if b { add~(x, 1 / ZERO) } else { x },   //~ E0419
+  }
+}
+
+pub flow a_variant_pattern(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let o = if k && NEVER { Some(true) } else { Some(false) }
+  match o {
+    Some(v) => if v { add~(x, 1 / ZERO) } else { x },   //~ E0419
+    None => x,
+  }
+}
+
+pub flow a_struct_pattern(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  match (Pair { a: k && NEVER, b: ALWAYS }) {
+    Pair { a: a, b: _ } => if a { add~(x, 1 / ZERO) } else { x },   //~ E0419
+  }
+}
+
+pub flow an_object_of_param(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  match k {
+    b => if b { add~(x, 1 / ZERO) } else { x },   //~ E0419
+  }
+}
+
+// The fold of the object decides the arm: `b || ALWAYS` is true whatever `b` is, so the other branch is never taken.
+pub flow no_error_with_an_always(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k && NEVER
+  match c {
+    b => if b || ALWAYS { x * 10 } else { add~(x, 1 / ZERO) },
+  }
+}
+
+pub flow a_folded_true(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k || ALWAYS
+  match c {
+    b => if b { add~(x, 1 / ZERO) } else { x },   //~ E0419
+  }
+}

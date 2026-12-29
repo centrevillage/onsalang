@@ -1,0 +1,65 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§11.6", "§12.4"]
+// golden = ["interface"]
+
+// M11-11 U0/t, S-1581, S-1582, S-1588 (§11.3: "`par` の本体の `init`・`param` の段の部分式のフィールドは、その部分式か、その位置を選ぶ条件が、添字か本体の束縛を読む `par` のうち、
+// 一番内側のものの複製に置く。どれも読まなければ、`par` を含む `let` か出力の式に一つだけ置く（遅延の内部の状態…は、遅延と同じく複製ごと）"; S-1581: "添字と定数だけで決まる式は…状態に置かない").
+// The layout is by hand from §12.4 (natural alignment, fields in the order: inputs read faster than their clock, `let` fields, output nodes, hoisted values).
+//
+//   index_only:     y = par { prev(x * F32.from(i + 1)) }: `F32.from(i + 1)` is a constant, so a replica is prev[F32] alone, 3 * 4 = 12 bytes, then the two flags: 14, aligned to 4: 16.
+//   index_delays:   the initial value and `d` are constants of the replica: no `.init`, and `vdelay` keeps no `k` / `f` (§11.4: "`d` が定数ならこの計算はコンパイル時に行い、欄を置かない").
+//                   replica = prev 4 + vdelay (buf 9 * 4 = 36, w 4) = 44; 3 * 44 = 132, + 2 flags = 134, aligned: 136.
+//   outer_of_a_let: `exp(a)` (param) and `s * 3.0` (init) read neither the index nor a binding of the body: one field each, outside the `par`, qualified by the `let`. 12 + 4 + 4 = 20, + 2: 22, aligned: 24.
+//   outer_of_the_output: the same for a `par` in the output expression: `_out._hoist_0`. 12 + 4 = 16, + 2: 18, aligned: 20.
+//   condition_reads_the_index: `exp(a)` does not read the index, but the condition that selects it does: a field in each replica (8 + 2 = 10, aligned: 12; the `par` has no
+//                   state, so it is `y.par_0`, §11.6).
+//   delay_inside:   S-1588: `s * 2.0` is the initial value of `prev` and `a` the `d` of `vdelay`: the inner fields of a delay stay per replica. replica = prev 4 + init 4 +
+//                   vdelay (36 + w 4 + k 4 + f 4 = 48) = 56; 3 * 56 = 168, + 2: 170, aligned: 172.
+//   body_binding:   the binding `v` of an arm is bound in the body: `exp(a * v)` reads it, so it is a field of each replica of `y.par_0` (3 * 4 = 12, + 2: 14, aligned: 16);
+//                   `z` reads neither: one field `z._hoist_0`, and its `par` has no field, so no entry for it (4 + 2 = 6, aligned: 8).
+
+use std.math.{exp, sum}
+
+pub flow index_only(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 3 { prev~(x * F32.from(i + 1)) }
+  y[0] + y[1] + y[2]
+}
+
+pub flow index_delays(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 3 { prev~(x, F32.from(i)) + vdelay~(x, F32.from(i) + 1.0, 8) }
+  y[0] + y[1] + y[2]
+}
+
+pub flow outer_of_a_let(x: F32 at sample, s: F32 at init, a: F32 at param) -> F32 at sample {
+  let y = par i in 0 ..< 3 { prev~(x) * exp(a) + x * (s * 3.0) }
+  y[0] + y[1] + y[2]
+}
+
+pub flow outer_of_the_output(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { prev~(x) * exp(a) })
+}
+
+pub flow condition_reads_the_index(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let y = par i in 0 ..< 2 { if i == 0 { x * exp(a) } else { x } }
+  y[0] + y[1]
+}
+
+pub flow delay_inside(x: F32 at sample, s: F32 at init, a: F32 at param) -> F32 at sample {
+  let y = par i in 0 ..< 3 { prev~(x, s * 2.0) + vdelay~(x, a, 8) }
+  y[0] + y[1] + y[2]
+}
+
+pub flow body_binding(x: F32 at sample, s: F32 at init, a: F32 at param) -> F32 at sample {
+  let y = par i in 0 ..< 3 {
+    match s {
+      v => x * exp(a * v),
+    }
+  }
+  y[0] + y[1] + y[2]
+}
+
+pub flow no_binding(x: F32 at sample, s: F32 at init, a: F32 at param) -> F32 at sample {
+  let z = par i in 0 ..< 3 { x * exp(a * s) }
+  z[0] + z[1] + z[2]
+}

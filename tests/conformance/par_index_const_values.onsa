@@ -1,0 +1,89 @@
+// onsa.toml
+// [package]
+// name = "par_index_const_values"
+// edition = "2026"
+//
+// [export]
+// prefix = "par_index_const_values_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.3", "§11.5", "§12.5", "§13.4"]
+// conformance = true
+
+// Conformance (M11-11 U0/t, S-1581, S-1586): the values of expressions of the index of a `par`, which are constants of each replica and may be kept in a table or computed where
+// they are read, are the same in the interpreter and in C; so are the values of expressions that hit a limit of the compile-time evaluation and are computed at `init`. By hand.
+
+use std.math.sum
+
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+@export
+pub flow shift_line(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 4] = prev~(^now)
+  let now = par i in 0 ..< 4 { if i == 0 { x } else { old[i - 1] } }
+  now[3]
+}
+
+@export
+pub flow table_and_delays(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 3 { prev~(x * T[i + 1], F32.from(i) * 10.0) + vdelay~(x, F32.from(i) + 1.0, 4) }
+  y[0] + y[1] * 100.0 + y[2] * 10000.0
+}
+
+@export
+pub flow nested_table(x: F32 at sample) -> F32 at sample {
+  let m = par i in 0 ..< 2 { sum(par j in 0 ..< 3 { x * T[i + j] }) }
+  m[0] + m[1] * 100.0
+}
+
+@export
+pub flow over_the_limit(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { prev~(x * heavy(600000 + i), heavy(600000 + i)) })
+}
+
+test "a line shifted by the index" {
+  let xs: [F32; 5] = [1.0, 2.0, 3.0, 4.0, 5.0]
+  let o = shift_line.render(xs, 8.0)
+  assert o.out[3] == 1.0
+  assert o.out[4] == 2.0
+}
+
+test "tables, initial values and delay times of the index" {
+  // Replica i: prev(x * T[i + 1], 10 i) + x of i + 1 samples before. x = 1, 2.
+  // n = 0: 0, 10, 20. n = 1: 1 * 2 + 1 = 3, 1 * 3 + 0 = 3, 1 * 4 + 0 = 4.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = table_and_delays.render(xs, 8.0)
+  assert o.out[0] == 201000.0
+  assert o.out[1] == 40303.0
+}
+
+test "nested par with a table read by both indices" {
+  // m[0] = x * (1 + 2 + 3), m[1] = x * (2 + 3 + 4): 6 + 900 = 906.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = nested_table.render(xs, 8.0)
+  assert o.out[0] == 906.0
+  assert o.out[1] == 1812.0
+}
+
+test "values over the limit are computed at init" {
+  // The first sample reads the initial values 600000 + 600001, the second x = 2 of the first sample times them.
+  let xs: [F32; 2] = [2.0, 3.0]
+  let o = over_the_limit.render(xs, 8.0)
+  assert o.out[0] == 1200001.0
+  assert o.out[1] == 2400002.0
+}

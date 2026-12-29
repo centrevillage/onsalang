@@ -1,0 +1,151 @@
+package never_part_state
+
+module never_part_state
+
+const NEVER: Bool = false
+
+const MODE: U32 = 2
+
+flow acc(
+  x: F32 at sample,
+) -> F32 at sample
+  struct acc.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    y.prev_0: prev[F32]  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  struct acc.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  fn acc.init(sample_rate: F32) -> acc.State
+  rt fn acc.reset(inout s: acc.State)
+  rt fn acc.process(inout s: acc.State, input: Span[F32], inout output: Span[F32])
+  rt fn acc.process_inplace(inout s: acc.State, inout output: Span[F32])
+  fn acc.render(input: Span[F32], sample_rate: F32) -> acc.Rendered uses {Alloc}
+
+pub flow never_between(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct never_between.State  // Affine; size 20, bulk 0, align 4, bulk align 1
+    _out.acc_0: acc.State  // offset 0, size 8
+    _out.acc_2: acc.State  // offset 8, size 8
+    _poisoned: Bool  // implicit; offset 16, size 1
+    _initialized: Bool  // implicit; offset 17, size 1
+  pub struct never_between.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn never_between.init(sample_rate: F32) -> never_between.State
+  pub rt fn never_between.reset(inout s: never_between.State)
+  pub rt fn never_between.process(inout s: never_between.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn never_between.process_inplace(inout s: never_between.State, inout output: Span[F32])
+  pub fn never_between.render(input: Span[F32], sample_rate: F32) -> never_between.Rendered uses {Alloc}
+
+pub flow never_under_a_let(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct never_under_a_let.State  // Affine; size 2, bulk 0, align 1, bulk align 1
+    _poisoned: Bool  // implicit; offset 0, size 1
+    _initialized: Bool  // implicit; offset 1, size 1
+  pub struct never_under_a_let.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn never_under_a_let.init(sample_rate: F32) -> never_under_a_let.State
+  pub rt fn never_under_a_let.reset(inout s: never_under_a_let.State)
+  pub rt fn never_under_a_let.process(inout s: never_under_a_let.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn never_under_a_let.process_inplace(inout s: never_under_a_let.State, inout output: Span[F32])
+  pub fn never_under_a_let.render(input: Span[F32], sample_rate: F32) -> never_under_a_let.Rendered uses {Alloc}
+
+pub flow no_replica_takes(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct no_replica_takes.State  // Affine; size 16, bulk 0, align 4, bulk align 1
+    y: [par; 3]  // offset 0, size 12
+      prev_0: prev[F32]
+    _poisoned: Bool  // implicit; offset 12, size 1
+    _initialized: Bool  // implicit; offset 13, size 1
+  pub struct no_replica_takes.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn no_replica_takes.init(sample_rate: F32) -> no_replica_takes.State
+  pub rt fn no_replica_takes.reset(inout s: no_replica_takes.State)
+  pub rt fn no_replica_takes.process(inout s: no_replica_takes.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn no_replica_takes.process_inplace(inout s: no_replica_takes.State, inout output: Span[F32])
+  pub fn no_replica_takes.render(input: Span[F32], sample_rate: F32) -> no_replica_takes.Rendered uses {Alloc}
+
+pub flow one_replica_takes(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct one_replica_takes.State  // Affine; size 28, bulk 0, align 4, bulk align 1
+    y: [par; 3]  // offset 0, size 24
+      acc_0: acc.State
+    _poisoned: Bool  // implicit; offset 24, size 1
+    _initialized: Bool  // implicit; offset 25, size 1
+  pub struct one_replica_takes.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn one_replica_takes.init(sample_rate: F32) -> one_replica_takes.State
+  pub rt fn one_replica_takes.reset(inout s: one_replica_takes.State)
+  pub rt fn one_replica_takes.process(inout s: one_replica_takes.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn one_replica_takes.process_inplace(inout s: one_replica_takes.State, inout output: Span[F32])
+  pub fn one_replica_takes.render(input: Span[F32], sample_rate: F32) -> one_replica_takes.Rendered uses {Alloc}
+
+pub flow never_match_arm(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct never_match_arm.State  // Affine; size 12, bulk 0, align 4, bulk align 1
+    _out.acc_1: acc.State  // offset 0, size 8
+    _poisoned: Bool  // implicit; offset 8, size 1
+    _initialized: Bool  // implicit; offset 9, size 1
+  pub struct never_match_arm.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn never_match_arm.init(sample_rate: F32) -> never_match_arm.State
+  pub rt fn never_match_arm.reset(inout s: never_match_arm.State)
+  pub rt fn never_match_arm.process(inout s: never_match_arm.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn never_match_arm.process_inplace(inout s: never_match_arm.State, inout output: Span[F32])
+  pub fn never_match_arm.render(input: Span[F32], sample_rate: F32) -> never_match_arm.Rendered uses {Alloc}
+
+pub flow never_beside_a_gate(
+  x: F32 at sample,
+  gate: Bool at sample,
+) -> F32 at sample
+  pub struct never_beside_a_gate.State  // Affine; size 2, bulk 0, align 1, bulk align 1
+    _poisoned: Bool  // implicit; offset 0, size 1
+    _initialized: Bool  // implicit; offset 1, size 1
+  pub struct never_beside_a_gate.In  // size depends on the pointer width
+    x: Span[F32]
+    gate: Span[Bool]
+  pub struct never_beside_a_gate.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn never_beside_a_gate.init(sample_rate: F32) -> never_beside_a_gate.State
+  pub rt fn never_beside_a_gate.reset(inout s: never_beside_a_gate.State)
+  pub rt fn never_beside_a_gate.process(inout s: never_beside_a_gate.State, input: never_beside_a_gate.In, inout output: Span[F32])
+  pub fn never_beside_a_gate.render(input: never_beside_a_gate.In, sample_rate: F32) -> never_beside_a_gate.Rendered uses {Alloc}
+
+pub flow may_beside_a_gate(
+  x: F32 at sample,
+  gate: Bool at sample,
+) -> F32 at sample
+  pub struct may_beside_a_gate.State  // Affine; size 12, bulk 0, align 4, bulk align 1
+    _out.acc_0: acc.State  // offset 0, size 8
+    _poisoned: Bool  // implicit; offset 8, size 1
+    _initialized: Bool  // implicit; offset 9, size 1
+  pub struct may_beside_a_gate.In  // size depends on the pointer width
+    x: Span[F32]
+    gate: Span[Bool]
+  pub struct may_beside_a_gate.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn may_beside_a_gate.init(sample_rate: F32) -> may_beside_a_gate.State
+  pub rt fn may_beside_a_gate.reset(inout s: may_beside_a_gate.State)
+  pub rt fn may_beside_a_gate.process(inout s: may_beside_a_gate.State, input: may_beside_a_gate.In, inout output: Span[F32])
+  pub fn may_beside_a_gate.render(input: may_beside_a_gate.In, sample_rate: F32) -> may_beside_a_gate.Rendered uses {Alloc}
+
+pub flow never_by_a_binding(
+  x: F32 at sample,
+  gate: Bool at sample,
+) -> F32 at sample
+  pub struct never_by_a_binding.State  // Affine; size 2, bulk 0, align 1, bulk align 1
+    _poisoned: Bool  // implicit; offset 0, size 1
+    _initialized: Bool  // implicit; offset 1, size 1
+  pub struct never_by_a_binding.In  // size depends on the pointer width
+    x: Span[F32]
+    gate: Span[Bool]
+  pub struct never_by_a_binding.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn never_by_a_binding.init(sample_rate: F32) -> never_by_a_binding.State
+  pub rt fn never_by_a_binding.reset(inout s: never_by_a_binding.State)
+  pub rt fn never_by_a_binding.process(inout s: never_by_a_binding.State, input: never_by_a_binding.In, inout output: Span[F32])
+  pub fn never_by_a_binding.render(input: never_by_a_binding.In, sample_rate: F32) -> never_by_a_binding.Rendered uses {Alloc}

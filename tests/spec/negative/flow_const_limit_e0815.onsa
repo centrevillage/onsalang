@@ -1,0 +1,102 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§12.5", "§18.1"]
+
+// M11-11 U0/t, S-1586 (§11.3: "定数のクロックの式のコンパイル時の評価が、手数か呼び出しの深さの上限（§12.5）に当たるか、…ときは、E0419 や E0200 にせず、それを含む最大の定数のクロックの式の全体
+// （`par` の添字を読む式は全ての複製）を、定数でなく `init` の式として扱う（条件の位置の中の式も同じ）"; §11.5: a call that is evaluated at `init` cannot be in a position of a condition decided later,
+// E0815). A call that is not `rt` under a condition of `sample` or `param` is E0815 once its evaluation hits a limit; an `rt` call and a condition of `init` are accepted. 1,100,000 iterations are over the
+// 1,048,576 steps of an entry; a depth of 300 is over 128.
+//
+// §12.5: "`par` の添字を読む定数のクロックの式は、全ての複製の評価を通して一つの式で、複製は、式とその位置を選ぶ条件が読む添字の組で数える". So:
+//   index_replicas:       `heavy(400000 + i)` for i = 0..<4 is 1,600,000 iterations in one entry: over the steps, though each replica is under (E0815).
+//   index_pairs:          `heavy(100000 + i + j)` for 2 * 16 pairs is 3,200,000: over (E0815).
+//   one_index_of_two:     `heavy(100000 + i)` in a `par j` of 16 inside a `par i` of 2 reads `i` only: 2 entries of the replica, about 200,000 iterations, not over (no error).
+//   under_the_limit:      `heavy(50000 + i)` for i = 0..<4 is about 200,000 (no error).
+
+use std.math.sum
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+rt fn rheavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+fn dive(n: U32) -> U32 {
+  if n == 0 { 0 } else { 1 + dive(n - 1) }
+}
+
+pub flow written_under_sample(x: F32 at sample) -> F32 at sample {
+  if x > 0.5 { x * heavy(1100000) } else { x }   //~ E0815
+}
+
+pub flow written_under_param(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  if k > 0.5 { x * heavy(1100000) } else { x }   //~ E0815
+}
+
+pub flow written_in_an_arm(x: F32 at sample, o: Option[U32] at param) -> F32 at sample {
+  match o {
+    Some(_) => x * heavy(1100000),   //~ E0815
+    None => x,
+  }
+}
+
+pub flow written_right_of_and(x: F32 at sample) -> F32 at sample {
+  if x > 0.5 && heavy(1100000) > x { 1.0 } else { 0.0 }   //~ E0815
+}
+
+pub flow depth_under_sample(x: F32 at sample) -> F32 at sample {
+  if x > 1.5 { x * F32.from(dive(300)) } else { x }   //~ E0815
+}
+
+pub flow depth_under_param(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  if k > 0.5 { x * F32.from(dive(300)) } else { x }   //~ E0815
+}
+
+pub flow index_replicas(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if x > 0.5 { x * heavy(400000 + i) } else { x } })   //~ E0815
+}
+
+pub flow index_pairs(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 {
+    sum(par j in 0 ..< 16 { if x > 0.5 { x * heavy(100000 + i + j) } else { x } })   //~ E0815
+  })
+}
+
+// ---------------------------------------------------------------- no error
+
+pub flow one_index_of_two(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 {
+    sum(par j in 0 ..< 16 { if x > 0.5 { x * heavy(100000 + i) } else { x } })
+  })
+}
+
+pub flow under_the_limit(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if x > 0.5 { x * heavy(50000 + i) } else { x } })
+}
+
+pub flow rt_under_sample(x: F32 at sample) -> F32 at sample {
+  if x > 0.5 { x * rheavy(1100000) } else { x }
+}
+
+pub flow under_a_condition_of_init(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  if a > 0.5 { x * heavy(1100000) } else { x }
+}
+
+pub flow depth_under_a_condition_of_init(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  if a > 0.5 { x * F32.from(dive(300)) } else { x }
+}
+
+pub flow let_before_the_condition(x: F32 at sample) -> F32 at sample {
+  let h = heavy(1100000)
+  if x > 0.5 { x * h } else { x }
+}

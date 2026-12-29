@@ -1,0 +1,47 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§12.5", "§9.2"]
+
+// M11-11 U0/t, S-1586 (`x * heavy(2000000 + i)`: "通る、`init` で計算"): an expression of the index whose compile-time evaluation hits a limit is an expression of `init`, for every replica
+// (§12.5: one entry for all the replicas), so these flows keep their values. They pass today (the index is a value of `init`) and keep passing. `heavy(n)` is n.
+
+use std.math.sum
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+fn dive(n: U32) -> U32 {
+  if n == 0 { 0 } else { 1 + dive(n - 1) }
+}
+
+// Each replica is under the steps, the two together are over: 600000 + 600001.
+pub flow two_replicas(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { x * heavy(600000 + i) })
+}
+
+// Only some of the replicas are over on their own: 0, 400000, 800000, 1200000.
+pub flow part_of_the_replicas(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { x * heavy(400000 * i) })
+}
+
+pub flow depth_of_the_index(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { x * F32.from(dive(200 + i)) })
+}
+
+test "the values of the replicas over the steps" {
+  let xs: [F32; 1] = [1.0]
+  let a = two_replicas.render(xs, 8.0)
+  assert a.out[0] == 1200001.0
+  let b = part_of_the_replicas.render(xs, 8.0)
+  assert b.out[0] == 2400000.0
+}
+
+test "a depth over 128 panics at init" {
+  let _ = depth_of_the_index.init(8.0) //~ PANIC "a depth over 128 panics at init"
+}

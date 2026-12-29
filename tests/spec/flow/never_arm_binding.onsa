@@ -1,0 +1,79 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// M11-11 U0/t, S-1568 (§11.5: "`let` の名前は値の式を、`match` の腕が対象の全体を束縛する名前は対象を、畳んだ結果を引き継ぐ"): a name that binds the whole object of a `match` takes the
+// folded value of the object, also in the branches of the body of the arm. A part that is then never taken evaluates no argument: `1 / ZERO` would be an E0419 if the part were kept
+// (the forms that are kept are in negative/never_arm_binding_e0419.onsa). `c` folds to false (`k && NEVER`, `k` of `param`), so the value of the other branch is read.
+
+const NEVER: Bool = false
+const ALWAYS: Bool = true
+const ZERO: I32 = 0
+
+flow add(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  x + g
+}
+
+pub flow in_the_body(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k && NEVER
+  match c {
+    b => if b { add~(x, 1 / ZERO) } else { x * 10 },
+  }
+}
+
+pub flow negated(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k && NEVER
+  match c {
+    b => if !b { x * 10 } else { add~(x, 1 / ZERO) },
+  }
+}
+
+pub flow in_an_inner_guard(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k && NEVER
+  match c {
+    b => match x {
+      1 if b => add~(x, 1 / ZERO),
+      _ => x * 10,
+    },
+  }
+}
+
+pub flow in_an_inner_match(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k && NEVER
+  match c {
+    b => match b {
+      d => if d { add~(x, 1 / ZERO) } else { x * 10 },
+    },
+  }
+}
+
+pub flow two_arms(x: I32 at sample, k: Bool at param) -> I32 at sample {
+  let c = k && NEVER
+  match c {
+    b if k => if b { add~(x, 1 / ZERO) } else { x * 10 },
+    b => if b && k { add~(x, 1 / ZERO) } else { x * 100 },
+  }
+}
+
+test "a binding of the whole object is folded in the body of the arm" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = in_the_body.render(in_the_body.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 10
+  assert a.out[2] == 30
+  let b = negated.render(negated.Params { k: true }, xs, 8.0)
+  assert b.out[0] == 10
+  assert b.out[2] == 30
+  let c = in_an_inner_guard.render(in_an_inner_guard.Params { k: true }, xs, 8.0)
+  assert c.out[0] == 10
+  assert c.out[2] == 30
+  let d = in_an_inner_match.render(in_an_inner_match.Params { k: false }, xs, 8.0)
+  assert d.out[0] == 10
+  assert d.out[2] == 30
+  let e = two_arms.render(two_arms.Params { k: true }, xs, 8.0)
+  assert e.out[0] == 10
+  assert e.out[2] == 30
+  let f = two_arms.render(two_arms.Params { k: false }, xs, 8.0)
+  assert f.out[0] == 100
+  assert f.out[2] == 300
+}

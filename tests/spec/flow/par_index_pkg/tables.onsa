@@ -1,0 +1,7 @@
+// The table and the generic function of par_index_pkg.
+
+pub const TABLE: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+
+pub fn pick[U: AnyNum](xs: [U; 4], k: U32) -> U {
+  xs[k]
+}

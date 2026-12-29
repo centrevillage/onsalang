@@ -1,0 +1,58 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§6.6", "§12.5", "§11.7", "§4.5", "§18.1"]
+
+// M11-11 U0/t, S-1586 (3): what needs the value at compile time stays E0419 when the evaluation hits a limit: the initializer of a `const`, and the values of `@param` and `@latency` (§6.6,
+// §11.7). A constant expression of a flow body that reads such a `const` is not an expression of `init`: the error is at the `const`, and nothing is added at its readers (a failed
+// constant is silent). 1,100,000 iterations are over the steps of an entry; a depth of 300 is over 128. Today these are E0419 already.
+
+use std.math.sum
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+fn count(n: U32) -> U32 {
+  var s: U32 = 0
+  for _ in 0 ..< n {
+    s = s + 1
+  }
+  s
+}
+
+fn dive(n: U32) -> U32 {
+  if n == 0 { 0 } else { 1 + dive(n - 1) }
+}
+
+const HEAVY_F: F32 = heavy(1100000)   //~ E0419
+const HEAVY_U: U32 = count(1100000)   //~ E0419
+const DEEP: U32 = dive(300)   //~ E0419
+
+pub flow reads_the_const(x: F32 at sample) -> F32 at sample {
+  x * HEAVY_F
+}
+
+pub flow const_as_a_length(x: F32 at sample) -> F32 at sample {
+  delay~(x, DEEP)
+}
+
+pub flow const_as_the_range_of_a_par(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< HEAVY_U { x })
+}
+
+pub flow value_of_param(
+  x: F32 at sample,
+  @param(min: 0.0, max: heavy(1100000), default: 0.0)   //~ E0419
+  g: F32 at param,
+) -> F32 at sample {
+  x * g
+}
+
+@latency(samples: count(1100000))   //~ E0419
+pub flow latency_term(x: F32 at sample) -> F32 at sample {
+  x
+}

@@ -1,0 +1,39 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§18.1"]
+
+// M11-11 U0/t, S-1581: a call of a function that is not `rt` whose argument reads the index AND a value of `init` is still not a constant, so it is evaluated at `init` and cannot be
+// in a position of a condition decided later (E0815). Calls of the index alone are constants: flow/par_index_const_values.onsa, `call_under_sample`.
+// `x` is the `sample` input, `a` of `init`, `n` and `o` of `param`. `design` is not `rt`.
+
+use std.math.sum
+
+pub fn design(f: F32) -> F32 {
+  f * 0.5
+}
+
+pub flow sample_condition(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  sum(par i in 0 ..< 2 { if x > 0.0 { x * design(F32.from(i) + a) } else { x } })   //~ E0815
+}
+
+pub flow param_condition(x: F32 at sample, a: F32 at init, n: I32 at param) -> F32 at sample {
+  sum(par i in 0 ..< 2 { if n != 0 { x * design(F32.from(i) + a) } else { x } })   //~ E0815
+}
+
+pub flow arm_of_a_param(x: F32 at sample, a: F32 at init, o: Option[F32] at param) -> F32 at sample {
+  sum(par i in 0 ..< 2 {
+    match o {
+      Some(v) => x * design(F32.from(i) + a) + v,   //~ E0815
+      None => x,
+    }
+  })
+}
+
+pub flow right_of_and(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  sum(par i in 0 ..< 2 { if x > 0.0 && design(F32.from(i) + a) > x { 1.0 } else { 0.0 } })   //~ E0815
+}
+
+// No error: `init` decides the place.
+pub flow init_condition(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  sum(par i in 0 ..< 2 { if a > 0.0 { x * design(F32.from(i) + a) } else { x } })
+}

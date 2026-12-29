@@ -1,0 +1,62 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.6", "§12.4"]
+// golden = ["interface"]
+
+// M11-11 U0/t, S-1555 (2026-12-29 の補い), S-1568 (§11.5: "定数の部分だけで取らないと決まる枝の部品（`par` の中では、全ての複製で取らないと決まるもの）には、状態のフィールドも、
+// その引数と修飾子の条件の巻き上げのフィールド（§11.3）も置かない（部品の名前の番号（§11.6）は詰めない）"). `acc.State` is 8 bytes (prev[F32] and the two flags). The layout is by hand
+// from §12.4: an instance is 8 bytes aligned to 4, so two of them are 16 and the state with its two flags 20.
+//
+//   never_between:     _out.acc_0 and _out.acc_2: the number of the part of the branch that is never taken is not reused.
+//   never_under_a_let: no part, no field.
+//   no_replica_takes:  the replicas keep their own `prev`; `acc_0` of the branch is in none of them (`i > 9` is false for every i).
+//   one_replica_takes: `i == 0` holds for one replica, so every replica has the field (the replicas have the same type, S-1581 (4)).
+//   never_match_arm:   `MODE` is 2, so the arm `1` is never taken: `_out.acc_1` only.
+//   never_beside_a_gate: `gate && NEVER` never holds; `gate || NEVER` may hold (an unknown part), so its part stays.
+//   never_by_a_binding:  S-1568: the binding `b` of the whole object takes the folded value of `c`, so the branch is never taken.
+
+const NEVER: Bool = false
+const MODE: U32 = 2
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow never_between(x: F32 at sample) -> F32 at sample {
+  acc~(x) + (if NEVER { acc~(x) } else { x }) + acc~(x)
+}
+
+pub flow never_under_a_let(x: F32 at sample) -> F32 at sample {
+  let a = if NEVER { acc~(x) } else { x * 2.0 }
+  a
+}
+
+pub flow no_replica_takes(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 3 { prev~(x) + (if i > 9 { acc~(x) } else { x }) }
+  y[0] + y[1] + y[2]
+}
+
+pub flow one_replica_takes(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 3 { if i == 0 { acc~(x) } else { x } }
+  y[0] + y[1] + y[2]
+}
+
+pub flow never_match_arm(x: F32 at sample) -> F32 at sample {
+  (match MODE { 1 => acc~(x), _ => x }) + acc~(x)
+}
+
+pub flow never_beside_a_gate(x: F32 at sample, gate: Bool at sample) -> F32 at sample {
+  if gate && NEVER { acc~(x) } else { x }
+}
+
+pub flow may_beside_a_gate(x: F32 at sample, gate: Bool at sample) -> F32 at sample {
+  if gate || NEVER { acc~(x) } else { x }
+}
+
+pub flow never_by_a_binding(x: F32 at sample, gate: Bool at sample) -> F32 at sample {
+  let c = gate && NEVER
+  match c {
+    b => if b { acc~(x) } else { x },
+  }
+}

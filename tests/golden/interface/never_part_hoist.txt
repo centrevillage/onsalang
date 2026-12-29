@@ -1,0 +1,56 @@
+package never_part_hoist
+
+module never_part_hoist
+
+const NEVER: Bool = false
+
+flow acc(
+  x: F32 at sample,
+) -> F32 at sample
+  struct acc.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    y.prev_0: prev[F32]  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  struct acc.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  fn acc.init(sample_rate: F32) -> acc.State
+  rt fn acc.reset(inout s: acc.State)
+  rt fn acc.process(inout s: acc.State, input: Span[F32], inout output: Span[F32])
+  rt fn acc.process_inplace(inout s: acc.State, inout output: Span[F32])
+  fn acc.render(input: Span[F32], sample_rate: F32) -> acc.Rendered uses {Alloc}
+
+pub flow never_argument(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct never_argument.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    _out._hoist_0: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct never_argument.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct never_argument.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn never_argument.init(sample_rate: F32) -> never_argument.State
+  pub rt fn never_argument.reset(inout s: never_argument.State)
+  pub rt fn never_argument.process(inout s: never_argument.State, params: never_argument.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn never_argument.process_inplace(inout s: never_argument.State, params: never_argument.Params, inout output: Span[F32])
+  pub fn never_argument.render(params: never_argument.Params, input: Span[F32], sample_rate: F32) -> never_argument.Rendered uses {Alloc}
+
+pub flow never_modifier_condition(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct never_modifier_condition.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    _out._hoist_0: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct never_modifier_condition.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct never_modifier_condition.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn never_modifier_condition.init(sample_rate: F32) -> never_modifier_condition.State
+  pub rt fn never_modifier_condition.reset(inout s: never_modifier_condition.State)
+  pub rt fn never_modifier_condition.process(inout s: never_modifier_condition.State, params: never_modifier_condition.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn never_modifier_condition.process_inplace(inout s: never_modifier_condition.State, params: never_modifier_condition.Params, inout output: Span[F32])
+  pub fn never_modifier_condition.render(params: never_modifier_condition.Params, input: Span[F32], sample_rate: F32) -> never_modifier_condition.Rendered uses {Alloc}
