@@ -349,7 +349,7 @@ impl Marker<'_> {
         }
         let roots = std::iter::once(e).chain(self.conds.iter().map(|c| c.expr));
         let reads = locals(self.body, self.ast, roots);
-        // SPEC-GAP(S-1592): a binding introduced inside the expression is local to it.
+        // S-1592. Bindings introduced inside the subexpression do not count as `par` body bindings.
         let at = self.ast.expr(e).span;
         self.pars.iter().rev().copied().find(|&p| {
             let par = self.ast.expr(self.info.node(p).expr).span;

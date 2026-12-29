@@ -4,7 +4,7 @@
 // golden = ["interface"]
 
 // M11-11 U5/t, S-1555 の補い (§11.5: "定数の部分だけで取らないと決まる枝の部品（`par` の中では、全ての複製で取らないと決まるもの）には、状態のフィールドも、その引数と修飾子の条件の巻き上げのフィールド（§11.3）も置かない
-// （部品の名前の番号（§11.6）は詰めない）"), S-1593 (細部、仮の扱い: a `par` whose parts are all gone has no field, and the number of a `par` is counted whether it has a field or not) and S-1594 (細部、仮の扱い:
+// （部品の名前の番号（§11.6）は詰めない）"), S-1593 (細部、決定: a `par` whose parts are all gone has no field, and the number of a `par` is counted whether it has a field or not) and S-1594 (細部、決定:
 // the fields of the values only a gone part reads stay). The layouts are by hand from §12.4: `acc.State` is 8 bytes; a flow with no field has the two flags, size 2, align 1.
 //
 //   no_replica:        no replica takes the part, so there is no `y`.

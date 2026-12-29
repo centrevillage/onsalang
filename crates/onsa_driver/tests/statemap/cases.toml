@@ -2335,7 +2335,7 @@ init = []
 
 [[case]]
 name = "constant_never_side_swaps_same_text"
-from = "tools §2 本文（同じ本文は字面の順に対応付ける）。S-1595 の仮の扱い: 照合するのは欄のある部品だけで、前の版で動いていた 1 番目の状態を、新しい版で取る 2 番目が引き継ぐ"
+from = "tools §2 本文（同じ本文は字面の順に対応付ける）。S-1595 の決定: 照合するのは欄のある部品だけで、前の版で動いていた 1 番目の状態を、新しい版で取る 2 番目が引き継ぐ"
 old = '''
 const A: Bool = true
 const B: Bool = false

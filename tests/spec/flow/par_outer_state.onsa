@@ -3,9 +3,9 @@
 // spec = ["§11.3", "§11.6", "§12.4"]
 // golden = ["interface"]
 
-// M11-11 U6/t, S-1582, S-1587, S-1592 (§11.3: "`par` の本体の `init`・`param` の段の部分式のフィールドは、その部分式か、その位置を選ぶ条件が、添字か本体の束縛を読む `par` のうち、
-// 一番内側のものの複製に置く。どれも読まなければ、`par` を含む `let` か出力の式に一つだけ置く"; §11.6: "巻き上げの番号は、修飾の名前ごとに（`par` を値に持つ `let` では、複製の中のフィールドと
-// 外のフィールドを通して）、部分式の始まりの字面の順に 0 から振る"). S-1592, the provisional reading (2) (open, detail): a name that a subexpression binds itself is no binding of the body
+// M11-11 U6/t, S-1582, S-1587, S-1592 (§11.3: "`par` の本体の `init`・`param` の段の部分式のフィールドは、その部分式か、その位置を選ぶ条件が、添字か本体の束縛（その部分式の中で束縛するものを除く）を読む `par` のうち、
+// 一番内側のものの複製に置く。どれも読まなければ、`par` を含む `let` か出力の式に一つだけ置く"; §11.6: "巻き上げの番号は、修飾の名前ごとに（状態を持つ `par` を値に持つ `let` では、複製の中のフィールドと
+// 外のフィールドを通して）、部分式の始まりの字面の順に 0 から振る"). S-1592, reading (2) (decided, detail): a name that a subexpression binds itself is no binding of the body
 // that it reads. The layouts are by hand from §12.4 (natural alignment; the inputs read faster than their clock, the `let`s and the nameless nodes in the order of the text, the hoisted
 // values; the two flags last).
 //

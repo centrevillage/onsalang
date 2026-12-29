@@ -376,7 +376,7 @@ pub(super) type Marked = (ExprId, ClockStage, Owner, bool, Vec<(ExprId, u32)>);
 // S-1587: a named `par` shares its qualifier with the enclosing `let`.
 pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
     if !marked.is_empty() && !info.gone.is_empty() {
-        // SPEC-GAP(S-1589): only the remaining fields take a number.
+        // S-1589. Only the remaining hoisted fields are numbered, without gaps.
         let removed = info.gone_arguments(ast);
         marked.retain(|(e, ..)| !removed.contains(e));
     }

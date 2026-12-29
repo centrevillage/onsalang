@@ -307,7 +307,7 @@ impl Structs<'_> {
     /// one with no state.
     fn node(&mut self, id: NodeId, out: &mut Vec<Field>) {
         let info = self.info;
-        // SPEC-GAP(S-1594): keep values read only by this part (the marking stands).
+        // S-1594. Fields for values read only by an omitted part remain in the state.
         if info.gone(id) {
             return;
         }
@@ -360,7 +360,7 @@ impl Structs<'_> {
                 let hoist =
                     |(h, x): (usize, &Hoist)| Field { name: x.name.clone(), of: FieldOf::Hoist(HoistId(h as u32)) };
                 inner.extend(hoists.map(hoist));
-                // SPEC-GAP(S-1593): omit an empty replica, keep the original name even for hoists alone.
+                // S-1593. Omit the `par` field for empty replicas but keep its original name if only hoists remain.
                 if inner.is_empty() {
                     return;
                 }

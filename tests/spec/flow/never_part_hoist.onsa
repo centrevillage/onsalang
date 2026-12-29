@@ -3,7 +3,7 @@
 // spec = ["§11.5", "§11.3", "§11.6", "§12.4"]
 // golden = ["interface"]
 
-// M11-11 U0/t, S-1555 の補い (§11.5: a part of a branch that the constants never take has no field for the hoisted parts of its arguments or modifier conditions) and S-1589 (細部、仮の扱い:
+// M11-11 U0/t, S-1555 の補い (§11.5: a part of a branch that the constants never take has no field for the hoisted parts of its arguments or modifier conditions) and S-1589 (細部、決定:
 // the hoisted fields are numbered among those that are placed, so the number of a removed one is not skipped). `exp(a)` is a part of `param` that the argument (or the condition of
 // `reset_if~`) holds at `sample`; `x * exp(a * 2.0)` is outside the branch. Each flow has one field, `_out._hoist_0`: 4 bytes and the two flags, 6, aligned to 4: 8.
 
