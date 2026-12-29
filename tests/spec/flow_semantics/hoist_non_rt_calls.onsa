@@ -5,7 +5,7 @@
 
 // W7-05 U1/t, R-17, S-33, S-1157 (spec §11.5, §11.3): a call of a function that is not `rt` takes arguments of the clock
 // `init` or constants, and is computed at `init` (constants only: at compile time) wherever it is written outside a branch,
-// "引数が全て定数ならコンパイル時、そうでなければ `init` の段で評価される" ("rt でない関数の呼び出しは、条件の位置の外ではそのクロックの段で評価する").
+// "引数が全て定数ならコンパイル時（§11.3 で `init` の式として扱うものを除く）、そうでなければ `init` の段で評価される" ("rt でない関数の呼び出しは、条件の位置の外ではそのクロックの段で評価する").
 // In a `sample` or a `param` expression the call is an `init` part, so it is evaluated once, at `init` (its panic is a panic
 // of `init`). This is what the file `flow_map_unsupported_w7_05.onsa` of the negative cases said an E0200: it is accepted
 // now (hoisting, R-17). Every value is worked out by hand.
