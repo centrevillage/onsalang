@@ -1,0 +1,12 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5"]
+
+// M11-11 U7: the copy of the code example of §11.5 on the index of a `par` as a constant of each replica. The values of this form are in
+// tests/spec/flow/par_index_const_values.onsa.
+
+flow line(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 64] = prev~(^now)
+  let now = par i in 0 ..< 64 { if i == 0 { x } else { old[i - 1] } } // `i == 0` と `i - 1` は定数の式
+  now[63]
+}

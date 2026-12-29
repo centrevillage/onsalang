@@ -35,14 +35,14 @@ flow の信号グラフを DOT で出す（`--svg` で SVG。Graphviz の `dot` 
 ### 1.3 `par`
 
 - 複製を枠（Graphviz のクラスタ）で囲む。見出しは書いた形の `par i in 0..<N（×N）`。
-- 複製の添字は、枠の中に `init` のクロックの入力として描く（楕円、灰色）。ノード名は複製の名前で修飾する（`saws.i`）。入れ子でも重ならない。
+- 複製の添字は、枠の中にクロックを書かない入力として描く（楕円、灰色）。ノード名は複製の名前で修飾する（`saws.i`）。入れ子でも重ならない。
 - 本体の結果から、複製の結果のノードへ辺を引く。
 - 入れ子の複製は、入れ子の枠にする。
 
 ```dot
 subgraph cluster_saws {
   label="par i in 0..<4（×4）"
-  "saws.i" [label="i: U32 at init" shape=ellipse color="gray40"]
+  "saws.i" [label="i: U32" shape=ellipse color="gray40"]
   "saws.saw_0" [label="saw_0 = saw~: F32 at sample" style=rounded]
 }
 "f0" -> "saws.saw_0"; "detune" -> "saws.saw_0"; "saws.i" -> "saws.saw_0"
