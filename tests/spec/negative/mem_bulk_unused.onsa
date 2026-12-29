@@ -1,0 +1,22 @@
+// onsa.toml
+// [test]
+// spec = ["§12.4", "§11.3", "§12.5", "§18.1", "§5.1"]
+
+fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
+
+// R-704. Neither table can be checked for fallback. Report only the unused bindings.
+pub flow unused_here(k: U32 at sample) -> U32 at sample {
+  @mem(bulk) let table = [dive(128), 2]
+  let q = 3 //~ E0309
+  table[k % 2]
+}
+
+fn gain() -> U32 {
+  let u = 1 //~ E0309
+  2
+}
+
+pub flow unused_in_callee(k: U32 at sample) -> U32 at sample {
+  @mem(bulk) let table = [dive(128), 2]
+  table[k % 2] * gain()
+}

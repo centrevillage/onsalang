@@ -176,6 +176,7 @@ impl MemSite {
             return None;
         }
         let message = match allowed {
+            _ if attr.is(MEM, HOT) => format!("`@mem({HOT})` is only allowed on a `const` (§12.4)"),
             Some(v) => format!("the storage here can only be `@mem({v})` (§12.4)"),
             None => "`@mem(bulk)` on a `let` is only allowed in a flow (§12.4)".into(),
         };

@@ -85,6 +85,58 @@ fn assert_region(text: &str, flow: &str, name: &str, bulk: bool) {
 }
 
 #[test]
+fn named_prev_fields_and_a_table_past_the_const_depth_limit() {
+    let d = Dir::bare("bulk_let_types");
+    d.write("onsa.toml", MANIFEST);
+    d.write(
+        "types.onsa",
+        "struct DelayLine { data: [F32; 2], pos: U32 }
+
+pub flow history(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let line = prev~(DelayLine { data: [x; 2], pos: 1 }, DelayLine { data: [0.0; 2], pos: 0 })
+  @mem(bulk) let old = prev~(Some(x), None)
+  match old {
+    Some(v) => v,
+    None => line.data[line.pos],
+  }
+}
+
+fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
+
+pub flow deep(k: U32 at sample) -> U32 at sample {
+  @mem(bulk) let table = [dive(128), 2]
+  table[k % 2]
+}
+",
+    );
+    let out = run(d.root(), &["interface", "--target", "bulk"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_region(&out.stdout, "history", "line", true);
+    assert_region(&out.stdout, "history", "old", true);
+    // §12.5, §11.3: 129 calls, so init builds the two U32s. Only the pointer and two flags stay fast.
+    assert_region(&out.stdout, "deep", "table", true);
+    assert_sizes(&out.stdout, "deep", Some(8), 8);
+}
+
+#[test]
+fn hot_on_a_let_without_a_field_is_an_attribute_error() {
+    let d = Dir::bare("hot_let");
+    d.write(
+        "hot.onsa",
+        "pub flow f(x: F32 at sample) -> F32 at sample {\n  @mem(hot) let y = x * 2.0\n  y\n}\n\
+         pub fn g(x: F32) -> F32 {\n  @mem(hot) let y = x * 2.0\n  y\n}\n",
+    );
+    let doc = doc_of(&run(d.root(), &["check", "--json", "hot.onsa"]));
+    assert_eq!(diagnostics(&doc).len(), 2, "{doc}");
+    for error in diagnostics(&doc) {
+        assert_eq!(error["code"], "E0818");
+        assert_eq!(error["found"], "@mem(hot)");
+        assert!(str_of(error, "message").contains("@mem(hot)"), "{error}");
+        assert!(notes_of(error).is_empty(), "{error}");
+    }
+}
+
+#[test]
 fn the_sizes_of_the_two_regions() {
     let text = interface("bulk");
     for (flow, size, bulk) in [

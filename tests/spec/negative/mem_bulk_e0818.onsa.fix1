@@ -4,16 +4,12 @@
 // fixes = 1
 
 // W9-05 U1/t, M11-04 U0/t, S-43, S-31, S-1143, S-1543, S-1597 (§12.4: `@mem(bulk)` is on a `let` of a flow that has something to put in bulk; on any other `let`, on a `const`, on a `let` with nothing to move
-// (a number, an array read on the same tick only, the state of a called flow only, a hoist only, a value made of an index and constants only), a name not in the list and `hot` on a `let` it is E0818.
+// (a number, an array read on the same tick only, the state of a called flow only, a hoist only), a name not in the list and `hot` on a `let` it is E0818.
 // The judgement is that of the flow as declared (S-1597), so it is made once, at the `let` of the flow. `@mem(fast)` is E0020 (§6.5), of the syntax stage, so it is before the E0818 of a `let` with nothing
 // to move. A name not found before a right `@mem(bulk)` is the one error of its unit (§18.1), not hidden by an E0200). One error in each unit (P-01); the marker is on the line of the attribute.
 
 rt fn make_table(k: F32) -> [F32; 8] {
   [k, k * 2.0, k * 3.0, k * 4.0, k * 5.0, k * 6.0, k * 7.0, k * 8.0]
-}
-
-fn weight(i: U32) -> F32 {
-  F32.from(i) * 0.25
 }
 
 flow inner(x: F32 at sample) -> F32 at sample {
@@ -53,11 +49,6 @@ pub flow call_in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample 
 pub flow hoist_only(k: U32 at sample, g: F32 at param) -> F32 at sample {
   @mem(bulk) let y = make_table(g)[k % 8]   //~ E0818
   y
-}
-
-pub flow index_and_constants_only(k: U32 at sample) -> F32 at sample {
-  @mem(bulk) let w = par i in 0 ..< 4 { weight(i) }   //~ E0818
-  w[k % 4]
 }
 
 @mem(bulk)                                          //~ E0818

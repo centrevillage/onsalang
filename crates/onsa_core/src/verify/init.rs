@@ -82,7 +82,7 @@ impl<'a> V<'a> {
             }
             let expected = b.slots.iter().filter_map(|slot| match slot {
                 // A moved field keeps its initialization record (Later for param).
-                Slot::Moved(k, name, ty) => Some((name, *ty, true, marks.get(*k as usize)?.init)),
+                Slot::Moved(_, name, ty, init) => Some((name, *ty, true, *init)),
                 Slot::Fast(i) => {
                     let (name, ty) = &fs[*i as usize];
                     let (child, n) = crate::bulk::child(self.m, *ty)?;

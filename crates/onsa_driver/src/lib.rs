@@ -371,17 +371,7 @@ fn analyze(
 ) -> Result<Analyzed, InternalError> {
     guard(|| {
         let pkg = user_package(sources, std, name, modules, recover);
-        let mut a = analyze_package(Arc::new(pkg), std, paths, flows.to_vec(), &Default::default())?;
-        // §11.3, §12.4: decide whether a constant becomes an init field before
-        // E0818 stops its unit. Only the revised analysis matters here.
-        if !recover && a.analysis.has_constant_bulk_error() {
-            match lower_for_check(&a, Purpose::Check) {
-                Ok(Checked { revised: Some(next), .. }) => a = *next,
-                Err(LowerError::Internal(e)) => return Err(e),
-                Ok(_) | Err(LowerError::Diagnostics(_)) => {}
-            }
-            a.analysis.finish_constant_bulk(&a.pkg);
-        }
+        let a = analyze_package(Arc::new(pkg), std, paths, flows.to_vec(), &Default::default())?;
         debug_contract(sources, &a.diagnostics, None);
         Ok(a)
     })?
@@ -474,6 +464,12 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
                 }
                 other => other?,
             };
+            // §11.3, §12.4: only a clean final round confirms these E0818s.
+            // Bindings that fell back to init now have their own fields.
+            let pending = &a.analysis.flows.constant_bulk;
+            if checked.diagnostics.is_empty() && !pending.is_empty() {
+                checked.diagnostics = reduce::exact(pending.iter().map(|(_, _, d)| d.clone()).collect());
+            }
             checked.revised = revised;
             return Ok(checked);
         }

@@ -1,0 +1,9 @@
+// onsa.toml
+// [test]
+// spec = ["§12.4", "§11.3", "§6.6", "§18.1"]
+
+// The constant panic prevents the deferred E0818 from being confirmed.
+pub flow also_panics(x: I32 at sample) -> I32 at sample {
+  @mem(bulk) let c = [1, 2]
+  x + c[0] + 1 / 0 //~ E0419
+}

@@ -240,9 +240,9 @@ pub(super) fn build(a: &mut Analysis, key: FlowId, latency: bool, check: Option<
             debug_assert!(before.is_none(), "two fields hold {:?}", f.of);
         }
     }
-    if let Some((d, stage)) = diag {
-        if stage == Clock::Const {
-            a.flows.constant_bulk.push(d);
+    if let Some((d, pending)) = diag {
+        if let Some(e) = pending {
+            a.flows.constant_bulk.push((key.flow, e, d));
         } else {
             a.diagnostics.push(d);
         }
@@ -268,7 +268,7 @@ fn bulk<'f>(
     info: &FlowInfo,
     fields: impl Iterator<Item = &'f mut Field>,
     module: Option<&Module>,
-) -> Option<(Diagnostic, Clock)> {
+) -> Option<(Diagnostic, Option<ExprId>)> {
     let outer = info.outer();
     let locals: HashMap<_, _> =
         info.lets.iter().enumerate().flat_map(|(k, l)| l.locals.iter().map(move |&v| (v, k))).collect();
@@ -311,10 +311,13 @@ fn bulk<'f>(
         let Some(stmt) = l.mem else { continue };
         let StmtKind::Let { attrs, .. } = &module.parsed.ast.stmt(stmt).kind else { unreachable!() };
         let attr = &attrs[0];
-        if kept.moved {
-            if let Some(d) = MemSite::FlowLet.error(attr, &module.text) {
-                return Some((d, l.stage));
+        if let Some(mut d) = MemSite::FlowLet.error(attr, &module.text) {
+            if !kept.moved {
+                d.fixes.clear();
             }
+            return Some((d, None));
+        }
+        if kept.moved {
             continue;
         }
         let note = if kept.scalar {
@@ -330,7 +333,8 @@ fn bulk<'f>(
         };
         let msg = "this `let` has no state field to place in bulk memory (§12.4)";
         let d = Diagnostic::new(Stage::Flow, Code::E0818, attr.span, msg);
-        return Some((d.with_found(attr.span.text_in(&module.text)).with_note(l.span, note), l.stage));
+        let pending = (l.stage == Clock::Const).then_some(l.init);
+        return Some((d.with_found(attr.span.text_in(&module.text)).with_note(l.span, note), pending));
     }
     None
 }

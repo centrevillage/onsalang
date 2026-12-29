@@ -380,19 +380,6 @@ pub struct Analysis {
 }
 
 impl Analysis {
-    /// A provisional E0818 on a constant may disappear on fallback (§11.3).
-    pub fn has_constant_bulk_error(&self) -> bool {
-        !self.flows.constant_bulk.is_empty()
-    }
-
-    /// After evaluation the remaining E0818s block lowering like other flow errors.
-    pub fn finish_constant_bulk(&mut self, pkg: &Package) {
-        if self.has_constant_bulk_error() {
-            self.failures = stages::Failures::of(pkg, self);
-            self.flows.constant_bulk.clear();
-        }
-    }
-
     pub fn def(&self, id: DefId) -> &Def {
         &self.defs[id.0 as usize]
     }
@@ -782,8 +769,6 @@ fn run(pkg: &Package, mut a: Analysis, inputs: &ConstInputs) -> Result<Analysis,
         stages::check_bodies(pkg, &mut a);
     }
     a.start = run;
-    // Allow the driver to evaluate these constants before blocking their units.
-    a.diagnostics.extend(a.flows.constant_bulk.iter().cloned());
     a.exports = a.collect_exports();
     a.inputs = ConstInputs::default();
     Ok(a)

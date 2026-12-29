@@ -23,7 +23,7 @@ pub struct Split {
 #[derive(Debug, Clone)]
 pub(crate) enum Slot {
     Fast(u32),
-    Moved(u32, String, CTy),
+    Moved(u32, String, CTy, FieldInit),
 }
 
 impl Module {
@@ -67,7 +67,7 @@ pub(crate) fn types(m: &mut Module, root: TypeId, states: &mut States) -> States
         for ((name, t), x) in original.into_iter().zip(marks) {
             let k = bulk.len() as u32;
             if x.bulk {
-                split.slots.push(Slot::Moved(k, name.clone(), t));
+                split.slots.push(Slot::Moved(k, name.clone(), t, x.init));
                 bulk.push((name, t));
                 info.push(x);
                 continue;

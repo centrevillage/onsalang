@@ -48,7 +48,7 @@ pub struct Flows {
     made: Vec<FlowInfo>,
     /// An E0818 on a constant must allow evaluation to retry it at init (S-1586).
     #[serde(skip)]
-    pub(crate) constant_bulk: Vec<Diagnostic>,
+    pub constant_bulk: Vec<(DefId, ExprId, Diagnostic)>,
     pub(super) paths: HashMap<DefId, plan::entries::Paths>,
 }
 
