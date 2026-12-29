@@ -6,7 +6,7 @@
 // W7-05 U3/t, S-1157 (D'), S-1080, S-1140 (spec §11.3, §11.6): a part of `param` or of `init` in the body of a `par` is made by the stage of its clock, so its panic is a panic of that stage:
 // "`init` の式は `init` で 1 回評価し、…`param` の式の値と panic は、`process` の呼び出しごとに 1 回（0 フレームの呼び出しでも、§11.6）評価したものと同じ" and "`init` の段の式の panic は `init` で起きる". A part of `param` of a body panics
 // in a call of 0 frames (the output is not written), a part of `init` at `init`. It is made for each replica, so the panic is of the replica whose value divides by zero: `100 / (d - i)` is made
-// for i = 0, 1 and divides by zero for d = 1 at i = 1. The index `i` is a value of `init` (§11.5), `x` the `sample` input, `d` and `n` of `param`, `k` and `a` of `init`; the values are `U32` (the
+// for i = 0, 1 and divides by zero for d = 1 at i = 1. The index `i` is a constant per replica (§11.3), `x` the `sample` input, `d` and `n` of `param`, `k` and `a` of `init`; the values are `U32` (the
 // division by zero and the subtraction `d - i` that goes below 0 are the panics; d = 1 and k = 1 divide by zero for i = 1, d = 2 and k = 2 do not). Where a condition of `sample` chooses the part it is made
 // where it is reached, so the panic is not of a stage before the frames (hoist_par_panic_reached.onsa, the companion that passes now). The values where nothing panics are worked out by hand: with d = 3, `100 / 3` is 33 (the quotient
 // of integers), 100 / 2 is 50, 100 / 1 is 100.

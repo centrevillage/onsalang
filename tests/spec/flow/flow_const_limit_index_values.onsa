@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§12.5", "§9.2"]
 
 // M11-11 U0/t, S-1586 (`x * heavy(2000000 + i)`: "通る、`init` で計算"): an expression of the index whose compile-time evaluation hits a limit is an expression of `init`, for every replica
-// (§12.5: one entry for all the replicas), so these flows keep their values. They pass today (the index is a value of `init`) and keep passing. `heavy(n)` is n.
+// (§12.5: one entry for all the replicas), so these flows keep their values. The index itself is constant per replica (§11.3). `heavy(n)` is n.
 
 use std.math.sum
 

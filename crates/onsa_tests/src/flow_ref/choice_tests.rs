@@ -370,7 +370,7 @@ fn an_arm_whose_guard_folds_to_false_runs_no_part_with_the_object_unknown() {
 
 #[test]
 fn a_binding_of_a_folded_object_takes_its_value_in_the_guard() {
-    // §11.5: "対象が畳んで値が決まり、パターンとガードを上から当てて（束縛はその値を引き継ぐ）". `c` is of `param` and folds.
+    // §11.5: the binding of the whole match object inherits its folded value. `c` is of `param` and folds.
     runs_no_part("let c = k && NEVER\n match c {\n b if b => add~(x, 1 / ZERO),\n _ => x,\n }");
     runs_no_part("let c = k && NEVER\n match c {\n true => add~(x, 100 / d),\n _ => x,\n }");
     keeps_the_part("let c = k || ALWAYS\n match c {\n b if b && x > 0 => add~(x, 100 / d),\n _ => x,\n }");

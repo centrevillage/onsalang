@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.5", "§11.6"]
 
 // W7-05 U3/t, S-1157 (D'), S-1140 (spec §11.3, §11.5): the part of `init` or `param` in the body of a `par` is hoisted by the same rule as any other ("コンパイラは各式を、部分式も含めて、その値と
-// 評価されるかどうかが決まる最も遅い段で評価する"): the index `i` is a value of `init` ("`i` は ... `init` のクロックの **値**", §11.5), so `f0 * ratio(i)` of a body is a part of `param`, of each replica,
+// 評価されるかどうかが決まる最も遅い段で評価する"): the index `i` is a constant per replica (§11.3, §11.5), so `f0 * ratio(i)` of a body is a part of `param`, of each replica,
 // and `k * F32.from(i)` of `init`. The value does not change by hoisting ("巻き上げても値は変わらない"), so this file is about the values: the stage a part is made at is the one of
 // hoist_par_panic_stage.onsa, the fields are the ones of flow/hoist_par_state_names.onsa. Every number is worked out by hand. `ratio(i)` is i + 1 (1, 2, 3 for i = 0, 1, 2).
 // The parts that call a function that is not `rt` are in hoist_par_non_rt_calls.onsa. `x` is the `sample` input, `f0`, `g`, `n` and `d` of `param`, `k` and `a` of `init`.
@@ -103,7 +103,7 @@ pub flow whole_par_of_block(x: F32 at sample, f0: F32 at param) -> F32 at sample
   x * pair_sum(par i in 0 ..< 2 { f0 * ratio(i) })
 }
 
-// The whole `par` is a part of `init` (it reads no input of `sample` or `param`): one value in the `let` and one in the expression.
+// The whole `par` is constant (it reads only the index): one value in the `let` and one in the expression.
 pub flow slow_only(x: F32 at sample) -> F32 at sample {
   let total = sum(par i in 0 ..< 5 { F32.from(i * i) })
   x * sum(par i in 0 ..< 5 { F32.from(i * i) }) + total

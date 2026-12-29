@@ -5,9 +5,9 @@
 
 // M11-10 U6/t, S-1561, S-1564: whether a branch is taken by no run is folded apart from the stages (§11.5: "取らないと決まるかは、
 // §11.3 の段の数えによらず、定数でない部分を不明として畳んで決め、部品を動かすかと、引数と修飾子の条件をコンパイル時に評価するか
-// だけに使う"). "葉は §11.3 の定数のクロックの式、つなぎは `&&`・`||`・`!`・括弧・`at`で、`let` の名前は値の式を畳んだ結果を引き継ぐ",
-// "`match` の腕を取らないと決まるのは、対象が畳んで値が決まり、パターンとガードを上から当てて（束縛はその値を引き継ぐ）その腕が
-// 選ばれないと決まるときと、その腕のガードが畳んで偽と決まるときだけである。評価が panic する葉は不明とし、畳みは誤りを出さない".
+// だけに使う"). The leaves are constant-clock expressions. A `let` name inherits the fold of its value, and a binding
+// of a whole match object inherits the fold of that object. A guard that folds to false rules out its arm.
+// A leaf that panics or hits an evaluation limit is unknown (§11.3).
 // Every part here is one that no run takes, so no stage of it runs: not `1 / ZERO` at compile time, not `100 / d` with d = 0
 // at `param`, not `100 / n` with n = 0 at `init`. The outputs are `x`.
 

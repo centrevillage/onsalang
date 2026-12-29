@@ -7,8 +7,8 @@
 // `par i in a ..= b { e }` is `N = b - a + 1` replicas, the index goes from `a` to `b`, and a body that
 // has no stateful part is written `par` and makes no state field, §11.5). The index picks a branch of a plain
 // `if` in the body (a branch without a stateful part), goes through a generic `rt fn`, gives a delay
-// length to a `vdelay~` of each replica (the index is a value of the `init` clock, so it is the delay
-// time `d`, not the maximum), and the replication is the argument of a call. The bodies of the first
+// length to a `vdelay~` of each replica (the index is a constant per replica for the delay
+// time `d`, but cannot occur in the maximum, a §4.5 constant expression), and the replication is the argument of a call. The bodies of the first
 // three have no state, so they are written `par`. The values are worked out by hand.
 
 use std.math.sum

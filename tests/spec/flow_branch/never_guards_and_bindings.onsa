@@ -3,10 +3,9 @@
 // mode = "test"
 // spec = ["§11.5", "§11.3"]
 
-// M11-10 U6b1-fix1 and U6b2, S-1561, S-1564, S-1568: the fold of what chooses a branch (§11.5: "葉は §11.3 の定数のクロックの式、
-// つなぎは `&&`・`||`・`!`・括弧・`at` で、`let` の名前は値の式を畳んだ結果を引き継ぐ", "`match` の腕を取らないと決まるのは、対象が
-// 畳んで値が決まり、パターンとガードを上から当てて（束縛はその値を引き継ぐ）その腕が選ばれないと決まるときと、その腕のガードが畳んで
-// 偽と決まるときだけである"). A part that no run takes would panic at `param` (`100 / d` with d = 0) and does not; a guard is no branch
+// M11-10 U6b1-fix1 and U6b2, S-1561, S-1564, S-1568 (§11.5). The fold follows `let` names and bindings of a whole
+// match object into guards and arm bodies. An arm is ruled out if matching the folded object in order excludes it
+// or its guard folds to false. A part that no run takes would panic at `param` (`100 / d` with d = 0) and does not; a guard is no branch
 // of its own, an outer fold holds the inner ones, and `at` joins a leaf. The last flows read a binding of an arm of a constant
 // object in the body of the arm, whose values are the same whether the binding is folded there or not.
 

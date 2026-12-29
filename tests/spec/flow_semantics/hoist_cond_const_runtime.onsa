@@ -84,7 +84,7 @@ pub flow init_then_block(x: U32 at sample, a: U32 at init, n: U32 at param) -> U
   if a != 0 { if n != 0 { x + (BIG + 1) } else { x } } else { x }
 }
 
-// The index of the replica is a value of `init`, so the replica whose index is `a` panics at `init`.
+// Each replica has a constant index. The input `a` decides at `init` which replica, if any, panics.
 pub flow par_index(x: U32 at sample, a: U32 at init) -> U32 at sample {
   let ys = par i in 0 ..< 3 { if i == a { x + (BIG + 1) } else { x } }
   ys[0] + ys[1] + ys[2]

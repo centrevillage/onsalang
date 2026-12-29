@@ -5,7 +5,7 @@
 
 // An event value read in the first argument of a delay, in the body of a `par` (inside the argument) and of a `par` (around the delay), with the index `i` read by an object, a guard or the part (S-1249, S-1240, §11.3, §11.5, §11.11). A `par` and a
 // `par` are written in the unrolled form of each replica: the replica `i` is the expression with the index put in, and means the same. The event value `p` read in an expression of `sample` is the value where it is written (PB); one in a part of the event
-// clock that has a `^name`, or that reads a binding that a `^name` chooses (the object or a guard of the `match` reads it, §11.3), is the value of the end of the stage (PA). The index is a value of `init` (§11.5): a binding of the object `^hi` is of `init`.
+// clock that has a `^name`, or that reads a binding that a `^name` chooses (the object or a guard of the `match` reads it, §11.3), is the value of the end of the stage (PA). The index is constant per replica (§11.3). The object `^hi` gets its `init` clock from `j`.
 // `GS = 1 .. 9`, the event `x` when `x % 3 != 0`, `p = prev~(^d)`, `d` is below the delay: PB = 0 0 1 1 2 4 4 5 7, PA = 0 1 1 2 4 4 5 7 7 (the tables of the other cases of the clock of a `^name`).
 // The delay gives the stored value of the sample before (the first is 0), so each table is the stored values shifted by one; the output is `q[0] * 100 + q[1]` (the two replicas).
 

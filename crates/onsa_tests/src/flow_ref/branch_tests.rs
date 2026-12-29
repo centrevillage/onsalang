@@ -88,7 +88,7 @@ flow e(x: F64 at sample) -> [F64; 3] at sample {{ par i in 0 ..< 3 {{ prev~(acc~
 
 #[test]
 fn the_index_of_a_par_is_read_by_the_init_of_a_delay_and_by_the_inputs_of_an_instance_of_each_clock() {
-    // §11.5: `i` is a value of the clock `init`: the `init` of a delay, an input of an instance at `init` and one at `param`
+    // §11.3: `i` is a constant in each replica. The `init` of a delay, an input of an instance at `init` and one at `param`
     // read it. `prev~(x, ((i) as F64))` for x = 5, 6 is [0, 1, 2] (the `init` of each replica) then [5, 5, 5]. `st`
     // has p[0] = start (`init`) and p[n + 1] = x[n]: `st~(((i) as F64), x)` gives the same. `gain~(x, ((i) as F64))`
     // is x * g with g = i at `param` (read by the `param` stage of each instance, with the index of its replica): x = 2.0
@@ -147,7 +147,7 @@ fn reset_puts_the_state_of_every_replica_back_and_the_calls_in_a_call_of_each_re
 
 #[test]
 fn a_par_of_a_constant_clock_is_made_at_init_and_one_of_more_replicas_than_the_evaluator_holds_stops() {
-    // §11.5, §11.3: `w` has no input in it, so it is made once (a value of `init`): [0, 0.25, 0.5, 0.75], and `w[2] * x` is
+    // §11.5, §11.3: `w` depends only on the constant index of each replica: [0, 0.25, 0.5, 0.75], and `w[2] * x` is
     // x / 2. A `par` of 2 000 000 replicas is more than the evaluator holds (`Limits::most`, 2^20): `Unavailable`, whatever
     // the body, before it makes one.
     let src = "flow table(x: F64 at sample) -> F64 at sample {

@@ -173,7 +173,7 @@ impl Graph<'_> {
     }
 
     /// The frame of the `par` `id` (§1.3): the heading of its range, its
-    /// index as an input of its clock (`init`), and the nodes of its body.
+    /// index as a constant input per replica, and the nodes of its body.
     // S-1176: the vertex of a `par` in the body is in the frame, beside
     // its own frame; that of a `par` in no body is in none.
     fn frame(&mut self, id: NodeId) -> Item {
@@ -561,7 +561,23 @@ pub fn graph_loaded(loaded: &mut crate::Loaded, flow: &str) -> Result<String, cr
     let analyzed = analyze_clean(loaded)?;
     let internal = |e| crate::build::build_error(loaded, crate::LowerError::Internal(e));
     let scope = crate::guard(|| loaded.focus_module()).map_err(internal)?;
-    graph(&analyzed, flow, scope.as_deref()).map_err(|e| match e {
+    // S-1362: use lowering only to learn which expressions fall back to init
+    // and which parts are never taken. Its diagnostics do not stop graph.
+    let revised = match crate::lower_for_check(&analyzed, crate::Purpose::Check) {
+        Ok(checked) => checked.revised,
+        Err(crate::LowerError::Diagnostics(_)) => None,
+        Err(crate::LowerError::Internal(e)) => return Err(internal(e)),
+    };
+    let draw = |a: &Analyzed| graph(a, flow, scope.as_deref());
+    // Falling back to init can itself leave this flow without a plan (E0815).
+    let result = match revised {
+        Some(a) => match draw(&a) {
+            Err(GraphError::Usage(_)) => draw(&analyzed),
+            other => other,
+        },
+        None => draw(&analyzed),
+    };
+    result.map_err(|e| match e {
         GraphError::Usage(e) => crate::BuildError::Usage(e),
         GraphError::Internal(e) => internal(e),
     })

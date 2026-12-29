@@ -113,6 +113,7 @@ mod gap_forms;
 mod generated_order;
 mod generated_type_requirement_notes;
 mod generated_view_notes;
+mod graph_const_limit;
 mod graph_par_frames;
 mod heading_names;
 mod heading_reach_grid;
