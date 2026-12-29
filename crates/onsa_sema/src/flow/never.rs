@@ -45,6 +45,35 @@ pub struct Folds {
 }
 
 impl FlowInfo {
+    pub(super) fn mark_gone(&mut self, flow: DefId, never: &crate::NeverParts) {
+        if !never.is_empty() {
+            self.gone = self.node_of.iter().filter_map(|(&e, &id)| never.contains(&(flow, e)).then_some(id)).collect();
+        }
+    }
+
+    pub fn gone(&self, id: NodeId) -> bool {
+        self.gone.contains(&id)
+    }
+
+    /// Expressions inside the arguments and modifier conditions of removed
+    /// instances (§11.5). Visit overlapping subtrees only once.
+    pub(super) fn gone_arguments(&self, ast: &Ast) -> HashSet<ExprId> {
+        let mut inside = HashSet::default();
+        let mut todo = Vec::new();
+        for &id in &self.gone {
+            let n = self.node(id);
+            let PlanKind::Instance { args, .. } = &n.kind else { unreachable!() };
+            todo.extend(args.iter().copied());
+            todo.extend(n.chain.iter().filter_map(|m| m.cond));
+        }
+        while let Some(e) = todo.pop() {
+            if inside.insert(e) {
+                todo.extend(super::branching::steps(ast, e).map(|s| s.x));
+            }
+        }
+        inside
+    }
+
     /// The root of the fold of the part or the constant `e` ([`Folds::of`]).
     pub fn never_of(&self, e: ExprId) -> Option<u32> {
         self.folds.of.get(&e).copied()

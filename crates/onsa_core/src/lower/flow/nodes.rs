@@ -137,6 +137,14 @@ pub(super) fn instance(
     }
     let info = cx.flow.as_ref().expect("flow context").info;
     let (n, span) = (info.node(id), cx.ast.expr(info.node(id).expr).span);
+    if info.gone(id) {
+        if matches!(now.stage, ClockStage::Init | ClockStage::Param) {
+            return Ok(None);
+        }
+        let ty = lw.core_ty(cx.info.expr_types[&n.expr], &[], span)?;
+        let kind = ExprKind::Panic { msg: lw.msg("unreachable"), origin: PanicOrigin::Untaken, shown: Vec::new() };
+        return Ok(Some(Expr::new(ty, span, kind)));
+    }
     let (stage, state) = super::branches::here(cx, span)?;
     let value = match stage {
         // Of a part whose branch is never taken, none (§11.5, S-1555): its arguments neither.

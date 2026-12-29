@@ -307,6 +307,10 @@ impl Structs<'_> {
     /// one with no state.
     fn node(&mut self, id: NodeId, out: &mut Vec<Field>) {
         let info = self.info;
+        // SPEC-GAP(S-1594): keep values read only by this part (the marking stands).
+        if info.gone(id) {
+            return;
+        }
         let n = info.node(id);
         let start = out.len() as u32;
         let own = n.field_name();
@@ -356,6 +360,7 @@ impl Structs<'_> {
                 let hoist =
                     |(h, x): (usize, &Hoist)| Field { name: x.name.clone(), of: FieldOf::Hoist(HoistId(h as u32)) };
                 inner.extend(hoists.map(hoist));
+                // SPEC-GAP(S-1593): omit an empty replica, keep the original name even for hoists alone.
                 if inner.is_empty() {
                     return;
                 }

@@ -14,9 +14,9 @@ use onsa_sema::{Analysis, ConstInputs, ConstKey, DefId, Given, Held, Through, de
 pub(super) fn analyze(
     pkg: &Package,
     std: &Std,
-    fallen: &onsa_sema::Fallen,
+    initial: &ConstInputs,
 ) -> Result<(Analysis, Vec<Diagnostic>, Option<Span>), InternalError> {
-    let mut inputs = ConstInputs { fallen: fallen.clone(), ..Default::default() };
+    let mut inputs = initial.clone();
     let mut carried = Vec::new();
     let mut a = onsa_sema::analyze_on_with(pkg, &std.base, &inputs);
     while !a.needs.is_empty() {
@@ -172,6 +172,24 @@ mod tests {
     }
 
     #[test]
+    fn only_a_part_untaken_in_every_replica_replans_the_flow() {
+        for (condition, rounds) in [("i > 9", 2), ("i == 0", 1)] {
+            let src = format!(
+                "flow acc(x: I32 at sample) -> I32 at sample {{ x + prev~(x) }}
+pub flow f(x: I32 at sample) -> I32 at sample {{
+  let y = par i in 0 ..< 2 {{ if {condition} {{ acc~(x) }} else {{ x }} }}
+  y[0] + y[1]
+}}\n"
+            );
+            let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
+            let (result, times) = onsa_diag::timing::record(|| check_loaded(&mut loaded));
+            let ds = result.unwrap().diagnostics;
+            assert!(ds.is_empty(), "{ds:?}");
+            assert_eq!(times.phases.iter().find(|p| p.0 == Phase::Signatures).unwrap().2, rounds, "{condition}");
+        }
+    }
+
+    #[test]
     fn the_limit_returns_the_whole_expression_but_only_one_fold_leaf_is_unknown() {
         let src = "const ZERO: I32 = 0
 fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
@@ -185,7 +203,8 @@ pub flow whole(x: U32 at sample) -> U32 at sample { x + (dive(300) + 1 / 0) }
         let (result, times) = onsa_diag::timing::record(|| check_loaded(&mut loaded));
         let ds = result.unwrap().diagnostics;
         assert!(ds.is_empty(), "{ds:?}");
-        assert_eq!(times.phases.iter().find(|p| p.0 == Phase::Signatures).unwrap().2, 2);
+        // First return dive to init, then remove the never-taken call to add.
+        assert_eq!(times.phases.iter().find(|p| p.0 == Phase::Signatures).unwrap().2, 3);
     }
 
     #[test]

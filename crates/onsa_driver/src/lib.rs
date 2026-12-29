@@ -382,11 +382,11 @@ fn analyze_package(
     std: &Std,
     original: Vec<(Diagnostic, Vec<String>)>,
     flows: Vec<manifest::plugin::PluginFlow>,
-    fallen: &onsa_sema::Fallen,
+    inputs: &onsa_sema::ConstInputs,
 ) -> Result<Analyzed, InternalError> {
     guard(|| {
         let mut paths = original.clone();
-        let (analysis, carried, failed_root) = rounds::analyze(&pkg, std, fallen)?;
+        let (analysis, carried, failed_root) = rounds::analyze(&pkg, std, inputs)?;
         let _report = phase(Phase::Report);
         let mut all: Vec<Diagnostic> = pkg.modules.iter().flat_map(|m| m.parsed.diagnostics.iter().cloned()).collect();
         all.extend(analysis.diagnostics.iter().cloned());
@@ -450,12 +450,12 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
     // §11.3. Discard the entire provisional plan, including its diagnostics.
     // Each retry adds at least one source expression, independent of replicas.
     let mut revised: Option<Box<Analyzed>> = None;
-    let mut fallen = onsa_sema::Fallen::default();
+    let mut inputs = onsa_sema::ConstInputs::default();
     loop {
         let a = revised.as_deref().unwrap_or(analyzed);
-        let mut next = Vec::new();
-        let result = lower_round(a, purpose, &mut next);
-        if next.is_empty() {
+        let before = (inputs.fallen.len(), inputs.never.len());
+        let result = lower_round(a, purpose, &mut inputs);
+        if before == (inputs.fallen.len(), inputs.never.len()) {
             let mut checked = match result {
                 Err(LowerError::Diagnostics(diagnostics))
                     if revised.is_some() && !matches!(purpose, Purpose::Build(..)) =>
@@ -468,26 +468,15 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
             return Ok(checked);
         }
         result?;
-        let before = fallen.len();
-        let ((def, e), _) = next[0];
-        fallen.extend(next);
-        if fallen.len() == before {
-            let span = a.analysis.ast(&a.pkg, a.analysis.def(def).module).map(|m| m.parsed.ast.expr(e).span);
-            return Err(InternalError::lowering(
-                span.unwrap_or(a.analysis.def(def).span),
-                "clock fallback made no progress".into(),
-            )
-            .into());
-        }
         revised =
-            Some(Box::new(analyze_package(a.pkg.clone(), std_parsed(), a.paths.clone(), a.flows.clone(), &fallen)?));
+            Some(Box::new(analyze_package(a.pkg.clone(), std_parsed(), a.paths.clone(), a.flows.clone(), &inputs)?));
     }
 }
 
 fn lower_round(
     analyzed: &Analyzed,
     purpose: Purpose<'_>,
-    next: &mut Vec<onsa_interp::consts::Fallback>,
+    inputs: &mut onsa_sema::ConstInputs,
 ) -> Result<Checked, LowerError> {
     use onsa_core::{InterpRoots, LowerOptions, SoftFor};
     let roots = match purpose {
@@ -519,13 +508,14 @@ fn lower_round(
     }
     let failed = !analyzed.diagnostics.is_empty();
     let mut saved = None;
-    let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved, next);
+    let before = inputs.fallen.len();
+    let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved, inputs);
     if let (Ok(m), Purpose::Build(s, _)) = (&mut result, purpose)
         && s.kind == manifest::table::WASM
     {
         m.exports.strip_panic_messages = !s.panic_messages;
     }
-    if !failed || !next.is_empty() {
+    if !failed || inputs.fallen.len() != before {
         return match result {
             Ok(m) => Ok(Checked { revised: None, diagnostics: Vec::new(), module: Some(Box::new(m)) }),
             Err(LowerError::Diagnostics(diagnostics)) => Ok(Checked { revised: None, diagnostics, module: saved }),
@@ -553,12 +543,16 @@ fn lower_and_evaluate(
     target: &onsa_core::target::Target,
     partial: bool,
     saved: &mut Option<Box<onsa_core::Module>>,
-    next: &mut Vec<onsa_interp::consts::Fallback>,
+    inputs: &mut onsa_sema::ConstInputs,
 ) -> Result<onsa_core::Module, LowerError> {
     let mut diagnostics = Vec::new();
     let mut module = lower_selected(analyzed, opts, partial, Some(&mut diagnostics))?;
     let pkg = &analyzed.pkg;
     let defs = &analyzed.analysis.defs;
+    let at = |def: onsa_sema::DefId, e| {
+        let d = &defs[def.0 as usize];
+        package_module(pkg, d.span.file).map_or(d.span, |m| m.parsed.ast.expr(e).span)
+    };
     let cycles = (!module.consts.is_empty())
         .then(|| guard(|| module.graph.const_cycles(&module, &analyzed.analysis, pkg)))
         .transpose()?;
@@ -569,13 +563,26 @@ fn lower_and_evaluate(
             let init = module.init_fns();
             let (_, evaluated, steps, fallen) = onsa_interp::consts::evaluate(&mut module, cycles);
             if !fallen.is_empty() {
-                *next = fallen;
+                let before = inputs.fallen.len();
+                let ((def, e), _) = fallen[0];
+                inputs.fallen.extend(fallen);
+                if inputs.fallen.len() == before {
+                    onsa_diag::internal::bug(Some(at(def, e)), "clock fallback made no progress");
+                }
                 return Ok(module);
             }
             limits = steps;
             diagnostics.extend(evaluated);
             onsa_core::params::check(&module, defs, &mut diagnostics);
             if !partial && diagnostics.is_empty() && limits.is_empty() {
+                let never = module.never_parts();
+                if let Some(&(def, e)) = inputs.never.difference(&never).next() {
+                    onsa_diag::internal::bug(Some(at(def, e)), "a never-taken part became reachable");
+                }
+                if never.len() > inputs.never.len() {
+                    inputs.never = never;
+                    return Ok(module);
+                }
                 module = onsa_core::after_evaluation(module, &before, &init).map_err(|e| match e {
                     onsa_core::LowerFailure::Verify { error, item_core } => {
                         LowerError::from(VerifyFailure { stage: CoreStage::Consts, error, item_core })
@@ -693,7 +700,11 @@ fn fill_found_with<'t>(diagnostics: &mut [Diagnostic], text_of: impl Fn(FileId) 
 
 /// The text of `file` among the modules of `pkg` and its dependencies.
 fn package_text(pkg: &Package, file: FileId) -> Option<&str> {
-    onsa_sema::flatten(pkg).into_iter().flat_map(|p| &p.modules).find(|m| m.file == file).map(|m| m.text.as_str())
+    package_module(pkg, file).map(|m| m.text.as_str())
+}
+
+fn package_module(pkg: &Package, file: FileId) -> Option<&Module> {
+    onsa_sema::flatten(pkg).into_iter().flat_map(|p| &p.modules).find(|m| m.file == file)
 }
 
 #[cfg(test)]

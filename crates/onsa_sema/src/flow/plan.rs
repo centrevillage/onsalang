@@ -238,7 +238,7 @@ pub struct PlanNode {
     /// The arguments and the clocks they are read at (none of a `par`).
     pub args: Vec<ArgRead>,
     /// The place of its first field in the struct that holds it
-    /// ([`FlowInfo::fields_of`]); none of a `par` with no state.
+    /// ([`FlowInfo::fields_of`]); none of a `par` with no state or a removed instance.
     pub field: Option<u32>,
     /// Of an instance, its work in each stage of this flow (§11.9, S-1088,
     /// S-1207), one entry of a stage, slowest first, then of each event an

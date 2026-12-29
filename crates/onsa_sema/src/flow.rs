@@ -399,6 +399,8 @@ pub struct FlowInfo {
     pub konsts: Vec<FlowConst>,
     /// Whether the branches around the parts are never taken (§11.5, [`never`]).
     pub folds: Folds,
+    /// Instances without fields or work, still numbered in the plan (§11.5).
+    gone: HashSet<NodeId>,
     /// Of each expression, the stages of the guarded fields and the checks
     /// in it, by whether they are of `late` ([`FlowInfo::writes_under`]),
     /// the work of the parts in a branch counted; and the stages of that work

@@ -2299,11 +2299,64 @@ pub flow f(x: F32 at sample) -> F32 at sample {
   a + b
 }
 '''
-# 親（U8r）: 実行時の結果は同じなので、定数の枝も init の枝と同じ一つの判断で条件付きの写しにする（rules/leader.md 5.10）。
-# 取らない部品の欄を型から除く（S-1555 の未決の細部）と決まれば、写しは無くなり init の一覧に載る。
-moves = ["a.acc1_0.y.prev_0", "b.y.prev_0"]
+# S-1555 の 2026-12-29 の補い（定数で取らない部品は欄を置かない）で、前の版に欄が無いので、写しでなく init の値で始まる。
+moves = ["b.y.prev_0"]
+init = ["a.acc1_0.y.prev_0"]
+
+[[case]]
+name = "constant_true_branch_becomes_never"
+from = "§11.5: 定数の部分だけで取らないと決まる枝の部品には状態のフィールドを置かない（S-1555 の補い）。新しい版に無い欄は写さず、足す欄も無い"
+old = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if true { acc1~(x) } else { 0.0 }
+  let b = acc1~(x * 2.0)
+  a + b
+}
+'''
+new = '''
+flow acc1(x: F32 at sample) -> F32 at sample {
+  let y: F32 = prev~(^y, 1.0) + x
+  y
+}
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if false { acc1~(x) } else { 0.0 }
+  let b = acc1~(x * 2.0)
+  a + b
+}
+'''
+moves = ["b.y.prev_0"]
 init = []
-ready = ["a.acc1_0.y.prev_0 if a.acc1_0"]
+
+[[case]]
+name = "constant_never_side_swaps_same_text"
+from = "tools §2 本文（同じ本文は字面の順に対応付ける）。S-1595 の仮の扱い: 照合するのは欄のある部品だけで、前の版で動いていた 1 番目の状態を、新しい版で取る 2 番目が引き継ぐ"
+old = '''
+const A: Bool = true
+const B: Bool = false
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let s = (if A { acc~(x) } else { x }) + (if B { acc~(x) } else { x })
+  s
+}
+'''
+new = '''
+const A: Bool = false
+const B: Bool = true
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let s = (if A { acc~(x) } else { x }) + (if B { acc~(x) } else { x })
+  s
+}
+'''
+moves = ["s.acc_0.y.prev_0 -> s.acc_1.y.prev_0"]
+init = []
+ready = ["s.acc_1.y.prev_0 if s.acc_0"]
 
 [[case]]
 name = "init_branch_part_inside_init_branch_part"

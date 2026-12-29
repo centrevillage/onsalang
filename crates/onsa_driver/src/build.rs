@@ -837,7 +837,14 @@ const BAD: I32 = 1 / 0
             let mut loaded = Loaded::from_input(PackageInput::single_file("a.onsa", text)).unwrap();
             let analyzed =
                 crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
-            crate::lower_and_evaluate(&analyzed, &LowerOptions::default(), &target, false, &mut None, &mut Vec::new())
+            crate::lower_and_evaluate(
+                &analyzed,
+                &LowerOptions::default(),
+                &target,
+                false,
+                &mut None,
+                &mut Default::default(),
+            )
         };
         let Ok(module) = lower(text) else { panic!("the split of {text}") };
         assert!(module.fns.iter().find(|f| f.name == "a.kept").unwrap().body.is_some());

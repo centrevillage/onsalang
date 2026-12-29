@@ -146,12 +146,18 @@ pub(super) fn context<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo,
     FnCx::new(lw, flow, Vec::new(), &info.body, Ret::Clock(ty))
 }
 
-pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, base: &str) -> R<()> {
+pub(super) fn lower<'a>(
+    lw: &mut Lowerer<'a>,
+    flow: DefId,
+    info: &'a FlowInfo,
+    base: &str,
+) -> R<Vec<(ExprId, ConstId)>> {
+    let mut parts = Vec::new();
     if info.konsts.is_empty()
         && info.folds.of.is_empty()
         && !info.nodes.iter().any(|n| matches!(n.kind, PlanKind::Vdelay { split: VdelaySplit::Const, .. }))
     {
-        return Ok(());
+        return Ok(parts);
     }
     let mut cx = context(lw, flow, info, Types::UNIT)?;
     for (n, k, open) in plan(info, cx.ast) {
@@ -224,9 +230,13 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
     roots.sort_unstable();
     for (r, e) in roots {
         let span = cx.ast.expr(e).span;
-        super::never::constant(lw, &mut cx, (flow, info, base), r, span)?;
+        let fold = super::never::constant(lw, &mut cx, (flow, info, base), r, span)?;
+        if info.node_of.get(&e).is_some_and(|&id| matches!(info.node(id).kind, PlanKind::Instance { .. })) {
+            parts.push((e, fold));
+        }
     }
-    lower_distances(lw, flow, info, base)
+    lower_distances(lw, flow, info, base)?;
+    Ok(parts)
 }
 
 // A delay is never a match. Its entry 1 holds the pair (k, f), shared by specializations.

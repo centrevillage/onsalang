@@ -79,9 +79,12 @@ fn plan(common: &str, src: &str) -> (FlowPlan, (Leaves, Marks)) {
     let mut loaded = Loaded::from_input(input).unwrap();
     let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
-    let m = onsa_driver::audition(&loaded, &a, "f", AuditionForm::Wasm).unwrap().module;
+    let out = onsa_driver::audition(&loaded, &a, "f", AuditionForm::Wasm).unwrap();
+    // The plan of the last round of the analysis (§11.3, §11.5): its fields are those of the module.
+    let a = out.revised.as_deref().unwrap_or(&a);
+    let m = out.module;
     let [(_, root)] = m.exports.flows[..] else { panic!() };
-    let p = onsa_driver::flow_plan(&a, &m, root).unwrap();
+    let p = onsa_driver::flow_plan(a, &m, root).unwrap();
     p.check_indices().unwrap();
     let names = leaves(&m, &p, m.fn_(m.flows[root].fns.init).ret);
     (p, names)

@@ -1,0 +1,48 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.6", "§12.4"]
+// golden = ["interface"]
+
+// M11-11 U5/t, S-1555 の補い (§11.5: "定数の部分だけで取らないと決まる枝の部品（`par` の中では、全ての複製で取らないと決まるもの）には、状態のフィールドも、その引数と修飾子の条件の巻き上げのフィールド（§11.3）も置かない
+// （部品の名前の番号（§11.6）は詰めない）"), S-1593 (細部、仮の扱い: a `par` whose parts are all gone has no field, and the number of a `par` is counted whether it has a field or not) and S-1594 (細部、仮の扱い:
+// the fields of the values only a gone part reads stay). The layouts are by hand from §12.4: `acc.State` is 8 bytes; a flow with no field has the two flags, size 2, align 1.
+//
+//   no_replica:        no replica takes the part, so there is no `y`.
+//   no_replica_nested: the same through two levels of `par`.
+//   one_inner_gone:    the first inner `par` is gone, the second keeps its number `par_1`; the outer replicas hold it only. 2 * 2 * 4 = 16, and the flags: 20.
+//   hoist_left:        only the hoisted field of the other branch is left in the replicas, and it is in them since the condition that chooses the place reads the index; the name stays `y`. 3 * 4 = 12, and the flags: 16.
+//   read_by_gone_part: `sample_rate()`, the input `a` and the `let` `g` are read by the gone part only and keep their fields. 4 + 4 + 4 and the flags: 16.
+
+const NEVER: Bool = false
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow no_replica(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 3 { if i > 9 { acc~(x) } else { x } }
+  y[0] + y[1] + y[2]
+}
+
+pub flow no_replica_nested(x: F32 at sample) -> F32 at sample {
+  let m = par i in 0 ..< 2 { par j in 0 ..< 3 { if i + j > 9 { acc~(x) } else { x } } }
+  m[0][0] + m[1][2]
+}
+
+pub flow one_inner_gone(x: F32 at sample) -> F32 at sample {
+  let m = par i in 0 ..< 2 {
+    (par j in 0 ..< 2 { if j > 5 { acc~(x) } else { x } })[0] + (par k in 0 ..< 2 { prev~(x) })[1]
+  }
+  m[0] + m[1]
+}
+
+pub flow hoist_left(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let y = par i in 0 ..< 3 { if i > 9 { acc~(x * (a + 1.0)) } else { x * (a * 2.0) } }
+  y[0] + y[1] + y[2]
+}
+
+pub flow read_by_gone_part(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let g = a * 2.0
+  if NEVER { acc~(x * a + g + sample_rate()) } else { x }
+}

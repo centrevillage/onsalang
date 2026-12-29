@@ -132,7 +132,36 @@ impl ScalarBits {
     }
 }
 
+impl Module {
+    /// After successful evaluation, a part can lose its fields only if
+    /// every replica in every specialization skips it (§11.5).
+    pub fn never_parts(&self) -> onsa_sema::NeverParts {
+        let mut parts = HashMap::new();
+        for f in &self.flows {
+            for &(e, id) in &f.never {
+                let span = Some(self.const_(id).span);
+                let v = self.const_value(id).unwrap_or_else(|| internal::bug(span, "missing branch fold"));
+                let gone = self.values.all_true(v);
+                if parts.insert((f.fns.flow.flow, e), gone).is_some_and(|old| old != gone) {
+                    internal::bug(span, "specializations disagree on a never-taken part");
+                }
+            }
+        }
+        parts.into_iter().filter_map(|(key, gone)| gone.then_some(key)).collect()
+    }
+}
+
 impl Values {
+    fn all_true(&self, v: ValueId) -> bool {
+        match self.node(v) {
+            Scalar(x) => *x == 1,
+            Scalars(xs) => (0..xs.len()).all(|i| xs.get(i) == 1),
+            Repeat(x, _) => self.all_true(*x),
+            Parts(xs) => xs.iter().all(|&x| self.all_true(x)),
+            _ => invalid(),
+        }
+    }
+
     pub fn node(&self, v: ValueId) -> &ValueNode {
         &self.nodes[v.0 as usize]
     }

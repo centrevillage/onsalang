@@ -186,3 +186,18 @@ fn settled_values_are_written_once_and_dumped_without_recursion() {
     assert_eq!(err.downcast_ref::<internal::InternalBug>().unwrap().span, Some(at));
     assert_eq!(m.const_value(id), Some(v));
 }
+
+#[test]
+fn a_branch_must_be_untaken_in_every_replica() {
+    let mut m = Module::default();
+    let mut v = Values::default();
+    let row = m.tys.intern(TyKind::Array(Types::BOOL, 2));
+    let grid = m.tys.intern(TyKind::Array(row, 2));
+    let yes = v.intern(&m, Types::BOOL, Scalar(1));
+    let both = v.intern(&m, row, Repeat(yes, 2));
+    let mixed = v.intern(&m, row, b32(&[1, 0]));
+    let all = v.intern(&m, grid, Repeat(both, 2));
+    let some = v.intern(&m, grid, Parts(Box::new([both, mixed])));
+    assert!(v.all_true(all));
+    assert!(!v.all_true(some));
+}

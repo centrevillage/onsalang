@@ -214,20 +214,6 @@ note = "the numbers of the hoists through the replicas and outside (M11-11 U0/t)
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow/never_part_state.onsa"
-reasons = ["S-1555", "S-1581", "S-1568"]
-until = "M11-11"
-note = "no field of a part a constant does not take (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/never_part_hoist.onsa"
-reasons = ["S-1555", "S-1589"]
-until = "M11-11"
-note = "no hoist field of a part a constant does not take (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow/flow_const_limit_state.onsa"
 reasons = ["S-1586", "S-1582"]
 until = "M11-11"

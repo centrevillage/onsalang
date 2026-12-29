@@ -42,3 +42,29 @@ fn a_part_is_folded_where_a_leaf_chooses_a_branch_around_it() {
         assert_eq!(folded(body), want, "{body}");
     }
 }
+
+#[test]
+fn removed_part_keeps_its_number_but_its_hoists_do_not() {
+    let src = format!(
+        "{SRC}pub flow f(x: I32 at sample, d: I32 at param) -> I32 at sample {{
+  (if NEVER {{ add~(x * (d + 1), d).reset_if~(x > d + 2) }} else {{ x }}) + add~(x * (d + 3), d)
+}}\n"
+    );
+    let pkg = crate::tests::pkg(&[("main", &src)]);
+    let a = crate::tests::analyze(&pkg);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let f = crate::tests::own_def(&a, "f");
+    let id = crate::FlowId::decl(f);
+    let plan = a.plan(id).unwrap();
+    assert_eq!(plan.hoists.len(), 3);
+    let mut inputs = crate::ConstInputs::default();
+    inputs.never.insert((f, plan.nodes[0].expr));
+    let a = crate::fresh(&pkg, &inputs);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let plan = a.plan(id).unwrap();
+    assert_eq!(plan.nodes[0].field, None);
+    assert!(plan.nodes[1].field.is_some());
+    assert_eq!(plan.nodes[1].path, "_out.add_1");
+    assert_eq!(plan.hoists.len(), 1);
+    assert_eq!(plan.hoists[0].path, "_out._hoist_0");
+}

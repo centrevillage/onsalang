@@ -36,7 +36,7 @@
 //! N]` + `p.w: U32` (`delay`; `[T; MAX + 1]` for `vdelay`, with `p.k: U32` and
 //! `p.f: T` for a distance of `init` or `param`), plus `p.init: T`
 //! when its `init` argument is an `Init`-rate expression; an instance
-//! contributes `p: Callee.State`; a `par` with stateful nodes or hoisted
+//! contributes `p: Callee.State` unless removed (§11.5); a `par` with remaining nodes or hoisted
 //! fields contributes `p: [Flow.p.State; N]`, whose replica names its nodes
 //! and fields without the scope (`saw_0`, `_hoist_0`). The
 //! `State` made here is the whole value; a target with a bulk region (§12.4)
@@ -281,6 +281,8 @@ impl ProcessView {
 /// backends and the conformance tools.
 #[derive(Debug, Clone)]
 pub struct FlowMeta {
+    /// Branch folds of instance calls only (§11.5).
+    pub never: Vec<(ExprId, ConstId)>,
     pub fallen: Vec<(Span, ClockStage, &'static str)>,
     /// The flow’s own annotation, independent of its generated functions (§13.4).
     pub fp_relaxed: bool,
@@ -720,7 +722,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
         outputs,
         out_is_struct,
     };
-    constants::lower(lw, flow.flow, info, &lw.qual_name(flow.flow))?;
+    let never = constants::lower(lw, flow.flow, info, &lw.qual_name(flow.flow))?;
     let mut fns = flow_fns(lw, &shape, info, config_ty, &base)?;
     let (params, sig_inputs) = param_values(lw, &shape)?;
     // Of the C API alone, when every `param` input has a `default` (§11.7, §14.2, S-625).
@@ -745,6 +747,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     });
     let free = free.collect();
     lw.m.flows.push(FlowMeta {
+        never,
         fallen: info.fallen.clone(),
         fp_relaxed: fd.fp_relaxed,
         name: base,

@@ -375,7 +375,12 @@ pub(super) type Marked = (ExprId, ClockStage, Owner, bool, Vec<(ExprId, u32)>);
 // `init`) are numbered the outer first, in the order of the walk.
 // S-1140: those of the body of a `par` are of each replica, numbered in
 // that body by themselves, after the scope of the `par` (`saws._hoist_0`).
-pub(super) fn table(info: &mut FlowInfo, ast: &Ast, marked: Vec<Marked>) {
+pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
+    if !marked.is_empty() && !info.gone.is_empty() {
+        // SPEC-GAP(S-1589): only the remaining fields take a number.
+        let removed = info.gone_arguments(ast);
+        marked.retain(|(e, ..)| !removed.contains(e));
+    }
     let scopes = info.let_scopes();
     let rank = |o: Owner| match o {
         Owner::Let(k) => k as usize,
@@ -461,6 +466,7 @@ impl FlowInfo {
     pub fn free_parts(&self, ast: &Ast) -> Vec<(ExprId, ClockStage, ExprId, Choosing<ExprId>)> {
         let seen = &self.writes.get_or_init(|| writes(self, ast)).3;
         let parts = self.nodes.iter().filter(|n| matches!(n.kind, PlanKind::Instance { .. }));
+        let parts = parts.filter(|n| !self.gone(self.node_of[&n.expr]));
         let at =
             parts.flat_map(|n| GUARDED.into_iter().filter_map(move |s| Some((n.expr, s, *seen.get(&(n.expr, s))?))));
         let free = at.filter_map(|(e, s, step)| {

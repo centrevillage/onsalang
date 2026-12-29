@@ -1,0 +1,104 @@
+package never_part_gone
+
+module never_part_gone
+
+const NEVER: Bool = false
+
+flow acc(
+  x: F32 at sample,
+) -> F32 at sample
+  struct acc.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    y.prev_0: prev[F32]  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  struct acc.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  fn acc.init(sample_rate: F32) -> acc.State
+  rt fn acc.reset(inout s: acc.State)
+  rt fn acc.process(inout s: acc.State, input: Span[F32], inout output: Span[F32])
+  rt fn acc.process_inplace(inout s: acc.State, inout output: Span[F32])
+  fn acc.render(input: Span[F32], sample_rate: F32) -> acc.Rendered uses {Alloc}
+
+pub flow no_replica(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct no_replica.State  // Affine; size 2, bulk 0, align 1, bulk align 1
+    _poisoned: Bool  // implicit; offset 0, size 1
+    _initialized: Bool  // implicit; offset 1, size 1
+  pub struct no_replica.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn no_replica.init(sample_rate: F32) -> no_replica.State
+  pub rt fn no_replica.reset(inout s: no_replica.State)
+  pub rt fn no_replica.process(inout s: no_replica.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn no_replica.process_inplace(inout s: no_replica.State, inout output: Span[F32])
+  pub fn no_replica.render(input: Span[F32], sample_rate: F32) -> no_replica.Rendered uses {Alloc}
+
+pub flow no_replica_nested(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct no_replica_nested.State  // Affine; size 2, bulk 0, align 1, bulk align 1
+    _poisoned: Bool  // implicit; offset 0, size 1
+    _initialized: Bool  // implicit; offset 1, size 1
+  pub struct no_replica_nested.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn no_replica_nested.init(sample_rate: F32) -> no_replica_nested.State
+  pub rt fn no_replica_nested.reset(inout s: no_replica_nested.State)
+  pub rt fn no_replica_nested.process(inout s: no_replica_nested.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn no_replica_nested.process_inplace(inout s: no_replica_nested.State, inout output: Span[F32])
+  pub fn no_replica_nested.render(input: Span[F32], sample_rate: F32) -> no_replica_nested.Rendered uses {Alloc}
+
+pub flow one_inner_gone(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct one_inner_gone.State  // Affine; size 20, bulk 0, align 4, bulk align 1
+    m: [par; 2]  // offset 0, size 16
+      par_1: [par; 2]
+        prev_0: prev[F32]
+    _poisoned: Bool  // implicit; offset 16, size 1
+    _initialized: Bool  // implicit; offset 17, size 1
+  pub struct one_inner_gone.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn one_inner_gone.init(sample_rate: F32) -> one_inner_gone.State
+  pub rt fn one_inner_gone.reset(inout s: one_inner_gone.State)
+  pub rt fn one_inner_gone.process(inout s: one_inner_gone.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn one_inner_gone.process_inplace(inout s: one_inner_gone.State, inout output: Span[F32])
+  pub fn one_inner_gone.render(input: Span[F32], sample_rate: F32) -> one_inner_gone.Rendered uses {Alloc}
+
+pub flow hoist_left(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct hoist_left.State  // Affine; size 16, bulk 0, align 4, bulk align 1
+    y: [par; 3]  // offset 0, size 12
+      _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 12, size 1
+    _initialized: Bool  // implicit; offset 13, size 1
+  pub struct hoist_left.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct hoist_left.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn hoist_left.init(sample_rate: F32) -> hoist_left.State
+  pub rt fn hoist_left.reset(inout s: hoist_left.State)
+  pub rt fn hoist_left.process(inout s: hoist_left.State, params: hoist_left.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn hoist_left.process_inplace(inout s: hoist_left.State, params: hoist_left.Params, inout output: Span[F32])
+  pub fn hoist_left.render(params: hoist_left.Params, input: Span[F32], sample_rate: F32) -> hoist_left.Rendered uses {Alloc}
+
+pub flow read_by_gone_part(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct read_by_gone_part.State  // Affine; size 16, bulk 0, align 4, bulk align 1
+    _sample_rate: F32  // implicit; offset 0, size 4
+    a: F32  // implicit; offset 4, size 4
+    g: F32  // offset 8, size 4
+    _poisoned: Bool  // implicit; offset 12, size 1
+    _initialized: Bool  // implicit; offset 13, size 1
+  pub struct read_by_gone_part.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct read_by_gone_part.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn read_by_gone_part.init(sample_rate: F32) -> read_by_gone_part.State
+  pub rt fn read_by_gone_part.reset(inout s: read_by_gone_part.State)
+  pub rt fn read_by_gone_part.process(inout s: read_by_gone_part.State, params: read_by_gone_part.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn read_by_gone_part.process_inplace(inout s: read_by_gone_part.State, params: read_by_gone_part.Params, inout output: Span[F32])
+  pub fn read_by_gone_part.render(params: read_by_gone_part.Params, input: Span[F32], sample_rate: F32) -> read_by_gone_part.Rendered uses {Alloc}

@@ -77,10 +77,14 @@ impl TyKey {
 /// Maximal clock constants that reached an evaluation limit (§11.3).
 pub type Fallen = onsa_diag::hash::HashMap<(DefId, ExprId), &'static str>;
 
+/// Calls whose branch is never taken in any replica (§11.5).
+pub type NeverParts = onsa_diag::hash::HashSet<(DefId, ExprId)>;
+
 #[derive(Clone, Debug, Default)]
 pub struct ConstInputs {
     pub values: onsa_diag::hash::HashMap<ConstKey, Given>,
     pub fallen: Fallen,
+    pub never: NeverParts,
 }
 
 #[derive(Clone, Copy, Debug)]

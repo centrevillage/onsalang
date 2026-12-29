@@ -494,6 +494,7 @@ pub(super) fn build(
     let state: Vec<bool> = info.lets.iter().map(|l| l.locals.iter().any(|&v| info.stored(Kept::Local(v)))).collect();
     info.lets.iter_mut().zip(state).for_each(|(l, s)| l.state = s);
     if info.complete {
+        info.mark_gone(id, &a.inputs.never);
         plan::build(info, ast, m.hoisted);
         (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);
         info.fallen = m.fallen;

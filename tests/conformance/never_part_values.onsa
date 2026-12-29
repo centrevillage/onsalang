@@ -1,0 +1,161 @@
+// onsa.toml
+// [package]
+// name = "never_part_values"
+// edition = "2026"
+//
+// [export]
+// prefix = "never_part_values_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.5", "§11.3", "§11.11", "§13.4"]
+// conformance = true
+
+// Conformance (M11-11 U5/t, S-1555 の補い): a part of a branch that the constants never take has no state, and the values beside it are what they are without it. The arguments and modifier
+// conditions of such a part are not evaluated at compile time (§11.5), so their panics are not reported. The values are by hand; the inputs are 1, 2, 3 and `acc` of them is 1, 3, 6.
+
+const NEVER: Bool = false
+const MODE: U32 = 2
+const ZERO: U32 = 0
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow heard(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  x + n
+}
+
+// used with `k` of `param` and of `init`, so it is specialized
+flow scaled(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  (if NEVER { acc~(x * k) } else { x * k }) + prev~(x)
+}
+
+@export
+pub flow beside_a_gate(x: F32 at sample, gate: Bool at sample) -> F32 at sample {
+  (if gate && NEVER { acc~(x) } else { x * 2.0 }) + acc~(x)
+}
+
+@export
+pub flow beside_an_arm(x: F32 at sample) -> F32 at sample {
+  (match MODE { 1 => acc~(x), _ => x * 2.0 }) + acc~(x)
+}
+
+@export
+pub flow no_replica(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 3 { if i > 9 { acc~(x) } else { x * F32.from(i + 1) } }
+  y[0] + y[1] * 10.0 + y[2] * 100.0
+}
+
+@export
+pub flow no_replica_nested(x: F32 at sample) -> F32 at sample {
+  let m = par i in 0 ..< 2 { par j in 0 ..< 3 { if i + j > 9 { acc~(x) } else { x * F32.from(i * 10 + j) } } }
+  m[0][1] + m[1][2] * 100.0
+}
+
+@export
+pub flow one_inner_gone(x: F32 at sample) -> F32 at sample {
+  let m = par i in 0 ..< 2 {
+    (par j in 0 ..< 2 { if j > 5 { acc~(x) } else { x * F32.from(i + j + 1) } })[0] +
+      (par k in 0 ..< 2 { prev~(x * F32.from(i + k + 1)) })[1]
+  }
+  m[0] + m[1] * 100.0
+}
+
+@export
+pub flow hoist_left(x: F32 at sample, @param(min: 0.0, max: 8.0, default: 0.0) a: F32 at param) -> F32 at sample {
+  let y = par i in 0 ..< 3 { if i > 9 { acc~(x * (a + 1.0)) } else { x * (a * 2.0 + F32.from(i)) } }
+  y[0] + y[1] * 10.0 + y[2] * 100.0
+}
+
+@export
+pub flow event_part(x: F32 at sample, n: F32 at event) -> F32 at sample {
+  (if NEVER { heard~(x, n + F32.from(100 / ZERO)) } else { x + n }) + acc~(x)
+}
+
+@export
+pub flow two_clocks(x: F32 at sample, g: F32 at init, @param(min: 0.0, max: 8.0, default: 0.0) a: F32 at param) -> F32 at sample {
+  scaled~(x, a) + scaled~(x, g) * 100.0
+}
+
+@export
+pub flow constants_not_evaluated(x: F32 at sample, @param(default: false) k: Bool at param) -> F32 at sample {
+  let a = if NEVER { acc~(x + (if k { F32.from(100 / ZERO) } else { 0.0 })) } else { x }
+  let b = if NEVER { acc~(x).reset_if~(x > (if ZERO == 0 { F32.from(1 / ZERO) } else { 0.0 })) } else { x * 10.0 }
+  let y = par i in 0 ..< 3 { if i > 9 { acc~(x + F32.from(if i == 0 { 100 / i } else { 1 })) } else { x } }
+  a + b + y[0] + y[2]
+}
+
+test "the value beside a branch that is never taken, the gate true" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let gs: [Bool; 3] = [true, true, false]
+  let o = beside_a_gate.render(beside_a_gate.In { x: xs, gate: gs }, 8.0)
+  assert o.out[0] == 3.0
+  assert o.out[1] == 7.0
+  assert o.out[2] == 12.0
+  let m = beside_an_arm.render(xs, 8.0)
+  assert m.out[0] == 3.0
+  assert m.out[1] == 7.0
+  assert m.out[2] == 12.0
+}
+
+test "par of which no replica takes the part" {
+  // no_replica: x * (1 + 20 + 300). no_replica_nested: x * (1 + 100 * 12).
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let a = no_replica.render(xs, 8.0)
+  assert a.out[0] == 321.0
+  assert a.out[2] == 963.0
+  let b = no_replica_nested.render(xs, 8.0)
+  assert b.out[0] == 1201.0
+  assert b.out[2] == 3603.0
+}
+
+test "an inner par gone beside one that stays" {
+  // m[0] = x + the x * 2 of the sample before, m[1] = x * 2 + the x * 3 of the sample before.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let o = one_inner_gone.render(xs, 8.0)
+  assert o.out[0] == 201.0
+  assert o.out[1] == 704.0
+  assert o.out[2] == 1207.0
+}
+
+test "the hoisted parts of the other branch are left" {
+  // a = 0.5: y[i] = x * (1 + i).
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let o = hoist_left.render(hoist_left.Params { a: 0.5 }, xs, 8.0)
+  assert o.out[0] == 321.0
+  assert o.out[2] == 963.0
+}
+
+test "a part of the event stage is gone" {
+  // n is 0 before the event at 1 and 10 from it: x + n = 1, 12, 13.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let o = event_part.render([event_part.Event.n(1, 10.0)], xs, 8.0)
+  assert o.out[0] == 2.0
+  assert o.out[1] == 15.0
+  assert o.out[2] == 19.0
+}
+
+test "a gone part in a flow specialized for two clocks" {
+  // a = 2: 2 x + the x before = 2, 5, 8. g = 3: 3 x + the x before = 3, 7, 11.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let o = two_clocks.render(two_clocks.Config { g: 3.0 }, two_clocks.Params { a: 2.0 }, xs, 8.0)
+  assert o.out[0] == 302.0
+  assert o.out[1] == 705.0
+  assert o.out[2] == 1108.0
+}
+
+test "the arguments and conditions of a gone part are not evaluated" {
+  // a + b + y[0] + y[2] = x + 10 x + x + x.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let o = constants_not_evaluated.render(constants_not_evaluated.Params { k: true }, xs, 8.0)
+  assert o.out[0] == 13.0
+  assert o.out[2] == 39.0
+}

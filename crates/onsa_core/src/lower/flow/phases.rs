@@ -102,6 +102,9 @@ fn each_node(
 ) -> R<()> {
     let info = plan(cx);
     for &id in ids {
+        if info.gone(id) {
+            continue;
+        }
         let n = info.node(id);
         let span = cx.ast.expr(n.expr).span;
         f(lw, cx, out, id, state)?;
