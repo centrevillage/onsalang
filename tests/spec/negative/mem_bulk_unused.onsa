@@ -4,10 +4,10 @@
 
 fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
 
-// R-704. Neither table can be checked for fallback. Report only the unused bindings.
+// R-704. Placement precedes unused bindings in the same flow. The callee is a separate unit.
 pub flow unused_here(k: U32 at sample) -> U32 at sample {
-  @mem(bulk) let table = [dive(128), 2]
-  let q = 3 //~ E0309
+  @mem(bulk) let table = [dive(128), 2] //~ E0818
+  let q = 3
   table[k % 2]
 }
 
@@ -17,6 +17,6 @@ fn gain() -> U32 {
 }
 
 pub flow unused_in_callee(k: U32 at sample) -> U32 at sample {
-  @mem(bulk) let table = [dive(128), 2]
+  @mem(bulk) let table = [dive(128), 2] //~ E0818
   table[k % 2] * gain()
 }

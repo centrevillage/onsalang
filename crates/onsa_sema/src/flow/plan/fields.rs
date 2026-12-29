@@ -240,13 +240,7 @@ pub(super) fn build(a: &mut Analysis, key: FlowId, latency: bool, check: Option<
             debug_assert!(before.is_none(), "two fields hold {:?}", f.of);
         }
     }
-    if let Some((d, pending)) = diag {
-        if let Some(e) = pending {
-            a.flows.constant_bulk.push((key.flow, e, d));
-        } else {
-            a.diagnostics.push(d);
-        }
-    }
+    a.diagnostics.extend(diag);
     let info = a.flows.plan_mut(key).expect("flow being closed");
     info.places = places;
     for (node, (at, fs)) in info.nodes.iter_mut().zip(at.into_iter().zip(pars)) {
@@ -268,7 +262,7 @@ fn bulk<'f>(
     info: &FlowInfo,
     fields: impl Iterator<Item = &'f mut Field>,
     module: Option<&Module>,
-) -> Option<(Diagnostic, Option<ExprId>)> {
+) -> Option<Diagnostic> {
     let outer = info.outer();
     let locals: HashMap<_, _> =
         info.lets.iter().enumerate().flat_map(|(k, l)| l.locals.iter().map(move |&v| (v, k))).collect();
@@ -315,7 +309,7 @@ fn bulk<'f>(
             if !kept.moved {
                 d.fixes.clear();
             }
-            return Some((d, None));
+            return Some(d);
         }
         if kept.moved {
             continue;
@@ -333,8 +327,7 @@ fn bulk<'f>(
         };
         let msg = "this `let` has no state field to place in bulk memory (§12.4)";
         let d = Diagnostic::new(Stage::Flow, Code::E0818, attr.span, msg);
-        let pending = (l.stage == Clock::Const).then_some(l.init);
-        return Some((d.with_found(attr.span.text_in(&module.text)).with_note(l.span, note), pending));
+        return Some(d.with_found(attr.span.text_in(&module.text)).with_note(l.span, note));
     }
     None
 }

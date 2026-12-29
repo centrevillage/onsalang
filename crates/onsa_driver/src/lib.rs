@@ -464,12 +464,6 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
                 }
                 other => other?,
             };
-            // §11.3, §12.4: only a clean final round confirms these E0818s.
-            // Bindings that fell back to init now have their own fields.
-            let pending = &a.analysis.flows.constant_bulk;
-            if checked.diagnostics.is_empty() && !pending.is_empty() {
-                checked.diagnostics = reduce::exact(pending.iter().map(|(_, _, d)| d.clone()).collect());
-            }
             checked.revised = revised;
             return Ok(checked);
         }

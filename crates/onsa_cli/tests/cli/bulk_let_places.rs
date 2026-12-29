@@ -85,7 +85,7 @@ fn assert_region(text: &str, flow: &str, name: &str, bulk: bool) {
 }
 
 #[test]
-fn named_prev_fields_and_a_table_past_the_const_depth_limit() {
+fn named_prev_fields_move_to_bulk() {
     let d = Dir::bare("bulk_let_types");
     d.write("onsa.toml", MANIFEST);
     d.write(
@@ -100,8 +100,21 @@ pub flow history(x: F32 at sample) -> F32 at sample {
     None => line.data[line.pos],
   }
 }
+",
+    );
+    let out = run(d.root(), &["interface", "--target", "bulk"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_region(&out.stdout, "history", "line", true);
+    assert_region(&out.stdout, "history", "old", true);
+}
 
-fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
+#[test]
+fn a_table_past_the_const_depth_limit_is_still_constant_for_placement() {
+    let d = Dir::bare("bulk_let_deep");
+    d.write("onsa.toml", MANIFEST);
+    d.write(
+        "deep.onsa",
+        "fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
 
 pub flow deep(k: U32 at sample) -> U32 at sample {
   @mem(bulk) let table = [dive(128), 2]
@@ -110,12 +123,9 @@ pub flow deep(k: U32 at sample) -> U32 at sample {
 ",
     );
     let out = run(d.root(), &["interface", "--target", "bulk"]);
-    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert_region(&out.stdout, "history", "line", true);
-    assert_region(&out.stdout, "history", "old", true);
-    // §12.5, §11.3: 129 calls, so init builds the two U32s. Only the pointer and two flags stay fast.
-    assert_region(&out.stdout, "deep", "table", true);
-    assert_sizes(&out.stdout, "deep", Some(8), 8);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert!(out.stdout.contains("error[E0818]"), "{}", out.stdout);
+    assert!(out.stdout.contains("this value is constant and has no state field"), "{}", out.stdout);
 }
 
 #[test]

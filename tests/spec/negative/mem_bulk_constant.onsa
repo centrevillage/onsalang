@@ -5,9 +5,14 @@
 
 fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
 
-// Exactly 128 calls. The table stays constant (compare deep in bulk_let_places).
+// §12.4 checks both tables before evaluation, on either side of the 128-call limit.
 pub flow shallow(k: U32 at sample) -> U32 at sample {
   @mem(bulk) let table = [dive(127), 2] //~ E0818
+  table[k % 2]
+}
+
+pub flow deep(k: U32 at sample) -> U32 at sample {
+  @mem(bulk) let table = [dive(128), 2] //~ E0818
   table[k % 2]
 }
 
