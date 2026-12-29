@@ -5,7 +5,7 @@
 
 // M11-10 U6/t, S-1561, S-1564: whether a branch is taken by no run is folded apart from the stages (§11.5: "取らないと決まるかは、
 // §11.3 の段の数えによらず、定数でない部分を不明として畳んで決め、部品を動かすかと、引数と修飾子の条件をコンパイル時に評価するか
-// だけに使う"). The leaves are constant-clock expressions. A `let` name inherits the fold of its value, and a binding
+// と、状態と巻き上げのフィールドを置くか（下）だけに使う"). The leaves are constant-clock expressions. A `let` name inherits the fold of its value, and a binding
 // of a whole match object inherits the fold of that object. A guard that folds to false rules out its arm.
 // A leaf that panics or hits an evaluation limit is unknown (§11.3).
 // Every part here is one that no run takes, so no stage of it runs: not `1 / ZERO` at compile time, not `100 / d` with d = 0

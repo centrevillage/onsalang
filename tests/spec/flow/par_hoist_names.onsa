@@ -3,7 +3,7 @@
 // spec = ["§11.3", "§11.6", "§12.4"]
 // golden = ["interface"]
 
-// M11-11 U0/t, S-1587 (§11.6: "巻き上げの番号は、修飾の名前ごとに（`par` を値に持つ `let` では、複製の中のフィールドと外のフィールドを通して）、部分式の始まりの字面の順に
+// M11-11 U0/t, S-1587 (§11.6: "巻き上げの番号は、修飾の名前ごとに（`let` の名前で呼ぶ `par` では、複製の中のフィールドと外のフィールドを通して）、部分式の始まりの字面の順に
 // 0 から振る（フィールドを置かない部分式は数えない）") and S-1582. The layout is by hand from §12.4.
 //
 //   outer_first:  `exp(a)` is outside the `par`, `exp(a * F32.from(i))` in each replica; both are qualified `saws`, and `exp(a)` starts first: saws._hoist_0 outside, _hoist_1 inside.

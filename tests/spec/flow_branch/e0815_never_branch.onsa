@@ -3,7 +3,8 @@
 // spec = ["§11.5", "§11.3"]
 
 // M11-10 U6b1/t, S-1561: the fold does not change the rules of the stages (§11.5: "取らないと決まるかは、§11.3 の段の数えに
-// よらず、定数でない部分を不明として畳んで決め、部品を動かすかと、引数と修飾子の条件をコンパイル時に評価するかだけに使う").
+// よらず、定数でない部分を不明として畳んで決め、部品を動かすかと、引数と修飾子の条件をコンパイル時に評価するかと、
+// 状態と巻き上げのフィールドを置くか（下）だけに使う").
 // §11.3: an expression computed at the ticks of an event in a condition position "その位置を選ぶ条件が全て定数・`init`・その式と
 // 同じ刻みで決まるときだけ書け…条件のどれかが他の段（`param`、別の刻み、`sample`）で決まる位置には書けない（E0815）". Each
 // `v * 2.0` below is taken by no run and is in a branch chosen at `param`, in an expression with a `sample` operand. Where only a constant chooses it, it is written.
