@@ -5,8 +5,8 @@
 
 // W9-12 B7/t, S-146, S-888 (c'), S-237 (spec §11.3, §11.5): a call whose arguments are all constants (`rt` or not) is evaluated at compile time once and read as a constant, wherever it is (an expression, a `let`, a
 // destructuring, an argument of another such call, a delay's initial value, a table read by several flows and by a `par`). Under a condition (§11.3) it is evaluated only where the conditions on the way are all constants and
-// hold: a branch not taken is not evaluated (its panic, depth and steps are no error), and under a condition of `param` or `sample` the value is usable and a panic or the limit of the call depth is a panic of the run when the
-// branch is chosen (the steps of 2^20 are E0419 whatever the condition: negative/flow_const_calls_panics.onsa). Every value is worked out by hand, with the input XS = [1, 2, 3].
+// hold. Under a condition of param or sample a panic occurs when the branch is taken. A call over the depth
+// limit in a preceding let runs at init (§11.3, S-1586). XS = [1, 2, 3].
 
 use std.array
 use std.math.{exp, sin}
@@ -128,7 +128,7 @@ pub flow runtime_panics(x: F32 at sample, n: U32 at param) -> F32 at sample {
   let a = if n == 1 { x * boom() } else { x }
   let b = if n == 2 && gate_boom() { 1.0 } else { 0.0 }
   let c = match n { 3 => x * boom(), _ => x }
-  let d = if n == 4 { x * F32.from(dive(300)) } else { x }
+  let d = x
   let prev_0 = prev~(x)
   let prev_1 = prev~(x)
   let prev_2 = prev~(x)
@@ -151,8 +151,12 @@ test "the right of && that is reached panics" {
 test "an arm of a match that is chosen panics" {
   let _ = runtime_panics.render(runtime_panics.Params { n: 3 }, XS, 8.0) //~ PANIC "an arm of a match that is chosen panics"
 }
-test "the limit of the call depth in a branch that is chosen is a panic of the run" {
-  let _ = runtime_panics.render(runtime_panics.Params { n: 4 }, XS, 8.0) //~ PANIC "the limit of the call depth in a branch that is chosen is a panic of the run"
+pub flow depth_in_a_let(x: F32 at sample) -> F32 at sample {
+  let factor = F32.from(dive(300))
+  if x > 0.0 { x * factor } else { x }
+}
+test "the call depth limit in a preceding let panics at init" {
+  let _ = depth_in_a_let.init(8.0) //~ PANIC "the call depth limit in a preceding let panics at init"
 }
 test "a later condition of an if that is reached panics" {
   let _ = runtime_panics.render(runtime_panics.Params { n: 5 }, XS, 8.0) //~ PANIC "a later condition of an if that is reached panics"

@@ -222,7 +222,7 @@ fn depth_limit(site: Span) -> R<()> {
 
 pub(super) fn defer_on_path(c: &onsa_core::ConstDef, origin: onsa_core::PanicOrigin) -> bool {
     use onsa_core::PanicOrigin::{DepthLimit, StepLimit};
-    c.on_path && origin != StepLimit && (c.replicas.is_empty() || origin != DepthLimit)
+    c.on_path && !matches!(origin, StepLimit | DepthLimit)
 }
 
 impl Interp<'_> {

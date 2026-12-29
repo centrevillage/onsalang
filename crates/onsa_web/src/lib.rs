@@ -363,9 +363,13 @@ fn run(request: &str) -> Result<Answer, BuildError> {
             let analyzed = driver::graph::analyze_clean(&mut loaded)?;
             let a = driver::audition_with_probes(&loaded, &analyzed, &flow, driver::AuditionForm::Wasm, probes)?;
             let root = a.root();
-            let (plan, table) =
-                driver::flow_plan::with_probes(&analyzed, &a.module, root, probes.then_some(&loaded.sources))
-                    .map_err(|e| internal(&loaded.sources, e))?;
+            let (plan, table) = driver::flow_plan::with_probes(
+                a.revised.as_deref().unwrap_or(&analyzed),
+                &a.module,
+                root,
+                probes.then_some(&loaded.sources),
+            )
+            .map_err(|e| internal(&loaded.sources, e))?;
             // Of the writer's code as `build` lowers it, not of the probes (S-1539 (3)).
             let plain = probes.then(|| driver::audition_module(&loaded, &analyzed, &flow)).transpose()?;
             let noted = driver::copies::noted_copies(plain.as_ref().unwrap_or(&a.module), &loaded.sources);

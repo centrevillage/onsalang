@@ -12,7 +12,7 @@ pub(crate) fn build(
     guard(|| {
         let (module, plan, _) = prepare(loaded, analyzed, settings, InterpRoots::ConstsAndExports)?;
         let Some(prefix) = &plan.export_prefix else {
-            return Ok((None, Vec::new(), None));
+            return Ok((None, Vec::new(), joined(crate::build::evaluation_notes(&module, &loaded.sources))));
         };
         let bytes = onsa_backend_wasm::emit(&module, &plan, &loaded.sources)
             .map_err(|ds| build_error(loaded, LowerError::reported(ds)))?;
@@ -23,7 +23,7 @@ pub(crate) fn build(
         if let Some(page) = page {
             files.push((format!("{stem}.html"), page.into_bytes()));
         }
-        let copies = crate::copies::notes(&module, &loaded.sources);
+        let copies = crate::build::evaluation_notes(&module, &loaded.sources);
         Ok((plan.export_prefix, files, joined(notes.into_iter().chain(copies))))
     })
     .map_err(|e| build_error(loaded, LowerError::Internal(e)))?

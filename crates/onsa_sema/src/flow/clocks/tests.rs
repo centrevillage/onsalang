@@ -299,6 +299,20 @@ fn alloc_note_only_for_constant_arguments() {
     }
 }
 
+#[test]
+fn alloc_note_excludes_an_index_even_in_a_nested_argument() {
+    let a = check(
+        "fn noisy(i: U32) -> U32 uses {Alloc} { i }
+pub flow f(x: U32 at sample) -> U32 at sample {
+  (par i in 0 ..< 2 { x + noisy(i + 1) })[0]
+}
+",
+    );
+    let [d] = a.diagnostics.as_slice() else { panic!("{:?}", a.diagnostics) };
+    assert_eq!(d.code, onsa_diag::Code::E0805);
+    assert!(!d.notes.iter().any(|n| n.message.contains("`const`")));
+}
+
 /// S-1048 (b), R-551 (§11.3): the type of an expression of a flow body is
 /// not Affine (E0810): a flow state, and a tuple, an `Option` and a struct
 /// that hold one, at the first by place (an arm's binding of one is then

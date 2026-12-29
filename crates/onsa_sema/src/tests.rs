@@ -215,7 +215,7 @@ fn const_inputs_supply_both_lengths_or_hold_both_reads() {
     assert_eq!(first.needs.len(), 2);
     for given in [Given::U32(4), Given::Failed] {
         let mut inputs = ConstInputs::default();
-        inputs.insert(first.needs[0].key.clone(), given);
+        inputs.values.insert(first.needs[0].key.clone(), given);
         let a = analyze_on_with(&p, &BASE, &inputs);
         assert!(a.needs.is_empty());
         assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);

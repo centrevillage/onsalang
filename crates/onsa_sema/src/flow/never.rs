@@ -247,6 +247,7 @@ impl Build<'_> {
     /// name of a `let` the fold of its value (S-1561); the rest unknown. In
     /// postorder, with no recursion.
     fn cond(&mut self, x: ExprId) -> Option<u32> {
+        let root = x;
         let (mut todo, mut done) = (vec![(x, false)], Vec::<Option<u32>>::new());
         while let Some((x, ready)) = todo.pop() {
             if let Some(y) = super::hoist::value_of(&self.ast.expr(x).kind) {
@@ -285,6 +286,14 @@ impl Build<'_> {
                     (Some((l, o)), Some(&Target::Local(t))) if t == l => Some(o),
                     _ => self.name(x),
                 },
+                // §11.5: fold the leaves of a returned condition separately.
+                // A free replica index needs the per-replica fold.
+                _ if x != root
+                    && self.info.clocks.returned.contains_key(&x)
+                    && super::reads::locals(&self.info.body, self.ast, std::iter::once(x)).is_subset(&self.names) =>
+                {
+                    Some(self.push(Never::Leaf((x, None))))
+                }
                 _ => None,
             };
             done.push(v);

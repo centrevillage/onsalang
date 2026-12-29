@@ -8,15 +8,17 @@ use onsa_diag::{Code, Diagnostic, Stage, unsupported::Feature};
 
 use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports, std_fns::unsupported_at};
 
+pub type Fallback = ((onsa_core::DefId, onsa_syntax::ast::ExprId), &'static str);
+
+pub type Evaluation = (Vec<bool>, Vec<Diagnostic>, Vec<(ConstId, Diagnostic)>, Vec<Fallback>);
+
 /// Requires Core with its `Module.graph` built by `onsa_core::lower_with`.
 /// Pass its `const_cycles` result (failed instances and diagnostics).
 /// Each remaining initializer is an entry at depth zero (§12.5).
 /// Keep the original module for all reads
 /// until the interpreter has finished.
-pub fn evaluate(
-    module: &mut Module,
-    (mut failed, mut diagnostics): (Vec<bool>, Vec<Diagnostic>),
-) -> (Vec<bool>, Vec<Diagnostic>, Vec<(ConstId, Diagnostic)>) {
+pub fn evaluate(module: &mut Module, (mut failed, mut diagnostics): (Vec<bool>, Vec<Diagnostic>)) -> Evaluation {
+    let mut fallen = Vec::new();
     let mut limits = Vec::new();
     let (uses, blocked) = module.graph.unsupported_in(onsa_core::EvalRoots::Consts, supports);
     for (p, at) in uses {
@@ -81,6 +83,20 @@ pub fn evaluate(
                 outcomes[i] = Outcome::Deferred(interp.defer(&p));
                 *interp.consts[i].borrow_mut() = ConstState::Deferred(Box::new(p));
             }
+            Err(Failure::Panic(p))
+                if c.kind == ConstKind::Clock
+                    && matches!(p.origin, onsa_core::PanicOrigin::StepLimit | onsa_core::PanicOrigin::DepthLimit) =>
+            {
+                if let Some(e) = c.clock_expr {
+                    let why = if p.origin == onsa_core::PanicOrigin::StepLimit { "step" } else { "call depth" };
+                    fallen.push(((c.decl, e), why));
+                } else {
+                    // A synthetic fold leaf with no value is unknown (§11.5).
+                    failed[i] = false;
+                    outcomes[i] = Outcome::Skipped;
+                    *interp.consts[i].borrow_mut() = ConstState::Skipped;
+                }
+            }
             Err(Failure::Panic(p)) => {
                 let mut d = initializer_panic(c, &p);
                 if !indices.is_empty() {
@@ -113,7 +129,7 @@ pub fn evaluate(
     for (i, outcome) in (0..).zip(outcomes) {
         module.settle(ConstId(i), outcome);
     }
-    (failed, diagnostics, limits)
+    (failed, diagnostics, limits, fallen)
 }
 
 /// The value of the fold `nodes` in three values, of the value of each leaf

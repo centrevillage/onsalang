@@ -73,8 +73,8 @@ impl Holder {
   const OVER_LOG2F: F32 = dive_log2f(125, 0.1) //~ E0419
 }
 
-// The constant clock expression of a flow body is an entry too (§11.3, as in const_depth_flow.onsa).
+// §11.3, S-1586. The flow expression exceeding the depth limit falls back to init.
 pub flow clock_over(x: F64 at sample) -> F64 at sample {
-  let k = dive_exp(125, 1.0) //~ E0419
+  let k = dive_exp(125, 1.0)
   x * k
 }

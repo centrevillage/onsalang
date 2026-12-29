@@ -210,12 +210,13 @@ pub fn check_with_analysis(loaded: &mut Loaded) -> Result<(Analyzed, CheckResult
 
 pub fn checked_loaded(loaded: &mut Loaded, purpose: Purpose<'_>) -> Result<(Analyzed, Checked), InternalError> {
     let analyzed = analyze_loaded(loaded)?;
-    let checked = check_analyzed_with(loaded, &analyzed, |a| lower_for_check(a, purpose))?;
-    Ok((analyzed, checked))
+    let mut checked = check_analyzed_with(loaded, &analyzed, |a| lower_for_check(a, purpose))?;
+    Ok((checked.revised.take().map_or(analyzed, |a| *a), checked))
 }
 
 /// What `onsa check` makes of an analysis (S-224, [`check_analyzed_with`]).
 pub struct Checked {
+    revised: Option<Box<Analyzed>>,
     diagnostics: Vec<Diagnostic>,
     // With diagnostics only the interface may read the independent constants.
     module: Option<Box<onsa_core::Module>>,
@@ -247,7 +248,7 @@ pub fn check_analyzed_with(
 ) -> Result<Checked, InternalError> {
     let mut checked = match lower(analyzed) {
         Ok(c) => c,
-        Err(LowerError::Diagnostics(diagnostics)) => Checked { diagnostics, module: None },
+        Err(LowerError::Diagnostics(diagnostics)) => Checked { diagnostics, module: None, revised: None },
         Err(LowerError::Internal(e)) => return Err(e),
     };
     if checked.diagnostics.is_empty() {
@@ -261,8 +262,11 @@ pub fn check_analyzed_with(
 
 /// A checked package with its analysis, for the stages after `check`
 /// (Core lowering, interpretation, backends).
+#[derive(Debug)]
 pub struct Analyzed {
-    pub pkg: Package,
+    pub pkg: Arc<Package>,
+    paths: Vec<(Diagnostic, Vec<String>)>,
+    flows: Vec<manifest::plugin::PluginFlow>,
     pub analysis: onsa_sema::Analysis,
     /// Start of diagnostics carried from the type-position rounds.
     carried_start: usize,
@@ -361,20 +365,35 @@ fn analyze(
     std: &Std,
     name: &str,
     modules: &[(FileId, Vec<String>)],
-    mut paths: Vec<(Diagnostic, Vec<String>)>,
+    paths: Vec<(Diagnostic, Vec<String>)>,
     flows: &[manifest::plugin::PluginFlow],
     recover: bool,
 ) -> Result<Analyzed, InternalError> {
     guard(|| {
         let pkg = user_package(sources, std, name, modules, recover);
-        let (analysis, carried, failed_root) = rounds::analyze(&pkg, std)?;
+        let a = analyze_package(Arc::new(pkg), std, paths, flows.to_vec(), &Default::default())?;
+        debug_contract(sources, &a.diagnostics, None);
+        Ok(a)
+    })?
+}
+
+fn analyze_package(
+    pkg: Arc<Package>,
+    std: &Std,
+    original: Vec<(Diagnostic, Vec<String>)>,
+    flows: Vec<manifest::plugin::PluginFlow>,
+    fallen: &onsa_sema::Fallen,
+) -> Result<Analyzed, InternalError> {
+    guard(|| {
+        let mut paths = original.clone();
+        let (analysis, carried, failed_root) = rounds::analyze(&pkg, std, fallen)?;
         let _report = phase(Phase::Report);
         let mut all: Vec<Diagnostic> = pkg.modules.iter().flat_map(|m| m.parsed.diagnostics.iter().cloned()).collect();
         all.extend(analysis.diagnostics.iter().cloned());
         let files = pkg.modules.iter().map(|m| (m.file, &m.parsed.units));
         let reduce::Reduced { mut diagnostics, mut diagnostic_units, units } = reduce::per_unit(files, all);
-        let plugin_flows = manifest::plugin::resolve(&analysis, flows);
-        manifest::plugin::note_named(&analysis, &pkg, flows, &plugin_flows, &mut diagnostics, &mut paths);
+        let plugin_flows = manifest::plugin::resolve(&analysis, &flows);
+        manifest::plugin::note_named(&analysis, &pkg, &flows, &plugin_flows, &mut diagnostics, &mut paths);
         // The candidates of the E0320 the check reports alone (R-305).
         onsa_sema::rename_fixes(&pkg, &analysis, &mut diagnostics);
         let paths = paths.into_iter().map(|(d, _)| d).chain(analysis.path_diagnostics.iter().cloned());
@@ -387,13 +406,23 @@ fn analyze(
         if failed_root.is_some() && diagnostics.is_empty() {
             onsa_diag::internal::bug(failed_root, "a failed constant without a diagnostic");
         }
-        fill_found(sources, &mut diagnostics);
-        debug_contract(sources, &diagnostics, None);
-        Ok(Analyzed { pkg, analysis, diagnostics, diagnostic_units, units, plugin_flows, carried_start })
+        fill_found_with(&mut diagnostics, |file| package_text(&pkg, file));
+        Ok(Analyzed {
+            pkg,
+            analysis,
+            diagnostics,
+            diagnostic_units,
+            units,
+            plugin_flows,
+            carried_start,
+            paths: original,
+            flows,
+        })
     })?
 }
 
 /// The command determines the interpreter's roots and the target layout.
+#[derive(Clone, Copy)]
 pub enum Purpose<'a> {
     Check,
     Test,
@@ -418,6 +447,48 @@ pub fn lower_evaluated(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<onsa
 
 /// Keep evaluated roots for the interface even if unrelated units failed to lower.
 pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Checked, LowerError> {
+    // §11.3. Discard the entire provisional plan, including its diagnostics.
+    // Each retry adds at least one source expression, independent of replicas.
+    let mut revised: Option<Box<Analyzed>> = None;
+    let mut fallen = onsa_sema::Fallen::default();
+    loop {
+        let a = revised.as_deref().unwrap_or(analyzed);
+        let mut next = Vec::new();
+        let result = lower_round(a, purpose, &mut next);
+        if next.is_empty() {
+            let mut checked = match result {
+                Err(LowerError::Diagnostics(diagnostics))
+                    if revised.is_some() && !matches!(purpose, Purpose::Build(..)) =>
+                {
+                    Checked { diagnostics, module: None, revised: None }
+                }
+                other => other?,
+            };
+            checked.revised = revised;
+            return Ok(checked);
+        }
+        result?;
+        let before = fallen.len();
+        let ((def, e), _) = next[0];
+        fallen.extend(next);
+        if fallen.len() == before {
+            let span = a.analysis.ast(&a.pkg, a.analysis.def(def).module).map(|m| m.parsed.ast.expr(e).span);
+            return Err(InternalError::lowering(
+                span.unwrap_or(a.analysis.def(def).span),
+                "clock fallback made no progress".into(),
+            )
+            .into());
+        }
+        revised =
+            Some(Box::new(analyze_package(a.pkg.clone(), std_parsed(), a.paths.clone(), a.flows.clone(), &fallen)?));
+    }
+}
+
+fn lower_round(
+    analyzed: &Analyzed,
+    purpose: Purpose<'_>,
+    next: &mut Vec<onsa_interp::consts::Fallback>,
+) -> Result<Checked, LowerError> {
     use onsa_core::{InterpRoots, LowerOptions, SoftFor};
     let roots = match purpose {
         Purpose::Test | Purpose::TestUnnormalized => InterpRoots::ConstsAndTests,
@@ -448,16 +519,16 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
     }
     let failed = !analyzed.diagnostics.is_empty();
     let mut saved = None;
-    let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved);
+    let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved, next);
     if let (Ok(m), Purpose::Build(s, _)) = (&mut result, purpose)
         && s.kind == manifest::table::WASM
     {
         m.exports.strip_panic_messages = !s.panic_messages;
     }
-    if !failed {
+    if !failed || !next.is_empty() {
         return match result {
-            Ok(m) => Ok(Checked { diagnostics: Vec::new(), module: Some(Box::new(m)) }),
-            Err(LowerError::Diagnostics(diagnostics)) => Ok(Checked { diagnostics, module: saved }),
+            Ok(m) => Ok(Checked { revised: None, diagnostics: Vec::new(), module: Some(Box::new(m)) }),
+            Err(LowerError::Diagnostics(diagnostics)) => Ok(Checked { revised: None, diagnostics, module: saved }),
             Err(e) => Err(e),
         };
     }
@@ -482,6 +553,7 @@ fn lower_and_evaluate(
     target: &onsa_core::target::Target,
     partial: bool,
     saved: &mut Option<Box<onsa_core::Module>>,
+    next: &mut Vec<onsa_interp::consts::Fallback>,
 ) -> Result<onsa_core::Module, LowerError> {
     let mut diagnostics = Vec::new();
     let mut module = lower_selected(analyzed, opts, partial, Some(&mut diagnostics))?;
@@ -495,7 +567,11 @@ fn lower_and_evaluate(
         if let Some(cycles) = cycles {
             let before = onsa_core::bounds::const_intervals(&module);
             let init = module.init_fns();
-            let (_, evaluated, steps) = onsa_interp::consts::evaluate(&mut module, cycles);
+            let (_, evaluated, steps, fallen) = onsa_interp::consts::evaluate(&mut module, cycles);
+            if !fallen.is_empty() {
+                *next = fallen;
+                return Ok(module);
+            }
             limits = steps;
             diagnostics.extend(evaluated);
             onsa_core::params::check(&module, defs, &mut diagnostics);
@@ -598,7 +674,8 @@ fn fill_found_with<'t>(diagnostics: &mut [Diagnostic], text_of: impl Fn(FileId) 
     for d in diagnostics {
         // A panic names the file of the diagnostic (S-67).
         let _scope = onsa_diag::internal::item_scope(Span::new(d.span.file, 0, 0));
-        if d.found.as_deref().is_none_or(str::is_empty) {
+        // Diagnostics on paths outside the package have empty spans.
+        if !d.span.is_empty() && d.found.as_deref().is_none_or(str::is_empty) {
             let Some(file) = text_of(d.span.file) else {
                 onsa_diag::internal::bug(Some(d.span), "a diagnostic in a file the package does not hold");
             };

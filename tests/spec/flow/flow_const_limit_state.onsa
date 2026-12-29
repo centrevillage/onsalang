@@ -1,0 +1,56 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.6", "§12.4"]
+// golden = ["interface"]
+
+// M11-11 U0/t, S-1586 (§11.3: an expression whose compile-time evaluation hits a limit is an expression of `init`, "定数のクロックの式の全体（`par` の添字を読む式は全ての複製）"), S-1582 and
+// S-1588: the fields that the reverted expressions make, by hand from §12.4 and §11.6. 1,100,000 iterations are over the steps of an entry; `heavy(600000 + i)` for i = 0..<2 is over
+// for both replicas together (one entry, §12.5), and `heavy(50000 + i)` is under.
+//
+//   outer:            _out._hoist_0 (4) and the two flags: 6, aligned: 8.
+//   by_the_index:     a field in each replica of `_out.par_0` (8), + 2: 10, aligned: 12.
+//   without_the_index: an expression that reads no index is outside the `par`: _out._hoist_0, and the `par` has no field: 8.
+//   under_the_limit:  a constant: no field, 2.
+//   by_a_let:         the field of the `let`: h, 8.
+//   in_a_delay:       the initial value is computed at `init`, so the delay keeps it (§11.4): prev 4 + init 4 + 2 = 10, aligned: 12.
+//   delay_by_the_index: the same in each replica: (4 + 4) * 2 = 16, + 2 = 18, aligned: 20.
+
+use std.math.sum
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+pub flow outer(x: F32 at sample) -> F32 at sample {
+  x * heavy(1100000)
+}
+
+pub flow by_the_index(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { x * heavy(600000 + i) })
+}
+
+pub flow without_the_index(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { x * heavy(1100000) })
+}
+
+pub flow under_the_limit(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 { x * heavy(50000 + i) })
+}
+
+pub flow by_a_let(x: F32 at sample) -> F32 at sample {
+  let h = heavy(1100000)
+  x * h
+}
+
+pub flow in_a_delay(x: F32 at sample) -> F32 at sample {
+  prev~(x, heavy(1100000))
+}
+
+pub flow delay_by_the_index(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 2 { prev~(x, heavy(600000 + i)) }
+  y[0] + y[1]
+}

@@ -11,8 +11,12 @@ use onsa_sema::{Analysis, ConstInputs, ConstKey, DefId, Given, Held, Through, de
 
 /// Each new round knows at least one more value. Failure alone leaves
 /// every pending read unknown, so the same analysis is already final.
-pub(super) fn analyze(pkg: &Package, std: &Std) -> Result<(Analysis, Vec<Diagnostic>, Option<Span>), InternalError> {
-    let mut inputs = ConstInputs::default();
+pub(super) fn analyze(
+    pkg: &Package,
+    std: &Std,
+    fallen: &onsa_sema::Fallen,
+) -> Result<(Analysis, Vec<Diagnostic>, Option<Span>), InternalError> {
+    let mut inputs = ConstInputs { fallen: fallen.clone(), ..Default::default() };
     let mut carried = Vec::new();
     let mut a = onsa_sema::analyze_on_with(pkg, &std.base, &inputs);
     while !a.needs.is_empty() {
@@ -35,14 +39,14 @@ pub(super) fn analyze(pkg: &Package, std: &Std) -> Result<(Analysis, Vec<Diagnos
                 }
             };
             progress |= matches!(value, Given::U32(_));
-            inputs.insert(key, value);
+            inputs.values.insert(key, value);
         }
         if !progress {
             if !waiting.is_empty() {
                 // No value changed. Failed reads stay unknown, so this
                 // analysis now decides which units have real errors.
                 cycles(pkg, &a, &held, &waiting, &mut carried);
-                inputs.extend(waiting.into_iter().map(|(k, _)| (k, Given::Failed)));
+                inputs.values.extend(waiting.into_iter().map(|(k, _)| (k, Given::Failed)));
             }
             break;
         }
@@ -50,8 +54,12 @@ pub(super) fn analyze(pkg: &Package, std: &Std) -> Result<(Analysis, Vec<Diagnos
         debug_assert!(a.defs.same_names(&next.defs));
         a = next;
     }
-    let failed =
-        inputs.iter().filter_map(|(k, v)| matches!(v, Given::Failed).then_some(k.def)).min().map(|d| a.def(d).span);
+    let failed = inputs
+        .values
+        .iter()
+        .filter_map(|(k, v)| matches!(v, Given::Failed).then_some(k.def))
+        .min()
+        .map(|d| a.def(d).span);
     Ok((a, carried, failed))
 }
 
@@ -77,7 +85,7 @@ fn evaluate(
     };
     let mut m = fragment.module;
     let cycles = m.graph.const_cycles(&m, a, pkg);
-    let (_, ds, limits) = guard_on_stack(|| onsa_interp::consts::evaluate(&mut m, cycles))?;
+    let (_, ds, limits, _) = guard_on_stack(|| onsa_interp::consts::evaluate(&mut m, cycles))?;
     carried.extend(ds);
     carried.extend(limits.into_iter().map(|(_, d)| d));
     Ok(fragment
@@ -161,6 +169,23 @@ mod tests {
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let (result, times) = onsa_diag::timing::record(|| analyze_loaded(&mut loaded));
         (result.unwrap(), times.phases.iter().find(|p| p.0 == Phase::Signatures).unwrap().2)
+    }
+
+    #[test]
+    fn the_limit_returns_the_whole_expression_but_only_one_fold_leaf_is_unknown() {
+        let src = "const ZERO: I32 = 0
+fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
+flow add(x: F32 at sample, g: I32 at param) -> F32 at sample { x + F32.from(g) }
+pub flow f(x: F32 at sample) -> F32 at sample {
+  if dive(300) > 0 && 1 == 2 { add~(x, 1 / ZERO) } else { x }
+}
+pub flow whole(x: U32 at sample) -> U32 at sample { x + (dive(300) + 1 / 0) }
+";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let (result, times) = onsa_diag::timing::record(|| check_loaded(&mut loaded));
+        let ds = result.unwrap().diagnostics;
+        assert!(ds.is_empty(), "{ds:?}");
+        assert_eq!(times.phases.iter().find(|p| p.0 == Phase::Signatures).unwrap().2, 2);
     }
 
     #[test]

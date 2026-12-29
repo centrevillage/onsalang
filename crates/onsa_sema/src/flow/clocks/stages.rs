@@ -141,7 +141,9 @@ impl Stages<'_> {
         let out = self.out;
         let conds = conds.into_iter().filter_map(|x| out.exprs.get(&x).copied());
         let parts: Vec<Clock> = parts.into_iter().filter_map(|x| self.of(x)).collect();
-        let mut s = Clock::Const;
+        // The stage of a returned computation cannot fall back to Const
+        // just because its arguments are all literal (§11.3).
+        let mut s = if self.out.returned.contains_key(&e) { Clock::Init } else { Clock::Const };
         for k in conds.chain(parts) {
             match (param(k), param(s)) {
                 (None, _) => return c,

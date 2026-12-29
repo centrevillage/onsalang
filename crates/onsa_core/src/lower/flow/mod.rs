@@ -281,6 +281,7 @@ impl ProcessView {
 /// backends and the conformance tools.
 #[derive(Debug, Clone)]
 pub struct FlowMeta {
+    pub fallen: Vec<(Span, ClockStage, &'static str)>,
     /// The flow’s own annotation, independent of its generated functions (§13.4).
     pub fp_relaxed: bool,
     /// Qualified flow name (`voice.voice`).
@@ -744,6 +745,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     });
     let free = free.collect();
     lw.m.flows.push(FlowMeta {
+        fallen: info.fallen.clone(),
         fp_relaxed: fd.fp_relaxed,
         name: base,
         fns: fns.clone(),

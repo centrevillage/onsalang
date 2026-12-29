@@ -2,10 +2,10 @@
 // [test]
 // spec = ["§11.3", "§11.5", "§6.6", "§12.5", "§9.2", "§18.1"]
 
-// W9-12 B7/t, S-146, S-888 (c'), S-237 (spec §11.3): a call whose arguments are all constants (`rt` or not) is evaluated at compile time like the initializer of a `const`, and its panic, the limit of the call depth
-// (128 nested calls are accepted, 129 are E0419) and the step limit (§12.5) are E0419 at the call (§6.6).
+// §11.3, S-1586. Ordinary panics are E0419. Exceeding the depth or step limit makes the expression one of init.
+// A non-rt call then needs a position decided by init (E0815).
 // A constant choice evaluates only the selected arm. Calls in preceding lets are evaluated independently.
-// Under a param or sample condition, panic and depth are checked at runtime. Two flows
+// Under a param or sample condition an ordinary panic is checked at runtime. Two flows
 // that read one table are two places (two errors), the body of a `par` is one. The non-call expressions are in flow_const_expr_panics.onsa and flow_const_cond_panics.onsa. `x` is the `sample` input.
 
 use std.array
@@ -84,15 +84,15 @@ pub flow tilde_match_arm_not_taken(x: F32 at sample) -> F32 at sample {
 
 pub flow depth_128_in_a_branch(x: F32 at sample) -> F32 at sample { if ON && is_even(127) { x } else { -x } }
 pub flow depth_128_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 2 => x * F32.from(dive(127)), _ => x } }
-pub flow depth_129_in_a_branch(x: F32 at sample) -> F32 at sample { if ON && is_even(128) { x } else { -x } } //~ E0419
-pub flow depth_129_in_an_else(x: F32 at sample) -> F32 at sample { if OFF { x } else { x * F32.from(dive(128)) } } //~ E0419
-pub flow depth_over_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 1 => x, _ => x * F32.from(dive(300)) } } //~ E0419
+pub flow depth_129_in_a_branch(x: F32 at sample) -> F32 at sample { if ON && is_even(128) { x } else { -x } }
+pub flow depth_129_in_an_else(x: F32 at sample) -> F32 at sample { if OFF { x } else { x * F32.from(dive(128)) } }
+pub flow depth_over_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 1 => x, _ => x * F32.from(dive(300)) } }
 
-pub flow steps_in_a_taken_branch(x: F32 at sample) -> F32 at sample { if ON { x + F32.from(spin(1100000)) } else { x } } //~ E0419
+pub flow steps_in_a_taken_branch(x: F32 at sample) -> F32 at sample { if ON { x + F32.from(spin(1100000)) } else { x } }
 pub flow steps_under_a_block_condition(x: F32 at sample, n: I32 at param) -> F32 at sample {
-  if n != 0 { x + F32.from(spin(1100000)) } else { x } //~ E0419
+  if n != 0 { x + F32.from(spin(1100000)) } else { x } //~ E0815
 }
 
 pub flow panic_under_a_block_condition(x: F32 at sample, n: I32 at param) -> F32 at sample { if n != 0 { x * boom() } else { x } }
-pub flow depth_under_a_sample_condition(x: F32 at sample) -> F32 at sample { if x > 1.5 { x * F32.from(dive(300)) } else { x } }
+pub flow depth_under_a_sample_condition(x: F32 at sample) -> F32 at sample { if x > 1.5 { x * F32.from(dive(300)) } else { x } } //~ E0815
 pub flow panic_in_the_right_of_a_block_and(x: F32 at sample, n: I32 at param) -> F32 at sample { if n != 0 && gate_boom() { x } else { 0.0 } }

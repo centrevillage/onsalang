@@ -39,6 +39,7 @@ pub(super) struct Marked {
     /// stages, owners, whether they are guarded and their arms, of which the
     /// plan makes its table.
     pub(super) hoisted: Vec<super::hoist::Marked>,
+    pub(super) fallen: Vec<(Span, ClockStage, &'static str)>,
     /// `FlowInfo::checks` and `FlowInfo::konsts`.
     pub(super) checks: HashMap<ExprId, ClockStage>,
     pub(super) konsts: Vec<FlowConst>,
@@ -66,19 +67,24 @@ impl FlowInfo {
         if pars.is_empty() {
             return Vec::new();
         }
-        let mut todo: Vec<_> = roots.collect();
-        let mut reads = HashSet::default();
-        while let Some(x) = todo.pop() {
-            if let Some(&Target::Local(l)) = self.body.targets.get(&x) {
-                reads.insert(l);
-            }
-            todo.extend(ast.sub_exprs(x));
-        }
+        let reads = locals(&self.body, ast, roots);
         pars.iter()
             .copied()
             .filter(|&p| matches!(self.node(p).kind, PlanKind::Par { var, .. } if reads.contains(&var)))
             .collect()
     }
+}
+
+pub(super) fn locals(body: &BodyInfo, ast: &Ast, roots: impl Iterator<Item = ExprId>) -> HashSet<LocalId> {
+    let mut todo: Vec<_> = roots.collect();
+    let mut reads = HashSet::default();
+    while let Some(x) = todo.pop() {
+        if let Some(&Target::Local(l)) = body.targets.get(&x) {
+            reads.insert(l);
+        }
+        todo.extend(ast.sub_exprs(x));
+    }
+    reads
 }
 
 struct Marker<'a> {
@@ -90,6 +96,7 @@ struct Marker<'a> {
     /// The walk had a diagnostic: it did not record the nodes it did not
     /// reach (in a branch).
     missing: Option<&'a Missing>,
+    flow: DefId,
     non_rt: &'a HashSet<ExprId>,
     /// The number of the `let`s, the `consumer` of the output.
     lets: usize,
@@ -184,6 +191,7 @@ pub(super) fn mark_all(
         info,
         choose,
         missing,
+        flow: id,
         non_rt: &info.non_rt,
         lets: lets.len(),
         consumer: lets.len(),
@@ -220,6 +228,7 @@ pub(super) fn mark_all(
             back: HashSet::default(),
             diag: None,
             hoisted: Vec::new(),
+            fallen: Vec::new(),
             checks: HashMap::default(),
             konsts: Vec::new(),
             decided: HashMap::default(),
@@ -407,6 +416,12 @@ impl Marker<'_> {
             }
             Place::NotCopy(s) => return self.refuse(e, s, Why::NotCopy),
         };
+        let fallen = &self.choose.a.inputs.fallen;
+        if !fallen.is_empty()
+            && let Some(&why) = fallen.get(&(self.flow, e))
+        {
+            self.out.fallen.push((self.ast.expr(e).span, at, why));
+        }
         self.out.eval_at.insert(at);
         let ast = self.ast;
         let expr = ast.expr(e);
@@ -841,7 +856,12 @@ impl Marker<'_> {
         let msg = format!(
             "`{name}` is not `rt`, and a condition decided after `init` selects this place, so it cannot be computed at `init`; bind it with a `let` before the condition (§11.3, §11.5)"
         );
-        let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg);
+        let mut d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg);
+        if let Some(why) = self.info.clocks.returned.get(&e) {
+            d = d.with_rule(format!(
+                "compile-time evaluation reached the {why} limit, making this an expression of `init` (§11.3)"
+            ));
+        }
         Diagnostic::keep_first(&mut self.out.diag, d.with_found(found), self.ast.bare());
     }
 }

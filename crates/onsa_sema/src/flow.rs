@@ -287,6 +287,8 @@ pub enum InitArg {
 #[cfg_attr(test, derive(PartialEq))]
 pub struct ClockInfo {
     pub exprs: Arc<HashMap<ExprId, Clock>>,
+    #[serde(skip)]
+    pub(crate) returned: HashMap<ExprId, &'static str>,
     pub locals: Arc<HashMap<LocalId, Clock>>,
     /// The stages of the expressions and the locals that differ from their
     /// clocks ([`ClockInfo::stage`]).
@@ -358,6 +360,9 @@ pub struct ArgRead {
 pub struct FlowInfo {
     pub(crate) decl: Arc<FlowBody>,
     pub clocks: ClockInfo,
+    /// Final evaluation stages of constants returned to init (§11.3).
+    #[serde(skip)]
+    pub fallen: Vec<(Span, ClockStage, &'static str)>,
     /// Nonconstant calls of non-`rt` functions at `init` (E0815).
     pub(crate) non_rt: HashSet<ExprId>,
     pub inputs: Vec<LocalId>,

@@ -2,12 +2,8 @@
 // [test]
 // spec = ["§12.5", "§11.3", "§11.7", "§6.6"]
 
-// E0419 through the limit of the call depth, at the other two places that the
-// evaluator of `const` initializers evaluates (spec §12.5): an expression of the
-// constant clock in a flow body (§11.3: a call with constant arguments and an
-// empty effect row, `rt` or not) and a value of `@param` (§11.7). Each of them
-// is an entry of the evaluation, so its depth is counted from 0: 128 nested
-// calls are accepted and 129 are E0419 at the position of the expression (§6.6).
+// §12.5, S-1586. Each entry starts at depth zero. Calls over 128 in a flow body fall back to init (§11.3).
+// A value of @param must be known at compile time and still gets E0419 (§11.7).
 
 fn dive(n: U32) -> U32 {
   if n == 0 {
@@ -25,18 +21,18 @@ pub flow clock_ok(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow clock_over(x: F32 at sample) -> F32 at sample {
-  let k = F32.from(dive(128))   //~ E0419
+  let k = F32.from(dive(128))
   x * k
 }
 
 pub flow clock_far_over(x: F32 at sample) -> F32 at sample {
-  let k = F32.from(dive(300))   //~ E0419
+  let k = F32.from(dive(300))
   x * k
 }
 
 // The condition of an `if` is an expression of the constant clock too.
 pub flow clock_cond_over(x: F32 at sample) -> F32 at sample {
-  if dive(128) == 128 {   //~ E0419
+  if dive(128) == 128 {
     x
   } else {
     -x

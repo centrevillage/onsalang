@@ -232,6 +232,7 @@ pub(super) struct Walk<'a> {
     flat: &'a [&'a Package],
     /// The flow.
     def: DefId,
+    returning: Option<&'static str>,
     ast: &'a Ast,
     /// The text of the module, for the `found` of a diagnostic.
     text: &'a str,
@@ -352,6 +353,7 @@ pub(super) fn walk(
         a,
         flat,
         def: id,
+        returning: None,
         ast,
         text,
         error,
@@ -563,7 +565,29 @@ impl Walk<'_> {
     /// E0810: S-1133, [`Walk::fault`]).
     fn expr(&mut self, e: ExprId) -> Option<Clock> {
         let mut call_args = None;
-        let c = self.rule(e, &mut call_args);
+        let outer = self.returning;
+        let fallen = &self.a.inputs.fallen;
+        if !fallen.is_empty()
+            && let Some(&reason) = fallen.get(&(self.def, e))
+        {
+            self.returning = Some(reason);
+        }
+        let mut c = self.rule(e, &mut call_args);
+        // §11.3: the whole computation moves, including operands which would
+        // otherwise become new constant entries. Names and literals keep their clocks.
+        if let Some(why) = self.returning
+            && matches!(c, Some(Clock::Const | Clock::Init))
+            && !matches!(
+                self.ast.expr(e).kind,
+                ExprKind::Lit(_) | ExprKind::Path(_) | ExprKind::Field { .. } | ExprKind::TupleIndex { .. }
+            )
+        {
+            c = Some(Clock::Init);
+            if self.mode == Mode::Check {
+                self.out.returned.insert(e, why);
+            }
+        }
+        self.returning = outer;
         let c = match self.fault(e) {
             Some(f) => {
                 if self.checking() {

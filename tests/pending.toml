@@ -242,28 +242,7 @@ note = "the binding of the whole object of an arm folds in its body (M11-11 U0/t
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/negative/flow_const_limit_e0815.onsa"
-reasons = ["S-1586"]
+target = "tests/spec/flow/flow_const_limit_state.onsa"
+reasons = ["S-1586", "S-1582"]
 until = "M11-11"
-note = "a constant that hits a limit under a condition decided after init calls a fn that is not rt (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/flow_const_limit_leaf_e0419.onsa"
-reasons = ["S-1586"]
-until = "M11-11"
-note = "a condition that hits a limit is not folded (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_const_limit_values.onsa"
-reasons = ["S-1586"]
-until = "M11-11"
-note = "a constant that hits a limit is an expression of init (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_const_limit_index_values.onsa"
-reasons = ["S-1586"]
-until = "M11-11"
-note = "an expression of the index that hits a limit is an E0419 from U1 and U2a until the fallback of U3 (M11-11)"
+note = "the field of without_the_index outside the replicas waits for U6 (S-1582)"

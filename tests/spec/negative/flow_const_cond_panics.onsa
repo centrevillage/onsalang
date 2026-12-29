@@ -161,9 +161,9 @@ pub flow two_failures(x: U32 at sample) -> U32 at sample {
   a + b
 }
 
-// 1,100,000 leaves are more than the 1,048,576 steps of an entry (§12.5): E0419 where the branch is taken, none where it is not (hoist_cond_const_values.onsa).
+// §11.3, S-1586. The taken branch exceeds the step limit and falls back to init.
 pub flow steps_exceeded_where_taken(x: U32 at sample) -> U32 at sample {
-  if ON != 0 { x + [1; MANY][0] } else { x } //~ E0419
+  if ON != 0 { x + [1; MANY][0] } else { x }
 }
 
 // A condition that failed has nothing said under it, and what it reads that failed is said once, where it is.

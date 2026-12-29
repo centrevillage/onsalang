@@ -36,8 +36,13 @@ fn shown(c: Clock, at: Span) -> String {
 }
 
 /// S-1049: both an explicit `Alloc` and a call whose result needs it to drop.
-fn alloc_note(d: Diagnostic, call_args: Option<Clock>) -> Diagnostic {
-    if constant_args(call_args) {
+fn alloc_note(w: &Walk, e: ExprId, d: Diagnostic, call_args: Option<Clock>) -> Diagnostic {
+    if constant_args(call_args)
+        && (w.cx.pars.is_empty() || {
+            let reads = super::super::reads::locals(w.body, w.ast, std::iter::once(e));
+            !w.cx.pars.values().any(|(var, ..)| reads.contains(var))
+        })
+    {
         d.with_rule("this call reads only constants, so you can move it into a `const` initializer, which may use `Alloc` (§6.6)")
     } else {
         d
@@ -241,7 +246,7 @@ impl Walk<'_> {
                 );
                 let d = Diagnostic::new(Stage::Flow, Code::E0805, span, msg)
                     .with_rule("a flow uses no heap: make the value in an `rt fn` that returns a value that is Copy");
-                alloc_note(d, call_args)
+                alloc_note(self, e, d, call_args)
             }
             Fault::Fn => {
                 let what = "the type of an expression of a flow body";
@@ -501,7 +506,7 @@ impl Walk<'_> {
                 let msg = format!("`{name}` has effects; a flow calls effect-free functions only (§11.5)");
                 let mut d = Diagnostic::new(Stage::Flow, Code::E0805, span, msg).with_found(self.src(span));
                 if f.effects.effects().len() == 1 && self.a.uses_alloc(&f.effects) {
-                    d = alloc_note(d, r);
+                    d = alloc_note(self, e, d, r);
                 }
                 self.report(d);
             }
@@ -512,7 +517,7 @@ impl Walk<'_> {
         }
         let fast = |o: &Op| readable_at(o.1.unwrap_or(Clock::Const), Clock::Init).is_err();
         let Some(k) = ops.iter().position(fast) else {
-            if check && ops.iter().any(|o| o.1.is_some_and(|c| c != Clock::Const)) {
+            if check && (self.returning.is_some() || ops.iter().any(|o| o.1.is_some_and(|c| c != Clock::Const))) {
                 self.non_rt.insert(e);
             }
             return true;

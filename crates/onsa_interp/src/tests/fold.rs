@@ -38,7 +38,7 @@ fn values(folds: &[Vec<FoldNode>]) -> Vec<bool> {
     let ids: Vec<ConstId> = folds.iter().map(|n| clock(&mut m, ConstInit::Fold(n.clone()), false)).collect();
     m.graph = ItemGraph::of(&m);
     let n = m.consts.len();
-    let (failed, ds, limits) = crate::consts::evaluate(&mut m, (vec![false; n], Vec::new()));
+    let (failed, ds, limits, _) = crate::consts::evaluate(&mut m, (vec![false; n], Vec::new()));
     assert!(ds.is_empty() && limits.is_empty(), "{ds:?}");
     assert!(m.const_(ConstId(2)).outcome().is_some_and(|o| matches!(o, Outcome::Deferred(_))));
     assert!(m.const_(ConstId(3)).skipped());

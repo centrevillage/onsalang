@@ -438,7 +438,7 @@ fn artifacts(loaded: &mut Loaded, resolved: &ResolvedTarget, opts: &BuildOptions
             None => build_resolved(loaded, &analyzed, resolved)?,
             Some(harness) => build_comparison(loaded, &analyzed, settings, Some(harness))?,
         };
-        let copies = guard(|| crate::copies::notes(&output.module, &loaded.sources))
+        let copies = guard(|| evaluation_notes(&output.module, &loaded.sources))
             .map_err(|e| build_error(loaded, LowerError::Internal(e)))?;
         let files = output.files.into_iter().map(|(name, text)| (name, text.into_bytes())).collect();
         (output.unit.export_prefix, files, joined(copies))
@@ -446,11 +446,27 @@ fn artifacts(loaded: &mut Loaded, resolved: &ResolvedTarget, opts: &BuildOptions
 
     if prefix.is_none() {
         let what = if settings.kind == WASM { ".wasm" } else { "C" };
-        note = Some(format!("no `@export` items in this package, so no {what} was generated"));
+        let empty = format!("no `@export` items in this package, so no {what} was generated");
+        note = joined(std::iter::once(empty).chain(note));
     } else if settings.kind == crate::manifest::table::SOURCE {
         note = joined(std::iter::once("kind = \"source\": C sources only".into()).chain(note));
     }
     Ok((prefix, artifacts, note))
+}
+
+pub(crate) fn evaluation_notes(module: &Module, sources: &SourceMap) -> Vec<String> {
+    let mut lines = crate::copies::notes(module, sources);
+    let mut seen = std::collections::BTreeSet::new();
+    for &(span, stage, why) in module.flows.iter().flat_map(|f| &f.fallen) {
+        let file = sources.file(span.file);
+        let at = file.line_col(span.start);
+        let stage = stage.shown(span);
+        seen.insert((file.name(), at.line, at.col, why, stage));
+    }
+    for (file, line, col, why, stage) in seen {
+        lines.push(format!("{file}:{line}:{col}: compile-time {why} limit reached, evaluated at {stage}"));
+    }
+    lines
 }
 
 /// The notes of a build, one per line (none of no line).
@@ -821,7 +837,7 @@ const BAD: I32 = 1 / 0
             let mut loaded = Loaded::from_input(PackageInput::single_file("a.onsa", text)).unwrap();
             let analyzed =
                 crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
-            crate::lower_and_evaluate(&analyzed, &LowerOptions::default(), &target, false, &mut None)
+            crate::lower_and_evaluate(&analyzed, &LowerOptions::default(), &target, false, &mut None, &mut Vec::new())
         };
         let Ok(module) = lower(text) else { panic!("the split of {text}") };
         assert!(module.fns.iter().find(|f| f.name == "a.kept").unwrap().body.is_some());

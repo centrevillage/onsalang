@@ -938,6 +938,7 @@ pub fn checked_interface_for(
     checked: &Checked,
     selected: Option<&crate::TargetSettings>,
 ) -> Result<Interface, crate::LowerError> {
+    let analyzed = checked.revised.as_deref().unwrap_or(analyzed);
     let d = checked.diagnostics();
     if !d.is_empty() {
         // An unsupported layout can be omitted, but an initializer

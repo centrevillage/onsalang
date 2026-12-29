@@ -492,7 +492,7 @@ fn std_iir_latency_roots_and_coefficients() {
         let str_file = pkg.modules.iter().find(|m| m.path() == "core.str").unwrap().file;
         assert!(saved.iter().all(|d| d.feature == Some(shared) && d.span.file == str_file), "{saved:?}");
         let cycles = m.graph.const_cycles(&m, &a, pkg);
-        let (_, mut diagnostics, limits) = onsa_interp::consts::evaluate(&mut m, cycles);
+        let (_, mut diagnostics, limits, _) = onsa_interp::consts::evaluate(&mut m, cycles);
         onsa_core::params::check(&m, &a.defs, &mut diagnostics);
         assert!(diagnostics.is_empty() && limits.is_empty(), "{diagnostics:?} {limits:?}");
 
@@ -542,7 +542,7 @@ fn flows_of_std_lower_as_in_a_fresh_analysis() {
             let pkg = Package::new("p", vec![module(&mut sources, "p", "main", src)], vec![std.package.clone()]);
             assert!(pkg.modules[0].parsed.diagnostics.is_empty(), "{src}");
             let run = |base| {
-                let (a, carried, failed) = rounds::analyze(&pkg, base).unwrap();
+                let (a, carried, failed) = rounds::analyze(&pkg, base, &Default::default()).unwrap();
                 assert!(
                     carried.is_empty() && failed.is_none() && a.needs.is_empty(),
                     "{src} {carried:?} {failed:?} {:?} {:?}",

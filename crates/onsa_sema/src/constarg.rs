@@ -74,7 +74,14 @@ impl TyKey {
     }
 }
 
-pub type ConstInputs = onsa_diag::hash::HashMap<ConstKey, Given>;
+/// Maximal clock constants that reached an evaluation limit (§11.3).
+pub type Fallen = onsa_diag::hash::HashMap<(DefId, ExprId), &'static str>;
+
+#[derive(Clone, Debug, Default)]
+pub struct ConstInputs {
+    pub values: onsa_diag::hash::HashMap<ConstKey, Given>,
+    pub fallen: Fallen,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum Given {
@@ -582,7 +589,7 @@ fn read_value(
     }
     let (by, through) = reader;
     let key = ConstKey { def, args: args.iter().map(|&t| TyKey::of(&a.types, t, span)).collect() };
-    match a.inputs.get(&key) {
+    match a.inputs.values.get(&key) {
         Some(Given::U32(v)) => {
             if a.const_args.insert(key, args.to_vec()).is_none() {
                 a.given.entry(def).or_default().push((args.to_vec(), *v));

@@ -17,6 +17,7 @@ pub enum AuditionForm {
 
 #[derive(Debug)]
 pub struct Audition {
+    pub revised: Option<Box<Analyzed>>,
     pub module: Module,
     pub plan: ExportPlan,
     /// The §14.4 JSON with the selected platform's layout.
@@ -59,7 +60,7 @@ fn root(plan: &ExportPlan) -> usize {
 }
 
 const PREFIX: &str = "play_";
-type Prepared = (Module, ExportPlan, TargetSettings);
+type Prepared = (Module, ExportPlan, TargetSettings, Option<Box<Analyzed>>);
 
 fn prepare(
     loaded: &Loaded,
@@ -113,16 +114,18 @@ fn prepare(
         };
         let target = ManifestTarget { kind: Spanned::new(kind.into()), platform, ..Default::default() };
         let settings = TargetSettings::from_manifest("play", &target)?;
-        let module = crate::lower_evaluated(analyzed, Purpose::Audition(&settings, id, probes)).map_err(error)?;
+        let mut checked = crate::lower_for_check(analyzed, Purpose::Audition(&settings, id, probes)).map_err(error)?;
+        let revised = checked.revised.take();
+        let module = checked.into_core().map_err(|ds| error(LowerError::Diagnostics(ds)))?;
         let names = ExportNames::from_core(&module, Some(PREFIX), settings.provides_alloc);
         let plan = export::plan(&module, settings.panic, names);
-        Ok((module, plan, settings))
+        Ok((module, plan, settings, revised))
     })
     .map_err(|e| error(LowerError::Internal(e)))?
 }
 
 fn emit(loaded: &Loaded, package: &str, form: AuditionForm, prepared: Prepared) -> Result<Audition, BuildError> {
-    let (module, plan, settings) = prepared;
+    let (module, plan, settings, revised) = prepared;
     let error = |e| build_error(loaded, e);
     crate::guard(|| {
         let diagnostics = |ds| error(LowerError::reported(ds));
@@ -146,7 +149,7 @@ fn emit(loaded: &Loaded, package: &str, form: AuditionForm, prepared: Prepared) 
                 (table, vec![(format!("{stem}.wasm"), bytes)])
             }
         };
-        Ok(Audition { module, plan, table, files })
+        Ok(Audition { module, plan, table, files, revised })
     })
     .map_err(|e| error(LowerError::Internal(e)))?
 }
@@ -193,8 +196,13 @@ pub fn probe_loaded<'a>(loaded: &mut Loaded, name: &'a str) -> Result<Probe<'a>,
                 Err(e) => return Err(e),
             };
             let root = root(&prepared.1);
-            let (_, table) =
-                flow_plan::with_probes(&analyzed, &prepared.0, root, Some(&loaded.sources)).map_err(internal)?;
+            let (_, table) = flow_plan::with_probes(
+                prepared.3.as_deref().unwrap_or(&analyzed),
+                &prepared.0,
+                root,
+                Some(&loaded.sources),
+            )
+            .map_err(internal)?;
             let (leaf, misses) = match probes::resolve(&table, path) {
                 Ok(leaf) => {
                     hits.push(format!("{flow} / {path}"));

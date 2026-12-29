@@ -722,9 +722,9 @@ fn std_flow_plans_survive_continuation_and_read_back() {
         let mut inputs = crate::ConstInputs::default();
         if src == TWICE {
             assert!(!first.needs.is_empty());
-            inputs.extend(first.needs.iter().map(|need| (need.key.clone(), crate::Given::U32(3))));
+            inputs.values.extend(first.needs.iter().map(|need| (need.key.clone(), crate::Given::U32(3))));
         }
-        let fresh = if inputs.is_empty() { first } else { crate::fresh(&p, &inputs) };
+        let fresh = if inputs.values.is_empty() { first } else { crate::fresh(&p, &inputs) };
         assert!(fresh.needs.is_empty() && fresh.path_diagnostics.is_empty());
         assert!(fresh.diagnostics.iter().map(|d| d.code).eq(code), "{src}: {:?}", fresh.diagnostics);
         let all = |a: &Analysis| canonical(&a.plans_text(a.defs.len(), a.flows.instance_count()));

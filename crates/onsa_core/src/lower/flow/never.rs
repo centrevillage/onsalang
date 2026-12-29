@@ -96,16 +96,26 @@ fn leaf<'a>(
     if k.is_some() {
         return clock(lw, flow, e, span);
     }
+    let name = generated_name(base, &format!("leaf{x}"));
     (cx.ret, cx.placeholder) = (Types::BOOL, false);
     let init = match lw.try_initializer(cx, e)? {
         Some(Expr { kind: ExprKind::Const(id) | ExprKind::ConstOnPath(id), .. }) => return Ok(id),
         Some(v @ Expr { kind: ExprKind::Lit(_) | ExprKind::Field { .. }, .. }) => ConstInit::Expr(v),
-        _ => return Err(internal(span, "expected a constant, field or literal fold leaf")),
+        _ => {
+            let g = clock_init(lw, (flow, e, usize::MAX), &name, span);
+            lw.init_body(
+                g,
+                Types::BOOL,
+                &[],
+                |lw| context(lw, flow, info, Types::BOOL),
+                |lw, cx| super::super::body::lower_fn_body(lw, cx, e),
+            )?;
+            ConstInit::Fn(g)
+        }
     };
     if !cx.locals.is_empty() {
         *cx = context(lw, flow, info, Types::UNIT)?;
     }
-    let name = generated_name(base, &format!("leaf{x}"));
     Ok(push(lw, ConstDef::new(name, Types::BOOL, span, flow, init), true))
 }
 

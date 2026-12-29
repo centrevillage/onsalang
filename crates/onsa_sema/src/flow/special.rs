@@ -300,6 +300,7 @@ impl FlowInfo {
             decl: self.decl.clone(),
             clocks: ClockInfo {
                 exprs: self.clocks.exprs.clone(),
+                returned: self.clocks.returned.clone(),
                 locals: self.clocks.locals.clone(),
                 ..Default::default()
             },
@@ -495,6 +496,7 @@ pub(super) fn build(
     if info.complete {
         plan::build(info, ast, m.hoisted);
         (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);
+        info.fallen = m.fallen;
         info.event_arms = m.event_arms;
         info.folds = super::never::folds(info, ast);
     }

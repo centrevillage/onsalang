@@ -308,6 +308,8 @@ pub type ReplicaHoles = BTreeMap<ConstId, BTreeMap<Vec<u32>, Option<Deferred>>>;
 pub struct ConstDef {
     /// One parameter per dimension of a clock constant, outermost first.
     pub replicas: Vec<Replica>,
+    /// Source of a clock computation that can return to init (§11.3).
+    pub clock_expr: Option<onsa_syntax::ast::ExprId>,
     pub name: String,
     pub ty: CTy,
     /// The initializer's position survives evaluation.
@@ -375,6 +377,7 @@ impl ConstDef {
             hot: false,
             on_path: false,
             replicas: Vec::new(),
+            clock_expr: None,
             body: ConstBody::Init(init),
         }
     }

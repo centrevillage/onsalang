@@ -209,6 +209,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         let id = ConstId(lw.m.consts.len() as u32);
         let mut entry = ConstDef::new(name, ty, span, flow, init);
         entry.kind = ConstKind::Clock;
+        entry.clock_expr = Some(key.1);
         entry.on_path = !k.cond.compile_time();
         table(lw, &mut entry, replicas);
         lw.m.consts.push(entry);
@@ -263,6 +264,7 @@ fn lower_distances<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, ba
         let id = ConstId(lw.m.consts.len() as u32);
         let mut entry = ConstDef::new(name, pair, span, flow, ConstInit::Fn(g));
         entry.kind = ConstKind::Clock;
+        entry.clock_expr = Some(d);
         table(lw, &mut entry, replicas);
         lw.m.consts.push(entry);
         lw.clock_consts.insert(key, id);

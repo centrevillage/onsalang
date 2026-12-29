@@ -125,7 +125,7 @@ pub use base::{Base, BaseError, analyze_on, analyze_on_with, fresh_std, read_std
 pub use body::{BodyInfo, Instance, LocalId, LocalInfo, LocalKind, Target};
 pub use cast::widens;
 pub use clock::{Clock, ClockName, ClockStage};
-pub use constarg::{ConstInputs, ConstKey, Given, Need, Through, TyKey};
+pub use constarg::{ConstInputs, ConstKey, Fallen, Given, Need, Through, TyKey};
 pub use def::{Def, DefId, DefKind, Defs, ModId};
 pub use flow::{ClockInfo, FlowId, FlowInfo, FlowLet, InitArg, NodeId, Owner, PlanKind, PlanNode};
 pub use kind::Kind;

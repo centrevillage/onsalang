@@ -1,0 +1,113 @@
+package flow_const_limit_state
+
+module flow_const_limit_state
+
+fn heavy(n: U32) -> F32
+
+pub flow outer(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct outer.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    _out._hoist_0: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct outer.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn outer.init(sample_rate: F32) -> outer.State
+  pub rt fn outer.reset(inout s: outer.State)
+  pub rt fn outer.process(inout s: outer.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn outer.process_inplace(inout s: outer.State, inout output: Span[F32])
+  pub fn outer.render(input: Span[F32], sample_rate: F32) -> outer.Rendered uses {Alloc}
+
+pub flow by_the_index(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct by_the_index.State  // Affine; size 12, bulk 0, align 4, bulk align 1
+    _out.par_0: [par; 2]  // offset 0, size 8
+      _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 8, size 1
+    _initialized: Bool  // implicit; offset 9, size 1
+  pub struct by_the_index.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn by_the_index.init(sample_rate: F32) -> by_the_index.State
+  pub rt fn by_the_index.reset(inout s: by_the_index.State)
+  pub rt fn by_the_index.process(inout s: by_the_index.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn by_the_index.process_inplace(inout s: by_the_index.State, inout output: Span[F32])
+  pub fn by_the_index.render(input: Span[F32], sample_rate: F32) -> by_the_index.Rendered uses {Alloc}
+
+pub flow without_the_index(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct without_the_index.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    _out._hoist_0: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct without_the_index.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn without_the_index.init(sample_rate: F32) -> without_the_index.State
+  pub rt fn without_the_index.reset(inout s: without_the_index.State)
+  pub rt fn without_the_index.process(inout s: without_the_index.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn without_the_index.process_inplace(inout s: without_the_index.State, inout output: Span[F32])
+  pub fn without_the_index.render(input: Span[F32], sample_rate: F32) -> without_the_index.Rendered uses {Alloc}
+
+pub flow under_the_limit(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct under_the_limit.State  // Affine; size 2, bulk 0, align 1, bulk align 1
+    _poisoned: Bool  // implicit; offset 0, size 1
+    _initialized: Bool  // implicit; offset 1, size 1
+  pub struct under_the_limit.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn under_the_limit.init(sample_rate: F32) -> under_the_limit.State
+  pub rt fn under_the_limit.reset(inout s: under_the_limit.State)
+  pub rt fn under_the_limit.process(inout s: under_the_limit.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn under_the_limit.process_inplace(inout s: under_the_limit.State, inout output: Span[F32])
+  pub fn under_the_limit.render(input: Span[F32], sample_rate: F32) -> under_the_limit.Rendered uses {Alloc}
+
+pub flow by_a_let(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct by_a_let.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    h: F32  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct by_a_let.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn by_a_let.init(sample_rate: F32) -> by_a_let.State
+  pub rt fn by_a_let.reset(inout s: by_a_let.State)
+  pub rt fn by_a_let.process(inout s: by_a_let.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn by_a_let.process_inplace(inout s: by_a_let.State, inout output: Span[F32])
+  pub fn by_a_let.render(input: Span[F32], sample_rate: F32) -> by_a_let.Rendered uses {Alloc}
+
+pub flow in_a_delay(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct in_a_delay.State  // Affine; size 12, bulk 0, align 4, bulk align 1
+    _out.prev_0: prev[F32]  // offset 0, size 4
+      _out.prev_0.init: F32  // offset 4, size 4
+    _poisoned: Bool  // implicit; offset 8, size 1
+    _initialized: Bool  // implicit; offset 9, size 1
+  pub struct in_a_delay.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn in_a_delay.init(sample_rate: F32) -> in_a_delay.State
+  pub rt fn in_a_delay.reset(inout s: in_a_delay.State)
+  pub rt fn in_a_delay.process(inout s: in_a_delay.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn in_a_delay.process_inplace(inout s: in_a_delay.State, inout output: Span[F32])
+  pub fn in_a_delay.render(input: Span[F32], sample_rate: F32) -> in_a_delay.Rendered uses {Alloc}
+
+pub flow delay_by_the_index(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct delay_by_the_index.State  // Affine; size 20, bulk 0, align 4, bulk align 1
+    y: [par; 2]  // offset 0, size 16
+      prev_0: prev[F32]
+        prev_0.init: F32
+    _poisoned: Bool  // implicit; offset 16, size 1
+    _initialized: Bool  // implicit; offset 17, size 1
+  pub struct delay_by_the_index.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn delay_by_the_index.init(sample_rate: F32) -> delay_by_the_index.State
+  pub rt fn delay_by_the_index.reset(inout s: delay_by_the_index.State)
+  pub rt fn delay_by_the_index.process(inout s: delay_by_the_index.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn delay_by_the_index.process_inplace(inout s: delay_by_the_index.State, inout output: Span[F32])
+  pub fn delay_by_the_index.render(input: Span[F32], sample_rate: F32) -> delay_by_the_index.Rendered uses {Alloc}
