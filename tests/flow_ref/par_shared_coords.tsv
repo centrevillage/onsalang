@@ -1,0 +1,6 @@
+# flow_ref 1 source=tests/spec/flow_branch/par_shared_coords.onsa tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
+@ the constant is read at its own coordinates
+render par_shared_coords.coords sr=0x41000000 params k=true in x=[0x3f800000 0x40000000]
+out=[0x42d80000 0x42e80000]
+render par_shared_coords.coords sr=0x41000000 params k=false in x=[0x3f800000 0x40000000]
+out=[0x41000000 0x41800000]

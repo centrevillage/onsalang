@@ -1,0 +1,34 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+// R-703, S-1581 (2, 3): a constant that reads two of three indices under a fold that reads all three is skipped where every
+// replica along the third never takes the branch, at the coordinates of its own indices. `100 / M[i * 2 + j]` divides by
+// zero only at i = 0, j = 1, where no replica takes the branch, so it is not evaluated there (from the break side of R-703).
+use std.math.sum
+
+const M: [U32; 4] = [1, 0, 1, 1]
+
+flow add(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  x + g
+}
+
+pub flow coords(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 2 {
+    sum(par j in 0 ..< 2 {
+      sum(par m in 0 ..< 2 { if k && i == 1 && j == 0 && m != 0 { add~(x, F32.from(100 / M[i * 2 + j])) } else { x } })
+    })
+  })
+}
+
+test "the constant is read at its own coordinates" {
+  // k true: seven replicas give x, and i = 1, j = 0, m = 1 gives x + 100 / M[2] = x + 100: 8x + 100. k false: 8x.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = coords.render(coords.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 108.0
+  assert a.out[1] == 116.0
+  let b = coords.render(coords.Params { k: false }, xs, 8.0)
+  assert b.out[0] == 8.0
+  assert b.out[1] == 16.0
+}
