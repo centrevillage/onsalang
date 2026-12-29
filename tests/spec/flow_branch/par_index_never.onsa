@@ -32,3 +32,32 @@ test "a part under a condition of the index and a param: the replica 0 never eva
   assert c.out[0] == 153.0
   assert c.out[1] == 156.0
 }
+
+const F: Bool = false
+
+pub flow two_leaves(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 {
+    sum(par j in 0 ..< 2 {
+      if j != 0 && k && i != 2 { add~(x, F32.from(100 / ((2 - i) * j))) } else { x }
+    })
+  })
+}
+
+pub flow unknown(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  let g = k || F
+  sum(par i in 0 ..< 3 { if g && i != 0 { add~(x, F32.from(100 / (i + 7))) } else { x } })
+}
+
+test "each leaf reads its own index and an unknown let stays unknown" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  // (i, j) = (0, 1), (1, 1) add 50 and 100.
+  let a = two_leaves.render(two_leaves.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 156.0
+  let b = two_leaves.render(two_leaves.Params { k: false }, xs, 8.0)
+  assert b.out[1] == 12.0
+  // i = 1, 2 add 12 and 11.
+  let c = unknown.render(unknown.Params { k: true }, xs, 8.0)
+  assert c.out[0] == 26.0
+  let d = unknown.render(unknown.Params { k: false }, xs, 8.0)
+  assert d.out[1] == 6.0
+}

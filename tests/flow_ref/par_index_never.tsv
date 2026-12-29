@@ -1,4 +1,4 @@
-# flow_ref 1 source=tests/spec/flow_branch/par_index_never.onsa tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
+# flow_ref 1 source=tests/spec/flow_branch/par_index_never.onsa tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 @ a part under a condition of the index and a param: the replica 0 never evaluates 100 / i
 render par_index_never.gate_then_index sr=0x41000000 params k=true in x=[0x3f800000 0x40000000]
 out=[0x43190000 0x431c0000]
@@ -6,3 +6,12 @@ render par_index_never.gate_then_index sr=0x41000000 params k=false in x=[0x3f80
 out=[0x40400000 0x40c00000]
 render par_index_never.index_then_gate sr=0x41000000 params k=true in x=[0x3f800000 0x40000000]
 out=[0x43190000 0x431c0000]
+@ each leaf reads its own index and an unknown let stays unknown
+render par_index_never.two_leaves sr=0x41000000 params k=true in x=[0x3f800000 0x40000000]
+out=[0x431c0000 0x43220000]
+render par_index_never.two_leaves sr=0x41000000 params k=false in x=[0x3f800000 0x40000000]
+out=[0x40c00000 0x41400000]
+render par_index_never.unknown sr=0x41000000 params k=true in x=[0x3f800000 0x40000000]
+out=[0x41d00000 0x41e80000]
+render par_index_never.unknown sr=0x41000000 params k=false in x=[0x3f800000 0x40000000]
+out=[0x40400000 0x40c00000]

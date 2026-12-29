@@ -339,6 +339,9 @@ pub enum ConstInit {
     /// value is unknown (S-1564). Of [`FoldNode`]s, each of those before it,
     /// the last the root. Evaluation reads it and runs nothing.
     Fold(Vec<FoldNode>),
+    /// A guard for a shared constant (§11.5). Each dimension of the fold
+    /// reads a coordinate of the guard, or requires all its entries.
+    All(ConstId, Vec<Option<usize>>),
 }
 
 /// A node of a [`ConstInit::Fold`]: a `Bool` constant, or of the nodes before it.
@@ -821,7 +824,7 @@ impl Module {
             .iter()
             .filter_map(|c| match c.init()? {
                 ConstInit::Fn(g) => Some(*g),
-                ConstInit::Expr(_) | ConstInit::Fold(_) => None,
+                ConstInit::Expr(_) | ConstInit::Fold(_) | ConstInit::All(..) => None,
             })
             .collect()
     }

@@ -83,6 +83,19 @@ impl<'m> Interp<'m> {
         let c = self.m.const_(id);
         let result = match c.init() {
             Some(ConstInit::Expr(e)) => self.execute_expr(e),
+            Some(ConstInit::All(k, axes)) => {
+                // A fold stores false for unknown as well as for false.
+                fn all(value: &Value, axes: &[Option<usize>], at: &[u32]) -> bool {
+                    let Some((axis, rest)) = axes.split_first() else { return matches!(value, Value::Bool(true)) };
+                    let Value::Array(crate::ArrayData::Any(xs)) = value else { unreachable!() };
+                    match axis {
+                        Some(i) => all(&xs[at[*i] as usize], rest, at),
+                        None => xs.iter().all(|x| all(x, rest, at)),
+                    }
+                }
+                let fold = self.const_slot(*k)?;
+                self.table(id, indices, |at| Ok(Value::Bool(all(&fold.borrow(), axes, at))))
+            }
             Some(ConstInit::Fn(g)) if !indices.is_empty() => self.table(id, indices, |at| {
                 self.array_steps(self.m.fn_(*g).ret, 1, c.span)?;
                 let args = c.replicas.iter().zip(at).map(|(r, i)| ArgVal::Val(Value::U32(r.from + i))).collect();

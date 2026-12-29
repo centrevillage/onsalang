@@ -306,6 +306,9 @@ impl<'a> Dumper<'a> {
                 self.fn_name(*g);
                 self.out.push_str("()");
             }
+            Some(ConstInit::All(k, axes)) => {
+                let _ = write!(self.out, "all({}, {axes:?})", self.m.const_(*k).name);
+            }
             Some(ConstInit::Fold(nodes)) => {
                 self.out.push_str("fold(");
                 for (i, n) in nodes.iter().enumerate() {

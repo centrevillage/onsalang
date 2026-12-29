@@ -192,15 +192,35 @@ fn push(lw: &mut Lowerer, mut c: ConstDef, on_path: bool) -> ConstId {
 
 /// The read of the fold of the part or the constant `e`, none of one in no
 /// branch a leaf folds.
-pub(super) fn read(lw: &Lowerer, cx: &FnCx, info: &FlowInfo, e: ExprId, span: Span) -> R<Option<Expr>> {
+pub(super) fn read(lw: &mut Lowerer, cx: &FnCx, info: &FlowInfo, e: ExprId, span: Span) -> R<Option<Expr>> {
     let Some(r) = info.never_of(e) else { return Ok(None) };
     let &id = lw.never_consts.get(&(cx.def, r)).ok_or_else(|| internal(span, "a fold of a branch with no constant"))?;
-    replicas::read_id(&lw.m, cx, id, span).map(Some)
+    // A constant can lack indices of the fold. Skip its shared value
+    // only where every replica along those indices is known never taken.
+    let mut guard = id;
+    if let Some(bindings) = &cx.clock_bindings {
+        let fold = lw.m.const_(id);
+        let mut dims = Vec::new();
+        let mut axes = Vec::new();
+        for d in &fold.replicas {
+            axes.push(bindings.contains_key(&d.var.0).then(|| {
+                dims.push(d.clone());
+                dims.len() - 1
+            }));
+        }
+        if dims.len() < axes.len() {
+            let name = generated_name(&fold.name, &format!("all{}", lw.m.consts.len()));
+            let mut c = ConstDef::new(name, Types::BOOL, span, cx.def, ConstInit::All(id, axes));
+            replicas::table(lw, &mut c, dims);
+            guard = push(lw, c, false);
+        }
+    }
+    replicas::read_id(&lw.m, cx, guard, span).map(Some)
 }
 
 /// `stmts`, the work of the part `e`, into `out`: where its fold is `true`,
 /// none of it (`if never {} else { stmts }`).
-pub(super) fn wrap(lw: &Lowerer, cx: &FnCx, e: ExprId, mut stmts: Vec<Stmt>, out: &mut Vec<Stmt>) -> R<()> {
+pub(super) fn wrap(lw: &mut Lowerer, cx: &FnCx, e: ExprId, mut stmts: Vec<Stmt>, out: &mut Vec<Stmt>) -> R<()> {
     let span = cx.ast.expr(e).span;
     let info = cx.flow.as_ref().ok_or_else(|| internal(span, "a part outside a flow"))?.info;
     match read(lw, cx, info, e, span)? {

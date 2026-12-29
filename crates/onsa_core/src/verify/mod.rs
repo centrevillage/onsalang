@@ -190,6 +190,17 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
                 v.same(f.ret, elem, "const element")?;
                 c.ty
             }
+            Some(ConstInit::All(k, axes)) => {
+                let fold = v.const_(*k)?;
+                if !matches!(fold.init(), Some(ConstInit::Fold(_)))
+                    || axes.len() != fold.replicas.len()
+                    || axes.iter().flatten().copied().ne(0..c.replicas.len())
+                {
+                    return Err(v.err(Rule::V01, "invalid fold projection"));
+                }
+                v.same(Types::BOOL, elem, "guard element")?;
+                c.ty
+            }
             Some(ConstInit::Fold(nodes)) => {
                 let fits = |i: usize, n: &FoldNode| match *n {
                     FoldNode::Leaf(k) => (k.0 as usize) < m.consts.len(),

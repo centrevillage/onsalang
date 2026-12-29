@@ -116,3 +116,20 @@ test "the gate selects only replicas with an argument" {
   assert b.out[0] == 3.0
   assert b.out[1] == 6.0
 }
+
+const N: U32 = 2
+
+@export
+pub flow shared(x: F32 at sample, @param(default: true) k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if k && i != 0 { add~(x, F32.from(N)) } else { x } })
+}
+
+test "the gate selects two replicas sharing one argument" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = shared.render(shared.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 7.0
+  assert a.out[1] == 10.0
+  let b = shared.render(shared.Params { k: false }, xs, 8.0)
+  assert b.out[0] == 3.0
+  assert b.out[1] == 6.0
+}

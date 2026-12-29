@@ -1,0 +1,20 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§6.6"]
+
+const F: Bool = false
+
+flow add(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  x + g
+}
+
+pub flow unknown(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  let g = k || F
+  (par i in 0 ..< 3 {
+    if g && i != 0 {
+      add~(x, F32.from(100 / (i - i))) //~ E0419
+    } else {
+      x
+    }
+  })[0]
+}

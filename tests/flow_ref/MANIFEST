@@ -206,10 +206,11 @@ file par_closed_module.tsv rows=15 tests=3 evaluated=3 unavailable=0 skipped=0 w
 file par_event_reads_caret_values.tsv rows=29 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file par_in_a_match_guard.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_in_plain_branches.tsv rows=43 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
-file par_index_never.tsv rows=8 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
+file par_index_never.tsv rows=17 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_lookback.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_lookback_forms.tsv rows=36 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file par_replication.tsv rows=21 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file par_shared_argument.tsv rows=12 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file par_sum.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_tilde_closed_range.tsv rows=20 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file par_values.tsv rows=13 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
@@ -313,4 +314,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=314 rows=12568 tests=2280 evaluated=2196 unavailable=3 skipped=81 waiting=0
+total files=315 rows=12589 tests=2282 evaluated=2198 unavailable=3 skipped=81 waiting=0

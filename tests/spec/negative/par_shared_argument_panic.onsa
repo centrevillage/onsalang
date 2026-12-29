@@ -1,0 +1,20 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§6.6"]
+
+// R-703. Replicas 1 and 2 may take the branch even though replica 0 cannot.
+const ZERO: U32 = 0
+
+flow add(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  x + g
+}
+
+pub flow shared(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  (par i in 0 ..< 3 {
+    if k && i != 0 {
+      add~(x, F32.from(100 / ZERO)) //~ E0419
+    } else {
+      x
+    }
+  })[0]
+}

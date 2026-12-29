@@ -1,0 +1,52 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§12.5"]
+
+// R-703, S-1581 (2, 3). A constant shared across i is needed if any replica can take the branch.
+use std.math.sum
+
+const N: U32 = 2
+const ZERO: U32 = 0
+const W: [F32; 2] = [1.0, 4.0]
+
+flow add(x: F32 at sample, g: F32 at param) -> F32 at sample {
+  x + g
+}
+
+pub flow shared(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if k && i != 0 { add~(x, F32.from(N)) } else { x } })
+}
+
+pub flow element(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if i != 0 || k { add~(x, W[1]) } else { x } })
+}
+
+pub flow other_index(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { sum(par j in 0 ..< 2 { if k && i != 0 { add~(x, F32.from(j + 1)) } else { x } }) })
+}
+
+pub flow none(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if i > 9 && k { add~(x, F32.from(100 / ZERO)) } else { x } })
+}
+
+// The fold reads both indices. Keep j fixed when deciding whether all i miss.
+pub flow by_column(x: F32 at sample, k: Bool at param) -> F32 at sample {
+  sum(par i in 0 ..< 3 {
+    sum(par j in 0 ..< 2 { if j != 0 && k && i != 2 { add~(x, F32.from(100 / j)) } else { x } })
+  })
+}
+
+test "shared across all or some indices" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = shared.render(shared.Params { k: true }, xs, 8.0)
+  assert a.out[0] == 7.0
+  let b = element.render(element.Params { k: false }, xs, 8.0)
+  assert b.out[0] == 11.0
+  let c = other_index.render(other_index.Params { k: true }, xs, 8.0)
+  assert c.out[0] == 12.0
+  let d = none.render(none.Params { k: true }, xs, 8.0)
+  assert d.out[0] == 3.0
+  let e = by_column.render(by_column.Params { k: true }, xs, 8.0)
+  assert e.out[0] == 206.0
+}
