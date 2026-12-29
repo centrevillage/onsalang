@@ -1,0 +1,29 @@
+// onsa.toml
+// [test]
+// spec = ["§4.7", "§6.3"]
+
+// M11-04 U1/t, S-1519 (the doc comment of std.dsp `DelayLine`: `d` has its own type, F32 or F64, so a bare literal has none (E0405): use `tap` for a whole number of samples).
+// A literal with a decimal point stays undecided under the bound `Float` (E0405 at the literal, §4.7); an integer literal becomes I32, which is not a `Float` (E0416, §4.7).
+
+use std.dsp.DelayLine
+
+pub fn straight(tape: DelayLine[F32, 8]) -> F32 {
+  tape.read(1.5) //~ E0405 @13
+}
+
+pub fn curve(tape: DelayLine[F32, 8]) -> F32 {
+  tape.read4(2.25) //~ E0405 @14
+}
+
+pub fn newest(tape: DelayLine[F64, 8]) -> F64 {
+  tape.read(0.0) //~ E0405 @13
+}
+
+pub flow in_a_flow(x: F32 at sample) -> F32 at sample {
+  let tape: DelayLine[F32, 8] = prev~(^tape).push(x)
+  tape.read(3.0) //~ E0405 @13
+}
+
+pub fn whole(tape: DelayLine[F32, 8]) -> F32 {
+  tape.read(2) //~ E0416
+}

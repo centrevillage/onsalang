@@ -170,7 +170,8 @@ impl[T: Copy, const N: U32] DelayLine[T, N] {
 impl[T: Float, const N: U32] DelayLine[T, N] {
   /// Between two samples on a straight line, computed as `vdelay~` does:
   /// `(1 - f) * tap(k) + f * tap(k + 1)`, where `k` is the whole part of the
-  /// place and `f` the rest. `d` is kept between 0 and `N - 1`, and a NaN
+  /// place and `f` the rest, found in the type of `d` and converted to `T`
+  /// (the sum is in `T`). `d` is kept between 0 and `N - 1`, and a NaN
   /// counts as 0.
   /// `tap(k + 1)` is used even when `f` is 0, so a NaN or an infinity there
   /// gives a NaN.

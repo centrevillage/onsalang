@@ -106,7 +106,7 @@
 //
 // # f0 = 440 * 2^((note - 69) / 12): 69 is 440.0, 81 (one octave up) is 880.0 and 57 is 220.0.
 // [[test.host]]
-// name = "c: midi_to_hz of the note"
+// name = "c: key_to_hz of the note"
 // target = "host"
 // fn = "poly_new_c.hz"
 // steps = [
@@ -149,7 +149,7 @@
 //
 
 use std.array
-use std.math.exp2
+use std.dsp.key_to_hz
 
 pub flow tone(
   @param(min: 0.0, max: 1000.0, default: 8.0)
@@ -170,10 +170,6 @@ pub struct Poly {
   next: U32,
 }
 
-pub rt fn midi_to_hz(note: U8) -> F32 {
-  440.0 * exp2(((note as F32) - 69.0) / 12.0)
-}
-
 impl Poly {
   pub fn new(sample_rate: F32) -> Poly {
     Poly {
@@ -187,7 +183,7 @@ impl Poly {
   pub rt fn note_on(inout self, note: U8, velocity: F32) {
     let i = self.next
     self.notes[i] = Some(note)
-    self.params[i].f0 = midi_to_hz(note)
+    self.params[i].f0 = key_to_hz(note as F32)
     self.params[i].gain = velocity
     tone.reset(inout self.voices[i])
     self.next = (i + 1) % MAX_VOICES
@@ -382,7 +378,7 @@ test "wrap: the 9th note_on takes the first voice again" {
   assert wrap() == 10902
 }
 
-test "hz: midi_to_hz of the note" {
+test "hz: key_to_hz of the note" {
   assert hz(69) == 440.0
   assert hz(81) == 880.0
   assert hz(57) == 220.0

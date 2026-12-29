@@ -1,0 +1,350 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.4", "§11.6", "§11.8", "§11.10", "§13.4", "§17.4"]
+
+// M11-04 U1/t, S-1519 (the doc comments of std.dsp `smooth_now`, `line_now` and `rise`, S-1449; the expectations are worked out from their words only).
+//   smooth_now: the first output is `x` (also after `reset` and `reset_if~`); later outputs are previous + k * (x - previous) with T = time * sample_rate() and k = 1 / (1 + T),
+//     every F32 operation rounded once (§13.4); time not greater than 0 (NaN included) gives x; while time > 0, a NaN, an infinity or an overflow of x - previous persists.
+//   line_now: the first output is `x`; each change of `x` starts a line from the current output that arrives at exactly `x` on the n-th sample, n = time * sample_rate()
+//     rounded to the nearest whole number (the changing sample is the first); n = 0 gives x at once; time is read when x changes; a NaN or an infinity in x: not finite
+//     until a line to a finite x arrives.
+//   rise: true for one sample where x turns from false to true; x counts as false before the first sample, again after `reset` and `reset_if~`.
+// Times that are powers of two over the rate make T and k exact (2^-10 s at 1024 Hz: T = 1; 3 * 2^-10 s: T = 3, k = 0.25); 0.25 s at 16 Hz is n = 4.
+
+use std.dsp.{line_now, rise, smooth_now}
+use std.dsp.test.assert_near
+use std.math.{is_finite, is_nan}
+
+fn filled(n: U32, v: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n { b[i] = v }
+  b
+}
+
+flow smooth_reset_at_4(x: F32 at sample, t: F32 at param) -> F32 at sample {
+  smooth_now~(x, t).reset_if~(sample_tick() == 4)
+}
+
+flow smooth_when(x: F32 at sample, c: Bool at sample, t: F32 at param) -> F32 at sample {
+  smooth_now~(x, t).when~(c)
+}
+
+flow smooth_knob(gain: F32 at param) -> F32 at sample {
+  smooth_now~(gain, 0.0029296875)
+}
+
+flow smooth_two(x: F32 at sample, t: F32 at param) -> [F32; 2] at sample {
+  par i in 0 ..< 2 { smooth_now~(x * (1.0 + F32.from(i)), t) }
+}
+
+flow line_reset_at_3(x: F32 at sample, t: F32 at param) -> F32 at sample {
+  line_now~(x, t).reset_if~(sample_tick() == 3)
+}
+
+flow rise_reset_at_3(x: Bool at sample) -> Bool at sample {
+  rise~(x).reset_if~(sample_tick() == 3)
+}
+
+flow rise_when(x: Bool at sample, c: Bool at sample) -> Bool at sample {
+  rise~(x).when~(c)
+}
+
+flow rise_level(level: F32 at sample) -> Bool at sample {
+  rise~(level > 0.5)
+}
+
+flow rise_events(e: Bool at event) -> Bool at sample {
+  rise~(e at sample)
+}
+
+// --- smooth_now
+
+test "smooth_now: the first output is x and a constant finite x is given back to the bit from the first sample, also for a huge time" {
+  let seven: F32 = 0.7
+  for t in [0.01, 1.0e30] {
+    let o = smooth_now.render(smooth_now.Params { time: t }, filled(8, seven), 48000.0)
+    for i in 0 ..< 8 { assert o.out[i].to_bits() == seven.to_bits() }
+  }
+  let n = smooth_now.render(smooth_now.Params { time: 0.01 }, filled(8, -3.5), 48000.0)
+  for i in 0 ..< 8 { assert n.out[i] == -3.5 }
+}
+
+test "smooth_now: T = 3 (k = 0.25): each later output is previous + k * (x - previous), from the first x" {
+  let a = smooth_now.render(smooth_now.Params { time: 0.0029296875 }, [2.0, 1.0, 1.0, 1.0, 1.0], 1024.0)
+  let want_a: [F32; 5] = [2.0, 1.75, 1.5625, 1.421875, 1.31640625]
+  let b = smooth_now.render(smooth_now.Params { time: 0.0029296875 }, [0.0, 1.0, 1.0, 1.0, 1.0], 1024.0)
+  let want_b: [F32; 5] = [0.0, 0.25, 0.4375, 0.578125, 0.68359375]
+  for i in 0 ..< 5 {
+    assert a.out[i].to_bits() == want_a[i].to_bits()
+    assert b.out[i].to_bits() == want_b[i].to_bits()
+  }
+}
+
+test "smooth_now: the bits of previous + k * (x - previous) with every operation rounded (T = 4.8), not of (1 - k) * previous + k * x" {
+  // the two forms differ in the last bit at the indices 1 and 7
+  let x: [F32; 8] = [0.1, 1.0, 1.0, -0.3, 0.7, 0.7, 0.7, 0.2]
+  let want: [U32; 8] = [0x3DCCCCCD, 0x3E82A5F5, 0x3EC46609, 0x3E880DD2, 0x3EAE63B6, 0x3ECE1D8E, 0x3EE85F14, 0x3ED1F669]
+  let o = smooth_now.render(smooth_now.Params { time: 0.0001 }, x, 48000.0)
+  for i in 0 ..< 8 { assert o.out[i].to_bits() == want[i] }
+}
+
+test "smooth_now: rounding stops the output just short of a new constant x (T = 8: 0x3F7FFFFC from the index 128 on)" {
+  var x: Buf[F32] = filled(400, 1.0)
+  x[0] = 0.0
+  let o = smooth_now.render(smooth_now.Params { time: 0.0078125 }, x, 1024.0)
+  assert o.out[0] == 0.0
+  assert o.out[399].to_bits() == 0x3F7FFFFC
+  assert o.out[127] < o.out[399]
+  for i in 128 ..< 400 { assert o.out[i] == o.out[399] }
+  for i in 1 ..< 400 { assert o.out[i] >= o.out[i - 1] }
+}
+
+test "smooth_now: time not greater than 0 (0, -0, negative, -infinity, NaN) gives x at every sample" {
+  let times: [F32; 5] = [0.0, -0.0, -1.0, -F32.INFINITY, F32.NAN]
+  let x: [F32; 5] = [0.5, -2.0, 3.0, 7.25, -0.125]
+  for t in times {
+    let o = smooth_now.render(smooth_now.Params { time: t }, x, 1024.0)
+    for i in 0 ..< 5 { assert o.out[i] == x[i] }
+  }
+}
+
+test "smooth_now: a NaN persists (also across calls) until reset, and the first output after reset is x" {
+  var st = smooth_now.init(1024.0)
+  let p = smooth_now.Params { time: 0.0029296875 }
+  var a: [F32; 3] = [0.0; 3]
+  var b: [F32; 2] = [0.0; 2]
+  smooth_now.process(inout st, p, [1.0, F32.NAN, 1.0], inout a)
+  assert a[0] == 1.0
+  assert is_nan(a[1])
+  assert is_nan(a[2])
+  smooth_now.process(inout st, p, [1.0, 1.0], inout b)
+  assert is_nan(b[0])
+  assert is_nan(b[1])
+  smooth_now.reset(inout st)
+  smooth_now.process(inout st, p, [0.5, 1.0], inout b)
+  assert b[0] == 0.5
+  assert b[1] == 0.625
+}
+
+test "smooth_now: an infinity in x and an overflow of x - previous persist while time > 0" {
+  let p = smooth_now.Params { time: 0.0029296875 }
+  let inf = smooth_now.render(p, [1.0, F32.INFINITY, 1.0, 1.0], 1024.0)
+  assert inf.out[0] == 1.0
+  for i in 1 ..< 4 { assert !is_finite(inf.out[i]) }
+  let max: F32 = 340282346638528859811704183484516925440.0
+  let over = smooth_now.render(p, [-max, max, 0.0, 0.0], 1024.0)
+  assert over.out[0] == -max
+  for i in 1 ..< 4 { assert !is_finite(over.out[i]) }
+}
+
+test "smooth_now: a time not greater than 0 gives x even after a NaN, and a later positive time goes on from that x" {
+  var st = smooth_now.init(1024.0)
+  var a: [F32; 2] = [0.0; 2]
+  var b: [F32; 2] = [0.0; 2]
+  var c: [F32; 1] = [0.0; 1]
+  smooth_now.process(inout st, smooth_now.Params { time: 0.0029296875 }, [1.0, F32.NAN], inout a)
+  assert is_nan(a[1])
+  smooth_now.process(inout st, smooth_now.Params { time: 0.0 }, [0.5, 0.5], inout b)
+  assert b[0] == 0.5
+  assert b[1] == 0.5
+  smooth_now.process(inout st, smooth_now.Params { time: 0.0029296875 }, [1.0], inout c)
+  assert c[0] == 0.625
+}
+
+test "smooth_now: reset_if~ makes the sample of the tick start from x again" {
+  let o = smooth_reset_at_4.render(smooth_reset_at_4.Params { t: 0.0029296875 }, [1.0, 0.0, 0.0, 0.0, 0.5, 1.0], 1024.0)
+  let want: [F32; 6] = [1.0, 0.75, 0.5625, 0.421875, 0.5, 0.625]
+  for i in 0 ..< 6 { assert o.out[i].to_bits() == want[i].to_bits() }
+}
+
+test "smooth_now: under when~ the first output is x of the first running sample" {
+  let c: [Bool; 6] = [false, false, true, true, false, true]
+  let o = smooth_when.render(smooth_when.Params { t: 0.0029296875 }, smooth_when.In { x: [5.0, 5.0, 2.0, 1.0, 9.0, 1.0], c: c }, 1024.0)
+  let want: [F32; 6] = [0.0, 0.0, 2.0, 1.75, 1.75, 1.5625]
+  for i in 0 ..< 6 { assert o.out[i].to_bits() == want[i].to_bits() }
+}
+
+test "smooth_now: a knob does not slide up from 0, and a new value is followed from the old one" {
+  var st = smooth_knob.init(1024.0)
+  var a: [F32; 3] = [0.0; 3]
+  var b: [F32; 2] = [0.0; 2]
+  smooth_knob.process(inout st, smooth_knob.Params { gain: 1.0 }, inout a)
+  for i in 0 ..< 3 { assert a[i] == 1.0 }
+  smooth_knob.process(inout st, smooth_knob.Params { gain: 0.0 }, inout b)
+  assert b[0] == 0.75
+  assert b[1] == 0.5625
+}
+
+test "smooth_now: in a par each replica starts from its own x" {
+  let o = smooth_two.render(smooth_two.Params { t: 0.0029296875 }, [2.0, 1.0, 1.0], 1024.0)
+  let left: [F32; 3] = [2.0, 1.75, 1.5625]
+  let right: [F32; 3] = [4.0, 3.5, 3.125]
+  for i in 0 ..< 3 {
+    assert o.out[0][i].to_bits() == left[i].to_bits()
+    assert o.out[1][i].to_bits() == right[i].to_bits()
+  }
+}
+
+// --- line_now
+
+test "line_now: the first output is x, a constant x is given back to the bit, whatever the time" {
+  let seven: F32 = 0.7
+  for t in [0.25, 100.0, 0.0] {
+    let o = line_now.render(line_now.Params { time: t }, filled(6, seven), 16.0)
+    for i in 0 ..< 6 { assert o.out[i].to_bits() == seven.to_bits() }
+  }
+}
+
+test "line_now: n = 4: a change of x is the first sample of the line, and the 4th is exactly x; a switch ends at exactly 0" {
+  let up = line_now.render(line_now.Params { time: 0.25 }, [0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0], 16.0)
+  let want_up: [F32; 7] = [0.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0]
+  let down = line_now.render(line_now.Params { time: 0.25 }, [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], 16.0)
+  let want_down: [F32; 7] = [1.0, 1.0, 0.75, 0.5, 0.25, 0.0, 0.0]
+  for i in 0 ..< 7 {
+    assert up.out[i].to_bits() == want_up[i].to_bits()
+    assert down.out[i].to_bits() == want_down[i].to_bits()
+  }
+}
+
+test "line_now: n = 0 (time 0, negative, NaN, or 0.32 of a sample) and n = 1 give x at once" {
+  let x: [F32; 5] = [0.0, 1.0, 3.0, -2.0, -2.0]
+  let times: [F32; 5] = [0.0, -1.0, F32.NAN, 0.02, 0.0625]
+  for t in times {
+    let o = line_now.render(line_now.Params { time: t }, x, 16.0)
+    for i in 0 ..< 5 { assert o.out[i] == x[i] }
+  }
+}
+
+test "line_now: n is rounded to the nearest whole number (4.8 gives 5)" {
+  let o = line_now.render(line_now.Params { time: 0.3 }, [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], 16.0)
+  let want: [F64; 4] = [0.2, 0.4, 0.6, 0.8]
+  for i in 0 ..< 4 {
+    assert_near(o.out[i + 1] as F64, want[i], 3.0e-7)
+    assert o.out[i + 1] < 1.0
+  }
+  assert o.out[5] == 1.0
+  assert o.out[6] == 1.0
+}
+
+test "line_now: a change of x during a line starts a new line from the current output" {
+  let o = line_now.render(line_now.Params { time: 0.25 }, [0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], 16.0)
+  let want: [F32; 8] = [0.0, 0.25, 0.5, 0.375, 0.25, 0.125, 0.0, 0.0]
+  for i in 0 ..< 8 { assert o.out[i].to_bits() == want[i].to_bits() }
+}
+
+test "line_now: an x that changes at every sample restarts the line each time and lags behind" {
+  let o = line_now.render(line_now.Params { time: 0.25 }, [0.0, 1.0, 2.0, 3.0], 16.0)
+  let want: [F32; 4] = [0.0, 0.25, 0.6875, 1.265625]
+  for i in 0 ..< 4 { assert o.out[i].to_bits() == want[i].to_bits() }
+}
+
+test "line_now: time is read when x changes; a later change of time alone does not alter the line in progress" {
+  var st = line_now.init(16.0)
+  let fast = line_now.Params { time: 0.25 }
+  let slow = line_now.Params { time: 1.0 }
+  var a: [F32; 3] = [0.0; 3]
+  var b: [F32; 3] = [0.0; 3]
+  var c: [F32; 1] = [0.0; 1]
+  var d: [F32; 2] = [0.0; 2]
+  line_now.process(inout st, fast, [0.0, 1.0, 1.0], inout a)
+  assert a[2] == 0.5
+  line_now.process(inout st, slow, [1.0, 1.0, 1.0], inout b)
+  assert b[0] == 0.75
+  assert b[1] == 1.0
+  assert b[2] == 1.0
+  line_now.process(inout st, slow, [0.0], inout c)
+  assert c[0] == 0.9375
+  line_now.process(inout st, fast, [0.0, 0.0], inout d)
+  assert d[0] == 0.875
+  assert d[1] == 0.8125
+}
+
+test "line_now: a NaN or an infinity in x: not finite until the line to a finite x arrives (n = 3)" {
+  for bad in [F32.NAN, F32.INFINITY] {
+    let r = line_now.render(line_now.Params { time: 0.0003 }, [1.0, bad, 1.0, 1.0, 1.0, 1.0], 10000.0)
+    assert r.out[0] == 1.0
+    for i in 1 ..< 4 { assert !is_finite(r.out[i]) }
+    assert r.out[4] == 1.0
+    assert r.out[5] == 1.0
+  }
+  let first = line_now.render(line_now.Params { time: 0.0003 }, [F32.NAN, 1.0, 1.0, 1.0, 1.0], 10000.0)
+  for i in 0 ..< 3 { assert !is_finite(first.out[i]) }
+  assert first.out[3] == 1.0
+  assert first.out[4] == 1.0
+}
+
+test "line_now: the first output after reset is x, also in the middle of a line" {
+  var st = line_now.init(16.0)
+  let p = line_now.Params { time: 0.25 }
+  var a: [F32; 2] = [0.0; 2]
+  var b: [F32; 2] = [0.0; 2]
+  line_now.process(inout st, p, [0.0, 1.0], inout a)
+  assert a[1] == 0.25
+  line_now.reset(inout st)
+  line_now.process(inout st, p, [1.0, 1.0], inout b)
+  assert b[0] == 1.0
+  assert b[1] == 1.0
+  line_now.reset(inout st)
+  line_now.process(inout st, p, [0.5, 0.5], inout b)
+  assert b[0] == 0.5
+  assert b[1] == 0.5
+}
+
+test "line_now: reset_if~ makes the sample of the tick jump to x" {
+  let o = line_reset_at_3.render(line_reset_at_3.Params { t: 0.25 }, [0.0, 1.0, 1.0, 1.0, 1.0], 16.0)
+  let want: [F32; 5] = [0.0, 0.25, 0.5, 1.0, 1.0]
+  for i in 0 ..< 5 { assert o.out[i].to_bits() == want[i].to_bits() }
+}
+
+// --- rise
+
+test "rise: true on each sample where x turns from false to true, and on the first sample when x starts true" {
+  let o = rise.render([true, true, false, true, false, false, true, true], 48000.0)
+  let want: [Bool; 8] = [true, false, false, true, false, false, true, false]
+  for i in 0 ..< 8 { assert o.out[i] == want[i] }
+  let f = rise.render([false, false, true], 48000.0)
+  assert !f.out[0]
+  assert !f.out[1]
+  assert f.out[2]
+}
+
+test "rise: after reset an x that is still true gives true again" {
+  var st = rise.init(48000.0)
+  var a: [Bool; 3] = [false; 3]
+  var b: [Bool; 3] = [false; 3]
+  rise.process(inout st, [true, true, true], inout a)
+  assert a[0]
+  assert !a[1]
+  assert !a[2]
+  rise.process(inout st, [true, true, true], inout b)
+  assert !b[0]
+  rise.reset(inout st)
+  rise.process(inout st, [true, true, true], inout b)
+  assert b[0]
+  assert !b[1]
+}
+
+test "rise: after reset_if~ an x that is true gives true again on that sample" {
+  let o = rise_reset_at_3.render([true, true, true, true, true], 48000.0)
+  let want: [Bool; 5] = [true, false, false, true, false]
+  for i in 0 ..< 5 { assert o.out[i] == want[i] }
+}
+
+test "rise: under when~ x counts as false before the first running sample" {
+  let o = rise_when.render(rise_when.In { x: [true, true, true, true, true], c: [false, true, true, false, true] }, 48000.0)
+  let want: [Bool; 5] = [false, true, false, false, false]
+  for i in 0 ..< 5 { assert o.out[i] == want[i] }
+}
+
+test "rise: a comparison first turns a clock signal into pulses" {
+  let o = rise_level.render([0.0, 0.6, 1.0, 0.5, 0.51, 0.2, 0.9], 48000.0)
+  let want: [Bool; 7] = [false, true, false, false, true, false, true]
+  for i in 0 ..< 7 { assert o.out[i] == want[i] }
+}
+
+test "rise: an event value holds until the next event, so two true events in a row give one rise" {
+  let o = rise_events.render([rise_events.Event.e(2, true), rise_events.Event.e(4, true), rise_events.Event.e(6, false), rise_events.Event.e(7, true)], 10, 48000.0)
+  let want: [Bool; 10] = [false, false, true, false, false, false, false, true, false, false]
+  for i in 0 ..< 10 { assert o.out[i] == want[i] }
+}

@@ -91,17 +91,12 @@ test "resonator decays" {
 
 ```onsa
 // §17.3 と同じモジュール（resonator を参照する）
-use std.math.floor
-use std.dsp.smooth
+use std.dsp.{line, smooth_now, wrap01}
 
 /// 素朴なのこぎり波（エイリアシングあり。例示用）
 pub flow saw(f0: F32 at param) -> F32 at sample {
   let phase = wrap01(prev~(^phase) + f0 / sample_rate())
   2.0 * phase - 1.0
-}
-
-pub rt fn wrap01(x: F32) -> F32 {
-  x - floor(x)
 }
 
 @export
@@ -118,11 +113,11 @@ pub flow voice(
   let src = saw~(f0)
   let f1 = resonator~(src, vowel_f1, 80.0) // 80.0: 定数から param へ昇格
   let f2 = resonator~(src, vowel_f2, 120.0)
-  (f1 + f2) * smooth~(gain, 0.01)
+  (f1 + f2) * smooth_now~(gain, 0.01) * line~(1.0, 0.01)
 }
 ```
 
-flow の中で、`~` の付いた `saw` `resonator` `smooth` は状態を持つインスタンス、`wrap01` `floor` は状態を持たない関数である。呼び出しの形だけで区別できる。
+flow の中で、`~` の付いた `saw` `resonator` `smooth_now` `line` は状態を持つインスタンス、`wrap01` は状態を持たない関数である。呼び出しの形だけで区別できる。
 
 遅延線を持つ例:
 
@@ -138,8 +133,8 @@ pub flow echo(
   feedback: F32 at param,
 ) -> F32 at sample {
   let d = time * sample_rate() // param（サンプル数）
-  @mem(bulk) let line = vdelay~(^y, d, MAX_ECHO)
-  let y = x + feedback * line
+  @mem(bulk) let tail = vdelay~(^y, d, MAX_ECHO)
+  let y = x + feedback * tail
   y
 }
 ```
@@ -200,7 +195,7 @@ FAUST ではボイスの割り当てを言語の外（アーキテクチャフ�
 
 ```onsa
 use std.array
-use std.math.exp2
+use std.dsp.key_to_hz
 
 const MAX_VOICES: U32 = 8
 
@@ -209,10 +204,6 @@ pub struct Poly {
   params: [voice.Params; MAX_VOICES],
   notes: [Option[U8]; MAX_VOICES],
   next: U32,
-}
-
-pub rt fn midi_to_hz(note: U8) -> F32 {
-  440.0 * exp2(((note as F32) - 69.0) / 12.0)
 }
 
 impl Poly {
@@ -229,7 +220,7 @@ impl Poly {
   pub rt fn note_on(inout self, note: U8, velocity: F32) {
     let i = self.next
     self.notes[i] = Some(note)
-    self.params[i].f0 = midi_to_hz(note)
+    self.params[i].f0 = key_to_hz(note as F32)
     self.params[i].gain = velocity
     voice.reset(inout self.voices[i])
     self.next = (i + 1) % MAX_VOICES
@@ -239,7 +230,7 @@ impl Poly {
     for i in 0 ..< MAX_VOICES {
       if self.notes[i] == Some(note) {
         self.notes[i] = None
-        self.params[i].gain = 0.0 // smooth により 10 ms で減衰する
+        self.params[i].gain = 0.0 // smooth_now により 10 ms で減衰する
       }
     }
   }

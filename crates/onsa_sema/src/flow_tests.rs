@@ -139,11 +139,11 @@ pub flow smooth(x: F32 at param, time: F32 at init) -> F32 at sample {
 fn voice_instances_are_named() {
     let a = ok(&spec("examples/voice.onsa"));
     let f = flow(&a, "voice");
-    assert_eq!(top_names(f), vec!["src", "f1", "f2", "_out.smooth_0"]);
+    assert_eq!(top_names(f), vec!["src", "f1", "f2", "_out.smooth_now_0", "_out.line_0"]);
     assert!(
         matches!(top_kind(f, 1), PlanKind::Instance { callee, args, .. } if a.def(callee.flow).name == "resonator" && args.len() == 3)
     );
-    assert_eq!(f.node_of.len(), 4);
+    assert_eq!(f.node_of.len(), 5);
     // `saw`: the `prev` inside `wrap01(...)` is qualified by its `let`;
     // `f0 / sample_rate()` is hoisted to `param` (§11.3).
     let saw = flow(&a, "saw");
@@ -156,7 +156,7 @@ fn echo_vdelay_from_const() {
     let a = ok(&spec("examples/voice.onsa"));
     let f = flow(&a, "echo");
     assert_eq!(let_rate(f, "d"), (Clock::Param, false));
-    assert_eq!(top_names(f)[0], "line");
+    assert_eq!(top_names(f)[0], "tail");
     assert!(matches!(top_kind(f, 0), PlanKind::Vdelay { max: 96000, init: InitArg::Default, .. }));
 }
 

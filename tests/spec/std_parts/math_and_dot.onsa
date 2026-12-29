@@ -1,0 +1,239 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.3", "§9.2", "§13.4", "§17.6"]
+
+// M11-04 U1/t, S-1519 and S-1536 (the doc comments of std.dsp `hermite`, `wrap01`, `amp_to_db`, `key_to_hz` and `dot`, S-1449; the expectations are worked out from
+// their words only). hermite: c1 = 0.5 * (c - a), c2 = a - 2.5 * b + 2.0 * c - 0.5 * d, c3 = 0.5 * (d - a) + 1.5 * (b - c), ((c3 * t + c2) * t + c1) * t + b, every
+// operation rounded once (§13.4). dot: a[0] * b[0], then each later a[i] * b[i] added in order. The bits are computed by hand in an F32 model written from these words.
+// amp_to_db and key_to_hz go through transcendental functions (§13.4: 2 ULP each), so they are compared with a tolerance.
+
+use std.dsp.test.assert_near
+use std.dsp.{amp_to_db, db_to_amp, dot, hermite, key_to_hz, wrap01}
+use std.math.{is_finite, is_nan, max, sum}
+
+fn w32(x: F32) -> F32 {
+  wrap01(x)
+}
+
+fn h32(a: F32, b: F32, c: F32, d: F32, t: F32) -> F32 {
+  hermite(a, b, c, d, t)
+}
+
+fn fraction[T: Float](x: T) -> T {
+  wrap01(x)
+}
+
+fn mid[T: Float](a: T, b: T, c: T, d: T, t: T) -> T {
+  hermite(a, b, c, d, t)
+}
+
+fn energy[T: AnyNum](x: Span[T]) -> T {
+  dot(x, x)
+}
+
+// --- hermite
+
+test "hermite: F32 bits of the formula of the doc" {
+  let a: F32 = hermite(0.1, 0.7, -0.3, 0.9, 0.3)
+  let b: F32 = hermite(0.3, -0.2, 0.55, 0.11, 0.77)
+  let c: F32 = hermite(5.0, -7.5, 3.25, 100.0, 0.999)
+  let e: F32 = hermite(0.2, 0.4, 0.6, 0.8, 0.1)
+  assert a.to_bits() == 0x3EE58793
+  assert b.to_bits() == 0x3EDDC9CE
+  assert c.to_bits() == 0x404C9098
+  assert e.to_bits() == 0x3ED70A3E
+  assert h32(-1.0, 1.0, 1.0, -1.0, 0.5) == 1.25
+  assert h32(0.0, 0.0, 1.0, 1.0, 0.25) == 0.203125
+}
+
+test "hermite: F64 bits, and through a generic function" {
+  let a: F64 = 0.1
+  assert hermite(a, 0.7, -0.3, 0.9, 0.3).to_bits() == 0x3FDCB0F27BB2FEC4
+  let narrow: F32 = mid(0.3, -0.2, 0.55, 0.11, 0.77)
+  assert narrow.to_bits() == 0x3EDDC9CE
+  assert mid(a, 0.7, -0.3, 0.9, 0.3).to_bits() == 0x3FDCB0F27BB2FEC4
+}
+
+test "hermite: at t = 0 the result is b, at t = 1 it is c, also for points with no rounding (the closure form)" {
+  let curve = fn(t: F32) -> F32 { hermite(4.0, 2.0, -6.0, 1.0, t) }
+  assert curve.(0.0) == 2.0
+  assert curve.(1.0) == -6.0
+}
+
+test "hermite: a NaN or an infinity in any argument gives a result that is not finite" {
+  let bad: [F32; 2] = [F32.NAN, F32.INFINITY]
+  for v in bad {
+    for t in [0.0, 0.5, 1.0] {
+      assert !is_finite(hermite(v, 1.0, 2.0, 3.0, t))
+      assert !is_finite(hermite(0.0, v, 2.0, 3.0, t))
+      assert !is_finite(hermite(0.0, 1.0, v, 3.0, t))
+      assert !is_finite(hermite(0.0, 1.0, 2.0, v, t))
+    }
+    assert !is_finite(hermite(0.0, 1.0, 2.0, 3.0, v))
+  }
+}
+
+// --- wrap01
+
+test "wrap01: the fractional part of x, in [0, 1) for every finite x" {
+  assert w32(0.25) == 0.25
+  assert w32(1.25) == 0.25
+  assert w32(-0.25) == 0.75
+  assert w32(-2.5) == 0.5
+  assert w32(3.0) == 0.0
+  assert w32(-3.0) == 0.0
+  assert w32(16777216.0) == 0.0
+  assert w32(-340282346638528859811704183484516925440.0) == 0.0
+  assert w32(1.0e-30) == 1.0e-30
+  assert w32(-0.0) == 0.0
+  let below: F32 = wrap01(-0.001)
+  assert below.to_bits() == 0x3F7FBE77
+}
+
+test "wrap01: a tiny negative x gives 0 where x - floor(x) would round to 1.0, and a slightly larger one stays below 1" {
+  assert w32(-1.0e-30) == 0.0
+  assert w32(-1.0e-8) == 0.0
+  assert w32(-0.0000000298023223876953125) == 0.0
+  let b: F32 = wrap01(-0.000000059604644775390625)
+  let c: F32 = wrap01(-1.0e-7)
+  assert b.to_bits() == 0x3F7FFFFF
+  assert c.to_bits() == 0x3F7FFFFE
+}
+
+test "wrap01: the F64 instance, also through a generic function" {
+  let tiny: F64 = -1.0e-17
+  assert wrap01(tiny) == 0.0
+  assert fraction(tiny) == 0.0
+  let small: F64 = -1.0e-10
+  assert fraction(small).to_bits() == 0x3FEFFFFFFFF24190
+  let x: F64 = 2.75
+  assert fraction(x) == 0.75
+}
+
+test "wrap01: a NaN or an infinity gives a NaN" {
+  assert is_nan(wrap01(F32.NAN))
+  assert is_nan(wrap01(F32.INFINITY))
+  assert is_nan(wrap01(-F32.INFINITY))
+  assert is_nan(wrap01(F64.INFINITY))
+}
+
+// --- amp_to_db
+
+test "amp_to_db: 20 * log10(amp): powers of ten, one, and the inverse of db_to_amp" {
+  assert amp_to_db(1.0) == 0.0
+  assert_near(amp_to_db(10.0) as F64, 20.0, 1.0e-5)
+  assert_near(amp_to_db(0.1) as F64, -20.0, 1.0e-5)
+  assert_near(amp_to_db(1000.0) as F64, 60.0, 3.0e-5)
+  assert_near(amp_to_db(0.5) as F64, -6.020599913279624, 3.0e-6)
+  assert_near(amp_to_db(db_to_amp(-6.0)) as F64, -6.0, 1.0e-5)
+  assert_near(amp_to_db(db_to_amp(12.0)) as F64, 12.0, 1.0e-5)
+}
+
+test "amp_to_db: 0 gives negative infinity, a negative amp a NaN, a floor set first stops at -120" {
+  assert amp_to_db(0.0) == -F32.INFINITY
+  assert is_nan(amp_to_db(-1.0))
+  assert is_nan(amp_to_db(-F32.INFINITY))
+  assert amp_to_db(F32.INFINITY) == F32.INFINITY
+  assert_near(amp_to_db(max(0.0, 1.0e-6)) as F64, -120.0, 1.0e-4)
+}
+
+// --- key_to_hz
+
+test "key_to_hz: key 69 is 440 Hz, 12 keys are an octave, a fraction of a key a fraction of a semitone, the result is not limited" {
+  assert_near(key_to_hz(69.0) as F64, 440.0, 3.0e-4)
+  assert_near(key_to_hz(81.0) as F64, 880.0, 6.0e-4)
+  assert_near(key_to_hz(57.0) as F64, 220.0, 3.0e-4)
+  assert_near(key_to_hz(69.5) as F64, 452.89298412314, 3.0e-4)
+  assert_near(key_to_hz(60.0) as F64, 261.6255653005986, 2.0e-4)
+  assert_near(key_to_hz(141.0) as F64, 28160.0, 1.0e-2)
+}
+
+// --- dot
+
+test "dot: two empty spans give T.ZERO" {
+  let f: [F32; 2] = [1.0, 2.0]
+  let n: [I32; 2] = [1, 2]
+  assert dot(f.slice(0, 0), f.slice(2, 2)).to_bits() == 0
+  assert dot(n.slice(0, 0), n.slice(0, 0)) == 0
+}
+
+test "dot: integers and F64 (also through a generic function)" {
+  let a: [I32; 3] = [1, -2, 3]
+  let b: [I32; 3] = [4, 5, -6]
+  assert dot(a, b) == -24
+  let u: [U32; 2] = [3, 4]
+  assert energy(u) == 25
+  let x: [F64; 3] = [0.1, 0.2, 0.3]
+  let y: [F64; 3] = [1.0, 1.0, 1.0]
+  let want: F64 = (0.1 + 0.2) + 0.3
+  assert dot(x, y).to_bits() == want.to_bits()
+}
+
+test "dot: the order is from the left, with the bits of sum(par ...) over the products" {
+  let a: [F32; 4] = [100000000.0, 1.0, -100000000.0, 1.0]
+  let b: [F32; 4] = [1.0, 1.0, 1.0, 1.0]
+  assert dot(a, b) == 1.0
+  let p: [F32; 4] = par i in 0 ..< 4 { a[i] * b[i] }
+  assert dot(a, b).to_bits() == sum(p).to_bits()
+  let x: [F32; 8] = [0.1, 0.7, -0.3, 0.9, 1.3, -2.5, 0.011, 4.2]
+  let y: [F32; 8] = [1.7, -0.2, 0.55, 0.11, 0.77, 3.1, 90.5, -0.4]
+  let q: [F32; 8] = par i in 0 ..< 8 { x[i] * y[i] }
+  assert dot(x, y).to_bits() == sum(q).to_bits()
+  var s: F32 = x[0] * y[0]
+  for i in 1 ..< 8 { s = s + x[i] * y[i] }
+  assert dot(x, y).to_bits() == s.to_bits()
+}
+
+test "dot: each product is rounded before the sum (no FMA)" {
+  // (1 + 2^-12)^2 rounds to 1 + 2^-11, so -(1 + 2^-11) + it is 0; a fused multiply-add would give 2^-24
+  let a: [F32; 2] = [-1.00048828125, 1.000244140625]
+  let b: [F32; 2] = [1.0, 1.000244140625]
+  assert dot(a, b).to_bits() == 0
+}
+
+test "dot: the first product is not added to 0: -0.0 stays -0.0" {
+  let a: [F32; 2] = [-0.0, -0.0]
+  let b: [F32; 2] = [1.0, 1.0]
+  assert dot(a, b).to_bits() == 0x80000000
+  assert dot(a.slice(0, 1), b.slice(0, 1)).to_bits() == 0x80000000
+}
+
+test "dot: a NaN or an infinity goes into the result by the arithmetic" {
+  let ones: [F32; 2] = [1.0, 1.0]
+  let inf: [F32; 2] = [F32.INFINITY, 1.0]
+  let nan: [F32; 2] = [1.0, F32.NAN]
+  let zero: [F32; 2] = [0.0, 1.0]
+  assert dot(inf, ones) == F32.INFINITY
+  assert is_nan(dot(nan, ones))
+  assert is_nan(dot(inf, zero))
+  assert dot(ones, ones) == 2.0
+}
+
+test "dot: a longer than b panics" {
+  let a: [F32; 3] = [1.0, 2.0, 3.0]
+  let b: [F32; 2] = [1.0, 2.0]
+  let r = dot(a, b) //~ PANIC "dot: a longer than b panics"
+  assert r == 0.0
+}
+
+test "dot: b longer than a panics, also with nothing in a" {
+  let a: [I32; 2] = [1, 2]
+  let r = dot(a.slice(0, 0), a) //~ PANIC "dot: b longer than a panics, also with nothing in a"
+  assert r == 0
+}
+
+test "dot: an integer overflow in a product panics" {
+  let a: [I32; 2] = [2147483647, 0]
+  let b: [I32; 2] = [2, 1]
+  let r = dot(a, b) //~ PANIC "dot: an integer overflow in a product panics"
+  assert r == 0
+}
+
+test "dot: an integer overflow in the sum panics where it happens, from the left" {
+  // from the left: MAX + 1 overflows before the -1 is added
+  let a: [I32; 3] = [2147483647, 1, -1]
+  let b: [I32; 3] = [1, 1, 1]
+  let r = dot(a, b) //~ PANIC "dot: an integer overflow in the sum panics where it happens, from the left"
+  assert r == 0
+}
