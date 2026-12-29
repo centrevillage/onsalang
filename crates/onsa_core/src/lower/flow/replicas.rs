@@ -51,19 +51,24 @@ pub(super) fn resolve(e: &mut Expr, defs: &[ConstDef], holes: &ReplicaHoles, unr
         e.kind = panic(unreachable, PanicOrigin::Panic);
     }
     let Some(holes) = holes.get(&id) else { return true };
-    let mut stmts = Vec::new();
-    for (at, hole) in holes {
-        let Some(d) = hole else { continue };
+    let mut guards = holes.iter().filter_map(|(at, hole)| {
+        let d = hole.as_ref()?;
         let tests = indices.iter().rev().zip(at).map(|(x, &i)| cmp(CmpOp::Eq, x.clone(), u32_lit(e.span, i))).collect();
         let cond = balanced(LogicOp::And, tests, e.span).expect("nonempty replica indices");
+        Some((cond, d))
+    });
+    // The read already stands at a root (order::tree). Use a normal
+    // IfExpr there and keep any further guards flat in its else arm.
+    let Some((cond, first)) = guards.next() else { return true };
+    let fail = Expr::new(e.ty, first.at, panic(first.msg, first.origin));
+    let then = Block { stmts: Vec::new(), value: Some(Box::new(fail)) };
+    let mut stmts = Vec::new();
+    for (cond, d) in guards {
         let fail = Expr::new(Types::UNIT, d.at, panic(d.msg, d.origin));
         let then = Block { stmts: vec![stmt(d.at, StmtKind::Expr(fail))], value: None };
         stmts.push(stmt(d.at, StmtKind::If(cond, then, Block::default())));
     }
-    // Keep a long series of deferred panics flat. The final expression
-    // may be unreachable even when every replica has its own panic.
-    if !stmts.is_empty() {
-        e.kind = ExprKind::Block(Block { stmts, value: Some(Box::new(e.clone())) });
-    }
+    let else_ = Block { stmts, value: Some(Box::new(e.clone())) };
+    e.kind = ExprKind::IfExpr { cond: Box::new(cond), then, else_ };
     true
 }

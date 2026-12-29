@@ -1,0 +1,97 @@
+// onsa.toml
+// [package]
+// name = "par_index_holes"
+// edition = "2026"
+//
+// [export]
+// prefix = "par_index_holes_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§12.5", "§13.4"]
+// conformance = true
+
+// S-1581 (2), R-701. Only the replicas that take the branch evaluate the index expression.
+use std.math.sum
+
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+
+rt fn total(a: [F32; 2]) -> F32 { a[0] + a[1] }
+
+@export
+pub flow previous(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 3 { if x > 0.5 && i > 0 { x * T[i - 1] } else { x } })
+}
+
+@export
+pub flow short_circuit(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 4 { x > 0.5 && i < 3 && T[i +% 1] > 0.0 }
+  if ys[2] { x } else { 0.0 }
+}
+
+@export
+pub flow in_arm(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 3 {
+    match x > 0.5 && i > 0 {
+      true => x * F32.from(100 / i),
+      false => x,
+    }
+  })
+}
+
+@export
+pub flow in_array(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if x > 0.5 && i < 3 { total([T[i +% 1], x]) } else { x } })
+}
+
+@export
+pub flow in_let(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 4 { if x > 0.5 && i < 3 { T[i +% 1] } else { x } }
+  sum(ys)
+}
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+@export
+pub flow after_limit(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if heavy(2000000) < 0.0 { T[i +% 1] } else { x } })
+}
+
+@export
+pub flow asym(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 3 { sum(par j in 0 ..< 2 { if x > 0.0 && i < 2 { T[i *% 2 +% j *% 0] } else { 0.0 } }) }
+  sum(ys)
+}
+
+test "only valid replicas take the branch" {
+  let xs: [F32; 2] = [0.5, 1.0]
+  let a = previous.render(xs, 8.0)
+  assert a.out[0] == 1.5
+  assert a.out[1] == 4.0
+  let b = short_circuit.render(xs, 8.0)
+  assert b.out[0] == 0.0
+  assert b.out[1] == 1.0
+  let c = in_arm.render(xs, 8.0)
+  assert c.out[1] == 151.0
+  let d = in_array.render(xs, 8.0)
+  assert d.out[1] == 13.0
+  let e = in_let.render(xs, 8.0)
+  assert e.out[1] == 10.0
+  let f = after_limit.render(xs, 8.0)
+  assert f.out[1] == 4.0
+  let g = asym.render(xs, 8.0)
+  assert g.out[1] == 8.0
+}

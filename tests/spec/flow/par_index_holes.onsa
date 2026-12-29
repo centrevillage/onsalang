@@ -1,0 +1,66 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§9.2", "§12.5"]
+
+// S-1581 (2), R-701. The failing replica must reach its read for the panic to happen.
+use std.math.sum
+
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+
+pub flow right(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 4 { x > 0.5 && T[i +% 1] > 0.0 }
+  if ys[0] { x } else { 0.0 }
+}
+
+pub flow asym(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 3 { sum(par j in 0 ..< 2 { if x > 0.0 { T[i *% 2 +% j *% 0] } else { 0.0 } }) }
+  sum(ys)
+}
+
+rt fn total(a: [F32; 2]) -> F32 { a[0] + a[1] }
+
+pub flow in_arm(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 4 {
+    match x > 0.0 && i != 2 {
+      true => total([T[i +% 2], x]),
+      false => x,
+    }
+  }
+  sum(ys)
+}
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+pub flow after_limit(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 { if heavy(2000000) > 0.0 { T[i +% 1] } else { x } })
+}
+
+test "short circuit skips the last read until x exceeds half" {
+  let low: [F32; 1] = [0.5]
+  let a = right.render(low, 8.0)
+  assert a.out[0] == 0.0
+  let high: [F32; 1] = [1.0]
+  let _ = right.render(high, 8.0) //~ PANIC "short circuit skips the last read until x exceeds half"
+}
+
+test "only the outer index can reach two" {
+  let xs: [F32; 1] = [1.0]
+  let _ = asym.render(xs, 8.0) //~ PANIC "only the outer index can reach two"
+}
+
+test "the arm skips the first hole but reads the second in the array argument" {
+  let xs: [F32; 1] = [1.0]
+  let _ = in_arm.render(xs, 8.0) //~ PANIC "the arm skips the first hole but reads the second in the array argument"
+}
+
+test "the condition evaluated at init selects the out of range read" {
+  let xs: [F32; 1] = [1.0]
+  let _ = after_limit.render(xs, 8.0) //~ PANIC "the condition evaluated at init selects the out of range read"
+}

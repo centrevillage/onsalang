@@ -248,8 +248,7 @@ impl Walk<'_> {
         let f = stack.frames.last_mut().expect("parent");
         self.observed -= u32::from(eval == Eval::Observed);
         if let Some(open) = open {
-            let root =
-                matches!(&left, Left::One(Slot::Expr(i)) if effects::rooted(stack.parts[*i].expr(), &self.m.tys));
+            let root = matches!(&left, Left::One(Slot::Expr(i)) if self.rooted(stack.parts[*i].expr(), false));
             if let Some(o) = self.shut(open, &r, m, root) {
                 // The body of a head that leaves is not walked (cond::looped).
                 if matches!(&o, Opened::Head(Arm { dead: true, .. })) {

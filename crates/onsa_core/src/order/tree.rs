@@ -54,19 +54,20 @@ impl Walk<'_> {
     pub(super) fn end_expr(&mut self, x: &mut Expr, pos: Position, rest: Rest) -> Rest {
         let Position { tree, place, role, m, .. } = pos;
         // Once it is walked, as V-09 and V-31 read it: a `Logic` made a form (R4) too.
-        // Resolving a deferred hole can put statements here (V-09).
-        // An entirely skipped table can leave a panic in place of a chain (V-31).
-        if tree
-            && !self.dead
-            && self.observed == 0
-            && (effects::rooted(x, &self.m.tys)
-                || place && !chain_in(x, self.m)
-                || x.replica(&self.m.consts).is_some_and(|k| place || self.m.const_(k).on_path))
-        {
+        if tree && !self.dead && self.observed == 0 && self.rooted(x, place) {
             self.extract(x, role, &rest, m);
             return Rest::default();
         }
         rest
+    }
+
+    /// A deferred hole can make the read an IfExpr (V-09), even at the
+    /// root of a short-circuit operand. A skipped table can leave a panic
+    /// in place of a chain (V-31).
+    pub(super) fn rooted(&self, x: &Expr, place: bool) -> bool {
+        effects::rooted(x, &self.m.tys)
+            || place && !chain_in(x, self.m)
+            || x.replica(&self.m.consts).is_some_and(|k| place || self.m.const_(k).on_path)
     }
 
     /// `x` of `role` evaluated into a new `__t` before, and replaced by it
