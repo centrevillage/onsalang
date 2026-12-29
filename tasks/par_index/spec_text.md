@@ -218,4 +218,4 @@ flow の本体の定数のクロックの式は §11.3 による。
 | `crates/onsa_tests/src/run/graph_props.rs` | `i: U32 at init` |
 | `design/04-core.md`（V-17） | 最初の複製だけの書き（M11-11 の単位の案は、規則を足さない形） |
 | `tests/spec/negative/flow_const_calls_panics.onsa` | 頭の注と、上限の形の 6 本の期待値（M11-11 の持ち越し） |
-| `tests/spec/flow_clock/hoist_par_e0815_non_rt_call.onsa` | 添字だけの引数は定数になり、今の形では E0815 にならない |
+| `tests/spec/flow_clock/hoist_par_const_non_rt_call.onsa` | 添字だけの引数は定数になり、今の形では E0815 にならない |

@@ -73,7 +73,7 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
   段の作業のブロックが束縛するパターンは `pat_bind` で束縛する（使わない局所の C の変数は、C の後端が宣言ごとに読みを数えて出さない。R-523）。
 - 親の `tick` は子の `tick` を `Call` で呼ぶ。子の `param` の入力に渡す親の値は、親の `ctl` で子の `Params` を組み立てて子の `ctl` を呼ぶ。
   追記（2026-11-23、W7-16）: 子の遅い刻みの段（`tick_<N>`）も、呼び出し側のその段（`Entry::caller`）の関数の中で呼ぶ。子の段の関数を呼ぶ口は `phases::call_stage` の一か所で、時間の語は段が取る数に切って渡す。
-- `par` は `[sub.State; N]` と `ForRange` に落とし、`i` はループ変数（`init` のクロックの値）。状態を持つものの無い `par` は状態のフィールドを作らない（S-1177）。
+- `par` は `[sub.State; N]` と `ForRange` に落とし、`i` は複製ごとに決まった定数（§11.3）を表すループ変数。状態を持つものの無い `par` は状態のフィールドを作らない（S-1177）。
 - 追記（2026-11-23、W7-16 U5a〜U7）: 遅い刻みの段・時間・連鎖の降下。
   - 段は sema の `ClockStage`（`Init`・`Param`・`Tick(k)`。`Tick(0)` が本体の `sample`）。`sample / N` の段（`FlowInfo::stages`。呼び先の遅い段も含む）は段ごとの関数 `tick_<N>(inout s, [t], <その段の入力>)` に降ろし、`tick` は `sample` の段の関数である。一つの生成器 `phases::gen_stage` が段を引数に取る。
     段の中の順は、保存する入力、`let` を上から、出力、段の終わり（遅延の保存と、`FlowInfo::late` のもの。`phases::end`、`StageCx::saving`）（§11.3、S-1233）。
