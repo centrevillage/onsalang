@@ -155,11 +155,11 @@ pub fn has_read_cycle(deps: &[Vec<usize>]) -> bool {
 }
 pub use special::{INSTANCE_LIMIT, instance_limit_diagnostic};
 
-/// The places of `@mem` (§12.4). Only a flow needs the call of the initializer.
+/// The places of `@mem` (§12.4). The flow plan checks what the binding keeps.
 pub(crate) enum MemSite {
     Const,
     OutsideFlow,
-    FlowLet { delay_line: bool },
+    FlowLet,
 }
 
 impl MemSite {
@@ -170,16 +170,14 @@ impl MemSite {
         let (stage, allowed) = match self {
             Self::Const => (Stage::Names, Some(HOT)),
             Self::OutsideFlow => (Stage::Names, None),
-            Self::FlowLet { delay_line } => (Stage::Flow, delay_line.then_some(BULK)),
+            Self::FlowLet => (Stage::Flow, Some(BULK)),
         };
         if allowed.is_some_and(|v| attr.is(MEM, v)) {
             return None;
         }
         let message = match allowed {
             Some(v) => format!("the storage here can only be `@mem({v})` (§12.4)"),
-            None => {
-                "`@mem` on a `let` requires a call of `delay~` or `vdelay~` as its whole value in a flow (§12.4)".into()
-            }
+            None => "`@mem(bulk)` on a `let` is only allowed in a flow (§12.4)".into(),
         };
         let mut d = Diagnostic::new(stage, Code::E0818, attr.span, message).with_found(attr.span.text_in(text));
         // S-1378: a name out of the list has the value of its place as a candidate.
@@ -252,6 +250,8 @@ pub struct FlowLet {
     /// A local of it is read at a stage that is not its own: its locals
     /// become state fields ([`FlowInfo::stored`], S-05).
     pub state: bool,
+    /// Statement with a storage attribute to check against the planned fields (§12.4).
+    mem: Option<StmtId>,
 }
 
 impl FlowLet {

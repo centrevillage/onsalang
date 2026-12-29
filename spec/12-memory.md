@@ -8,7 +8,7 @@
 | 値 | Copy 値、固定長配列、struct、flow の状態 | 所有者の場所（スタック、他の値の中、静的領域） | コンパイル時に決まる |
 | ヒープ | Shared 値、`Buf` | `Alloc` を通じて実行時 | 実行時に決まる |
 
-`onsa interface` は、各型について種と大きさ（値の場合）を表示する。大きさがターゲットで変わるのは、`@mem(bulk)` を自分か入れ子の中に持つ状態（bulk が有効なターゲットではバッファが bulk 領域へ移り、先頭に bulk 領域へのポインタが入る。§12.4）と、ハンドル（Shared 値、`Buf`）か関数の値を含む値（どちらもポインタの幅）だけである。
+`onsa interface` は、各型について種と大きさ（値の場合）を表示する。大きさがターゲットで変わるのは、`@mem(bulk)` を自分か入れ子の中に持つ状態（bulk が有効なターゲットでは bulk に置く欄が bulk 領域へ移り、先頭に bulk 領域へのポインタが入る。§12.4）と、ハンドル（Shared 値、`Buf`）か関数の値を含む値（どちらもポインタの幅）だけである。
 
 - `--target <名前>` を付けると、そのターゲットでの大きさと、各 flow の `SIZE` / `ALIGN` / `BULK_SIZE` / `BULK_ALIGN` を表示する。bulk を持つ状態を普通の値に置いた型は、bulk が有効なターゲットでは大きさの代わりに E0819 を示す。
 - 付けなければ、bulk 無効（`memory.bulk = false`、既定）での大きさを表示する。bulk 無効の配置にはポインタが入らないので、この値はポインタの幅にも依存しない。`@mem(bulk)` を持つ状態には「bulk が有効なターゲットでは変わる」と添え、ハンドルか関数の値を含む値には「ポインタの幅による」と表示する。既定のターゲットを暗黙に選ばないのは、出ている数字がどの条件のものかを読み手に分からせるためである。
@@ -44,10 +44,23 @@
 
 - flow の状態の大きさは、コンパイル時に決まる（遅延線の長さはコンパイル時定数、値型は Copy、ヒープを使わない）。
 - 状態は二つの領域に分かれる。
-  - **fast**: `@mem(bulk)` の付いていないもの全て（スカラ、短い遅延線、`init` のクロックの配列を含む）。キャッシュや内部 SRAM に置く。
-  - **bulk**: flow の本体で `@mem(bulk)` を付けた `let` の遅延線（`delay` / `vdelay` のバッファ）。外部 SDRAM などに置く。入れ子の状態（サブインスタンス、`par` の複製）の中の `@mem(bulk)` も対象で、bulk 領域は最上位の flow に一つだけ作る。
+  - **fast**: bulk に置かないもの全て。キャッシュや内部 SRAM に置く。
+  - **bulk**: flow の本体で `@mem(bulk)` を付けた `let` が束縛する名前の欄と、その `let` の修飾の名前（§11.6）が付く欄のうち、値が集成体（§12.7）のもの（`prev~` の欄は保存する値で見る）。外部 SDRAM などに置く。`delay~`・`vdelay~` のノードと `par` の複製の入れ物は一つの欄と数えず、中の欄を一つずつ見る。子の flow の `State` と巻き上げの欄は含まない。入れ子の状態（サブインスタンス、`par` の複製）の中の `@mem(bulk)` も対象で、bulk 領域は最上位の flow に一つだけ作る。
     bulk のフィールドを自分か入れ子の中に持つ flow の状態は、それぞれ自分の分の先頭を指すポインタを先頭に持ち（`par` の複製の入れ物は flow の状態でないので持たない）、親の `init` がそれを設定する。子の関数は自分のポインタだけを見るので、子を単独で export しても同じコードで動く。
-- `@mem(bulk)` を付けられるのは、値が `delay~` / `vdelay~` の呼び出しそのものである `let` だけである（それ以外は E0818）: `@mem(bulk) let line = vdelay~(^y, d, MAX_ECHO)`。式の中の遅延線を bulk に置くには、`let` に分けて名前を付ける。
+- `@mem(bulk)` は flow の `let` にだけ付けられる。ほかの `let` と `const` に付けたものと、bulk に置くものが一つも無い `let` に付けたものは E0818。一つも無いかは、flow の宣言どおりの入力の段で判定する（§11.3 の埋め込みの段の組ごとには判定しない）。
+
+  ```onsa
+  pub flow block(x: F32 at sample, d: F32 at sample, c: Bool at sample, k: U32 at sample) -> F32 at sample {
+    @mem(bulk) let line = vdelay~(^y, d, MAX_ECHO) // line.buf は bulk、line.w は fast
+    @mem(bulk) let old: [F32; N] = prev~(^now)
+    @mem(bulk) let table = make_table(sample_rate())
+    @mem(bulk) let h = big~(x).when~(c) // big は配列を出す flow。h.held は bulk、big の State は移らない
+    let y = x + 0.5 * line
+    let now: [F32; N] = [y, old[0], old[1], old[2]]
+    old[3] + table[k % 8] + h[3]
+  }
+  ```
+
   `@mem(...)` の値は、仕様が定める閉じた一覧（`bulk` と、`const` の `hot`（下記））から選ぶ。一覧に無い名前も E0818。fast は既定なので `@mem(fast)` は書かない（E0020、修正候補は外すこと）。状態の記憶域を足すときは、C API（`<NAME>_SIZE` / `<NAME>_ALIGN`、`init` に渡すポインタ）とマニフェストの設定を一緒に定める。
   名前はそのまま状態のフィールド名になる（`line.buf`。遅い刻みかイベントのクロックの `let` では §11.6 の修飾した名前、`line.vdelay_0.buf`）。
 - 大きさによる自動の振り分けはしない。長い遅延線は SDRAM に、コムやオールパスの短い遅延線は SRAM に置く、という判断は書き手が行う。ライブラリの flow は、長い線にだけ `@mem(bulk)` を付けて配布できる。

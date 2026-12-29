@@ -371,7 +371,17 @@ fn analyze(
 ) -> Result<Analyzed, InternalError> {
     guard(|| {
         let pkg = user_package(sources, std, name, modules, recover);
-        let a = analyze_package(Arc::new(pkg), std, paths, flows.to_vec(), &Default::default())?;
+        let mut a = analyze_package(Arc::new(pkg), std, paths, flows.to_vec(), &Default::default())?;
+        // §11.3, §12.4: decide whether a constant becomes an init field before
+        // E0818 stops its unit. Only the revised analysis matters here.
+        if !recover && a.analysis.has_constant_bulk_error() {
+            match lower_for_check(&a, Purpose::Check) {
+                Ok(Checked { revised: Some(next), .. }) => a = *next,
+                Err(LowerError::Internal(e)) => return Err(e),
+                Ok(_) | Err(LowerError::Diagnostics(_)) => {}
+            }
+            a.analysis.finish_constant_bulk(&a.pkg);
+        }
         debug_contract(sources, &a.diagnostics, None);
         Ok(a)
     })?

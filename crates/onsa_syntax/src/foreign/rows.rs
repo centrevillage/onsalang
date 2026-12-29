@@ -693,8 +693,8 @@ pub static ROWS: &[Row] = &[
         name: "bulk_attribute",
         phase: Phase::Syntax,
         code: Code::E0020,
-        message: "the storage of a delay line is written `@mem(bulk)`",
-        rule: "a delay line is put in the bulk storage with `@mem(bulk)` before its `let` (§6.5, §12.4)",
+        message: "bulk storage is written `@mem(bulk)`",
+        rule: "write `@mem(bulk)` before a flow `let` to put its aggregate fields in bulk storage (§6.5, §12.4)",
         detect: Detect::Read,
     },
     Row {

@@ -3,12 +3,12 @@
 
 use std::time::{Duration, Instant};
 
-/// §12.4: only the buffer of the annotated delay, even on a slower tick.
+/// §12.4: the buffers of all delays in the annotated let, even on a slower tick.
 #[test]
-fn bulk_marks_only_the_delay_buffer() {
-    for (input, value, out, path) in [
-        ("sample", "(delay~(delay~(x, 2), 4))", "line", "line"),
-        ("param", "vdelay~(x at (sample / 4), 2.0, 4)", "line at sample", "line.vdelay_0"),
+fn bulk_marks_all_delay_buffers() {
+    for (input, value, out, path, count) in [
+        ("sample", "(delay~(delay~(x, 2), 4))", "line", "line", 2),
+        ("param", "vdelay~(x at (sample / 4), 2.0, 4)", "line at sample", "line.vdelay_0", 1),
     ] {
         let m = crate::tests::core(&format!(
             "pub flow f(x: F32 at {input}) -> F32 at sample {{\n  @mem(bulk) let line = {value}\n  {out}\n}}"
@@ -22,7 +22,7 @@ fn bulk_marks_only_the_delay_buffer() {
         };
         assert!(marked("buf"));
         assert!(!marked("w"));
-        assert_eq!(facts.iter().filter(|f| f.bulk).count(), 1);
+        assert_eq!(facts.iter().filter(|f| f.bulk).count(), count);
     }
 }
 

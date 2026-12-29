@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§12.4", "§17.4", "§11.4", "§11.5", "§11.9"]
 
-// W9-05 U1/t (§12.4: `@mem(bulk)` on a `let` of `delay~` or `vdelay~`; with no `memory.bulk` the attribute is ignored and the values are those of §11.4). By hand: `delay` gives e[n - N] (init before),
+// W9-05 U1/t (§12.4: `@mem(bulk)` on a `let` of `delay~` or `vdelay~`, among the forms that S-1543 allows; with no `memory.bulk` the attribute is ignored and the values are those of §11.4). By hand: `delay` gives e[n - N] (init before),
 // `vdelay` with d = 1.5 gives 0.5 e[n - 1] + 0.5 e[n - 2]. The forms: `delay~`, `vdelay~`, parentheses (looked through, S-1143) with an init, a sub-instance in `par` and before an `if` (the delay runs on every sample), a slow tick.
 
 pub flow tap(x: F32 at sample) -> F32 at sample {

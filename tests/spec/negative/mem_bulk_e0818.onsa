@@ -3,17 +3,26 @@
 // spec = ["§12.4", "§6.5", "§18.1"]
 // fixes = 1
 
-// W9-05 U1/t, S-43, S-31, S-1143 (§12.4: `@mem(bulk)` is on a `let` whose value is a call of `delay~` or `vdelay~` itself (parentheses are looked through, `at` is not); any other value, a name not in the list,
-// `hot` on a `let` and a `let` of a fn or a `test` are E0818. `@mem(fast)` is E0020 (§6.5), of the syntax stage, so it is before the E0818 of a value that is no delay. A name not found before a right
-// `@mem(bulk)` is the one error of its unit (§18.1), not hidden by an E0200). One error in each unit (P-01); the marker is on the line of the `let` that has the attribute.
+// W9-05 U1/t, M11-04 U0/t, S-43, S-31, S-1143, S-1543, S-1597 (§12.4: `@mem(bulk)` is on a `let` of a flow that has something to put in bulk; on any other `let`, on a `const`, on a `let` with nothing to move
+// (a number, an array read on the same tick only, the state of a called flow only, a hoist only, a value made of an index and constants only), a name not in the list and `hot` on a `let` it is E0818.
+// The judgement is that of the flow as declared (S-1597), so it is made once, at the `let` of the flow. `@mem(fast)` is E0020 (§6.5), of the syntax stage, so it is before the E0818 of a `let` with nothing
+// to move. A name not found before a right `@mem(bulk)` is the one error of its unit (§18.1), not hidden by an E0200). One error in each unit (P-01); the marker is on the line of the attribute.
+
+rt fn make_table(k: F32) -> [F32; 8] {
+  [k, k * 2.0, k * 3.0, k * 4.0, k * 5.0, k * 6.0, k * 7.0, k * 8.0]
+}
+
+fn weight(i: U32) -> F32 {
+  F32.from(i) * 0.25
+}
 
 flow inner(x: F32 at sample) -> F32 at sample {
   delay~(x, 4)
 }
 
-pub flow in_expression(x: F32 at sample) -> F32 at sample {
-  @mem(bulk) let d = delay~(x, 4) * 0.5   //~ E0818
-  d
+flow held_array(x: F32 at sample) -> [F32; 4] at sample {
+  let a = prev~([x; 4])
+  a
 }
 
 pub flow prev_value(x: F32 at sample) -> F32 at sample {
@@ -26,14 +35,41 @@ pub flow call_of_a_flow(x: F32 at sample) -> F32 at sample {
   d
 }
 
-pub flow with_a_modifier(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  @mem(bulk) let d = delay~(x, 4).when~(c)   //~ E0818
-  d
+pub flow array_read_on_the_same_tick(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let a = [x; 4]   //~ E0818
+  a[0]
 }
 
-pub flow with_at(x: F32 at sample) -> F32 at sample {
-  @mem(bulk) let d = delay~(x, 4) at sample   //~ E0818
-  d
+pub flow array_of_a_call_of_a_flow(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let h = held_array~(x)   //~ E0818
+  h[0]
+}
+
+pub flow call_in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  @mem(bulk) let h = if c { inner~(x) } else { 0.0 }   //~ E0818
+  h
+}
+
+pub flow hoist_only(k: U32 at sample, g: F32 at param) -> F32 at sample {
+  @mem(bulk) let y = make_table(g)[k % 8]   //~ E0818
+  y
+}
+
+pub flow index_and_constants_only(k: U32 at sample) -> F32 at sample {
+  @mem(bulk) let w = par i in 0 ..< 4 { weight(i) }   //~ E0818
+  w[k % 4]
+}
+
+@mem(bulk)                                          //~ E0818
+const ZEROES: [F32; 4] = [0.0; 4]
+
+flow table_of_a_sample_input(k: U32 at sample, g: F32 at sample) -> F32 at sample {
+  @mem(bulk) let t = make_table(g)   //~ E0818
+  t[k % 8]
+}
+
+pub flow embeds_at_param(k: U32 at sample, g: F32 at param) -> F32 at sample {
+  table_of_a_sample_input~(k, g)
 }
 
 pub fn in_a_fn(x: F32) -> F32 {

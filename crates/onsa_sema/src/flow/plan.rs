@@ -178,8 +178,6 @@ impl PlanKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct NodeShape {
-    /// The delay whose buffer is marked `@mem(bulk)` (§12.4).
-    pub bulk: bool,
     /// The call or the `par` expression.
     pub expr: ExprId,
     pub owner: Owner,
@@ -683,7 +681,6 @@ pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walke
             r.guards.push(PlanGuard { at, cond: None, w: Ratio(0), out });
         }
         let shape = NodeShape {
-            bulk: false,
             expr: r.expr,
             owner: r.owner,
             clock,

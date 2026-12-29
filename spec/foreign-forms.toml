@@ -9435,7 +9435,7 @@ pub fn twice(x: F32) -> F32 {
 }
 ''']
 
-# `@bulk` の候補 `@mem(bulk)` は、値が遅延の呼び出しでない `let` では E0818 が残る。E0818 は構文の段より後の段の診断である。
+# `@bulk` の候補 `@mem(bulk)` は、bulk に置くものが無い `let` では E0818 が残る。E0818 は構文の段より後の段の診断である。
 [[form]]
 id = "bulk_attribute"
 kind = "foreign"
@@ -9443,7 +9443,7 @@ origin = "旧版"
 stage = "syntax"
 code = "E0020"
 spec = ["6.5", "12.4", "18.1"]
-rule = "遅延線を bulk に置くには `@mem(bulk)` と書く"
+rule = "bulk に置くには flow の `let` に `@mem(bulk)` と書く"
 
 [[form.example]]
 source = '''

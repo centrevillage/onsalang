@@ -109,6 +109,7 @@ pub(crate) fn finish_flow(
         init: p.init,
         span: p.span,
         state: false,
+        mem: matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()).then_some(p.stmt),
     });
     info.lets = lets.collect();
     #[cfg(test)]
@@ -129,13 +130,6 @@ pub(crate) fn finish_flow(
     WALKED.with(|x| x.borrow_mut().push((id, checked, info.complete)));
     if info.complete {
         info.edges = Arc::new(w.edges);
-        // The only attribute of a checked `let` is `@mem(bulk)` (§12.4).
-        for p in &fcx.pending {
-            if matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()) {
-                let id = info.node_of[&p.init];
-                Arc::make_mut(&mut info.nodes[id.0 as usize].shape).bulk = true;
-            }
-        }
         let unused = super::reads::unused(a, id, ast, &info, &fcx);
         a.diagnostics.extend(unused);
     } else {

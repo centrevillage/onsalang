@@ -17,6 +17,7 @@ mod boundary_channels;
 mod branch_part_order;
 mod build_copy_notes;
 mod bulk_header_constants;
+mod bulk_let_places;
 mod bursts_c_commands;
 mod c_promise_alias_storage;
 mod c_promise_long_strings;

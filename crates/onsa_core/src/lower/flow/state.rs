@@ -126,7 +126,7 @@ fn planned_fields(
             }
             _ => None,
         };
-        let bulk = matches!(f.of, FieldOf::Node(id, Part::Buf) if info.node(id).bulk);
+        let bulk = f.bulk;
         let fixed = f.of.fixed().filter(|f| {
             matches!(f, crate::FixedField::Latency | crate::FixedField::Poisoned | crate::FixedField::Initialized)
         });

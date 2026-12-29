@@ -1,0 +1,214 @@
+// onsa.toml
+// [package]
+// name = "mem_bulk_let_places"
+// edition = "2026"
+//
+// [export]
+// prefix = "mbl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+//
+// [targets.host.memory]
+// bulk = true
+//
+// [test]
+// spec = ["§12.4", "§11.5", "§11.6", "§11.9"]
+// mode = "test"
+// conformance = true
+
+// M11-04 U0/t, S-1543 (§12.4: `@mem(bulk)` moves every aggregate field that the marked `let` binds or qualifies, the fields of modifiers included; the state of a called flow and the hoists stay).
+// Only the flows with `@export` are compared with C (a few, for the time of the C checks).
+// Every `let` here has something to move, so there is no E0818. The regions and sizes are in crates/onsa_cli/tests/cli/bulk_let_places.rs (it reads this file); the values are here, by hand from §11.
+
+use std.array
+
+const MAX_ECHO: U32 = 8
+const N: U32 = 4
+
+rt fn make_table(k: F32) -> [F32; 8] {
+  [k, k * 2.0, k * 3.0, k * 4.0, k * 5.0, k * 6.0, k * 7.0, k * 8.0]
+}
+
+fn make_ramp(k: F32) -> [F32; 4] {
+  array.from_fn(fn(i) { k + F32.from(i) })
+}
+
+fn fill[const K: U32](v: F32) -> [F32; K] {
+  [v; K]
+}
+
+flow big(x: F32 at sample) -> [F32; 4] at sample {
+  let a = prev~([x; 4])
+  a
+}
+
+flow frame4(x: F32 at (sample * 4)) -> F32 at sample {
+  x[0] + 10.0 * x[3]
+}
+
+flow ramp4(g: F32 at param) -> [F32; 4] at sample {
+  let a = [g, g + 1.0, g + 2.0, g + 3.0]
+  a
+}
+
+flow tabled(k: U32 at sample, g: F32 at param) -> F32 at sample {
+  @mem(bulk) let t = make_table(g)
+  t[k % 8]
+}
+
+@export
+pub flow block(x: F32 at sample, d: F32 at sample, c: Bool at sample, k: U32 at sample) -> F32 at sample {
+  @mem(bulk) let line = vdelay~(^y, d, MAX_ECHO) // line.buf は bulk、line.w は fast
+  @mem(bulk) let old: [F32; N] = prev~(^now)
+  @mem(bulk) let table = make_table(sample_rate())
+  @mem(bulk) let h = big~(x).when~(c) // big は配列を出す flow。h.held は bulk、big の State は移らない
+  let y = x + 0.5 * line
+  let now: [F32; N] = [y, old[0], old[1], old[2]]
+  old[3] + table[k % 8] + h[3]
+}
+
+@export
+pub flow when_prev(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  @mem(bulk) let w: [F32; 2] = prev~(^v).when~(c)
+  let v: [F32; 2] = [x, w[0]]
+  w[0] * 10.0 + w[1]
+}
+
+flow when_line(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  @mem(bulk) let l = delay~(x, 2).when~(c)
+  l
+}
+
+flow in_expression(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 4) * 0.5
+  d
+}
+
+flow with_at(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 4) at sample
+  d
+}
+
+flow mixed(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let s = prev~([x; 2])[0] + prev~(x) * 100.0
+  s
+}
+
+@export
+pub flow hoisted(x: F32 at sample, k: U32 at sample, @param(min: 0.0, max: 8.0, default: 2.0) g: F32 at param) -> F32 at sample {
+  @mem(bulk) let y = delay~(x, 2) + make_table(g)[k % 8]
+  y
+}
+
+flow param_table(k: U32 at sample, @param(min: 0.0, max: 8.0, default: 2.0) g: F32 at param) -> F32 at sample {
+  @mem(bulk) let t = if g > 0.0 { make_table(g) } else { make_table(1.0) }
+  t[k % 8]
+}
+
+@export
+pub flow slow_table(k: U32 at sample, @param(min: 0.0, max: 8.0, default: 2.0) g: F32 at param) -> F32 at sample {
+  @mem(bulk) let lf = ramp4~(g).down~(4)
+  (lf at sample)[k % 4]
+}
+
+@export
+pub flow gather(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let g = frame4~(x).down~(4)
+  g at sample
+}
+
+flow replicas(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let p = par i in 0 ..< 2 { delay~(x * F32.from(i + 1), 2) }
+  p[0] + p[1] * 10.0
+}
+
+@export
+pub flow nested(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let p = par i in 0 ..< 2 { par j in 0 ..< 2 { delay~(x * F32.from(i * 2 + j + 1), 2) } }
+  p[0][0] + p[1][1] * 10.0
+}
+
+@export
+pub flow destructured(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let (a, b) = (delay~(x, 2), prev~([x; 2]))
+  a + b[1] * 10.0
+}
+
+flow built_at_init(k: U32 at sample) -> F32 at sample {
+  @mem(bulk) let r = make_ramp(sample_rate())
+  @mem(bulk) let f = fill::[3](sample_rate())
+  r[k % 4] + f[k % 3] * 100.0
+}
+
+// The mark of the child moves its table in the instance of the parent too, here with the input at another stage than declared (§11.3, `tabled.State[g: init]`).
+@export
+pub flow embeds_at_init(k: U32 at sample) -> F32 at sample {
+  tabled~(k, 2.0)
+}
+
+test "a delay line, an array of prev, a table made at init and the held array of a stopped flow" {
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let d: [F32; 6] = [1.0; 6]
+  let c: [Bool; 6] = [true, true, false, false, true, true]
+  let k: [U32; 6] = [0, 1, 7, 8, 9, 2]
+  var o: [F32; 6] = [9.0; 6]
+  var s = block.init(8.0)
+  block.process(inout s, block.In { x: xs, d: d, c: c, k: k }, inout o)
+  // old[3] = y[n-4] with y = x + 0.5 y[n-1]; table[k % 8] = 8 (k % 8 + 1); h[3] = x at the previous tick on which c held
+  assert o == [8.0, 17.0, 65.0, 9.0, 19.0, 31.5]
+}
+
+test "a stopped prev of an array and a stopped delay keep their last output" {
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let c: [Bool; 6] = [true, true, false, true, true, false]
+  var o: [F32; 6] = [9.0; 6]
+  var s1 = when_prev.init(8.0)
+  when_prev.process(inout s1, when_prev.In { x: xs, c: c }, inout o)
+  assert o == [0.0, 10.0, 10.0, 21.0, 42.0, 42.0]
+  var s2 = when_line.init(8.0)
+  when_line.process(inout s2, when_line.In { x: xs, c: c }, inout o)
+  assert o == [0.0, 0.0, 0.0, 1.0, 2.0, 2.0]
+}
+
+test "replicas of par, a destructuring let, a mixed let and a hoisted table" {
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s1 = replicas.init(8.0)
+  replicas.process(inout s1, xs, inout o)
+  assert o == [0.0, 0.0, 21.0, 42.0, 63.0, 84.0]
+  var s2 = nested.init(8.0)
+  nested.process(inout s2, xs, inout o)
+  assert o == [0.0, 0.0, 41.0, 82.0, 123.0, 164.0]
+  var s3 = destructured.init(8.0)
+  destructured.process(inout s3, xs, inout o)
+  assert o == [0.0, 10.0, 21.0, 32.0, 43.0, 54.0]
+  var s4 = mixed.init(8.0)
+  mixed.process(inout s4, xs, inout o)
+  assert o == [0.0, 101.0, 202.0, 303.0, 404.0, 505.0]
+  var s5 = hoisted.init(8.0)
+  hoisted.process(inout s5, hoisted.Params { g: 2.0 }, hoisted.In { x: xs, k: [1; 6] }, inout o)
+  assert o == [4.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+}
+
+test "a slow let, a gathering ring, and tables made at init with a closure and a const argument" {
+  let k: [U32; 6] = [0, 1, 2, 3, 4, 5]
+  var o: [F32; 6] = [9.0; 6]
+  var s1 = slow_table.init(8.0)
+  slow_table.process(inout s1, slow_table.Params { g: 2.0 }, k, inout o)
+  assert o == [2.0, 3.0, 4.0, 5.0, 2.0, 3.0]
+  let xs: [F32; 10] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+  var og: [F32; 10] = [9.0; 10]
+  var s2 = gather.init(8.0)
+  gather.process(inout s2, xs, inout og)
+  assert og == [0.0, 0.0, 0.0, 0.0, 41.0, 41.0, 41.0, 41.0, 85.0, 85.0]
+  var s3 = built_at_init.init(8.0)
+  built_at_init.process(inout s3, k, inout o)
+  assert o == [808.0, 809.0, 810.0, 811.0, 808.0, 809.0]
+  var s4 = embeds_at_init.init(8.0)
+  embeds_at_init.process(inout s4, k, inout o)
+  assert o == [2.0, 4.0, 6.0, 8.0, 10.0, 12.0]
+}

@@ -178,6 +178,7 @@ file match_tilde_par_store.tsv rows=24 tests=5 evaluated=5 unavailable=0 skipped
 file match_tilde_select_order.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file match_value_caret_guard.tsv rows=22 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file match_value_flow.tsv rows=125 tests=38 evaluated=38 unavailable=0 skipped=0 waiting=0
+file mem_bulk_let_places.tsv rows=41 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file mem_bulk_values.tsv rows=22 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file modifier_block_regress.tsv rows=70 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file modifier_block_regress_kept.tsv rows=12 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
@@ -315,4 +316,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=316 rows=12595 tests=2283 evaluated=2199 unavailable=3 skipped=81 waiting=0
+total files=317 rows=12636 tests=2287 evaluated=2203 unavailable=3 skipped=81 waiting=0

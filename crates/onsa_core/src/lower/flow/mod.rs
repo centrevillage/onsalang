@@ -333,7 +333,7 @@ pub struct FreeStage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateField {
     pub fixed: Option<crate::FixedField>,
-    /// The buffer of a delay marked `@mem(bulk)` (§12.4).
+    /// An aggregate field marked `@mem(bulk)` (§12.4).
     pub bulk: bool,
     /// Of the write position of a delay, the length `N` of its ring: every
     /// value of the field is below it (the stage of the bounds reads it, V-26).

@@ -153,7 +153,7 @@ panic = "reset"         # 本番用。デバッグ時は "trap"
 panic_messages = false
 
 [targets.daisy.memory]
-bulk = true             # @mem(bulk) の遅延線を bulk 領域へ（§12.4）
+bulk = true             # @mem(bulk) の欄を bulk 領域へ（§12.4）
 hot_section = ".data"   # 任意。@mem(hot) の定数を置く節（§12.4）
 fast_budget = 262144    # 任意。export する flow の fast 領域がこれを超えたらビルドで E0820
 

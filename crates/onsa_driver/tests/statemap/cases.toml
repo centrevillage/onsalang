@@ -2982,3 +2982,27 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 '''
 moves = ["v[0].q_0._tick_0", "v[0].q_0._tick_0 -> v[0].q_0._tick", "v[0].q_0.m", "v[0].q_0.m.prev_0", "_tick -> v[1].q_0._tick_0", "_tick -> v[1].q_0._tick"]
 init = ["v[1].q_0.m", "v[1].q_0.m.prev_0"]
+
+[[case]]
+name = "mem_bulk_added_and_removed"
+from = "tools §2 型・鍵（S-1543、§12.4）: @mem(bulk) は欄の置く領域だけを変え、名前と型は同じなので、足しても外しても値の欄は引き継ぐ"
+old = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let old: [F32; 4] = prev~(^now)
+  let now: [F32; 4] = [x, old[0], old[1], old[2]]
+  @mem(bulk) let d = delay~(x, 8)
+  d + old[3]
+}
+'''
+new = '''
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let old: [F32; 4] = prev~(^now)
+  let now: [F32; 4] = [x, old[0], old[1], old[2]]
+  let d = delay~(x, 8)
+  d + old[3]
+}
+'''
+moves = ["old", "d"]
+init = []

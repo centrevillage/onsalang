@@ -82,6 +82,8 @@ impl FieldOf {
 pub struct Field {
     pub name: String,
     pub of: FieldOf,
+    /// An aggregate placed by its enclosing `@mem(bulk)` let (§12.4).
+    pub bulk: bool,
 }
 
 /// The stored type, before lowering or formatting (§11.6, §12.4).
@@ -185,12 +187,13 @@ impl FlowInfo {
 /// their order, the declared latency if any, `_poisoned` and `_initialized`; and the fields of the
 /// replica of each `par`: of its `children`, then those hoisted in its
 /// body (S-1140). The names are of [`names`] and [`FixedField`].
-pub(super) fn build(info: &mut FlowInfo, latency: bool) {
+pub(super) fn build(a: &mut Analysis, key: FlowId, latency: bool, check: Option<&Package>) {
+    let info = a.plan(key).expect("flow being closed");
     let n = info.nodes.len();
     let mut s = Structs { info, at: vec![None; n], pars: vec![Vec::new(); n] };
     let p = s.info;
     let mut top = Vec::new();
-    let field = |of: FieldOf, name: &str| Field { name: name.to_string(), of };
+    let field = |of: FieldOf, name: &str| Field { name: name.to_string(), of, bulk: false };
     let fixed = |of: FieldOf| field(of, of.fixed().unwrap().name());
     let local = |of: fn(LocalId) -> FieldOf, v: LocalId| field(of(v), &p.body.locals[v.0 as usize].name);
     if p.stored(Kept::SampleRate) {
@@ -221,7 +224,13 @@ pub(super) fn build(info: &mut FlowInfo, latency: bool) {
     }
     top.push(fixed(FieldOf::Poisoned));
     top.push(fixed(FieldOf::Initialized));
-    let (at, pars) = (s.at, s.pars);
+    let (at, mut pars) = (s.at, s.pars);
+    let mut diag = None;
+    if info.lets.iter().any(|l| l.mem.is_some()) {
+        let fields = top.iter_mut().chain(pars.iter_mut().flatten());
+        let module = check.map(|pkg| crate::module_of_def(pkg, a, key.flow).expect("flow module"));
+        diag = bulk(a, info, fields, module);
+    }
     let mut places = HashMap::default();
     for fs in pars.iter().chain([&top]) {
         unique(info, fs);
@@ -231,6 +240,14 @@ pub(super) fn build(info: &mut FlowInfo, latency: bool) {
             debug_assert!(before.is_none(), "two fields hold {:?}", f.of);
         }
     }
+    if let Some((d, stage)) = diag {
+        if stage == Clock::Const {
+            a.flows.constant_bulk.push(d);
+        } else {
+            a.diagnostics.push(d);
+        }
+    }
+    let info = a.flows.plan_mut(key).expect("flow being closed");
     info.places = places;
     for (node, (at, fs)) in info.nodes.iter_mut().zip(at.into_iter().zip(pars)) {
         node.field = at;
@@ -242,6 +259,88 @@ pub(super) fn build(info: &mut FlowInfo, latency: bool) {
     let mut pars = HashSet::default();
     defaulting(info, &info.fields, &mut pars);
     info.default_pars = pars;
+}
+
+/// §12.4. Walk the fields of every replica too, each under the outer let.
+/// Only the declaration checks the attribute, after all its fields are marked.
+fn bulk<'f>(
+    a: &Analysis,
+    info: &FlowInfo,
+    fields: impl Iterator<Item = &'f mut Field>,
+    module: Option<&Module>,
+) -> Option<(Diagnostic, Clock)> {
+    let outer = info.outer();
+    let locals: HashMap<_, _> =
+        info.lets.iter().enumerate().flat_map(|(k, l)| l.locals.iter().map(move |&v| (v, k))).collect();
+    let mut kept = vec![KeptFields::default(); info.lets.len()];
+    for f in fields {
+        let k = match f.of {
+            FieldOf::Let(v) => locals[&v],
+            FieldOf::Node(id, _) => outer[id.0 as usize],
+            FieldOf::Hoist(h) => match info.hoist(h).owner {
+                Owner::Let(k) => k as usize,
+                Owner::Par(id) => outer[id.0 as usize],
+                Owner::Output => continue,
+            },
+            _ => continue,
+        };
+        if info.lets.get(k).is_none_or(|l| l.mem.is_none()) {
+            continue;
+        }
+        let kept = &mut kept[k];
+        if matches!(f.of, FieldOf::Hoist(_)) {
+            kept.hoist = true;
+            continue;
+        }
+        f.bulk = match info.field_ty(a, f.of) {
+            Ok(FieldTy::Array(..)) => true,
+            Ok(FieldTy::Value(t)) => matches!(a.types.get(t), Ty::Array(..) | Ty::Tuple(..) | Ty::Named(..)),
+            Ok(FieldTy::State(_)) => {
+                kept.child = true;
+                continue;
+            }
+            Ok(FieldTy::Replicas(..)) => continue,
+            Ok(_) => false,
+            Err(e) => onsa_diag::internal::bug(Some(info.lets[k].span), e),
+        };
+        kept.moved |= f.bulk;
+        kept.scalar |= !f.bulk;
+    }
+    let module = module?;
+    for (l, kept) in info.lets.iter().zip(kept) {
+        let Some(stmt) = l.mem else { continue };
+        let StmtKind::Let { attrs, .. } = &module.parsed.ast.stmt(stmt).kind else { unreachable!() };
+        let attr = &attrs[0];
+        if kept.moved {
+            if let Some(d) = MemSite::FlowLet.error(attr, &module.text) {
+                return Some((d, l.stage));
+            }
+            continue;
+        }
+        let note = if kept.scalar {
+            "the only values this binding keeps outside child states and hoists are scalars"
+        } else if kept.child {
+            "a child flow places its own state"
+        } else if kept.hoist {
+            "hoisted expressions stay in fast memory"
+        } else if l.stage == Clock::Const {
+            "this value is constant and has no state field"
+        } else {
+            "this value is only read at its own stage"
+        };
+        let msg = "this `let` has no state field to place in bulk memory (§12.4)";
+        let d = Diagnostic::new(Stage::Flow, Code::E0818, attr.span, msg);
+        return Some((d.with_found(attr.span.text_in(&module.text)).with_note(l.span, note), l.stage));
+    }
+    None
+}
+
+#[derive(Clone, Default)]
+struct KeptFields {
+    moved: bool,
+    scalar: bool,
+    child: bool,
+    hoist: bool,
 }
 
 /// Whether one of `fields` starts at `T.default()` ([`FlowInfo::starts_default`]),
@@ -317,8 +416,9 @@ impl Structs<'_> {
         // Of a guard, the name of its held output reads which is the outermost.
         let outermost =
             guard_parts(n).into_iter().filter_map(|p| if let Part::Held(g) = p { Some(g) } else { None }).max();
-        let mut push =
-            |part: Part| out.push(Field { name: names::part(own, part, outermost), of: FieldOf::Node(id, part) });
+        let mut push = |part: Part| {
+            out.push(Field { name: names::part(own, part, outermost), of: FieldOf::Node(id, part), bulk: false })
+        };
         // §11.6 (S-1208, S-1220): after its state, by the modifiers of its chain inner
         // first, the rings then the array of a boundary, of a guard what its table reads.
         let mut parts = Vec::new();
@@ -357,8 +457,11 @@ impl Structs<'_> {
                     self.node(c, &mut inner);
                 }
                 let hoists = info.hoists.iter().enumerate().filter(|(_, x)| x.owner == Owner::Par(id));
-                let hoist =
-                    |(h, x): (usize, &Hoist)| Field { name: x.name.clone(), of: FieldOf::Hoist(HoistId(h as u32)) };
+                let hoist = |(h, x): (usize, &Hoist)| Field {
+                    name: x.name.clone(),
+                    of: FieldOf::Hoist(HoistId(h as u32)),
+                    bulk: false,
+                };
                 inner.extend(hoists.map(hoist));
                 // S-1593. Omit the `par` field for empty replicas but keep its original name if only hoists remain.
                 if inner.is_empty() {

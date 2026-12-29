@@ -25,7 +25,7 @@ pub const HOST: &str = "host";
 pub const HOST_KINDS: &[&str] = &["tempo", "beat", "bar_start", "sig_num", "sig_den"];
 /// `@latency(…)`: the declared delay of a flow (§11.6).
 pub const LATENCY: &str = "latency";
-/// `@mem(…)`: the storage of a delay line or a constant (§12.4).
+/// `@mem(…)`: storage for fields of a flow or for a constant (§12.4).
 pub const MEM: &str = "mem";
 /// `@export`: the item goes out on the C ABI (§14.2).
 pub const EXPORT: &str = "export";

@@ -1,0 +1,41 @@
+# flow_ref 1 source=tests/spec/flow_semantics/mem_bulk_let_places.onsa tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+@ a delay line, an array of prev, a table made at init and the held array of a stopped flow
+init 0 mem_bulk_let_places.block sr=0x41000000
+process 0 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000] d=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] c=[true true false false true true] k=[0 1 7 8 9 2]
+out=[0x41000000 0x41880000 0x42820000 0x41100000 0x41980000 0x41fc0000]
+@ a stopped prev of an array and a stopped delay keep their last output
+init 0 mem_bulk_let_places.when_prev sr=0x41000000
+process 0 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000] c=[true true false true true false]
+out=[0x00000000 0x41200000 0x41200000 0x41a80000 0x42280000 0x42280000]
+init 1 mem_bulk_let_places.when_line sr=0x41000000
+process 1 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000] c=[true true false true true false]
+out=[0x00000000 0x00000000 0x00000000 0x3f800000 0x40000000 0x40000000]
+@ replicas of par, a destructuring let, a mixed let and a hoisted table
+init 0 mem_bulk_let_places.replicas sr=0x41000000
+process 0 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]
+out=[0x00000000 0x00000000 0x41a80000 0x42280000 0x427c0000 0x42a80000]
+init 1 mem_bulk_let_places.nested sr=0x41000000
+process 1 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]
+out=[0x00000000 0x00000000 0x42240000 0x42a40000 0x42f60000 0x43240000]
+init 2 mem_bulk_let_places.destructured sr=0x41000000
+process 2 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]
+out=[0x00000000 0x41200000 0x41a80000 0x42000000 0x422c0000 0x42580000]
+init 3 mem_bulk_let_places.mixed sr=0x41000000
+process 3 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]
+out=[0x00000000 0x42ca0000 0x434a0000 0x43978000 0x43ca0000 0x43fc8000]
+init 4 mem_bulk_let_places.hoisted sr=0x41000000
+process 4 params g=0x40000000 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000] k=[1 1 1 1 1 1]
+out=[0x40800000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000]
+@ a slow let, a gathering ring, and tables made at init with a closure and a const argument
+init 0 mem_bulk_let_places.slow_table sr=0x41000000
+process 0 params g=0x40000000 frames=6 in k=[0 1 2 3 4 5]
+out=[0x40000000 0x40400000 0x40800000 0x40a00000 0x40000000 0x40400000]
+init 1 mem_bulk_let_places.gather sr=0x41000000
+process 1 frames=10 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000]
+out=[0x00000000 0x00000000 0x00000000 0x00000000 0x42240000 0x42240000 0x42240000 0x42240000 0x42aa0000 0x42aa0000]
+init 2 mem_bulk_let_places.built_at_init sr=0x41000000
+process 2 frames=6 in k=[0 1 2 3 4 5]
+out=[0x444a0000 0x444a4000 0x444a8000 0x444ac000 0x444a0000 0x444a4000]
+init 3 mem_bulk_let_places.embeds_at_init sr=0x41000000
+process 3 frames=6 in k=[0 1 2 3 4 5]
+out=[0x40000000 0x40800000 0x40c00000 0x41000000 0x41200000 0x41400000]

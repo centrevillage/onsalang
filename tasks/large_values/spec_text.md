@@ -42,10 +42,15 @@ S-1513 の字も当てる時は、頭を「flow の本体とその中のブロ�
 
 ````
   ```onsa
-  @mem(bulk) let line = vdelay~(^y, d, MAX_ECHO) // line.buf は bulk、line.w は fast
-  @mem(bulk) let old: [F32; N] = prev~(^now)
-  @mem(bulk) let table = make_table(sample_rate())
-  @mem(bulk) let h = big~(x).when~(c) // big は配列を出す flow。h.held は bulk、big の State は移らない
+  pub flow block(x: F32 at sample, d: F32 at sample, c: Bool at sample, k: U32 at sample) -> F32 at sample {
+    @mem(bulk) let line = vdelay~(^y, d, MAX_ECHO) // line.buf は bulk、line.w は fast
+    @mem(bulk) let old: [F32; N] = prev~(^now)
+    @mem(bulk) let table = make_table(sample_rate())
+    @mem(bulk) let h = big~(x).when~(c) // big は配列を出す flow。h.held は bulk、big の State は移らない
+    let y = x + 0.5 * line
+    let now: [F32; N] = [y, old[0], old[1], old[2]]
+    old[3] + table[k % 8] + h[3]
+  }
   ```
 ````
 

@@ -59,7 +59,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   処理系の誤りが疑わしいときは、`-DONSA__RESTRICT=` を渡せば印なしで組める（調査用で、公開の約束には含めない）。
 
 - bulk の分割（§12.4、W9-05）は、`Target.bulk` が真で、印の付いた欄（`StateField.bulk`）を持つ flow があるときだけ、`target.rs` の `lay_out` の頭で `bulk.rs` の `split` が一度に行う。それまでの段（評価、区間、正規化）は、分けない Core だけを見る。
-  状態の `TypeId` は変えず、欄 0 に `_bulk: Ref(__Bulk)` を足し、印の付いた `.buf` を生成する struct `__Bulk` へ移す。`__Bulk` は欄の順に、自分の `.buf`、子の `__Bulk`、複製の `__Bulk` の配列を持つ。複製の struct は `_bulk` を持たない（S-1376）。
+  状態の `TypeId` は変えず、欄 0 に `_bulk: Ref(__Bulk)` を足し、印の付いた欄（S-1543: `@mem(bulk)` の `let` の集成体の欄。計画の `Field.bulk` を写した `StateField.bulk`）を生成する struct `__Bulk` へ移す。`__Bulk` は欄の順に、自分の印の付いた欄、子の `__Bulk`、複製の `__Bulk` の配列を持つ。複製の struct は `_bulk` を持たない（S-1376）。
   型 `Ref` は 1 語で Copy、`Buf` と同じく持ち主が一つの取っ手である。`Field` の基が `Ref` なら先の欄を読み（dump は `s.0->1`）、値が持つ部分（`Parts::each`）には数えない。
   `init` は最後の `inout` の引数で領域を受け、頭の文で `s._bulk = ref bulk` とし、子へ自分の領域の部分を渡す。`render` は領域を局所変数に持つ。flow の外の届かない関数は古い `init` を呼びうるので、本体を外す。分けた後は、全ての規則で検証し直す。
   E0819 は、分ける前に `target.rs` の `Owners::find` が、export から届く関数の持つ値の型と `init` の参照から見つけ（§12.4、S-1375）、出したら分けずに止まる。E0820 は配置の後に、export した flow の領域ごとの大きさで見る。

@@ -72,7 +72,7 @@ pub(in crate::flow) fn walk(pkg: &Package, a: &mut Analysis, roots: &[FlowId], c
                     let path = paths(pkg, a, f.flow, &marks);
                     a.flows.paths.insert(f.flow, path);
                 }
-                close(pkg, a, f, &marks);
+                close(pkg, a, f, &marks, check_paths);
                 marks.insert(f, Mark::Done);
                 continue;
             };
@@ -167,7 +167,7 @@ fn instance(n: &PlanNode, slow: impl Iterator<Item = ClockStage>, to: Option<(Cl
 }
 
 /// Close a plan from its own stages and its callees' tables.
-fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, Mark>) {
+fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, Mark>, check_paths: bool) {
     let f = key.flow;
     let info = a.plan(key).expect("flow being closed");
     let mut time = own_time(info);
@@ -231,7 +231,8 @@ fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, M
         flow.nodes.iter_mut().zip(late).for_each(|(n, late)| n.late = late);
     }
     node_work(flow);
-    fields::build(flow, latency);
+    // SPEC-GAP(S-1597): check placement only on the declaration walk.
+    fields::build(a, key, latency, check_paths.then_some(pkg));
 }
 
 #[cfg(test)]
@@ -239,7 +240,7 @@ pub(in crate::flow) fn reclose(pkg: &Package, a: &mut Analysis, plans: &mut [(Fl
     let marks = plans.iter().map(|(id, _)| (*id, Mark::Done)).collect();
     for (id, f) in plans {
         std::mem::swap(a.flows.plans.get_mut(&id.flow).unwrap(), f);
-        close(pkg, a, *id, &marks);
+        close(pkg, a, *id, &marks, false);
         std::mem::swap(a.flows.plans.get_mut(&id.flow).unwrap(), f);
     }
 }
