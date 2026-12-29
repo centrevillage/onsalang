@@ -1,0 +1,237 @@
+// onsa.toml
+// [package]
+// name = "par_outer_panic_order"
+// edition = "2026"
+//
+// [export]
+// prefix = "popo_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.3", "§3.5", "§9.2"]
+//
+// # M11-11 U6/t, S-1582 2 (§11.3: "どれも読まなければ、`par` を含む `let` か出力の式に一つだけ置く…。評価は、フィールドのある範囲で 1 回、最初の複製の位置で行う。"; S-1582:
+// # "値と panic の順は今と変わらない"). The order that stays is the one of the replicas in the order of the index, the body of each from the left (§3.5): a part outside the replicas
+// # is evaluated once, where the first replica would evaluate it, after what is written before it there and before every later replica. Derived by hand.
+// #   A: `t[j + i]` reads the index (a field of each replica).  B: `12 / d` reads neither the index nor a binding of the body (one field outside the `par`).
+// # Each of the two is on a line of its own: `panic_line` tells which one is reported. `t` has 4 elements.
+//
+// # A written before B.
+// # j = 0, d = 1: replica i is x + t[i] + 12, the sum of the three is 3x + 42; j = 1: 3x + 45.
+// # j = 4: A of replica 0, also with d = 0. j = 2, d = 0: B after `t[2]` of replica 0, before the `t[4]` of replica 2. j = 2, d = 1: A of replica 2.
+// # The stage `param` is evaluated at each call, also with 0 frames, and a changed parameter panics at the call that brings it.
+// [[test.host]]
+// name = "c: a part of a replica written before the part outside: param"
+// target = "host"
+// flow = "par_outer_panic_order.inner_first"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { j = 0, d = 1 }, frames = 2, input = [0, 1], status = 0, output = [42, 45] },
+//   { call = "process", params = { j = 2, d = 0 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 140 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 1, d = 1 }, frames = 2, input = [0, 1], status = 0, output = [45, 48] },
+//   { call = "process", params = { j = 4, d = 0 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 139 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 2, d = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 139 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 0, d = 0 }, frames = 0, input = [], status = 1, output = [], panic_line = 140 },
+// ]
+//
+// # B written before A: B of replica 0 comes first whenever d = 0; A is reported only when d is not 0.
+// [[test.host]]
+// name = "c: a part of a replica written after the part outside: param"
+// target = "host"
+// flow = "par_outer_panic_order.outer_first"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { j = 4, d = 0 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 156 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 2, d = 0 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 156 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 4, d = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 157 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 2, d = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 157 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 0, d = 1 }, frames = 2, input = [0, 1], status = 0, output = [42, 45] },
+// ]
+//
+// # The same two parts at the stage `init`: the panic is the one of `init`.
+// [[test.host]]
+// name = "c: a part of a replica written before the part outside: init"
+// target = "host"
+// flow = "par_outer_panic_order.at_init_replica_first"
+// steps = [
+//   { call = "init", config = { j = 4, d = 0 }, sample_rate = 8.0, status = 1, panic_line = 171 },
+//   { call = "init", config = { j = 2, d = 0 }, sample_rate = 8.0, status = 1, panic_line = 172 },
+//   { call = "init", config = { j = 2, d = 1 }, sample_rate = 8.0, status = 1, panic_line = 171 },
+//   { call = "init", config = { j = 0, d = 1 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0, 1], status = 0, output = [42, 45] },
+// ]
+//
+// [[test.host]]
+// name = "c: a part of a replica written after the part outside: init"
+// target = "host"
+// flow = "par_outer_panic_order.at_init_outside_first"
+// steps = [
+//   { call = "init", config = { j = 4, d = 0 }, sample_rate = 8.0, status = 1, panic_line = 186 },
+//   { call = "init", config = { j = 4, d = 1 }, sample_rate = 8.0, status = 1, panic_line = 187 },
+//   { call = "init", config = { j = 0, d = 1 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0, 1], status = 0, output = [42, 45] },
+// ]
+//
+// # The part outside is under a condition that reads neither: it is evaluated only when the condition holds, still at the first replica.
+// # g = 0: no B whatever d is; j = 2 then panics at A of replica 2. g = 1, d = 0: A of replica 0 (j = 4) before B; B (j = 2) before A of replica 2.
+// [[test.host]]
+// name = "c: the part outside under a condition of its own"
+// target = "host"
+// flow = "par_outer_panic_order.under_a_condition"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { j = 0, d = 0, g = 0 }, frames = 2, input = [0, 1], status = 0, output = [6, 9] },
+//   { call = "process", params = { j = 4, d = 0, g = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 205 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 2, d = 0, g = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 206 },
+//   { call = "reset" },
+//   { call = "process", params = { j = 2, d = 0, g = 0 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 205 },
+// ]
+//
+// # Two `par`s, one inside the other. A: `t[k + 2 * i + j]` reads both indices (the inner replica).  C: `12 / e` reads none (outside both).
+// # B: `12 / (d + 1 - i)` reads `i` only (the replica of the outer `par`, at the first of its inner replicas). The order of the replicas is (i, j) = (0,0), (0,1), (1,0), (1,1):
+// # (0,0) A C B; (0,1) A; (1,0) A B; (1,1) A. So k = 4: A, also with e = 0 and d = 0. k = 3, e = 0: C. k = 3, d = 0: A of (0,1). k = 2, d = 0: A of (1,0).
+// # k = 1, d = 0: B of (1,0), before the `t[4]` of (1,1). k = 1, d = 1: A of (1,1). k = 0, d = 1, e = 1: each replica is x + 1 + 12 + 12 / (2 - i): 2(x + 19) + 2(x + 25) = 4x + 88.
+// [[test.host]]
+// name = "c: the parts of two nested pars"
+// target = "host"
+// flow = "par_outer_panic_order.nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { k = 0, d = 1, e = 1 }, frames = 2, input = [0, 1], status = 0, output = [88, 92] },
+//   { call = "process", params = { k = 4, d = 0, e = 0 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 230 },
+//   { call = "reset" },
+//   { call = "process", params = { k = 3, d = 0, e = 0 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 231 },
+//   { call = "reset" },
+//   { call = "process", params = { k = 3, d = 0, e = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 230 },
+//   { call = "reset" },
+//   { call = "process", params = { k = 2, d = 0, e = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 230 },
+//   { call = "reset" },
+//   { call = "process", params = { k = 1, d = 0, e = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 232 },
+//   { call = "reset" },
+//   { call = "process", params = { k = 1, d = 1, e = 1 }, frames = 2, input = [0, 1], status = 1, output = [0, 0], panic_line = 230 },
+// ]
+
+@export
+pub flow inner_first(
+  x: U32 at sample,
+  @param(min: 0, max: 20, default: 0)
+  j: U32 at param,
+  @param(min: 0, max: 20, default: 1)
+  d: U32 at param,
+) -> U32 at sample {
+  let t = [1, 2, 3, 4]
+  let y = par i in 0 ..< 3 {
+    x +
+      t[j + i] + // [PA]
+      12 / d     // [PB]
+  }
+  y[0] + y[1] + y[2]
+}
+
+@export
+pub flow outer_first(
+  x: U32 at sample,
+  @param(min: 0, max: 20, default: 0)
+  j: U32 at param,
+  @param(min: 0, max: 20, default: 1)
+  d: U32 at param,
+) -> U32 at sample {
+  let t = [1, 2, 3, 4]
+  let y = par i in 0 ..< 3 {
+    x +
+      12 / d + // [QB]
+      t[j + i] // [QA]
+  }
+  y[0] + y[1] + y[2]
+}
+
+@export
+pub flow at_init_replica_first(
+  x: U32 at sample,
+  j: U32 at init,
+  d: U32 at init,
+) -> U32 at sample {
+  let t = [1, 2, 3, 4]
+  let y = par i in 0 ..< 3 {
+    x +
+      t[j + i] + // [RA]
+      12 / d     // [RB]
+  }
+  y[0] + y[1] + y[2]
+}
+
+@export
+pub flow at_init_outside_first(
+  x: U32 at sample,
+  j: U32 at init,
+  d: U32 at init,
+) -> U32 at sample {
+  let t = [1, 2, 3, 4]
+  let y = par i in 0 ..< 3 {
+    x +
+      12 / d + // [SB]
+      t[j + i] // [SA]
+  }
+  y[0] + y[1] + y[2]
+}
+
+@export
+pub flow under_a_condition(
+  x: U32 at sample,
+  @param(min: 0, max: 20, default: 0)
+  j: U32 at param,
+  @param(min: 0, max: 20, default: 1)
+  d: U32 at param,
+  @param(min: 0, max: 20, default: 0)
+  g: U32 at param,
+) -> U32 at sample {
+  let t = [1, 2, 3, 4]
+  let y = par i in 0 ..< 3 {
+    x +
+      t[j + i] +                       // [CA]
+      (if g > 0 { 12 / d } else { 0 }) // [CB]
+  }
+  y[0] + y[1] + y[2]
+}
+
+pub rt fn two(a: [U32; 2]) -> U32 {
+  a[0] + a[1]
+}
+
+@export
+pub flow nested(
+  x: U32 at sample,
+  @param(min: 0, max: 20, default: 0)
+  k: U32 at param,
+  @param(min: 0, max: 20, default: 1)
+  d: U32 at param,
+  @param(min: 0, max: 20, default: 1)
+  e: U32 at param,
+) -> U32 at sample {
+  let t = [1, 1, 1, 1]
+  let m = par i in 0 ..< 2 {
+    two(
+      par j in 0 ..< 2 {
+        x +
+          t[k + 2 * i + j] + // [NA]
+          12 / e +           // [NC]
+          12 / (d + 1 - i)   // [NB]
+      },
+    )
+  }
+  m[0] + m[1]
+}

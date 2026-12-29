@@ -117,7 +117,7 @@ struct Marker<'a> {
     /// Even a literal initial value has a shared entry for init and reset.
     initializers: HashSet<ExprId>,
     /// The `par`s of the walk by their expressions, and those whose bodies
-    /// hold the expression marked now, the innermost last: its owner.
+    /// hold the expression marked now, the innermost last.
     par_of: HashMap<ExprId, NodeId>,
     pars: Vec<NodeId>,
     firsts: HashSet<ExprId>,
@@ -341,6 +341,25 @@ pub(super) fn unused(a: &Analysis, id: DefId, ast: &Ast, info: &FlowInfo, cx: &F
 }
 
 impl Marker<'_> {
+    /// The innermost replica the value or its selection depends on (§11.3).
+    /// Tick fields stay in every replica. Delay internals are node fields.
+    fn hoist_par(&self, e: ExprId, s: ClockStage) -> Option<NodeId> {
+        if self.pars.is_empty() || !matches!(s, ClockStage::Init | ClockStage::Param) {
+            return self.pars.last().copied();
+        }
+        let roots = std::iter::once(e).chain(self.conds.iter().map(|c| c.expr));
+        let reads = locals(self.body, self.ast, roots);
+        // SPEC-GAP(S-1592): a binding introduced inside the expression is local to it.
+        let at = self.ast.expr(e).span;
+        self.pars.iter().rev().copied().find(|&p| {
+            let par = self.ast.expr(self.info.node(p).expr).span;
+            reads.iter().any(|l| {
+                let pos = self.body.locals[l.0 as usize].span.start;
+                par.contains(pos) && !at.contains(pos)
+            })
+        })
+    }
+
     /// Marks `e`, read at the stage `at` under the conditions `g` on its
     /// path: hoisted ([`Choose::place`]), it is evaluated, and its parts
     /// read, at its own stage; guarded, the conditions on its path are read
@@ -361,8 +380,8 @@ impl Marker<'_> {
                 if !self.seen.insert(e) {
                     return;
                 }
-                let owner = match (self.pars.last(), self.consumer) {
-                    (Some(&p), _) => Owner::Par(p),
+                let owner = match (self.hoist_par(e, s), self.consumer) {
+                    (Some(p), _) => Owner::Par(p),
                     (None, k) if k < self.lets => Owner::Let(k as u32),
                     (None, _) => Owner::Output,
                 };
@@ -502,8 +521,7 @@ impl Marker<'_> {
                     }
                 }
             }
-            // The body of a `par`, whose fields are of each replica
-            // (S-1140). One a walk with a diagnostic did not reach has no
+            // A `par` a walk with a diagnostic did not reach has no
             // node, and a flow in error no table: its body is marked for
             // the reads and the diagnostics only.
             ExprKind::Par { body, .. } => match self.par_of.get(&e) {

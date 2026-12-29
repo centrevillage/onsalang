@@ -115,7 +115,7 @@ pub struct Hoist {
     /// their patterns match its scrutinees, under no other condition.
     pub arms: Vec<(ExprId, u32)>,
     pub owner: Owner,
-    /// `_hoist_<n>`, numbered in its owner from 0 in the order of the
+    /// `_hoist_<n>`, numbered per qualifier from 0 in the order of the
     /// starts of the subexpressions (§11.6).
     pub name: String,
     /// The name after the scope of its owner (`a._hoist_0`,
@@ -366,15 +366,14 @@ pub(super) type Marked = (ExprId, ClockStage, Owner, bool, Vec<(ExprId, u32)>);
 /// The table of the hoisted subexpressions of `info` the marking chose
 /// (`marked`, [`Marked`]),
 /// made with the plan:
-/// numbered per owner from 0 in the order of the starts of the
+/// numbered per qualifier from 0 in the order of the starts of the
 /// subexpressions, named `_hoist_<n>` after the scope of the owner (§11.6),
 /// in the order of their fields (§12.4: the `let`s in their order, then the
 /// output, then the body of each `par`, whose replica holds them).
 // S-1164: two hoisted subexpressions of one owner that start at one
 // place (`make(a) * level`, `level` at `param`, and its `make(a)` at
 // `init`) are numbered the outer first, in the order of the walk.
-// S-1140: those of the body of a `par` are of each replica, numbered in
-// that body by themselves, after the scope of the `par` (`saws._hoist_0`).
+// S-1587: a named `par` shares its qualifier with the enclosing `let`.
 pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
     if !marked.is_empty() && !info.gone.is_empty() {
         // SPEC-GAP(S-1589): only the remaining fields take a number.
@@ -387,22 +386,22 @@ pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
         Owner::Output => scopes.len(),
         Owner::Par(p) => scopes.len() + 1 + p.0 as usize,
     };
-    let mut marked: Vec<_> =
-        marked.into_iter().map(|(e, s, o, g, a)| (rank(o), ast.expr(e).span, e, s, o, g, a)).collect();
-    marked.sort_by_key(|&(r, span, ..)| (r, span.start));
-    let mut hoists: Vec<Hoist> = Vec::with_capacity(marked.len());
-    let mut n = 0;
-    for (r, span, expr, stage, owner, guarded, arms) in marked {
-        // Sorted by owner: the count goes on until the owner changes.
-        n = if hoists.last().is_some_and(|h: &Hoist| h.owner == owner) { n + 1 } else { 0 };
-        let name = names::local(HOIST, n);
+    marked.sort_by_key(|&(e, ..)| ast.expr(e).span.start);
+    let mut hoists = Vec::with_capacity(marked.len());
+    let mut next = HashMap::default();
+    for (expr, stage, owner, guarded, arms) in marked {
+        let span = ast.expr(expr).span;
         let scope = match owner {
             Owner::Par(p) => info.node(p).path.as_str(),
-            _ => scopes.get(r).map_or(OUTPUT_SCOPE, String::as_str),
+            _ => scopes.get(rank(owner)).map_or(OUTPUT_SCOPE, String::as_str),
         };
+        let n = next.entry(scope).or_insert(0);
+        let name = names::local(HOIST, *n);
+        *n += 1;
         let path = names::qualify(scope, &name);
         hoists.push(Hoist { expr, stage, guarded, owner, name, path, span, saved: Vec::new(), arms });
     }
+    hoists.sort_by_key(|h| rank(h.owner));
     info.hoisted = hoists.iter().enumerate().map(|(i, h)| (h.expr, HoistId(i as u32))).collect();
     for i in 0..hoists.len() {
         let Some(&(m, _)) = hoists[i].arms.first() else { continue };
@@ -486,6 +485,21 @@ impl FlowInfo {
     /// not those of the parts in its arguments.
     pub fn part_at(&self, ast: &Ast, e: ExprId, s: ClockStage) -> bool {
         self.writes.get_or_init(|| writes(self, ast)).4.contains(&(e, s))
+    }
+
+    /// The loops in which only the first replica writes this field (S-1582).
+    pub fn first_only(&self, ast: &Ast, h: HoistId) -> Vec<NodeId> {
+        let h = self.hoist(h);
+        let mut inner = self.par_around(ast, h.expr);
+        let mut skipped = Vec::new();
+        while let Owner::Par(p) = inner {
+            if inner == h.owner {
+                break;
+            }
+            skipped.push(p);
+            inner = self.node(p).owner;
+        }
+        skipped
     }
 
     /// The innermost `par` around `e`, none of one in no `par`

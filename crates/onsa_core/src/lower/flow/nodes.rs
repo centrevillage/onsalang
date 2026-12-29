@@ -20,13 +20,11 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
             return Ok(Some(f.now.sample_rate.clone()));
         }
         // A hoisted subexpression of an earlier stage: its field (§11.3), of
-        // the scope it is lowered in: the `State` (a `let` or the output
-        // holds it), or the replica of the `par` whose body does (S-1140);
+        // the owning `let`, output or replica (S-1582);
         // `sample_tick()` of a slower tick too (S-1210). Before it, the work
         // of this stage in it ([`super::hoist::work`]).
         if let Some(h) = f.info.hoist_of(e).filter(|&h| f.info.hoist(h).stage < f.now.stage) {
-            let scope = f.now.scopes.last().ok_or_else(|| internal(span, "a hoisted field outside the state"))?;
-            let v = sfield(lw, f.info, &scope.state, FieldOf::Hoist(h), span)?;
+            let v = super::hoist::hoist_field(lw, cx, h, span)?;
             super::hoist::record(lw, h, span, false)?;
             let mut stmts = Vec::new();
             super::hoist::walk(lw, cx, e, &mut stmts)?;

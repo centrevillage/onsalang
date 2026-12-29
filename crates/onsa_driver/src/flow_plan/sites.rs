@@ -126,30 +126,41 @@ impl Sites {
         let mut sites = HashMap::new();
         let mut walk = |root, key: Key, owner| {
             let mut path = vec![];
-            let mut stack = vec![(root, owner, 0, 0)];
-            while let Some((e, mut owner, depth, mut base)) = stack.pop() {
+            let mut scopes = vec![(owner, 0)];
+            let mut stack = vec![(root, 0, 1)];
+            while let Some((e, depth, level)) = stack.pop() {
                 path.truncate(depth);
+                scopes.truncate(level);
                 if let Some(&p) = replicas.get(&e) {
                     // The parent row already holds the path to the replica.
-                    owner = Owner::Par(p);
-                    base = depth;
+                    scopes.push((Owner::Par(p), depth));
                 }
                 if let Some(step) = steps.remove(&e) {
                     path.push(step);
                 }
                 let node = info.node_of.get(&e).map(|&n| info.node(n).owner);
-                let hoist = info.hoist_of(e).map(|h| info.hoist(h).owner);
+                let hoist = info.hoist_of(e).map(|h| info.hoist(h));
                 if node.is_some() || hoist.is_some() {
                     let span = src.ast.expr(e).span;
                     let index = |at| src.code.partition_point(|t| t.span.start < at);
                     let start = index(span.start);
                     let text = (start, index(span.end) - start);
+                    // Only init and param hoists may live in an enclosing scope.
+                    let &(owner, mut base) = scopes.last().unwrap();
+                    if let Some(h) = hoist {
+                        let outer = matches!(h.stage, ClockStage::Init | ClockStage::Param);
+                        let Some(&(_, start)) = scopes.iter().find(|&&(o, _)| o == h.owner && (outer || o == owner))
+                        else {
+                            bug(Some(span), "misplaced hoisted field")
+                        };
+                        base = start;
+                    }
                     let site = Site { key: key.clone(), path: path[base..].to_vec(), text };
-                    if [node, hoist].into_iter().flatten().any(|o| o != owner) || sites.insert(e, site).is_some() {
+                    if node.is_some_and(|o| o != owner) || sites.insert(e, site).is_some() {
                         bug(Some(span), "repeated or misplaced flow expression");
                     }
                 }
-                let mut push = |child| stack.push((child, owner, path.len(), base));
+                let mut push = |child| stack.push((child, path.len(), scopes.len()));
                 if let Some(&receiver) = info.modifiers.get(&e) {
                     // The receiver is transparent. Only a condition has a step.
                     let expr = src.ast.expr(e);

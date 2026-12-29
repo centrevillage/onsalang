@@ -275,7 +275,7 @@ _out._hoist_0: F32  // implicit; offset 32, size 4";
 
 /// §11.6, §12.4, S-1381, S-1382 (c) (h): a `par` is `[par; N]` with the place and the size of all the copies; the parts show one copy by its types (no place, it is from the head of the copy). The names are
 /// those in the copy, as in the example (`line_0`, not `bank.line_0`). `lines`: a copy is line.State 408 + prev 4, two are 824, flags 824. `multi` (a copy: delay 4 * 4 + 4, line
-/// 408, the hidden `f0 * 0.5` 4 = 432; three are 1296, flags 1296) has a delay with its parts and the hidden value in the copy.
+/// 408 = 428; three are 1284) has a delay with its parts in the copy; the hidden `f0 * 0.5` reads no index, so it is one field outside the copies (S-1582), 1284..1288, flags 1288.
 #[test]
 fn u2_a_par_tilde_is_an_array_of_copies_with_one_copy_as_the_parts() {
     let lines0 = "\
@@ -284,13 +284,13 @@ bank: [par; 2]  // offset 0, size 824
   prev_0: prev[F32]";
     want_block(text(0), "lines", lines0, 824);
     let multi0 = "\
-m: [par; 3]  // offset 0, size 1296
+m: [par; 3]  // offset 0, size 1284
   delay_0: delay[F32, 4]
     delay_0.buf: [F32; 4]
     delay_0.w: U32
   line_0: line.State
-  _hoist_0: F32  // implicit";
-    want_block(text(0), "multi", multi0, 1296);
+m._hoist_0: F32  // implicit; offset 1284, size 4";
+    want_block(text(0), "multi", multi0, 1288);
 }
 
 /// §12.4, S-1382 (a): at a target with bulk the buffer of a `@mem(bulk)` delay is a part with `bulk` before its place (in the bulk region), `.w` stays in fast; with no target nothing says `bulk`

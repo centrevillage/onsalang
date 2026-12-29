@@ -56,8 +56,10 @@
 //!   stage, so `read_at` comes of the choice. [`FlowInfo::hoist_of`] gives
 //!   the one of an expression. One in a conditional position whose
 //!   conditions are decided at `init` or `param` is `guarded` (S-1157):
-//!   the conditions on its path are read at its stage too.
-//! - `konsts` — constants in source order. Under a condition, `checks`
+//!   the conditions on its path are read at its stage too. At `init` and
+//!   `param` their reads and the value's determine the owning scope (S-1582).
+//! - `konsts` — constants in source order, except those returned to
+//!   runtime evaluation at the limit (S-1586). Under a condition, `checks`
 //!   gives the stage checking for panic ([`FlowInfo::check_of`], S-888 (c′)).
 //! - `fields: Vec<Field>` — the fields of the `State` in the order of §12.4
 //!   (S-05, S-06, [`plan`]): `_sample_rate`, `_tick` (the counter of the

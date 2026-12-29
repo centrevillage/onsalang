@@ -187,7 +187,8 @@ fn read_as(c: ChildMut<'_>, (from, to): (LocalId, LocalId)) {
 
 impl Replicas {
     /// The one way the work of the body of the `par` `id` is lowered of each
-    /// of its replicas, in the scope of `state` (§11.5, S-1140): `body` of
+    /// of its replicas, including first-replica writes to outer scopes
+    /// (§11.3, §11.5, S-1582): `body` of
     /// the element of the replica of the iteration, in its scope, into the
     /// statements of a loop over them ([`Replicas::each`]), none when it
     /// makes none (the value of a `par`, [`Replicas::build`]). The scope is

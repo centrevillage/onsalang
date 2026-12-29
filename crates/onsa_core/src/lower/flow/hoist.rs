@@ -62,14 +62,22 @@ pub(super) fn checked<'b>(
     }
 }
 
+/// A hoisted field lives in its owner's scope, possibly outside several loops.
+pub(super) fn hoist_field(lw: &Lowerer, cx: &FnCx, h: HoistId, span: Span) -> R<Expr> {
+    let f = cx.flow.as_ref().expect("flow context");
+    let depth = f.info.around(f.info.hoist(h).owner).len();
+    let scope = f.now.scopes.get(depth).ok_or_else(|| internal(span, "a hoisted field outside the state"))?;
+    sfield(lw, f.info, &scope.state, FieldOf::Hoist(h), span)
+}
+
 /// The work of the stage `s` in `e`, read at another, into `out` in the
 /// order of evaluation (§11.3, S-1233), in the scope of `state`: the fields
 /// of `s` hoisted in it, the guarded ones (S-1157) under the conditions on
 /// their paths (an `if` or `Switch` of the condition read at `s`, holding the
 /// bindings of an arm); the constant expressions checked at `s`, for their
 /// panic (S-888 (c′)); and the work of its nodes ([`super::nodes`]), their
-/// arguments and conditions first. That of the body of a `par` is of each
-/// replica (S-1140), in a loop over them, in the struct of the replica. A
+/// arguments and conditions first. In a `par` loop only the first replica
+/// writes a field of an outer scope, in place for panic order (S-1582). A
 /// field of `s` is lowered, its parts with it; in a conditional position, one
 /// of no guard before the conditions ([`placed`]). Where it is written, all
 /// but the work of `FlowInfo::late`, of whose fields what they read of events
@@ -108,8 +116,20 @@ fn work_of(
     let mine = |h: &Hoist| h.stage == s && pass(h.written());
     if let Some(h) = info.hoist_of(e).filter(|&h| now && mine(info.hoist(h))) {
         let v = lower_expr(lw, cx, e)?;
-        let f = sfield(lw, info, state, FieldOf::Hoist(h), info.hoist(h).span)?;
-        record(lw, h, f.span, true)?;
+        let span = info.hoist(h).span;
+        let f = hoist_field(lw, cx, h, span)?;
+        record(lw, h, span, true)?;
+        let mut tests = Vec::new();
+        for p in info.first_only(cx.ast, h) {
+            let (var, from, _) = generated::range(info, p, span)?;
+            tests.push(cmp(CmpOp::Eq, local_expr(cx, LocalId(var.0), span), u32_lit(span, from)));
+        }
+        if let Some(first) = super::super::build::balanced(LogicOp::And, tests, span) {
+            let mut body = Block::default();
+            assign(&mut body.stmts, &f, v)?;
+            out.push(stmt(span, StmtKind::If(first, body, Block::default())));
+            return Ok(());
+        }
         return assign(out, &f, v);
     }
     if let Some(c) = info.check_of(e) {
@@ -171,7 +191,7 @@ fn work_of(
             }
             let blocks = chosen.iter().map(|&x| under(lw, cx, x)).collect::<R<Vec<Block>>>()?;
             if blocks.iter().any(|b| !b.stmts.is_empty()) {
-                let mut c = cond_value(lw, cx, info, cond, s, state)?;
+                let mut c = cond_value(lw, cx, info, cond, s)?;
                 if chosen.iter().any(|&x| info.part_under(ast, x, s)) {
                     c = super::nodes::chosen_once(lw, cx, out, cond, c)?;
                 }
@@ -200,7 +220,7 @@ fn work_of(
             let Some(last) = (0..arms.len().min(upto + 1)).rev().find(|&i| wrote(i)) else {
                 return placed(lw, cx, true, seen, at, out);
             };
-            let mut v = cond_value(lw, cx, info, *scrutinee, s, state)?;
+            let mut v = cond_value(lw, cx, info, *scrutinee, s)?;
             let parts = places.iter().any(|&x| info.part_under(ast, x, s));
             if parts {
                 v = super::nodes::chosen_once(lw, cx, out, *scrutinee, v)?;
@@ -213,10 +233,10 @@ fn work_of(
                 b.value = Some(Box::new(
                     match arms[i].guard.filter(|_| i < upto && (i < last || i == last && writes(arms[i].body))) {
                         Some(g) if parts => {
-                            let v = cond_value(lw, cx, info, g, s, state)?;
+                            let v = cond_value(lw, cx, info, g, s)?;
                             super::nodes::chosen_once(lw, cx, &mut b.stmts, g, v)?
                         }
-                        Some(g) => cond_value(lw, cx, info, g, s, state)?,
+                        Some(g) => cond_value(lw, cx, info, g, s)?,
                         None => crate::lower::build::bool_lit(span, false),
                     },
                 ));
@@ -309,7 +329,7 @@ fn arm_write(
             return Err(internal(h.span, "the arm of a read of a binding of no `match`"));
         };
         let (pat, span) = (arms[arm as usize].pat, cx.ast.expr(*scrutinee).span);
-        let v = if k == 0 { cond_value(lw, cx, info, *scrutinee, s, state)? } else { lower_expr(lw, cx, *scrutinee)? };
+        let v = if k == 0 { cond_value(lw, cx, info, *scrutinee, s)? } else { lower_expr(lw, cx, *scrutinee)? };
         let mut before = Vec::new();
         let place = materialize(cx, v, &mut before, "__arm", &mut lw.m);
         let (test, binds) = arm_test(lw, cx, pat, &place)?;
@@ -338,14 +358,7 @@ fn arm_write(
 /// `s`: its field, which [`work`] wrote before, when it is one of `s`;
 /// else lowered, an earlier field read ([`super::lower_flow_expr`]). The
 /// plan guards a field of `s` with conditions decided by `s` only (D-15).
-pub(super) fn cond_value(
-    lw: &mut Lowerer,
-    cx: &mut FnCx,
-    info: &FlowInfo,
-    c: ExprId,
-    s: ClockStage,
-    state: &Expr,
-) -> R<Expr> {
+pub(super) fn cond_value(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, c: ExprId, s: ClockStage) -> R<Expr> {
     let x = c;
     let span = cx.ast.expr(c).span;
     let late = |k: Clock| k.stage().is_some_and(|k| k > s);
@@ -354,7 +367,7 @@ pub(super) fn cond_value(
         return Err(internal(span, "a field guarded by a condition decided after its stage"));
     }
     match info.hoist_of(x).filter(|&h| info.hoist(h).stage == s) {
-        Some(h) => sfield(lw, info, state, FieldOf::Hoist(h), span),
+        Some(h) => hoist_field(lw, cx, h, span),
         None => lower_expr(lw, cx, c),
     }
 }

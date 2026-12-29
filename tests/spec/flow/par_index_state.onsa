@@ -16,8 +16,8 @@
 //                   state, so it is `y.par_0`, §11.6).
 //   delay_inside:   S-1588: `s * 2.0` is the initial value of `prev` and `a` the `d` of `vdelay`: the inner fields of a delay stay per replica. replica = prev 4 + init 4 +
 //                   vdelay (36 + w 4 + k 4 + f 4 = 48) = 56; 3 * 56 = 168, + 2: 170, aligned: 172.
-//   body_binding:   the binding `v` of an arm is bound in the body: `exp(a * v)` reads it, so it is a field of each replica of `y.par_0` (3 * 4 = 12, + 2: 14, aligned: 16);
-//                   `z` reads neither: one field `z._hoist_0`, and its `par` has no field, so no entry for it (4 + 2 = 6, aligned: 8).
+//   body_binding:   the binding `v` of an arm is bound in the body: `exp(a * v)` reads it, so it is a field of each replica of `y.par_0` (`s` 4 + 3 * 4 = 16, + 2: 18, aligned: 20);
+//                   `z` reads neither: one field `z._hoist_0`, and its `par` has no field, so no entry for it (`s` 4 + 4 + 2 = 10, aligned: 12).
 
 use std.math.{exp, sum}
 

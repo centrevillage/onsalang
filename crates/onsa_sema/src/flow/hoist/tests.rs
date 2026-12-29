@@ -137,7 +137,7 @@ fn conditions_decided_at_init_or_param_guard_the_fields_under_them() {
             g("s._hoist_2", I, true, "(a * 2.0)"),
             g("t._hoist_0", B, false, "level > 0.5"),
             g("t._hoist_1", B, true, "(a * 3.0)"),
-            g("u.par_0._hoist_0", B, false, "(level * 4.0)"),
+            g("u._hoist_0", B, false, "(level * 4.0)"),
         ]
     );
 }
@@ -245,16 +245,11 @@ fn the_fields_are_numbered_per_let_and_follow_the_nodes() {
     assert_eq!(f.hoist(f.hoist_of(f.hoists[3].expr).expect("its field")).owner, Owner::Output);
 }
 
-/// S-1140 (its provisional form): a field of the body of a `par` is of
-/// each replica: numbered in that body by itself in the order of the
-/// starts, after the scope of the `par` (of a nested one too, and of one
-/// in the output), guarded under the conditions in that
-/// body; the replica
-/// holds it after its nodes, also a replica with no node, and the `State`
-/// does not. A `par` whose body holds no node is named as one with no name,
-/// the whole value of its `let` too (S-1175): `w.par_0`, `c.par_0`.
+/// S-1582: the slow fields here read neither an index nor a binding
+/// of a replica. They belong to the enclosing let or output, even the
+/// guarded field selected by a condition independent of the index.
 #[test]
-fn the_fields_of_the_body_of_a_par_are_of_each_replica() {
+fn independent_fields_of_a_par_belong_to_the_let_or_output() {
     let src = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
 pub rt fn pair(xs: [F32; 2]) -> F32 { xs[0] + xs[1] }
 pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at param) -> F32 at sample {
@@ -267,17 +262,29 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at para
     assert_eq!(
         guarded(src),
         [
-            g("m._hoist_0", B, false, "(level + 1.0)"),
             g("saws._hoist_0", I, false, "(a * 2.0)"),
-            g("c.par_0._hoist_0", B, false, "n != 0"),
-            g("c.par_0._hoist_1", B, true, "F32.from(100 / n)"),
-            g("_out.par_0._hoist_0", B, false, "(level * 3.0)"),
+            g("m._hoist_0", B, false, "(level + 1.0)"),
+            g("c._hoist_0", B, false, "n != 0"),
+            g("c._hoist_1", B, true, "F32.from(100 / n)"),
+            g("_out._hoist_0", B, false, "(level * 3.0)"),
         ]
     );
     let (a, _) = flow(src);
     let f = info(&a);
     let names: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
-    assert_eq!(names, ["saws", "c.par_0", "_out.par_0", "m._hoist_0", "_poisoned", "_initialized"]);
+    assert_eq!(
+        names,
+        [
+            "saws",
+            "saws._hoist_0",
+            "m._hoist_0",
+            "c._hoist_0",
+            "c._hoist_1",
+            "_out._hoist_0",
+            "_poisoned",
+            "_initialized"
+        ]
+    );
     let replica = |path: &str| {
         let p = f.nodes.iter().find(|n| n.path == path).expect("the `par`");
         let owner = Owner::Par(f.node_of[&p.expr]);
@@ -285,12 +292,12 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at para
         let owned = f.hoists.iter().filter(|h| h.owner == owner).count();
         (fields, owned)
     };
-    assert_eq!(replica("saws"), (vec!["lp_0", "_hoist_0"], 1));
+    assert_eq!(replica("saws"), (vec!["lp_0"], 0));
     assert_eq!(replica("w.par_0"), (vec![], 0));
     assert_eq!(replica("w.par_0.par_0"), (vec![], 0));
-    assert_eq!(replica("_out.par_0"), (vec!["_hoist_0"], 1));
-    let h = f.hoist_of(f.hoists[1].expr).expect("its field");
-    assert_eq!((f.field(FieldOf::Hoist(h)), f.field_at(FieldOf::Hoist(h))), (Some("_hoist_0"), Some(1)));
+    assert_eq!(replica("_out.par_0"), (vec![], 0));
+    let h = f.hoist_of(f.hoists[0].expr).expect("its field");
+    assert_eq!((f.field(FieldOf::Hoist(h)), f.field_at(FieldOf::Hoist(h))), (Some("saws._hoist_0"), Some(1)));
 }
 
 /// A block of a value only (`{ b2 * 2.0 }`, the body of a branch or an arm)

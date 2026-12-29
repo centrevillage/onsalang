@@ -122,12 +122,12 @@ pub flow two_parts(
   f0: F32 at param,
   g: F32 at param,
 ) -> F32 at sample
-  pub struct two_parts.State  // Affine; size 36, bulk 0, align 4, bulk align 1
-    saws: [par; 2]  // offset 0, size 32
+  pub struct two_parts.State  // Affine; size 32, bulk 0, align 4, bulk align 1
+    saws: [par; 2]  // offset 0, size 24
       saw_0: saw.State[f: param]
-      _hoist_0: F32  // implicit
-    _poisoned: Bool  // implicit; offset 32, size 1
-    _initialized: Bool  // implicit; offset 33, size 1
+    saws._hoist_0: F32  // implicit; offset 24, size 4
+    _poisoned: Bool  // implicit; offset 28, size 1
+    _initialized: Bool  // implicit; offset 29, size 1
   pub struct two_parts.Params  // Copy; size 8, align 4
     f0: F32  // offset 0
     g: F32  // offset 4

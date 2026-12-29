@@ -1,0 +1,193 @@
+package par_outer_state
+
+module par_outer_state
+
+pub rt fn two(a: [F32; 2]) -> F32
+
+pub flow own_binding(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct own_binding.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    y._hoist_0: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct own_binding.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct own_binding.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn own_binding.init(sample_rate: F32) -> own_binding.State
+  pub rt fn own_binding.reset(inout s: own_binding.State)
+  pub rt fn own_binding.process(inout s: own_binding.State, params: own_binding.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn own_binding.process_inplace(inout s: own_binding.State, params: own_binding.Params, inout output: Span[F32])
+  pub fn own_binding.render(params: own_binding.Params, input: Span[F32], sample_rate: F32) -> own_binding.Rendered uses {Alloc}
+
+pub flow own_binding_guard(
+  x: F32 at sample,
+  s: F32 at init,
+) -> F32 at sample
+  pub struct own_binding_guard.State  // Affine; size 20, bulk 0, align 4, bulk align 1
+    y: [par; 3]  // offset 0, size 12
+      prev_0: prev[F32]
+    y._hoist_0: F32  // implicit; offset 12, size 4
+    _poisoned: Bool  // implicit; offset 16, size 1
+    _initialized: Bool  // implicit; offset 17, size 1
+  pub struct own_binding_guard.Config  // Copy; size 4, align 4
+    s: F32  // offset 0
+  pub struct own_binding_guard.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn own_binding_guard.init(cfg: own_binding_guard.Config, sample_rate: F32) -> own_binding_guard.State
+  pub rt fn own_binding_guard.reset(inout s: own_binding_guard.State)
+  pub rt fn own_binding_guard.process(inout s: own_binding_guard.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn own_binding_guard.process_inplace(inout s: own_binding_guard.State, inout output: Span[F32])
+  pub fn own_binding_guard.render(cfg: own_binding_guard.Config, input: Span[F32], sample_rate: F32) -> own_binding_guard.Rendered uses {Alloc}
+
+pub flow subject_reads_index(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct subject_reads_index.State  // Affine; size 16, bulk 0, align 4, bulk align 1
+    y.par_0: [par; 3]  // offset 0, size 12
+      _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 12, size 1
+    _initialized: Bool  // implicit; offset 13, size 1
+  pub struct subject_reads_index.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct subject_reads_index.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn subject_reads_index.init(sample_rate: F32) -> subject_reads_index.State
+  pub rt fn subject_reads_index.reset(inout s: subject_reads_index.State)
+  pub rt fn subject_reads_index.process(inout s: subject_reads_index.State, params: subject_reads_index.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn subject_reads_index.process_inplace(inout s: subject_reads_index.State, params: subject_reads_index.Params, inout output: Span[F32])
+  pub fn subject_reads_index.render(params: subject_reads_index.Params, input: Span[F32], sample_rate: F32) -> subject_reads_index.Rendered uses {Alloc}
+
+pub flow reads_a_body_binding(
+  x: F32 at sample,
+  s: F32 at init,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct reads_a_body_binding.State  // Affine; size 20, bulk 0, align 4, bulk align 1
+    s: F32  // implicit; offset 0, size 4
+    y.par_0: [par; 3]  // offset 4, size 12
+      _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 16, size 1
+    _initialized: Bool  // implicit; offset 17, size 1
+  pub struct reads_a_body_binding.Config  // Copy; size 4, align 4
+    s: F32  // offset 0
+  pub struct reads_a_body_binding.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct reads_a_body_binding.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn reads_a_body_binding.init(cfg: reads_a_body_binding.Config, sample_rate: F32) -> reads_a_body_binding.State
+  pub rt fn reads_a_body_binding.reset(inout s: reads_a_body_binding.State)
+  pub rt fn reads_a_body_binding.process(inout s: reads_a_body_binding.State, params: reads_a_body_binding.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn reads_a_body_binding.process_inplace(inout s: reads_a_body_binding.State, params: reads_a_body_binding.Params, inout output: Span[F32])
+  pub fn reads_a_body_binding.render(cfg: reads_a_body_binding.Config, params: reads_a_body_binding.Params, input: Span[F32], sample_rate: F32) -> reads_a_body_binding.Rendered uses {Alloc}
+
+pub flow nested(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct nested.State  // Affine; size 16, bulk 0, align 4, bulk align 1
+    m.par_0: [par; 2]  // offset 0, size 8
+      _hoist_0: F32  // implicit
+    m._hoist_0: F32  // implicit; offset 8, size 4
+    _poisoned: Bool  // implicit; offset 12, size 1
+    _initialized: Bool  // implicit; offset 13, size 1
+  pub struct nested.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct nested.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn nested.init(sample_rate: F32) -> nested.State
+  pub rt fn nested.reset(inout s: nested.State)
+  pub rt fn nested.process(inout s: nested.State, params: nested.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn nested.process_inplace(inout s: nested.State, params: nested.Params, inout output: Span[F32])
+  pub fn nested.render(params: nested.Params, input: Span[F32], sample_rate: F32) -> nested.Rendered uses {Alloc}
+
+pub flow shared_qualifier(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct shared_qualifier.State  // Affine; size 24, bulk 0, align 4, bulk align 1
+    saws: [par; 2]  // offset 0, size 16
+      prev_0: prev[F32]
+      _hoist_1: F32  // implicit
+    saws._hoist_0: F32  // implicit; offset 16, size 4
+    _poisoned: Bool  // implicit; offset 20, size 1
+    _initialized: Bool  // implicit; offset 21, size 1
+  pub struct shared_qualifier.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct shared_qualifier.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn shared_qualifier.init(sample_rate: F32) -> shared_qualifier.State
+  pub rt fn shared_qualifier.reset(inout s: shared_qualifier.State)
+  pub rt fn shared_qualifier.process(inout s: shared_qualifier.State, params: shared_qualifier.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn shared_qualifier.process_inplace(inout s: shared_qualifier.State, params: shared_qualifier.Params, inout output: Span[F32])
+  pub fn shared_qualifier.render(params: shared_qualifier.Params, input: Span[F32], sample_rate: F32) -> shared_qualifier.Rendered uses {Alloc}
+
+pub flow two_pars(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct two_pars.State  // Affine; size 40, bulk 0, align 4, bulk align 1
+    y.par_0: [par; 2]  // offset 0, size 8
+      prev_0: prev[F32]
+    y.par_1: [par; 2]  // offset 8, size 16
+      prev_0: prev[F32]
+      _hoist_0: F32  // implicit
+    y._hoist_0: F32  // implicit; offset 24, size 4
+    y._hoist_1: F32  // implicit; offset 28, size 4
+    y._hoist_2: F32  // implicit; offset 32, size 4
+    _poisoned: Bool  // implicit; offset 36, size 1
+    _initialized: Bool  // implicit; offset 37, size 1
+  pub struct two_pars.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct two_pars.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn two_pars.init(sample_rate: F32) -> two_pars.State
+  pub rt fn two_pars.reset(inout s: two_pars.State)
+  pub rt fn two_pars.process(inout s: two_pars.State, params: two_pars.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn two_pars.process_inplace(inout s: two_pars.State, params: two_pars.Params, inout output: Span[F32])
+  pub fn two_pars.render(params: two_pars.Params, input: Span[F32], sample_rate: F32) -> two_pars.Rendered uses {Alloc}
+
+pub flow a_number_without_fields(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct a_number_without_fields.State  // Affine; size 20, bulk 0, align 4, bulk align 1
+    y.par_1: [par; 2]  // offset 0, size 8
+      prev_0: prev[F32]
+    y._hoist_0: F32  // implicit; offset 8, size 4
+    y._hoist_1: F32  // implicit; offset 12, size 4
+    _poisoned: Bool  // implicit; offset 16, size 1
+    _initialized: Bool  // implicit; offset 17, size 1
+  pub struct a_number_without_fields.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct a_number_without_fields.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn a_number_without_fields.init(sample_rate: F32) -> a_number_without_fields.State
+  pub rt fn a_number_without_fields.reset(inout s: a_number_without_fields.State)
+  pub rt fn a_number_without_fields.process(inout s: a_number_without_fields.State, params: a_number_without_fields.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn a_number_without_fields.process_inplace(inout s: a_number_without_fields.State, params: a_number_without_fields.Params, inout output: Span[F32])
+  pub fn a_number_without_fields.render(params: a_number_without_fields.Params, input: Span[F32], sample_rate: F32) -> a_number_without_fields.Rendered uses {Alloc}
+
+pub flow same_text_in_two_places(
+  x: F32 at sample,
+  a: F32 at param,
+) -> F32 at sample
+  pub struct same_text_in_two_places.State  // Affine; size 20, bulk 0, align 4, bulk align 1
+    _out.par_0: [par; 2]  // offset 0, size 8
+      prev_0: prev[F32]
+    z._hoist_0: F32  // implicit; offset 8, size 4
+    _out._hoist_0: F32  // implicit; offset 12, size 4
+    _poisoned: Bool  // implicit; offset 16, size 1
+    _initialized: Bool  // implicit; offset 17, size 1
+  pub struct same_text_in_two_places.Params  // Copy; size 4, align 4
+    a: F32  // offset 0
+  pub struct same_text_in_two_places.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn same_text_in_two_places.init(sample_rate: F32) -> same_text_in_two_places.State
+  pub rt fn same_text_in_two_places.reset(inout s: same_text_in_two_places.State)
+  pub rt fn same_text_in_two_places.process(inout s: same_text_in_two_places.State, params: same_text_in_two_places.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn same_text_in_two_places.process_inplace(inout s: same_text_in_two_places.State, params: same_text_in_two_places.Params, inout output: Span[F32])
+  pub fn same_text_in_two_places.render(params: same_text_in_two_places.Params, input: Span[F32], sample_rate: F32) -> same_text_in_two_places.Rendered uses {Alloc}

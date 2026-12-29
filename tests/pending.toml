@@ -197,24 +197,3 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 # --- W5-24 U6a: const 引数と型の引数の中の `X::[…]`・`X[a, b]`、入れ子、他言語の数の形の事例と、W5-16 U1d の控えの事例（2026-11-11）
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/par_index_state.onsa"
-reasons = ["S-1581", "S-1582", "S-1588"]
-until = "M11-11"
-note = "the state without the fields of the index, the field outside the replicas, a delay per replica (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/par_hoist_names.onsa"
-reasons = ["S-1581", "S-1582", "S-1587"]
-until = "M11-11"
-note = "the numbers of the hoists through the replicas and outside (M11-11 U0/t)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_const_limit_state.onsa"
-reasons = ["S-1586", "S-1582"]
-until = "M11-11"
-note = "the field of without_the_index outside the replicas waits for U6 (S-1582)"

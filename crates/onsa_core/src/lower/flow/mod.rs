@@ -28,7 +28,7 @@
 //! initializer in source order,
 //! then the nodes of the output expression, then the hoisted fields
 //! (`a._hoist_0: T`, §11.3, §12.4; of the `let`s in order, then of the
-//! output; those of the body of a `par` are in its replica), then
+//! output, including those shared across all replicas), then
 //! `_poisoned: Bool` and `_initialized: Bool` (both export-boundary marks,
 //! spec §14.2 / S-27). A
 //! node of the path `p` (§11.6: `a.prev_0`, `_out.lp_0`, or the name of the
@@ -53,7 +53,8 @@
 //! that holds it, S-1159; one with a `^name` at the end, S-1244), and read from the field by the
 //! later phases ([`lower_flow_expr`]); one under a condition decided at
 //! `init` or `param` is written under it (S-1157); one in the body of a
-//! `par` in each replica (S-1140). A stateful node is lowered on demand
+//! `par` once per owning scope, at its first replica (S-1582).
+//! A stateful node is lowered on demand
 //! when the expression containing it is lowered ([`lower_flow_expr`]), into a
 //! temporary that is memoised in `expr_override` so the end-of-tick stores
 //! see the same value. `prev` reads its stored value where it appears and
