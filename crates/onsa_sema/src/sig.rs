@@ -78,6 +78,8 @@ pub(crate) struct Sema<'p> {
     /// of an `impl` (the def, the `impl`s): reported once the headings are
     /// judged, unless the heading of one of them has an error (§18.1, S-304).
     held_consts: Vec<(DefId, Vec<DefId>, crate::constarg::ConstErr)>,
+    /// Attribute arguments by owner, attribute and position, including repeated keys.
+    attr_slots: HashMap<(DefId, Span, usize), DefId>,
 }
 
 /// Lowering context for one item.
@@ -152,6 +154,7 @@ pub(crate) fn collect_and_lower(pkg: &Package, mut a: Analysis) -> Result<Analys
         }
     }
     s.check_exported_fns();
+    s.reserve_attr_values();
     s.check_generated(flows);
     s.fail_ungenerated();
     s.name_non_copy_fields();
@@ -170,6 +173,7 @@ impl<'p> Sema<'p> {
             alias_at: HashMap::default(),
             misfit: HashMap::default(),
             held_consts: Vec::new(),
+            attr_slots: HashMap::default(),
         }
     }
 

@@ -77,11 +77,16 @@ impl Analysis {
         self.def(id).owner.filter(|&owner| self.def(owner).as_flow().is_some())
     }
 
+    /// An unused attribute slot reads neither a type nor its owner.
+    fn checked_defs(&self) -> impl Iterator<Item = DefId> {
+        self.new_defs().filter(|&id| !self.def(id).reserved_attr())
+    }
+
     fn reached(&self, fragment: bool) -> Held {
         // The checked base cannot depend on a new definition. Walking its
         // bodies here would read back all of std for a single failed unit.
         let defs = self
-            .new_defs()
+            .checked_defs()
             .filter(|&id| {
                 self.def(id).derives().is_none()
                     || self.rt_unread(id)
@@ -95,13 +100,14 @@ impl Analysis {
         let mut children = HashMap::default();
         if fragment {
             held.defs.extend(&self.import_cycle_decls);
-            held.defs.extend(self.new_defs().filter(|&id| self.failures.failed(id) || self.const_in_import_cycle(id)));
+            held.defs
+                .extend(self.checked_defs().filter(|&id| self.failures.failed(id) || self.const_in_import_cycle(id)));
             children = self.unit_children();
         }
         let mut memo = self.held_alias_types();
         let mut readers: HashMap<DefId, Vec<(DefId, bool)>> = HashMap::default();
         let mut users = HashSet::default();
-        for id in self.new_defs() {
+        for id in self.checked_defs() {
             let mut r = Reach::default();
             for t in self.declared_types(id) {
                 self.ty_reaches(t, &mut memo, &mut r);
@@ -203,7 +209,7 @@ impl Analysis {
     /// value, for example, but not a field default or a written member.
     fn unit_children(&self) -> HashMap<DefId, Vec<DefId>> {
         let mut children: HashMap<DefId, Vec<DefId>> = HashMap::default();
-        for id in self.new_defs() {
+        for id in self.checked_defs() {
             let d = self.def(id);
             if let Some(owner) = d.owner
                 && (d.item.is_none() || d.item == self.def(owner).item)

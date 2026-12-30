@@ -173,7 +173,7 @@ fn keyed_args<'a>(
 }
 
 impl<'p> Sema<'p> {
-    pub(super) fn lower_latency_attr(&mut self, cx: &Cx<'p>, flow: DefId, attr: &Attr) -> Option<LatencyMeta> {
+    pub(super) fn lower_latency_attr(&mut self, flow: DefId, attr: &Attr) -> Option<LatencyMeta> {
         let names = ["samples", "seconds"];
         let mut errs = Vec::new();
         let args = keyed_args(attr, &names, "§11.6", &mut [None; 2], &mut errs);
@@ -186,14 +186,13 @@ impl<'p> Sema<'p> {
             return None;
         }
         let mut meta = LatencyMeta { samples: None, seconds: None };
-        for (k, key, value) in args {
+        for (i, (k, _, value)) in args.into_iter().enumerate() {
             let (term, ty) = match k {
                 0 => (&mut meta.samples, Ty::Int(IntKind::U32)),
                 _ => (&mut meta.seconds, Ty::Float(FloatKind::F32)),
             };
-            let name = format!("__latency_{}", key.name);
             let ty = self.a.types.intern(ty);
-            *term = Some(self.attr_value_def(cx, flow, name, AttrValue::Latency, value, ty));
+            *term = Some(self.attr_value_def((flow, attr.span, i), AttrValue::Latency, value, ty));
         }
         Some(meta)
     }
@@ -201,7 +200,7 @@ impl<'p> Sema<'p> {
     /// The metadata of the `@param` `attr` of an input of the flow `id`, of
     /// the clock `clock` and of the value type `ty` written at `ty_span`
     /// (§11.7), and its E0809s. An attribute with an E0809 is not read
-    /// further and gives no metadata (§6.5): its values are no defs, so that
+    /// further and gives no metadata (§6.5): its values have no initializer, so that
     /// no later stage reports them first. Missing keys are the last
     /// check, made only when the keys written have no E0809. Each value of
     /// a number or a text is a def of a `const` of its type, which the later
@@ -209,11 +208,11 @@ impl<'p> Sema<'p> {
     pub(super) fn lower_param_attr(
         &mut self,
         cx: &Cx<'p>,
-        (id, input): (DefId, &str),
         attr: &Attr,
         clock: Clock,
         (ty, ty_span): (TyId, Span),
     ) -> Option<ParamMeta> {
+        let id = cx.def;
         if clock != Clock::Param {
             self.report(id, e0809(attr.span, "`@param` goes on `param` inputs only (§11.7)".into()));
             return None;
@@ -224,7 +223,7 @@ impl<'p> Sema<'p> {
             self.report(id, d);
             return None;
         };
-        let values = self.param_values(cx, (id, input), attr, Some(ty), Some(kind), true)?;
+        let values = self.param_values(cx, attr, Some(ty), Some(kind), true)?;
         self.check_param_text(&values, ParamPlace::Input);
         Some(ParamMeta { kind, values, span: attr.span })
     }
@@ -232,12 +231,12 @@ impl<'p> Sema<'p> {
     fn param_values(
         &mut self,
         cx: &Cx<'p>,
-        (id, input): (DefId, &str),
         attr: &Attr,
         ty: Option<TyId>,
         kind: Option<ParamKind>,
         flow: bool,
     ) -> Option<Vec<ParamValue>> {
+        let id = cx.def;
         let accepts = |k: &Key| match kind {
             Some(ParamKind::Bool) => k.of_bool,
             Some(_) => true,
@@ -296,7 +295,7 @@ impl<'p> Sema<'p> {
             errs.into_iter().for_each(|d| self.report(id, d));
             return None;
         }
-        let values = values.into_iter().map(|(k, key_span, value, text)| {
+        let values = values.into_iter().enumerate().map(|(i, (k, key_span, value, text))| {
             let key = KEYS[k].key;
             let mut of = AttrValue::Param(key);
             let ty = match KEYS[k].takes {
@@ -309,46 +308,110 @@ impl<'p> Sema<'p> {
                 Takes::Text => self.a.types.intern(Ty::Builtin(BuiltinTy::Str, Vec::new())),
                 Takes::Word(_) => return ParamValue { key: KEYS[k].key, key_span, def: None, text },
             };
-            let name = format!("__param_{input}_{}", KEYS[k].key.name());
-            let def = self.attr_value_def(cx, id, name, of, value, ty);
+            let def = self.attr_value_def((id, attr.span, i), of, value, ty);
             ParamValue { key: KEYS[k].key, key_span, def: Some(def), text }
         });
         Some(values.collect())
     }
 
-    /// The def of an attribute value of the flow `flow`: a `const` of the type `ty`, of the flow's
-    /// item and unit (§18.1), in the scope of its module.
-    fn attr_value_def(
-        &mut self,
-        cx: &Cx<'p>,
-        flow: DefId,
-        name: String,
-        of_attr: AttrValue,
-        value: ExprId,
-        ty: TyId,
-    ) -> DefId {
-        let span = cx.ast.expr(value).span;
-        let kind = DefKind::Const(ConstDef {
-            ty,
-            ty_span: None,
-            value: Some(value),
-            int_value: None,
-            param: None,
-            of_attr: Some(of_attr),
-            hot: false,
-        });
-        let (module, item) = (cx.m, self.a.def(flow).item);
-        self.add_def(Def {
-            name,
-            module,
-            vis: Vis::Priv,
-            span,
-            name_span: span,
-            kind,
-            item,
-            owner: Some(flow),
-            export: None,
-        })
+    /// Walk the written declarations, even failed headings, before any checks of
+    /// the attributes. Keep the old order of constants: flows, then members.
+    /// Words such as `scale` never had constants, so reserve them after both.
+    pub(super) fn reserve_attr_values(&mut self) {
+        let (mut flows, mut members, mut words) = (Vec::new(), Vec::new(), Vec::new());
+        for owner in self.a.new_defs() {
+            let d = self.a.def(owner);
+            if d.owner.is_some() {
+                continue;
+            }
+            let (Some(item), Some(module)) = (d.item, self.module(d.module)) else { continue };
+            let ast = &module.parsed.ast;
+            let item = ast.item(item);
+            let mut reserve = |attrs: &[Attr], input: Option<&str>, flow: bool| {
+                let kind = if input.is_some() { onsa_syntax::attrs::PARAM } else { onsa_syntax::attrs::LATENCY };
+                for (a, attr) in attrs.iter().filter(|a| a.name.name == kind).enumerate() {
+                    for (i, arg) in attr.args.iter().enumerate() {
+                        let (key, span) = match arg {
+                            AttrArg::Named { key, value } => (key.name.as_str(), ast.expr(*value).span),
+                            _ => ("", attr.span),
+                        };
+                        let name = match input {
+                            // Bound copies of a long input name even on arbitrarily many bad arguments.
+                            Some(n) if a == 0 && i < KEYS.len() => format!("__param_{n}_{key}"),
+                            Some(_) => String::new(),
+                            None => format!("__latency_{key}"),
+                        };
+                        let word = |k: &Key| k.key.name() == key && matches!(k.takes, Takes::Word(_));
+                        let slots = if input.is_some() && KEYS.iter().any(word) {
+                            &mut words
+                        } else if flow {
+                            &mut flows
+                        } else {
+                            &mut members
+                        };
+                        slots.push(((owner, attr.span, i), name, span));
+                    }
+                }
+            };
+            match item_kind(&item.kind) {
+                ItemKind::Flow(f) => {
+                    reserve(&item.attrs, None, true);
+                    for p in &f.params {
+                        let name = match &p.name {
+                            ParamName::Ident(n) => n.name.as_str(),
+                            _ => "_",
+                        };
+                        reserve(&p.attrs, Some(name), true);
+                    }
+                }
+                ItemKind::Struct(s) => {
+                    for f in &s.fields {
+                        reserve(&f.attrs, Some(&f.name.name), false);
+                    }
+                }
+                ItemKind::Enum(e) => {
+                    for v in &e.variants {
+                        reserve(&v.attrs, Some(&v.name.name), false);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (slot, name, span) in flows.into_iter().chain(members).chain(words) {
+            let owner = slot.0;
+            let kind = DefKind::Const(ConstDef {
+                ty: self.a.types.error(),
+                ty_span: None,
+                value: None,
+                int_value: None,
+                param: None,
+                of_attr: Some(AttrValue::Reserved),
+                hot: false,
+            });
+            let d = self.a.def(owner);
+            let id = self.add_def(Def {
+                name,
+                module: d.module,
+                vis: Vis::Priv,
+                span,
+                name_span: span,
+                kind,
+                item: d.item,
+                owner: Some(owner),
+                export: None,
+            });
+            self.attr_slots.insert(slot, id);
+        }
+    }
+
+    /// Only a complete, accepted argument list reaches here, in source order.
+    fn attr_value_def(&mut self, slot: (DefId, Span, usize), of_attr: AttrValue, value: ExprId, ty: TyId) -> DefId {
+        let id = self.attr_slots[&slot];
+        let DefKind::Const(c) = &mut self.a.defs[id.0 as usize].kind else { unreachable!() };
+        c.ty = ty;
+        c.value = Some(value);
+        c.of_attr = Some(of_attr);
+        id
     }
 
     /// The E0809 of an input with `@param` whose value type `ty`, written at
@@ -401,7 +464,7 @@ impl<'p> Sema<'p> {
                         let Some(attr) = param(&f.attrs) else { continue };
                         let Fields::Named(fs) = &self.a.def(id).as_struct().unwrap().fields else { continue };
                         let Some(field) = fs.get(i) else { continue };
-                        let meta = self.member_param(&cx, attr, &f.name, Some((field.ty, field.ty_span, f.vis)));
+                        let meta = self.member_param(&cx, attr, Some((field.ty, field.ty_span, f.vis)));
                         let owner = &mut self.a.defs[id.0 as usize].kind;
                         if let DefKind::Struct(StructDef { fields: Fields::Named(fs), .. }) = owner {
                             fs[i].param = meta;
@@ -420,7 +483,7 @@ impl<'p> Sema<'p> {
                         let slot = if has_id { &mut written } else { &mut missing };
                         slot.get_or_insert(v.name.span);
                         let Some(attr) = a else { continue };
-                        let meta = self.member_param(&cx, attr, &v.name, None);
+                        let meta = self.member_param(&cx, attr, None);
                         if let DefKind::Enum(ed) = &mut self.a.defs[id.0 as usize].kind {
                             ed.variants[i].param = meta;
                         }
@@ -451,7 +514,6 @@ impl<'p> Sema<'p> {
         &mut self,
         cx: &Cx<'p>,
         attr: &Attr,
-        name: &Ident,
         field: Option<(TyId, Span, Vis)>,
     ) -> Option<Box<ParamMeta<Option<ParamKind>>>> {
         let id = cx.def;
@@ -507,7 +569,7 @@ impl<'p> Sema<'p> {
                 }
             }
         }
-        let values = self.param_values(cx, (id, &name.name), attr, field.map(|f| f.0), kind, false)?;
+        let values = self.param_values(cx, attr, field.map(|f| f.0), kind, false)?;
         self.check_param_text(&values, if field.is_some() { ParamPlace::Field { group } } else { ParamPlace::Variant });
         Some(Box::new(ParamMeta { kind, values, span: attr.span }))
     }

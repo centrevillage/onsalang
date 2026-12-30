@@ -1,0 +1,26 @@
+// onsa.toml
+// [test]
+// spec = ["§6.5", "§11.6", "§11.7", "§18.1"]
+// fixes = 0
+
+// Rejected keys leave the whole attribute unread, including its other values.
+pub struct Levels {
+  @param(min: missing, max: true, min: 0.0) //~ E0809
+  level: F32,
+}
+
+pub enum Mode: Ordinal {
+  @param(label: missing, min: false) //~ E0809
+  Low,
+  High,
+}
+
+pub flow gain(
+  @param(min: missing, max: true, default: 0.5, extra: 0) //~ E0809
+  level: F32 at param,
+) -> F32 at sample {
+  level
+}
+
+@latency(samples: missing, seconds: true, samples: 2) //~ E0809
+pub flow delayed(x: F32 at sample) -> F32 at sample { x }

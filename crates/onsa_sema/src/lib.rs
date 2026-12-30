@@ -626,6 +626,7 @@ impl Analysis {
         Some(match &self.def(id).kind {
             DefKind::Fn(f) => BodyKind::Fn(f),
             DefKind::Test { body, .. } => BodyKind::Test(*body),
+            DefKind::Const(_) if self.def(id).reserved_attr() => return None,
             DefKind::Const(c) => BodyKind::Initializer(c),
             DefKind::Flow(f) => BodyKind::Flow(f),
             DefKind::Struct(_)

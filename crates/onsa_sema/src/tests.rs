@@ -352,3 +352,75 @@ fn const_needs_key_the_closed_arguments_of_an_impl() {
     assert_eq!(n.through, crate::Through::Declaration);
     assert_eq!(n.key.args, [TyKey::Array(Box::new(TyKey::Float(FloatKind::F32)), 2), TyKey::ConstVal(4)]);
 }
+
+#[test]
+fn attribute_slots_across_rounds() {
+    let src = include_str!("../../../tests/spec/types/knob_attr_rounds.onsa");
+    let p = pkg(&[("main", src)]);
+    let a = analyze(&p);
+    let key = a.needs.iter().find(|n| n.key.def == def(&a, "N")).unwrap().key.clone();
+    let mut inputs = crate::ConstInputs::default();
+    inputs.values.insert(key.clone(), crate::Given::U32(2));
+    let b = crate::analyze_on_with(&p, &BASE, &inputs);
+    assert!(b.needs.is_empty());
+    assert_eq!(codes(&b), []);
+    assert!(a.defs.same_names(&b.defs));
+    inputs.values.insert(key, crate::Given::Failed);
+    let failed = crate::analyze_on_with(&p, &BASE, &inputs);
+    assert!(failed.defs.same_names(&b.defs));
+
+    // The length check and even the last variant's name matter.
+    let mut other = b.defs.clone();
+    let last = other.len() - 1;
+    assert_eq!(other[last].name, "__param_High_id");
+    other[last].name.push('x');
+    assert!(!a.defs.same_names(&other));
+    other[last] = b.defs[last].clone();
+    other.push(b.defs[last].clone());
+    assert!(!a.defs.same_names(&other));
+}
+
+#[test]
+fn rejected_attribute_slots_are_inert() {
+    let a = check(include_str!("../../../tests/spec/negative/knob_attr_rejected.onsa"));
+    assert_eq!(codes(&a), [Code::E0809; 4]);
+    let held = a.held();
+    let mut slots = 0;
+    for (id, d) in a.own_defs() {
+        let crate::def::DefKind::Const(c) = &d.kind else { continue };
+        if c.of_attr.is_some() {
+            slots += 1;
+            assert!(c.value.is_none() && !c.is_attr_number());
+            assert!(a.body_kind(id).is_none());
+            assert!(!a.names.contains_key(&id) && !a.bodies.contains_key(&id));
+            assert!(!held.defs.contains(&id) && !held.waiting.contains(&id));
+        }
+    }
+    assert_eq!(slots, 3 + 2 + 4 + 3);
+}
+
+#[test]
+fn attribute_slots_keep_word_arguments_after_constants() {
+    let a = check(
+        "pub struct S { @param(default: true) on: Bool }\n\
+         pub flow gain(@param(min: 0.0, scale: \"linear\", max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { g }",
+    );
+    assert_eq!(codes(&a), []);
+    let slots: Vec<_> = a
+        .own_defs()
+        .filter_map(|(_, d)| {
+            let crate::def::DefKind::Const(c) = &d.kind else { return None };
+            c.of_attr.map(|_| (d.name.as_str(), c.value.is_some()))
+        })
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("__param_g_min", true),
+            ("__param_g_max", true),
+            ("__param_g_default", true),
+            ("__param_on_default", true),
+            ("__param_g_scale", false),
+        ]
+    );
+}

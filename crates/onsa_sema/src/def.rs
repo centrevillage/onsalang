@@ -102,12 +102,10 @@ impl Defs {
             && d.owner.is_some_and(|o| self[o.0 as usize].as_flow().is_none())
     }
 
-    /// Compare every addressable index. Member values are anonymous and appended
-    /// last, once the length of a field's array is known (§4.5).
+    /// Every definition keeps its index across rounds of constant evaluation (§4.5).
     pub fn same_names(&self, other: &Self) -> bool {
         let start = if Arc::ptr_eq(&self.std, &other.std) { self.std.slots.len() } else { 0 };
-        let end = |d: &Self| (start..d.len()).rev().find(|&i| !d.member_attr(i)).map_or(start, |i| i + 1);
-        end(self) == end(other) && (start..end(self)).all(|i| self[i].name == other[i].name)
+        self.len() == other.len() && (start..self.len()).all(|i| self[i].name == other[i].name)
     }
 
     pub(crate) fn flows_read_back(&self) -> Vec<String> {
@@ -463,7 +461,7 @@ pub struct ConstDef {
     /// Where its type is written; none of one lowering makes (`SIZE`) or of
     /// an attribute. The E0200 of a type lowering does not lower is there.
     pub ty_span: Option<Span>,
-    /// `None` inside a `trait`, and for generated `SIZE` / `BULK_SIZE` (M3).
+    /// `None` inside a `trait`, for generated sizes, and for an unused attribute slot.
     pub value: Option<ExprId>,
     /// The value when the initializer is an integer literal (array lengths, §4.1).
     pub int_value: Option<u64>,
@@ -484,7 +482,7 @@ impl ConstDef {
         match self.of_attr {
             Some(AttrValue::Param(k)) => k.is_number(),
             Some(AttrValue::Latency | AttrValue::VariantId) => true,
-            None => false,
+            Some(AttrValue::Reserved) | None => false,
         }
     }
 }
@@ -495,6 +493,8 @@ pub enum AttrValue {
     VariantId,
     Param(ParamKey),
     Latency,
+    /// A written argument with no initializer to check.
+    Reserved,
 }
 
 /// The written terms of `@latency`, each a constant owned by the flow (§11.6).
@@ -903,6 +903,10 @@ pub struct Def {
 }
 
 impl Def {
+    pub(crate) fn reserved_attr(&self) -> bool {
+        matches!(&self.kind, DefKind::Const(c) if c.of_attr == Some(AttrValue::Reserved))
+    }
+
     /// The type whose derive made this `impl` (`Sema::derived_defs`): the
     /// one `impl` no item wrote.
     pub(crate) fn derived_impl_of(&self) -> Option<DefId> {

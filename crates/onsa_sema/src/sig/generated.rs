@@ -504,7 +504,7 @@ impl<'p> Sema<'p> {
                 onsa_diag::internal::bug(Some(self.a.def(h.flow).name_span), "a flow lowered with no declaration")
             };
             let latency = Attr::find(&item.attrs, onsa_syntax::attrs::LATENCY)
-                .and_then(|attr| self.lower_latency_attr(cx, h.flow, attr));
+                .and_then(|attr| self.lower_latency_attr(h.flow, attr));
             self.fill_event_constructors(h.flow);
             self.check_export_fields(h.flow, h.out);
             // What the loops do not see: a port whose clock or type is in error.
@@ -541,10 +541,7 @@ impl<'p> Sema<'p> {
                         self.report(h.flow, host::overlap(p, hst));
                         None
                     }
-                    (Some(p), None) => {
-                        let name = self.flow_def(h.flow).inputs[k].name.clone();
-                        self.lower_param_attr(cx, (h.flow, &name), p, clock, (ty, span)).map(InputMeta::Param)
-                    }
+                    (Some(p), None) => self.lower_param_attr(cx, p, clock, (ty, span)).map(InputMeta::Param),
                     (None, Some(a)) => {
                         self.lower_host_attr(h.flow, a, clock, (ty, span), &mut hosts).map(InputMeta::Host)
                     }

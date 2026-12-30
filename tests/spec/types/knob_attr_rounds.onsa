@@ -1,0 +1,28 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§11.6", "§11.7"]
+
+const N: U32 = 1 + 1
+
+pub struct Levels {
+  @param(min: 0.0, max: 1.0)
+  gains: [F32; N],
+}
+
+pub enum Mode: Ordinal {
+  @param(id: 3)
+  Low,
+  @param(id: 5)
+  High,
+}
+
+pub flow gain(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  level: F32 at param,
+) -> F32 at sample {
+  x * level
+}
+
+@latency(samples: N)
+pub flow delayed(x: F32 at sample) -> F32 at sample { x }
