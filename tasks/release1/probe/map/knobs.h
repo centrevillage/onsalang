@@ -1,4 +1,4 @@
-/* S-1606 の 1〜7 を字のとおりに書いた写し。段に寄せる所は本物の runtime/c/plugin/onsa__plugin.h の onsa__snap */
+/* S-1608 の 1〜7 を字のとおりに書いた写し。段に寄せる所は本物の runtime/c/plugin/onsa__plugin.h の onsa__snap */
 #pragma once
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "plugin/onsa__plugin.h"

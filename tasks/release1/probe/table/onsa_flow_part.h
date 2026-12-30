@@ -1,4 +1,4 @@
-/* S-1607 の直した形。onsa.h の終わりに足す字の見本 */
+/* S-1609 の直した形。onsa.h の終わりに足す字の見本 */
 #include "onsa.h"
 #ifndef ONSA_FLOW_PART_H
 #define ONSA_FLOW_PART_H

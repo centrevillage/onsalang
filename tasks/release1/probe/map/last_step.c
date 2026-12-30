@@ -1,4 +1,4 @@
-/* S-1606 の直した式: 上の端は最後の段、F64、t=0/1 は端の値、段に寄せる所は onsa__snap と同じ */
+/* S-1608 の直した式: 上の端は最後の段、F64、t=0/1 は端の値、段に寄せる所は onsa__snap と同じ */
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>

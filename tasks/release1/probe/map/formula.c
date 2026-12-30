@@ -1,4 +1,4 @@
-/* S-1606 の式を、今の onsa__snap（runtime/c/plugin/onsa__plugin.h）と同じ字で写した道に通して崩す。
+/* S-1608 の式を、今の onsa__snap（runtime/c/plugin/onsa__plugin.h）と同じ字で写した道に通して崩す。
    gcc -std=c11 -Wall -Wextra -pedantic -O2 formula.c -lm */
 #include <math.h>
 #include <stdbool.h>
@@ -22,7 +22,7 @@ static double snap(const param* p, double x) {
   }
   return p->k == F32 ? (float)x : x;
 }
-/* S-1606 の式 */
+/* S-1608 の式 */
 static double to01(const param* p, double x) {
   if (p->min == p->max) return 0;
   if (p->log) return (log2(x) - log2(p->min)) / (log2(p->max) - log2(p->min));
@@ -125,7 +125,7 @@ static void ints(void) {
   double t[][3] = { {4000000000.0, 4000000010.0, 1}, {-2147483648.0, -2147483548.0, 1}, {16777216, 16777226, 1}, {0, 4294967295.0, 65537} };
   for (int i = 0; i < 4; i++) { param p = grid(INT, t[i][0], t[i][1], t[i][2]); int bad = 0; for (double k = 0; k <= p.last; k++) { double x = p.base + k * p.inc; bad += snap(&p, (float)x) != x; }
     printf("  min=%.0f max=%.0f step=%.0f: %.0f 段のうち F32 を通すと違う段になる %d\n", p.min, p.max, p.step, p.last + 1, bad); }
-  puts("  同じつまみを S-1606 の 0〜1（倍精度）で:");
+  puts("  同じつまみを S-1608 の 0〜1（倍精度）で:");
   for (int i = 0; i < 4; i++) { param p = grid(INT, t[i][0], t[i][1], t[i][2]); int bad = 0; for (double k = 0; k <= p.last; k++) { double x = p.base + k * p.inc; bad += from01(&p, to01(&p, x)) != x; } printf("   %d", bad); }
   puts("");
 }

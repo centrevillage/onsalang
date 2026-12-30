@@ -28,7 +28,7 @@ CMake の断片は、`onsa_flows.json` の `cflags` とファイルの一覧を 
 
 ## 終わりの条件
 
-- `adapter.toml` の条件だけで、onsalang に igb の事を何も足さずに動く。足りない物があれば、onsalang の S-1608 に返す（公開の前に直せる、最後の機会）。S-1608 を固める前（M12-04 の間）に、`adapter.toml` だけは先に書いて当ててみる。
+- `adapter.toml` の条件だけで、onsalang に igb の事を何も足さずに動く。足りない物があれば、onsalang の S-1610 に返す（公開の前に直せる、最後の機会）。S-1610 を固める前（M12-04 の間）に、`adapter.toml` だけは先に書いて当ててみる。
 - 実機で、`voice` と、SDRAM の遅延を 1 分鳴らして途切れない。
 - 同じ flow の、割り込みの中の時間を、Daisy（libDaisy）の物と比べる。
 
