@@ -9,8 +9,8 @@ use onsa_core::walk::{chain, made_apart};
 /// ([`FnEmitter::apart`]).
 pub(super) type Apart = HashSet<*const Expr>;
 
-/// Only large elements need a destination to bound the frame (R-655).
-/// A short initializer holds at most 8 × 4096 bytes. Keeping small elements
+/// Bound both the element temporary (R-655) and the whole initializer
+/// of a short repeat (R-708) to this many bytes. Keeping small elements
 /// local lets the C compiler vectorize repeated writes to state in a tick.
 const MAX_LOCAL_REPEAT_BYTES: u32 = 4096;
 
@@ -22,7 +22,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// Both `mark` and `expr` must choose the same repeats to build apart.
     /// At zero, evaluate and discard the element in `expr`.
     pub(super) fn repeat_apart(&self, elem: &Expr, n: u32) -> bool {
-        n > 8 || n != 0 && self.large_element(elem)
+        n > 8 || n != 0 && onsa_core::size_align(self.cx.m, elem.ty).0 > MAX_LOCAL_REPEAT_BYTES / n
     }
 
     /// Mark literals that need separate writes, up through their parents.
@@ -34,8 +34,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// Mark enclosing literals for calls returning aggregates, builds and
     /// variants needing separate initialization. Aggregate places, constants
     /// and `Move` also need field writes to avoid a parent-sized temporary.
-    /// A repeat stops the walk: above `MAX_LOCAL_REPEAT_BYTES` build into
-    /// element zero, otherwise only long repeats need separate writes.
+    /// A repeat stops the walk: long or large repeats need separate writes.
     fn mark(&self, e: &Expr, set: &mut Apart) -> bool {
         let mut any = |xs: &mut dyn Iterator<Item = &Expr>| xs.fold(false, |a, x| self.mark(x, set) | a);
         let apart = match &e.kind {

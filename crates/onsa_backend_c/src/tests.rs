@@ -1190,6 +1190,27 @@ fn the_element_of_a_repeat_is_evaluated_once() {
     assert!(c_of(3, true).contains("{ onsa__t1, onsa__t1, onsa__t1 }"));
 }
 
+/// A short repeat uses a compound literal up to 4 KiB in total (R-708).
+#[test]
+fn a_short_repeat_over_the_byte_limit_fills_its_destination() {
+    let c_of = |n| {
+        let f32t = Types::float(FloatKind::F32);
+        let mut m = one_fn(f32t, local(0, f32t), vec![enum_e()]);
+        let row = m.tys.intern(TyKind::Array(f32t, n));
+        let grid = m.tys.intern(TyKind::Array(row, 4));
+        let elem = e(row, ExprKind::Repeat { elem: Box::new(local(0, f32t)), n });
+        let repeat = e(grid, ExprKind::Repeat { elem: Box::new(elem), n: 4 });
+        let f = &mut m.fns[0];
+        f.locals.push(Local::value("g", grid));
+        f.body.as_mut().unwrap().stmts = vec![Stmt { span: sp(), kind: StmtKind::Let(LocalId(2), repeat) }];
+        body_of_f(&emit_normal(m)).to_string()
+    };
+    let large = c_of(1024);
+    assert!(!large.contains("((onsa__arr_arr_f32_1024_4)") && large.contains("g.a[onsa__i] = onsa__t1;"), "{large}");
+    let limit = c_of(256);
+    assert!(limit.contains("((onsa__arr_arr_f32_256_4){ { onsa__t1, onsa__t1, onsa__t1, onsa__t1 } })"), "{limit}");
+}
+
 /// A primitive of `()` evaluated for its effects writes its own statement,
 /// and nothing after it; one of a value is `(void)` of it.
 #[test]
