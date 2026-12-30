@@ -73,10 +73,11 @@
 /* `@fp(relaxed)` (spec §15.5, S-54, S-287): a function given it may contract,
  * and with Clang reassociate; nothing else. ONSA__FP_RELAXED_FN goes before its
  * definition and ONSA__FP_RELAXED_BODY opens its body. GCC is given the
- * contraction only (S-207). */
+ * contraction only (S-207). Clang contracts within one expression only, so a
+ * strict product inlined into a relaxed body is not fused (S-1601). */
 #if defined(__clang__)
 #define ONSA__FP_RELAXED_FN
-#define ONSA__FP_RELAXED_BODY _Pragma("clang fp contract(fast) reassociate(on)")
+#define ONSA__FP_RELAXED_BODY _Pragma("clang fp contract(on) reassociate(on)")
 #elif defined(__GNUC__)
 #define ONSA__FP_RELAXED_FN __attribute__((optimize("fp-contract=fast")))
 #define ONSA__FP_RELAXED_BODY
