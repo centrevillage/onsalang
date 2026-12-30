@@ -36,4 +36,32 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
     assert.ok(i < 0, `${name}: sample ${i}: got ${got[i]}, want ${want[name](i)}`);
   });
   assert.equal(errors.length, 0, String(errors));
+
+  // A panic inside a block and the restart at frame 100 of it (spec 14.4, 14.3): the flow reads the beat of the head of the
+  // block or of the last `setTransport`, and Start or Continue is chosen by the beat that the tempo gives from the last
+  // `setTransport` to frame 100. At 45000 BPM that is 1 / 64 beat in a sample.
+  const restarts = [
+    // [the beat at the head, a later `setTransport` [frame, beat], the first frame that panics, the expected steps]
+    // From a head of 0 the beat at frame 100 is not 0: Continue.
+    [0, null, 30, { beat: [[0, 0], [128, 2]], hist: [[0, 1], [100, 2]] }],
+    // From a head of -100 samples it is 0: Start.
+    [-1.5625, null, 30, { beat: [[0, -1.5625], [128, 0.4375]], hist: [[0, 2], [100, 1]] }],
+    // From the `setTransport` at frame 40 it is 0: Start, and not by the head of the block.
+    [8, [40, -0.9375], 70, { beat: [[0, 8], [40, -0.9375], [128, 0.4375]], hist: [[0, 2], [100, 1]] }],
+  ];
+  for (const [n, [head, later, first, expected]] of restarts.entries()) {
+    const node = await createNode(context, "wh_restart");
+    const base = Math.round(context.currentTime * sr);
+    node.setTransport({ tempo: 45000, beat: head, playing: true });
+    if (later) node.setTransport({ beat: later[1] }, at(base + later[0]));
+    const k = Array.from({ length: 256 }, (_, i) => (i >= first && i < 100 ? 2 : 0));
+    const out = await render(node, { frames: 256, params: { k } });
+    ["beat", "hist"].forEach((name, c) => {
+      // The part that panicked is silent.
+      const value = steps(expected[name]);
+      const wanted = Array.from({ length: 256 }, (_, i) => (i >= first && i < 100 ? 0 : value(i)));
+      assert.deepEqual(Array.from(out[c][0]), wanted, `restart ${n}: ${name}`);
+    });
+    assert.equal(errors.length, n + 1, String(errors));
+  }
 };

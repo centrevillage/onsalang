@@ -1503,4 +1503,36 @@ mod u3 {
         let first_difference = whole.outs[0].iter().zip(&cut.outs[0]).position(|(a, b)| a != b);
         assert_eq!(first_difference, None, "the frame where the calls that are cut ring elsewhere");
     }
+
+    /// Transport events that change the beat only, as at a loop or a jump of the host (the tempo, the time signature, the
+    /// bar and playing stay): each part reads the beat of the last information, over a cut after it too, and no change of
+    /// the play state is told (spec 14.3). The head of the next call gives its beat again.
+    #[test]
+    fn a_transport_event_that_changes_the_beat_only_gives_that_beat_from_its_frame() {
+        let t = tempo_of(RATE);
+        let at_beat = |beat: f64| info(ALL_INFO | PLAYING, beat, t, 3.0, 7, 8);
+        // Forward, back to before the head, to 0 while playing, and by one step of CLAP's fixed point.
+        let jumps = [(100, 20.25), (200, 1.5), (300, 0.0), (400, 4.0 + 1.0 / (1u64 << 31) as f64)];
+        let mut events: Vec<In> = jumps.iter().map(|&(at, beat)| xtransport(at, at_beat(beat))).collect();
+        events.push(set(450, "k", 1.0));
+        let r = run_active(
+            made("noted")
+                .activate(RATE, 512)
+                .xtransports(&[Some(at_beat(4.0))])
+                .input(&events)
+                .process(Mode::Separate, &[512], &[])
+                .xtransports(&[Some(at_beat(4.0))])
+                .process(Mode::Separate, &[64], &[]),
+        );
+        let runs = processes(&r);
+        let head = Host { tempo: t, beat: 4.0, bar: 3.0, num: 7, den: 8, k: 0.0 };
+        let mut parts = vec![(100, head, 0.0, 2.0)];
+        for (k, &(at, beat)) in jumps.iter().enumerate() {
+            let end = jumps.get(k + 1).map_or(450, |next| next.0);
+            parts.push((end - at, Host { beat, ..head }, 0.0, 2.0));
+        }
+        parts.push((62, Host { beat: jumps[3].1, k: 1.0, ..head }, 0.0, 2.0));
+        assert_outputs("the jumps", &runs[0], &want_noted(&parts), 0);
+        assert_outputs("the next call", &runs[1], &want_noted(&[(64, Host { k: 1.0, ..head }, 0.0, 2.0)]), 0);
+    }
 }
