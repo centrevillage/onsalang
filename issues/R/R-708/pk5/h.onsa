@@ -1,0 +1,10 @@
+rt fn clear(inout g: [[F32; 129]; 8], x: F32) {
+  g = [[x; 129]; 8]
+}
+rt fn run(x: F32) -> F32 {
+  var g = [[0.0; 129]; 8]
+  clear(inout g, x)
+  g[U32.trunc_sat(x) % 8][U32.trunc_sat(x) % 129]
+}
+@export
+pub flow a(x: F32 at sample) -> F32 at sample { run(x) }

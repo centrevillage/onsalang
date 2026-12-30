@@ -1,0 +1,45 @@
+struct R { a: [F32; 300], k: F32 }
+struct W { g: [R; 4], k: F32 }
+
+impl Default for W {
+  rt fn default() -> W { W { g: [R { a: [1.0; 300], k: 2.0 }; 4], k: 6.0 } }
+}
+
+rt fn mk_r(x: F32) -> R { R { a: [x; 300], k: x + 1.0 } }
+
+rt fn d_arr(x: F32, i: U32) -> F32 {
+  let g = [[x; 1024]; 4]
+  g[i % 4][i % 1024]
+}
+rt fn d_struct(x: F32, i: U32) -> F32 {
+  let g = [mk_r(x); 4]
+  g[i % 4].a[i % 300] + g[i % 3].k
+}
+rt fn d_three(x: F32, i: U32) -> F32 {
+  let e = [[[x; 129]; 4]; 4]
+  e[i % 4][i % 3][i % 129]
+}
+rt fn d_st(inout w: W, x: F32) {
+  w = W { g: [mk_r(x); 4], k: x }
+}
+rt fn d_var(x: F32, i: U32) -> F32 {
+  var g = [[x; 1024]; 4]
+  g[i % 4][i % 1024] = x + 1.0
+  g[(i +% 1) % 4][i % 1024]
+}
+
+@export
+pub flow a1(x: F32 at sample) -> F32 at sample { d_arr(x, U32.trunc_sat(x)) }
+@export
+pub flow a2(x: F32 at sample) -> F32 at sample { d_struct(x, U32.trunc_sat(x)) }
+@export
+pub flow a3(x: F32 at sample) -> F32 at sample { d_three(x, U32.trunc_sat(x)) }
+@export
+pub flow a4(x: F32 at sample) -> F32 at sample { d_var(x, U32.trunc_sat(x)) }
+rt fn run_st(x: F32) -> F32 {
+  var w = W.default()
+  d_st(inout w, x)
+  w.g[U32.trunc_sat(x) % 4].a[U32.trunc_sat(x) % 300]
+}
+@export
+pub flow a5(x: F32 at sample) -> F32 at sample { run_st(x) }

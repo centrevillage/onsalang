@@ -1,0 +1,12 @@
+rt fn table(sr: F32) -> [F32; 512] {
+  var t = [sr; 512]
+  t[3] = 0.5
+  t
+}
+
+@export
+pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  let tab = table(sample_rate())
+  let y = delay~(x, 4)
+  y + tab[k % 512]
+}

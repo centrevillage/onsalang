@@ -1,0 +1,92 @@
+struct R { a: [F32; 300], k: F32 }
+struct W { g: [R; 4], t: ([[F32; 200]; 8], [R; 2]), k: F32 }
+struct D3 { c: [[[F32; 129]; 4]; 4] }
+enum E { Off, On([R; 4], F32) }
+
+impl Default for W {
+  rt fn default() -> W {
+    W { g: [R { a: [1.0; 300], k: 2.0 }; 4], t: ([[3.0; 200]; 8], [R { a: [4.0; 300], k: 5.0 }; 2]), k: 6.0 }
+  }
+}
+
+rt fn mk_r(x: F32) -> R { R { a: [x; 300], k: x + 1.0 } }
+
+rt fn f_call(x: F32) -> F32 {
+  let g = [mk_r(x); 4]
+  g[3].a[299] + g[1].k
+}
+rt fn f_lit(x: F32) -> F32 {
+  let g = [R { a: [x; 300], k: x + 1.0 }; 4]
+  g[3].a[299] + g[1].k
+}
+rt fn f_w(x: F32) -> F32 {
+  var w = W { g: [mk_r(x); 4], t: ([[x; 200]; 8], [mk_r(x + 1.0); 2]), k: x }
+  w.g[2].a[0] = 9.0
+  w = W { g: [w.g[3]; 4], t: ([w.t.0[7]; 8], [w.g[2]; 2]), k: w.g[2].a[0] }
+  w.g[3].a[299] + w.t.0[7][199] * 10.0 + w.t.1[1].a[0] * 100.0 + w.k * 1000.0
+}
+rt fn f_d3(x: F32) -> F32 {
+  let d = D3 { c: [[[x; 129]; 4]; 4] }
+  let e = [[[x + 1.0; 129]; 4]; 4]
+  d.c[3][3][128] + e[3][3][128] * 10.0
+}
+rt fn f_e(x: F32) -> F32 {
+  let e = E.On([mk_r(x); 4], x + 2.0)
+  let f = [(x, [x; 300]); 4]
+  let h = [Some([x + 3.0; 300]); 4]
+  let v = match e {
+    E.On(g, k) => g[3].a[0] + k,
+    E.Off => 0.0,
+  }
+  let u = match h[3] {
+    Some(a) => a[299],
+    None => 0.0,
+  }
+  v + f[3].1[299] * 10.0 + u * 100.0
+}
+rt fn f_one(x: F32) -> F32 {
+  let a = [[x; 1025]; 1]
+  let b = [[x + 1.0; 1024]; 1]
+  let c = [[x + 2.0; 512]; 2]
+  let d = [[x + 3.0; 513]; 2]
+  a[0][1024] + b[0][1023] * 10.0 + c[1][511] * 100.0 + d[1][512] * 1000.0
+}
+rt fn f_ret(x: F32) -> [[F32; 129]; 8] { [[x; 129]; 8] }
+rt fn f_retuse(x: F32) -> F32 {
+  var g = f_ret(x)
+  if x > 0.0 { g = [[g[0][0] + 1.0; 129]; 8] }
+  let h = if x > 1.0 { [[x; 129]; 8] } else { f_ret(x + 2.0) }
+  let i = match U32.trunc_sat(x) {
+    0 => [g[1]; 8],
+    _ => h,
+  }
+  g[7][128] + h[7][128] * 10.0 + i[7][128] * 100.0
+}
+rt fn f_par(x: F32) -> F32 {
+  let p = [par i in 0 ..< 129 { x + F32.from(i) }; 8]
+  let q = [[par i in 0 ..< 129 { x + F32.from(i) }; 4]; 2]
+  p[7][128] + q[1][3][128] * 10.0
+}
+
+@export
+pub flow a1(x: F32 at sample) -> F32 at sample { f_call(x) }
+@export
+pub flow a2(x: F32 at sample) -> F32 at sample { f_lit(x) }
+@export
+pub flow a3(x: F32 at sample) -> F32 at sample { f_w(x) }
+@export
+pub flow a4(x: F32 at sample) -> F32 at sample { f_d3(x) }
+@export
+pub flow a5(x: F32 at sample) -> F32 at sample { f_e(x) }
+@export
+pub flow a6(x: F32 at sample) -> F32 at sample { f_one(x) }
+@export
+pub flow a7(x: F32 at sample) -> F32 at sample { f_retuse(x) }
+@export
+pub flow a8(x: F32 at sample) -> F32 at sample { f_par(x) }
+@export
+pub flow a9(x: F32 at sample) -> F32 at sample {
+  let w: W = prev~(^n)
+  let n = W { g: [w.g[3]; 4], t: ([w.t.0[0]; 8], [w.g[0]; 2]), k: w.k + x }
+  w.g[3].a[299] + w.t.0[7][199] * 10.0 + w.t.1[1].a[0] * 100.0 + w.k * 1000.0
+}
