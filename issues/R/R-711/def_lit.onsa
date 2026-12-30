@@ -1,0 +1,4 @@
+pub struct S {
+  a: F32 = 1.0f,
+  b: F32 = 1.0f,
+}
