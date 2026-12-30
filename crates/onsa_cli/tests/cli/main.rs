@@ -16,6 +16,7 @@ mod bound_list_model;
 mod boundary_channels;
 mod branch_part_order;
 mod build_copy_notes;
+mod build_stack_notes;
 mod bulk_header_constants;
 mod bulk_let_places;
 mod bursts_c_commands;

@@ -52,7 +52,11 @@ impl Reach {
 /// Reachability in the supplied Core, including changes by folding and
 /// evaluation. The graph kept on the module predates those changes.
 pub fn reach(m: &Module, roots: &[FnId]) -> Reach {
-    let graph = ItemGraph::of(m);
+    from_graph(m, &ItemGraph::of(m), roots)
+}
+
+/// As [`reach`], sharing the graph of the evaluated module across build entries.
+pub fn from_graph(m: &Module, graph: &ItemGraph, roots: &[FnId]) -> Reach {
     let seen = graph.reach_from_entries(m, roots);
     let reached = |&node: &u32| seen[node as usize];
     Reach {

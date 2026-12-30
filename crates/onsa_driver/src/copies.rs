@@ -4,6 +4,10 @@
 //! promised (spec/tools.md §4). A backend adds copies of its own that are not
 //! in the record (an argument the C passes by value), so no line does not
 //! mean no copy.
+mod stack;
+
+pub use stack::audition_notes;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use onsa_core::{CopyWhy, FlowMeta, FnId, Module, MoveKind};
@@ -85,7 +89,7 @@ pub fn noted_copies(m: &Module, sources: &SourceMap) -> Vec<NotedCopy> {
 
 /// The lines of the notes, as `build` adds them.
 pub fn notes(m: &Module, sources: &SourceMap) -> Vec<String> {
-    noted_copies(m, sources).iter().map(NotedCopy::shown).collect()
+    stack::notes(m, sources, noted_copies(m, sources))
 }
 
 fn what(text: &str, kind: MoveKind) -> String {
@@ -104,10 +108,21 @@ fn what(text: &str, kind: MoveKind) -> String {
     .into()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Entry {
+    Flow,
+    Reset,
+    Function,
+}
+
 impl NotedCopy {
     // A copy in a branch, a `when~` or a loop need not run each time its
     // stage does: the text says when the stage runs, not the copy.
     pub fn shown(&self) -> String {
+        self.render(Entry::Flow, "is copied", "§12.7")
+    }
+
+    fn render(&self, entry: Entry, action: &str, section: &str) -> String {
         let size = |b: u32| {
             let (v, unit) =
                 if b >= 1 << 20 { (f64::from(b) / f64::from(1 << 20), "MiB") } else { (f64::from(b) / 1024.0, "KiB") };
@@ -129,7 +144,8 @@ impl NotedCopy {
             }
             Some(ClockStage::Param) => "in the stage at the param rate (once per process call)".into(),
             Some(ClockStage::Event(_)) => "in the stage of an event (once per event)".into(),
-            Some(ClockStage::Init) => onsa_diag::internal::bug(None, "a copy of init is not noted"),
+            Some(ClockStage::Init) if entry == Entry::Reset => "in `reset`".into(),
+            Some(ClockStage::Init) => "in `init`".into(),
         };
         let (file, line, col, what, b) = (&self.file, self.line, self.col, &self.what, size(self.bytes));
         let s = if flows.len() == 1 { "" } else { "s" };
@@ -142,6 +158,11 @@ impl NotedCopy {
             Some(CopyWhy::Written { write, read: None }) => format!("; the copy is written at {write}"),
             Some(CopyWhy::Chosen(c)) => format!("; the arm at {c} takes the value from another place"),
         };
-        format!("{file}:{line}:{col}: {what} ({b}) is copied in flow{s} {}, {when}{why} (§12.7)", flows.join(", "))
+        let roots = flows.join(", ");
+        let context = match entry {
+            Entry::Function => format!("exported function{s} {roots}"),
+            _ => format!("flow{s} {roots}, {when}"),
+        };
+        format!("{file}:{line}:{col}: {what} ({b}) {action} in {context}{why} ({section})")
     }
 }

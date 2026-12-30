@@ -46,7 +46,8 @@ pub flow f(x: U32 at sample) -> U32 at sample {
     );
     let out = run(d.root(), &["build", "--target", "c", "--out", &d.path("out"), &d.arg()]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    let notes: Vec<_> = out.stdout.lines().filter(|s| s.starts_with("note:") && s.contains("t.onsa:")).collect();
+    // The array at the step limit also has a stack note (S-1537).
+    let notes: Vec<_> = out.stdout.lines().filter(|s| s.starts_with("note:") && s.contains("compile-time")).collect();
     assert_eq!(notes.len(), 2, "{}", out.stdout);
     for (place, why, at) in [("t.onsa:4:11", "depth", "init"), ("t.onsa:5:22", "step", "sample")] {
         assert!(notes.iter().any(|s| s.contains(place) && s.contains(why) && s.contains(at)), "{notes:?}");

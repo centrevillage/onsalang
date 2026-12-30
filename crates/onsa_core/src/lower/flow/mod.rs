@@ -190,7 +190,7 @@ pub struct EventOutput {
 
 impl FlowFns {
     /// Roots for copy counts, per invocation. Reset runs at the initial clock.
-    pub(super) fn move_roots(&self) -> impl Iterator<Item = (ClockStage, FnId)> + '_ {
+    pub fn move_roots(&self) -> impl Iterator<Item = (ClockStage, FnId)> + '_ {
         [
             (ClockStage::Init, self.init),
             (ClockStage::Init, self.reset),

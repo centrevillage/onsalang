@@ -372,8 +372,8 @@ fn run(request: &str) -> Result<Answer, BuildError> {
             .map_err(|e| internal(&loaded.sources, e))?;
             // Of the writer's code as `build` lowers it, not of the probes (S-1539 (3)).
             let plain = probes.then(|| driver::audition_module(&loaded, &analyzed, &flow)).transpose()?;
-            let noted = driver::copies::noted_copies(plain.as_ref().unwrap_or(&a.module), &loaded.sources);
-            let note = noted.iter().map(driver::copies::NotedCopy::shown).collect::<Vec<_>>().join("\n");
+            let (noted, lines) = driver::copies::audition_notes(plain.as_ref().unwrap_or(&a.module), &loaded.sources);
+            let note = lines.join("\n");
             let copies = noted.into_iter().map(|c| Copied {
                 span: onsa_diag::json_span(&loaded.sources, c.span).into_owned(),
                 bytes: c.bytes,

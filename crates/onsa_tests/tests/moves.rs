@@ -2328,7 +2328,16 @@ fn build_notes_the_large_copies_by_stage() {
     let mut note = |target: &str| {
         let (_, _, note) =
             onsa_driver::build::web(&mut loaded, target.into(), false).unwrap_or_else(|e| panic!("{e:?}"));
-        note.unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>()
+        // S-1537: ROW shares its four copy lines. The two locals of frame have
+        // the same span and size, so neither can be paired with the copy line.
+        let note = note.unwrap();
+        let (copies, stack): (Vec<_>, Vec<_>) = note.lines().partition(|s| !s.ends_with("(§12.5)"));
+        assert_eq!(stack.len(), 2, "{note}");
+        for name in ["`x`", "`y`"] {
+            assert!(stack.iter().any(|s| s.contains(name) && s.contains("`t.frame`")), "{note}");
+        }
+        assert_eq!(note.matches("is copied and may use the stack").count(), 4, "{note}");
+        copies.into_iter().map(|s| s.replace("is copied and may use the stack", "is copied")).collect::<Vec<_>>()
     };
     let src = note("src");
     assert_eq!(src[1..], lines, "{src:?}");
