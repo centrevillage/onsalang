@@ -29,6 +29,8 @@ pub(crate) fn emit_roots(
     roots: &[FnId],
     wrappers: impl FnOnce(&mut Cx, &mut CUnit, &mut Vec<Diagnostic>) -> Vec<String>,
 ) -> Result<CUnit, Vec<Diagnostic>> {
+    let relaxed = onsa_core::relax::spread(m);
+    let m = relaxed.as_ref();
     let prefix = plan.export_prefix.as_deref().unwrap_or_default();
     let mut diags = Vec::new();
     // 1. Roots and what they reach.

@@ -1,5 +1,6 @@
 //! `onsa interface` (T3-11; spec §18.2): the signatures of a package, of the
-//! items and members of `pub` and of no word (not `priv`, S-660), each type's kind (§4.6) and size (§12.1), `@latency`, `@param` and `@host` metadata (§11.6–7) and
+//! items and members of `pub` and of no word (not `priv`, S-660), each type's kind (§4.6) and size (§12.1),
+//! `@fp` (§15.5), `@latency`, `@param`, `@host` (§11.6–7), `@export` (§14.2) and
 //! the generated API of every flow in the form of §11.6. The data lives in
 //! [`Interface`]; `render_text` / `render_json` print it, so the LSP and the
 //! web API can reuse it.
@@ -35,6 +36,7 @@
 //!   ] } ] }
 //! ```
 //!
+//! Only functions (including methods) and flows marked `@fp(relaxed)` have `"fp": "relaxed"`.
 //! Sizes are absent for generic, pointer-dependent and unavailable layouts (§12.1).
 
 use std::collections::HashMap;
@@ -114,6 +116,9 @@ pub enum Item {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FnIface {
+    /// Written `@fp(relaxed)`.
+    #[serde(skip_serializing_if = "std::ops::Not::not", serialize_with = "serialize_fp")]
+    pub fp: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub doc: Vec<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -127,6 +132,11 @@ pub struct FnIface {
     pub effects: Vec<String>,
     /// The whole signature as source (`pub rt fn norm(self) -> F32`).
     pub signature: String,
+}
+
+// SPEC-GAP(S-1600): only a written `@fp(relaxed)` has a JSON field.
+fn serialize_fp<S: serde::Serializer>(_: &bool, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str("relaxed")
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -232,6 +242,9 @@ pub struct LatencyIface {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FlowIface {
+    /// Written `@fp(relaxed)`.
+    #[serde(skip_serializing_if = "std::ops::Not::not", serialize_with = "serialize_fp")]
+    pub fp: bool,
     // S-1415: an object containing only the written terms.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latency: Option<LatencyIface>,
@@ -531,6 +544,7 @@ impl Builder<'_> {
             let _ = write!(sig, " uses {{{}}}", effects.join(", "));
         }
         FnIface {
+            fp: f.fp_relaxed,
             doc: self.item_doc(def),
             export: def.export.is_some(),
             name: display.to_string(),
@@ -790,6 +804,7 @@ impl Builder<'_> {
             inputs[k].event = Some(number);
         }
         FlowIface {
+            fp: f.fp_relaxed,
             latency: None,
             doc: self.item_doc(def),
             export: false,

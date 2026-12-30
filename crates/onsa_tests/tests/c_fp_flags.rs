@@ -20,8 +20,8 @@
 //! - the results do not depend on a fused multiply-add for any supported flag set, and a function
 //!   with `@fp(relaxed)` gets no GCC reassociation (S-207, §13.4).
 //!
-//! Not written here, because the spec does not say: how `@fp(relaxed)` reaches a function that a
-//! relaxed function calls or that calls it (reported as a gap); the exact text of the `#error`
+//! §15.5 permits relaxation throughout the call, including its callees.
+//! Not written here, because the spec does not say: the exact text of the `#error`
 //! messages (only the flags they name); the attribute or pragma that a relaxed function gets
 //! (§13.4 says only "関数ごとの緩和"); MSVC (`_M_FP_FAST`, `/fp:fast`), which §13.4 says is not
 //! checked in this version.

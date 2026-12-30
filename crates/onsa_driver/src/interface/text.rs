@@ -47,6 +47,12 @@ pub(super) fn render_doc(doc: &[String], out: &mut String, indent: &str) {
     }
 }
 
+fn render_fp(relaxed: bool, out: &mut String, indent: &str) {
+    if relaxed {
+        let _ = writeln!(out, "{indent}@fp(relaxed)");
+    }
+}
+
 fn render_export(export: bool, out: &mut String, indent: &str) {
     if export {
         let _ = writeln!(out, "{indent}@export");
@@ -55,6 +61,7 @@ fn render_export(export: bool, out: &mut String, indent: &str) {
 
 fn render_fn(f: &FnIface, out: &mut String, indent: &str) {
     render_doc(&f.doc, out, indent);
+    render_fp(f.fp, out, indent);
     render_export(f.export, out, indent);
     let _ = writeln!(out, "{indent}{}", f.signature);
 }
@@ -149,6 +156,7 @@ pub(super) fn render_item(item: &Item, out: &mut String, indent: &str) {
         }
         Item::Flow(f) => {
             render_doc(&f.doc, out, indent);
+            render_fp(f.fp, out, indent);
             if let Some(l) = &f.latency {
                 let mut terms = Vec::new();
                 if let Some(n) = l.samples {

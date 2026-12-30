@@ -1,0 +1,239 @@
+// onsa.toml
+// [package]
+// name = "fp_relaxed_callees"
+// edition = "2026"
+//
+// [export]
+// prefix = "frc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§15.5", "§13.4"]
+//
+// [[test.host]]
+// name = "c: a NaN from inf - inf in a callee of a relaxed function stays"
+// target = "host"
+// fn = "fp_relaxed_callees.rel_back"
+// steps = [
+//   { call = "fn", args = { a = 1.0, b = inf }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 1.0, b = nan }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 2.0, b = 4.0 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: the same two calls deep, in a generic callee, a branch and a closure"
+// target = "host"
+// fn = "fp_relaxed_callees.rel_forms"
+// steps = [
+//   { call = "fn", args = { a = 1.0, b = inf }, status = 0, result = 15 },
+//   { call = "fn", args = { a = 2.0, b = 4.0 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: NaN and infinity are not assumed away in a callee"
+// target = "host"
+// fn = "fp_relaxed_callees.rel_assume"
+// steps = [
+//   { call = "fn", args = { x = nan }, status = 0, result = 1 },
+//   { call = "fn", args = { x = inf }, status = 0, result = 2 },
+//   { call = "fn", args = { x = 3.4028234663852886e38 }, status = 0, result = 2 },
+//   { call = "fn", args = { x = 1.0 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: std dot under a relaxed function keeps inf - inf a NaN"
+// target = "host"
+// fn = "fp_relaxed_callees.rel_dot_nan"
+// steps = [
+//   { call = "fn", args = { a = inf, b = -inf }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 1.0, b = 2.0 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: a strict caller of the shared callees stays strict"
+// target = "host"
+// fn = "fp_relaxed_callees.strict_back"
+// steps = [
+//   { call = "fn", args = { a = 1.0, b = 100000000.0 }, status = 0, result = 0.0 },
+// ]
+//
+// [[test.host]]
+// name = "c: a strict caller does not contract in the shared callee, also next to a relaxed call"
+// target = "host"
+// fn = "fp_relaxed_callees.strict_mac"
+// steps = [
+//   { call = "fn", args = { a = 1.0001220703125, b = 1.0001220703125, c = -1.000244140625 }, status = 0, result = 0.0 },
+// ]
+//
+// [[test.host]]
+// name = "c: the callee and the part flows of a relaxed flow, at the sample and the param stage"
+// target = "host"
+// flow = "fp_relaxed_callees.rel_top"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { b = 2.0 }, frames = 2, input = [1.0, 2.0], status = 0, output = [15.0, 15.0] },
+//   { call = "process", params = { b = 0.0 }, frames = 2, input = [1.0, 2.0], status = 0, output = [0.0, 0.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: a strict flow that shares the part flow stays strict"
+// target = "host"
+// flow = "fp_relaxed_callees.strict_top"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { b = 100000000.0 }, frames = 2, input = [1.0, 2.0], status = 0, output = [0.0, 0.0] },
+// ]
+
+// S-1545, R-688 (spec §15.5, §13.4): the permission of `@fp(relaxed)` reaches the functions and flows
+// that a marked function or flow calls, and no others. What it never permits holds there too: `(a + b) - b`
+// is not rewritten to `a` (with an infinite `b` every order of the three terms is NaN, the rewriting is
+// finite), and NaN and infinity are not assumed away. Every value read from a relaxed call is the same for
+// every order and contraction the permission allows. Calls from outside stay strict: the callees are shared
+// with strict functions and a strict flow, whose values depend on the order or on two roundings.
+// The infinity inside `rel_top` is chosen by a comparison, not made by an overflowing product: a product
+// that feeds a sum may be contracted with it, and the fused form never rounds the product to infinity.
+
+use std.dsp.dot
+
+rt fn back(a: F32, b: F32) -> F32 { (a + b) - b }
+
+fn back_deep(a: F32, b: F32) -> F32 { back(a, b) }
+
+fn back_generic[T: Float](a: T, b: T) -> T { (a + b) - b }
+
+fn unordered(x: F32) -> Bool { x != x }
+
+fn past_max(x: F32) -> Bool { (x * 2.0) > F32.MAX }
+
+fn mac(a: F32, b: F32, c: F32) -> F32 { (a * b) + c }
+
+fn apply(g: fn!(F32) -> F32, x: F32) -> F32 { g.(x) }
+
+@fp(relaxed)
+@export
+pub fn rel_back(a: F32, b: F32) -> U32 {
+  let d = back(a, b)
+  if d != d { 1 } else { 0 }
+}
+
+@fp(relaxed)
+@export
+pub fn rel_forms(a: F32, b: F32) -> U32 {
+  let deep = back_deep(a, b)
+  let gen = back_generic(a, b)
+  let arm = if a > 0.0 { back(a, b) } else { mac(a, 2.0, 1.0) }
+  let clo = apply(fn(v: F32) -> F32 { (v + b) - b }, a)
+  var n: U32 = 0
+  if deep != deep { n = n + 1 }
+  if gen != gen { n = n + 2 }
+  if arm != arm { n = n + 4 }
+  if clo != clo { n = n + 8 }
+  n
+}
+
+@fp(relaxed)
+@export
+pub fn rel_assume(x: F32) -> U32 {
+  if unordered(x) {
+    1
+  } else if past_max(x) {
+    2
+  } else {
+    0
+  }
+}
+
+@fp(relaxed)
+@export
+pub fn rel_dot_nan(a: F32, b: F32) -> U32 {
+  let x: [F32; 4] = [a, b, 3.0, 4.0]
+  let y: [F32; 4] = [1.0, 1.0, 1.0, 1.0]
+  let d = dot(x, y)
+  if d != d { 1 } else { 0 }
+}
+
+@fp(relaxed)
+pub fn rel_mac(a: F32, b: F32, c: F32) -> F32 { mac(a, b, c) }
+
+@export
+pub fn strict_back(a: F32, b: F32) -> F32 { back(a, b) }
+
+@export
+pub fn strict_mac(a: F32, b: F32, c: F32) -> F32 {
+  let zero = rel_mac(2.0, 3.0, 1.0) - 7.0
+  mac(a, b, c) + zero
+}
+
+flow child(x: F32 at sample, b: F32 at param) -> F32 at sample {
+  back(x, b)
+}
+
+flow middle(x: F32 at sample, b: F32 at param) -> F32 at sample {
+  child~(x, b)
+}
+
+@fp(relaxed)
+@export
+pub flow rel_top(
+  x: F32 at sample,
+  @param(min: 0.0, max: 100000000.0, default: 0.0)
+  b: F32 at param,
+) -> F32 at sample {
+  let far = if b > 0.0 { F32.INFINITY } else { 0.0 }
+  let at_param = back(1.0, far)
+  let part = middle~(x, far)
+  let copies = par i in 0 ..< 2 { child~(x, far) }
+  let own = (x + far) - far
+  let f1 = if part != part { 1.0 } else { 0.0 }
+  let f2 = if at_param != at_param { 2.0 } else { 0.0 }
+  let f3 = if copies[1] != copies[1] { 4.0 } else { 0.0 }
+  let f4 = if own != own { 8.0 } else { 0.0 }
+  f1 + f2 + f3 + f4
+}
+
+@export
+pub flow strict_top(
+  x: F32 at sample,
+  @param(min: 0.0, max: 100000000.0, default: 0.0)
+  b: F32 at param,
+) -> F32 at sample {
+  middle~(x, b)
+}
+
+test "relaxed functions: the forms the permission never allows" {
+  let inf: F32 = F32.MAX * 2.0
+  assert rel_back(1.0, inf) == 1
+  assert rel_back(2.0, 4.0) == 0
+  assert rel_forms(1.0, inf) == 15
+  assert rel_forms(2.0, 4.0) == 0
+  assert rel_assume(inf - inf) == 1
+  assert rel_assume(inf) == 2
+  assert rel_assume(1.0) == 0
+  assert rel_dot_nan(inf, -inf) == 1
+  assert rel_dot_nan(1.0, 2.0) == 0
+  assert rel_mac(2.0, 3.0, 1.0) == 7.0
+}
+
+test "strict callers of the shared callees" {
+  assert strict_back(1.0, 100000000.0) == 0.0
+  assert strict_mac(1.0001220703125, 1.0001220703125, -1.000244140625) == 0.0
+}
+
+test "a relaxed flow and a strict flow share the part flows" {
+  let x: [F32; 2] = [1.0, 2.0]
+  let r = rel_top.render(rel_top.Params { b: 2.0 }, x, 48000.0)
+  assert r.out[0] == 15.0
+  assert r.out[1] == 15.0
+  let r2 = rel_top.render(rel_top.Params { b: 0.0 }, x, 48000.0)
+  assert r2.out[1] == 0.0
+  let s = strict_top.render(strict_top.Params { b: 100000000.0 }, x, 48000.0)
+  assert s.out[0] == 0.0
+  assert s.out[1] == 0.0
+}

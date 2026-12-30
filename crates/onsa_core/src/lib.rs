@@ -23,6 +23,7 @@ pub mod paths;
 pub mod prim;
 pub mod prims;
 pub mod reach;
+pub mod relax;
 mod rt_cycles;
 pub mod target;
 pub mod values;

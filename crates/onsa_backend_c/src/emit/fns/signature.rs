@@ -39,8 +39,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let (decl, state) = &params[0];
                 plist.insert_str(decl.len() - state.len(), "ONSA__RESTRICT ");
             }
+            let body = if def.fp_relaxed { "ONSA__FP_RELAXED_BODY " } else { "" };
             format!(
-                "static ONSA__NOINLINE ONSA__UNUSED {ret} {twin}({plist}) {{ {}{name}({}); }}",
+                "{relaxed}static ONSA__NOINLINE ONSA__UNUSED {ret} {twin}({plist}) {{ {body}{}{name}({}); }}",
                 if ret == "void" { "" } else { "return " },
                 params.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join(", ")
             )

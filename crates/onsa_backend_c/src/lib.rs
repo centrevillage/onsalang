@@ -17,9 +17,9 @@
 //!   turns contraction off for the compilers that know the STDC pragma; the
 //!   headers of a host read the public `onsa.h` alone (spec §13.4, §14.2,
 //!   S-53, S-54);
-//! - every `F32` operation is wrapped in `(float)`; a `@fp(relaxed)` function
-//!   is relaxed by the runtime's marks (`ONSA__FP_RELAXED_FN`,
-//!   `ONSA__FP_RELAXED_BODY`), spec §15.5, S-287;
+//! - every `F32` operation is wrapped in `(float)`. For `@fp(relaxed)` the runtime's
+//!   marks (`ONSA__FP_RELAXED_FN`, `ONSA__FP_RELAXED_BODY`) cover functions, flows,
+//!   their guarded twins and relaxed copies of callees (§15.5, S-287, S-1545);
 //! - only what is reachable from the exported flows and functions is
 //!   emitted; `render` and tests never reach C (they need `Buf`, D-08).
 

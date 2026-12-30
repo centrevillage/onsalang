@@ -161,8 +161,8 @@
 //   { call = "fn", args = { a = 2.0, b = 3.0, c = 1.0 }, status = 0, result = 7.0 },
 // ]
 
-// `@fp(relaxed)` on a function, on a target that is built to C (spec §15.5, §13.4). The attribute relaxes
-// the function it is written on and nothing else: "FMA と再結合を許可" (§15.5) and, in C, "関数ごとの緩和"
+// `@fp(relaxed)` permits FMA and reassociation during a call, including the functions and flows
+// called within it (§15.5). In C the permission is applied per function
 // (§13.4: it may be lost without a harm to the result, and the generated C must still compile without a
 // warning under `-Wall -Wextra -pedantic`, so a host that builds with `-Werror` accepts it, whatever the
 // compiler does with a function attribute or a pragma it does not know). What a relaxed function does not

@@ -153,6 +153,6 @@ pub flow separate(x: F32 at sample) -> F32 at sample { x }
     {
         let i = m.flows.iter().position(|f| f.name == format!("t.{name}")).unwrap();
         assert_eq!(fp[i].relaxed, want, "{name}");
-        assert!(m.flows[i].fns.generated().all(|f| !m.fn_(f).fp_relaxed));
+        assert!(m.flows[i].fns.generated().all(|f| m.fn_(f).fp_relaxed == (name == "marked")));
     }
 }

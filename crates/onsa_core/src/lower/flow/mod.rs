@@ -285,7 +285,7 @@ pub struct FlowMeta {
     /// Branch folds of instance calls only (§11.5).
     pub never: Vec<(ExprId, ConstId)>,
     pub fallen: Vec<(Span, ClockStage, &'static str)>,
-    /// The flow’s own annotation, independent of its generated functions (§13.4).
+    /// The flow’s own annotation, also set on all its generated functions (§15.5).
     pub fp_relaxed: bool,
     /// Qualified flow name (`voice.voice`).
     pub name: String,
@@ -747,6 +747,11 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
         FreeStage { call: at(e), stage, head: at(head), kind }
     });
     let free = free.collect();
+    if fd.fp_relaxed {
+        for id in fns.generated() {
+            lw.m.fns[id.0 as usize].fp_relaxed = true;
+        }
+    }
     lw.m.flows.push(FlowMeta {
         never,
         fallen: info.fallen.clone(),

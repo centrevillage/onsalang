@@ -130,6 +130,7 @@ mod interface_const_param_exprs;
 mod interface_docs_export;
 mod interface_fields;
 mod interface_fn_return;
+mod interface_fp;
 mod interface_generic_kinds;
 mod interface_module_names;
 mod interface_param_values;

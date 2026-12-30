@@ -78,12 +78,6 @@ pub struct FlowFp {
 /// the interpreter's implicit edges from math primitives into soft.
 pub fn flow_fp(m: &Module) -> Vec<FlowFp> {
     let graph = ItemGraph::of(m);
-    let mut relaxed: Vec<_> = m.fns.iter().map(|f| f.fp_relaxed).collect();
-    for flow in m.flows.iter().filter(|f| f.fp_relaxed) {
-        for f in flow.fns.generated() {
-            relaxed[f.0 as usize] = true;
-        }
-    }
     m.flows
         .iter()
         .map(|flow| {
@@ -91,11 +85,11 @@ pub fn flow_fp(m: &Module) -> Vec<FlowFp> {
             let roots: Vec<_> = std::iter::once(f.init).chain(f.process).collect();
             let seen = graph.reach_from_entries(m, &roots);
             let mut fp = FlowFp::default();
-            for (&node, &marked) in graph.fn_node.iter().zip(&relaxed) {
+            for (&node, def) in graph.fn_node.iter().zip(&m.fns) {
                 if !seen[node as usize] {
                     continue;
                 }
-                fp.relaxed |= marked;
+                fp.relaxed |= def.fp_relaxed;
                 for (prim, _) in &graph.uses[node as usize] {
                     if let Prim::Math(mf, k) = *prim
                         && !mf.is_exact()
