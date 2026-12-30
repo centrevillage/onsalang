@@ -10,5 +10,8 @@ onsa_workspace_hack.workspace = true
 onsa_core.workspace = true
 onsa_diag.workspace = true
 
+[dev-dependencies]
+onsa_sema.workspace = true
+
 [lints]
 workspace = true

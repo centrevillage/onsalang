@@ -35,6 +35,7 @@ mod fn_value_tests;
 mod names_tests;
 mod narrow_tests;
 mod pick_tests;
+mod relax_tests;
 
 /// The types of these modules, in one table each of them starts from: `E`
 /// (`TypeId(0)`), `(Bool, I32)`, `[F32; 4]`, `Buf[F32]`.
