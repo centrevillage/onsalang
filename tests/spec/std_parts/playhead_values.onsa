@@ -250,3 +250,19 @@ test "a Start or a Continue while playing does not start the count again" {
   let o = probe.render(probe.Params { beat: 0.0, tempo: 120.0 }, evs, 32, 48000.0)
   counts(o.beat, o.playing, 0, 32, 0.0, S120)
 }
+
+// The host says 100 while the count is at 127.001 (as above), then the same beat with 60 BPM after 10
+// samples: the count is at 100 + 10 = 110 there and goes on at 60 BPM, 110 + (n + 0.001) / 2, which is below
+// 127.001 up to n = 34.
+test "a new tempo while the count is waiting does not take the beat back" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  probe.process(inout st, probe.Params { beat: 0.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 128), playing: ps.slice(0, 128) })
+  probe.process(inout st, probe.Params { beat: 100.0 * S120, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 10), playing: ps.slice(0, 10) })
+  stays(bs, ps, 0, 10, 127.001 * S120, true)
+  probe.process(inout st, probe.Params { beat: 100.0 * S120, tempo: 60.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 64), playing: ps.slice(0, 64) })
+  stays(bs, ps, 0, 35, 127.001 * S120, true)
+  counts(bs, ps, 35, 64, 110.0 * S120 + 35.0 * S60, S60)
+}
