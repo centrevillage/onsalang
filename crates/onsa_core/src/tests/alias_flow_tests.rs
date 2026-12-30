@@ -217,7 +217,7 @@ impl Build {
 fn module(ns: &[N]) -> Module {
     let mut m = Module::default();
     let pair = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
-    let q = Local { name: "q".into(), ty: Types::U32, kind: LocalKind::Alias { write: false } };
+    let q = Local { kind: LocalKind::Alias { write: false }, ..Local::value("q", Types::U32) };
     let mut b = Build { locals: vec![Local::value("t", pair), q] };
     let mut stmts = b.stmts(ns);
     if !has_alias(ns) {

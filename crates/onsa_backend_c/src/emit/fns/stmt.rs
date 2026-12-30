@@ -1,5 +1,7 @@
 //! The statements, and the expressions evaluated for their effects.
 
+use onsa_core::LetStorage;
+
 use super::dest::Dest;
 use super::text::{if_, while_, whole};
 use super::*;
@@ -20,14 +22,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             StmtKind::Let(l, e) => {
                 // A home is never hoisted (V-38). Bind its lvalue where
                 // the Let sees it, before emitting the initializer.
-                let homes = self.def.homes_of(*l);
-                if homes.first().is_some_and(|h| h.part.is_some()) {
-                    let TyKind::Tuple(ts) = self.kind(e.ty) else { unreachable!() };
+                let storage = self.def.let_storage(*l, &self.cx.m.tys);
+                if let LetStorage::Split(parts) = storage {
                     let mut names = vec![];
-                    let mut fields = homes.iter().peekable();
-                    for (k, &t) in (0..).zip(ts.iter()) {
-                        if let Some(h) = fields.next_if(|h| h.part == Some(k)) {
-                            names.push(self.place(&h.at)?.1);
+                    for (t, home) in parts {
+                        if let Some(at) = home {
+                            names.push(self.place(at)?.1);
                         } else {
                             let (name, tn) = self.temp(t);
                             self.line(&format!("{tn} {name};"));
@@ -41,13 +41,13 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 }
                 // V-39 keeps the binding, but needs no initial store.
                 let init = (!self.def.skips_fill(*l) && !matches!(e.kind, ExprKind::Unset)).then_some(e);
-                if let [h] = homes {
+                if let LetStorage::At(at) = storage {
                     // No declaration of its own: only the root needs a use.
-                    let (_, name) = self.place(&h.at)?;
+                    let (_, name) = self.place(at)?;
                     self.locals.insert(*l, LocalC { name, ptr: false });
                     return init.map_or(Ok(()), |e| self.store_in(*l, e));
                 }
-                if self.def.hoisted.contains(l) || Some(*l) == self.def.result_local() {
+                if self.def.hoisted.contains(l) || matches!(storage, LetStorage::Result) {
                     return init.map_or(Ok(()), |e| self.store_in(*l, e));
                 }
                 let ty = self.local_ty(*l);

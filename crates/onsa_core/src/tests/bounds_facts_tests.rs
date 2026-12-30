@@ -109,7 +109,7 @@ fn module(stmts: impl FnOnce(&mut Module) -> Vec<Stmt>, normal: bool) -> Module 
     let mut m = Module::default();
     let (t, xs) = (pair(&mut m), m.tys.intern(TyKind::Array(Types::U32, 4)));
     let value = |name: &str, ty| Local::value(name, ty);
-    let alias = |name: &str, ty| Local { name: name.into(), ty, kind: LocalKind::Alias { write: true } };
+    let alias = |name: &str, ty| Local { kind: LocalKind::Alias { write: true }, ..Local::value(name, ty) };
     let mut locals = vec![value("i", Types::U32), value("j", Types::U32), value("p", t), value("q", t)];
     locals.extend([alias("a", t), alias("b", Types::U32), value("t", Types::U32), value("xs", xs)]);
     locals.extend([value("c", Types::BOOL), value("k", Types::U32), value("k2", Types::U32)]);

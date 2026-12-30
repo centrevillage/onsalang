@@ -138,7 +138,7 @@ fn module(stmts: Vec<Stmt>) -> Module {
     let names = ["k", "c", "d", "p", "a", "b", "e", "z", "y", "v", "i", "t"];
     let locals = names.iter().enumerate().map(|(l, name)| {
         let kind = if matches!(l as u32, A | B) { LocalKind::Alias { write: false } } else { LocalKind::Value };
-        Local { name: (*name).into(), ty: ty_of(l as u32, &y), kind }
+        Local { kind, ..Local::value(*name, ty_of(l as u32, &y)) }
     });
     let f = FnDef {
         env: 0,

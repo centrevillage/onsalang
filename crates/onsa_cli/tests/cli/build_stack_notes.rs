@@ -303,3 +303,78 @@ test "value" {
         assert!(!stdout.contains("note:") && !stderr.contains("note:"), "{command}: {stdout}{stderr}");
     }
 }
+
+#[test]
+fn only_written_names_are_shown_and_chained_values_share_a_line() {
+    let d = package(
+        "stack_names",
+        r#"@export
+pub flow outarr(x: F32 at sample) -> [F32; 512] at sample { [x; 512] }
+struct B { a: [F32; 512] }
+impl B {
+  rt fn rev(self) -> B { B { a: [self.a[1]; 512] } }
+}
+@export
+pub fn meth(x: F32) -> F32 {
+  let v = [x; 512]
+  B { a: [x; 512] }.rev().rev().a[U32.trunc_sat(v[1]) % 512]
+}
+"#,
+    );
+    let want = [(1, "the value here", "2 KiB"), (9, "`v`", "2 KiB"), (10, "the value here", "2 KiB")];
+    for target in ["c", "w"] {
+        expect(&notes(&d, target), &want);
+    }
+}
+
+#[test]
+fn split_tuple_notes_only_the_largest_part_without_a_home() {
+    let d = package(
+        "stack_split",
+        r#"rt fn made(x: F32) -> [F32; 512] { [x; 512] }
+rt fn use_p(p: [F32; 512], x: F32) -> F32 {
+  let t = (p, made(x))
+  let u = (p, [x; 256], made(x + 1.0))
+  t.0[0] + t.1[1] + u.0[2] + u.1[3] + u.2[4]
+}
+@export
+pub fn spl(x: F32) -> F32 {
+  let p = made(x)
+  use_p(p, x)
+}
+"#,
+    );
+    expect(&notes(&d, "c"), &[(3, "`t`", "2 KiB"), (4, "`u`", "2 KiB"), (9, "`p`", "2 KiB")]);
+}
+
+// The argument goes through a generated Let. The discarded literal stays
+// an expression, so it also exercises the literal itself in the Core walk.
+#[test]
+fn a_discarded_literal_and_a_literal_argument_have_stack_notes() {
+    let d = package(
+        "stack_literal",
+        r#"rt fn first(a: [F32; 512], i: U32) -> F32 { a[i % 512] }
+@export
+pub fn read(x: F32, i: U32) -> F32 {
+  let _ = [x; 512]
+  first([x; 512], i)
+}
+"#,
+    );
+    expect(&notes(&d, "c"), &[(4, "the value here", "2 KiB"), (5, "the value here", "2 KiB")]);
+}
+
+#[test]
+fn a_flow_input_and_a_generated_local_can_have_the_same_name() {
+    let d = package(
+        "stack_same_name",
+        r#"@export
+pub flow outarr(v: [F32; 512] at sample) -> [F32; 512] at sample { [v[1]; 512] }
+"#,
+    );
+    let got = notes(&d, "c");
+    assert_eq!(got.len(), 2, "{got:?}");
+    for name in ["`v`", "the value here"] {
+        assert!(got.iter().any(|n| n.contains(&format!("{name} (2 KiB)"))), "{got:?}");
+    }
+}

@@ -98,7 +98,7 @@ fn module(stmts: Vec<Stmt>, value: Expr) -> Module {
     tys(&mut m.tys);
     let locals = names.iter().enumerate().map(|(l, name)| {
         let kind = if l as u32 == A { LocalKind::Alias { write: false } } else { LocalKind::Value };
-        Local { name: (*name).into(), ty: ty_of(l as u32), kind }
+        Local { kind, ..Local::value(*name, ty_of(l as u32)) }
     });
     let params = [K, J].map(|l| Param { local: LocalId(l), mode: Mode::Borrow, ty: Types::U32 });
     m.fns.push(FnDef {

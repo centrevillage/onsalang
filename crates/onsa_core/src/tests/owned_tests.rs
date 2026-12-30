@@ -223,7 +223,7 @@ fn g_bare(stmts: Vec<Stmt>, hoisted: &[u32]) -> Module {
             Y => LocalKind::Alias { write: false },
             _ => LocalKind::Value,
         };
-        Local { name: (*name).into(), ty: ty_of(i as u32), kind }
+        Local { kind, ..Local::value(*name, ty_of(i as u32)) }
     });
     let params = [(H_, Mode::Borrow), (X, Mode::Inout), (R_, Mode::Borrow)];
     m.fns.push(FnDef {
@@ -511,7 +511,7 @@ fn ge(stmts: Vec<Stmt>) -> Module {
     });
     let stmts = [stmts.clone(), ends.collect()].concat();
     let locals = ["e", "p", "z", "k"].iter().zip(0..);
-    let locals = locals.map(|(name, l)| Local { name: (*name).into(), ty: ty_e(l), kind: LocalKind::Value });
+    let locals = locals.map(|(name, l)| Local::value(*name, ty_e(l)));
     m.fns.push(FnDef {
         env: 0,
         wrapper: false,
@@ -745,7 +745,7 @@ fn go(c: Expr, l: u32) -> Module {
     let end = StmtKind::Drop { place: whole(l), when: DropWhen::IfLive, via: via.map(|f| FnId(f as u32)) };
     let stmts = vec![let_(KO), let_(l), ife(c, vec![let_(l)], vec![]), st(end)];
     let locals = NAMES_O.iter().zip(0..);
-    let locals = locals.map(|(name, x)| Local { name: (*name).into(), ty: ty_o(x), kind: LocalKind::Value });
+    let locals = locals.map(|(name, x)| Local::value(*name, ty_o(x)));
     m.fns.push(FnDef {
         env: 0,
         wrapper: false,
@@ -976,7 +976,7 @@ fn gx(stmts: Vec<Stmt>) -> Module {
     let mut m = g_bare(vec![], &[]);
     let f = m.fns.last_mut().expect("g");
     let names = ["xs", "i", "j", "k", "x"].iter().zip(0..);
-    f.locals = names.map(|(name, l)| Local { name: (*name).into(), ty: ty_x(l), kind: LocalKind::Value }).collect();
+    f.locals = names.map(|(name, l)| Local::value(*name, ty_x(l))).collect();
     (f.params, f.body) = (Vec::new(), Some(blk(stmts)));
     m
 }
@@ -1248,7 +1248,7 @@ fn drop_w() -> FnId {
 fn gw(stmts: Vec<Stmt>) -> Module {
     let mut m = g_bare(vec![], &[]);
     let f = m.fns.last_mut().expect("g");
-    f.locals = vec![Local { name: "w".into(), ty: ty_w(), kind: LocalKind::Value }];
+    f.locals = vec![Local::value("w", ty_w())];
     (f.params, f.body) = (Vec::new(), Some(blk(stmts)));
     m
 }
@@ -1379,10 +1379,7 @@ fn gq(stmts: Vec<Stmt>) -> Module {
     let mut m = g_bare(vec![], &[]);
     let ty = m.fn_(fn_id(&m, "t.kinds5")).params[0].ty;
     let f = m.fns.last_mut().expect("g");
-    f.locals = vec![
-        Local { name: "q".into(), ty, kind: LocalKind::Value },
-        Local { name: "k".into(), ty: Types::U32, kind: LocalKind::Value },
-    ];
+    f.locals = vec![Local::value("q", ty), Local::value("k", Types::U32)];
     (f.params, f.body) = (Vec::new(), Some(blk(stmts)));
     m
 }
@@ -1508,8 +1505,8 @@ fn gn(count: u32, stmts: Vec<Stmt>) -> Module {
     let mut m = g_bare(vec![], &[]);
     let ty = m.fn_(fn_id(&m, "t.kinds5")).params[0].ty;
     let f = m.fns.last_mut().expect("g");
-    f.locals = (0..count).map(|i| Local { name: format!("q{i}"), ty, kind: LocalKind::Value }).collect();
-    f.locals.push(Local { name: "y".into(), ty: ty_e(E_), kind: LocalKind::Alias { write: true } });
+    f.locals = (0..count).map(|i| Local::value(format!("q{i}"), ty)).collect();
+    f.locals.push(Local { kind: LocalKind::Alias { write: true }, ..Local::value("y", ty_e(E_)) });
     (f.params, f.body) = (Vec::new(), Some(blk(stmts)));
     m
 }

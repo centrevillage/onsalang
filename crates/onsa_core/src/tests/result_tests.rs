@@ -130,7 +130,7 @@ fn the_nrvo_is_the_local_every_tail_reads_whole() {
     let mut f = def(vec![let_b()], Some(b()));
     f.locals[1].ty = Types::BOOL;
     assert_eq!(nrvo(&f), None, "of another type");
-    f.locals[1] = Local { name: "b".into(), ty: Types::U32, kind: LocalKind::Unowned };
+    f.locals[1] = Local { kind: LocalKind::Unowned, ..Local::value("b", Types::U32) };
     assert_eq!(nrvo(&f), None, "an `Unowned`");
     f.locals[1].kind = LocalKind::Alias { write: false };
     assert_eq!(nrvo(&f), None, "an alias");

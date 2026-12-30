@@ -684,7 +684,10 @@ fn an_alias_not_written_through_of_a_borrowed_parameter_compiles_without_a_warni
     let (xs, span) = (g.params[0].local, g.span);
     let TyKind::Array(row, _) = *m.tys.kind(g.params[0].ty) else { panic!("{:?}", g.params[0]) };
     let q = LocalId(g.locals.len() as u32);
-    g.locals.push(onsa_core::Local { name: "q".into(), ty: row, kind: onsa_core::LocalKind::Alias { write: false } });
+    g.locals.push(onsa_core::Local {
+        kind: onsa_core::LocalKind::Alias { write: false },
+        ..onsa_core::Local::value("q", row)
+    });
     let k = |v| Box::new(Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(v))));
     let place = Place::Index(Box::new(Place::Local(xs)), k(1), span, Bounds::Checked);
     let base = Box::new(Expr::new(row, span, ExprKind::Local(q)));

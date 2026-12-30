@@ -46,7 +46,7 @@ fn index(base: Expr, i: Expr) -> Expr {
 
 /// The table of a function whose body names `r = xs[1]` and `q = s.0`.
 fn aliases() -> Table {
-    let of = |name: &str, write| Local { name: name.into(), ty: Types::U32, kind: LocalKind::Alias { write } };
+    let of = |name: &str, write| Local { kind: LocalKind::Alias { write }, ..Local::value(name, Types::U32) };
     let locals = vec![
         Local::value("xs", Types::U32),
         Local::value("s", Types::U32),

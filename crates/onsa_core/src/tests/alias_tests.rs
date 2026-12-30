@@ -105,7 +105,7 @@ fn module(mode: Mode, stmts: impl FnOnce(&mut Module) -> Vec<Stmt>) -> Module {
     };
     let y = Param { local: LocalId(0), mode: Mode::Inout, ty: Types::U32 };
     m.fns.push(fn_of("callee", vec![y], vec![Local::value("y", Types::U32)], vec![]));
-    let of = |name: &str, ty, write| Local { name: name.into(), ty, kind: LocalKind::Alias { write } };
+    let of = |name: &str, ty, write| Local { kind: LocalKind::Alias { write }, ..Local::value(name, ty) };
     let locals = vec![
         Local::value("xs", grid),
         Local::value("i", Types::U32),
@@ -719,7 +719,7 @@ fn an_inout_view_of_a_let_writes_the_places_it_views() {
     let mut lost = m.clone();
     let f = &mut lost.fns[fi];
     let q = LocalId(f.locals.len() as u32);
-    f.locals.push(Local { name: "q".into(), ty: Types::U32, kind: LocalKind::Alias { write: false } });
+    f.locals.push(Local { kind: LocalKind::Alias { write: false }, ..Local::value("q", Types::U32) });
     let body = f.body.as_mut().expect("a body");
     body.stmts
         .insert(0, alias(q, Place::Index(Box::new(Place::Local(LocalId(0))), Box::new(n(0)), sp(), Bounds::Known)));

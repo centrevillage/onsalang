@@ -50,8 +50,8 @@ fn body_of(make: impl FnOnce(CTy, CTy) -> Vec<Stmt>, value: Expr, verified: bool
         Local::value("c", Types::U32),
         Local::value("d", Types::U32),
         Local::value("p", p),
-        Local { name: "a".into(), ty: Types::U32, kind: LocalKind::Alias { write: false } },
-        Local { name: "w".into(), ty: Types::U32, kind: LocalKind::Alias { write: true } },
+        Local { kind: LocalKind::Alias { write: false }, ..Local::value("a", Types::U32) },
+        Local { kind: LocalKind::Alias { write: true }, ..Local::value("w", Types::U32) },
         Local::value("q", q),
         Local::value("g", arr),
     ]);

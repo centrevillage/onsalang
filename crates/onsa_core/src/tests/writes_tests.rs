@@ -198,7 +198,7 @@ fn by_hand(at: u32) -> Module {
     let pair = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
     let span = m.tys.intern(TyKind::Span(Types::U32));
     let t = Param { local: LocalId(0), mode: Mode::Inout, ty: pair };
-    let alias = |name: &str, write| Local { name: name.into(), ty: Types::U32, kind: LocalKind::Alias { write } };
+    let alias = |name: &str, write| Local { kind: LocalKind::Alias { write }, ..Local::value(name, Types::U32) };
     let one = || Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(1)));
     let pass = |g: u32| {
         let arg = Arg { mode: Mode::Inout, expr: Expr::new(pair, sp(), ExprKind::Local(LocalId(0))) };

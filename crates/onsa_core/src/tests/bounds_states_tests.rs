@@ -205,7 +205,7 @@ fn alias_of(write: bool, pick: bool) -> impl Fn(&mut Module, &Expr, &Expr) -> Ve
     move |m: &mut Module, s: &Expr, _: &Expr| {
         let f = named(m, "t.f.__tick");
         let (a, c) = (LocalId(f.locals.len() as u32), LocalId(f.locals.len() as u32 + 1));
-        f.locals.push(Local { name: "a".into(), ty: Types::U32, kind: LocalKind::Alias { write } });
+        f.locals.push(Local { kind: LocalKind::Alias { write }, ..Local::value("a", Types::U32) });
         f.locals.push(Local::value("c", Types::U32));
         let one = field(s, 1, Types::U32).as_place().expect("a place");
         let choice = Box::new(Expr::new(Types::U32, sp(), ExprKind::Local(c)));
@@ -251,7 +251,7 @@ fn an_alias_written_of_a_ring_is_rejected() {
             _ => panic!("a struct"),
         };
         let f = named(&mut m, "t.d.__tick");
-        f.locals.push(Local { name: "a".into(), ty, kind: LocalKind::Alias { write } });
+        f.locals.push(Local { kind: LocalKind::Alias { write }, ..Local::value("a", ty) });
         let place = field(&s, k, ty).as_place().expect("a place");
         f.body.as_mut().expect("a body").stmts.push(stmt(StmtKind::Alias(a, place)));
         verify(&m).map_err(|e| e.rule)

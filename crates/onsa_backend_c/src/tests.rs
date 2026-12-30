@@ -970,7 +970,7 @@ fn the_root_of_the_place_of_an_alias_is_read() {
     let st = |kind: StmtKind| Stmt { span: sp(), kind };
     let mut m = one_fn(i32t, local(3, i32t), Vec::new());
     let f = &mut m.fns[0];
-    let a = Local { name: "a".into(), ty: i32t, kind: LocalKind::Alias { write: false } };
+    let a = Local { kind: LocalKind::Alias { write: false }, ..Local::value("a", i32t) };
     f.locals.extend([Local::value("z", i32t), a]);
     let stmts =
         vec![st(StmtKind::Let(LocalId(2), local(0, i32t))), st(StmtKind::Alias(LocalId(3), Place::Local(LocalId(2))))];

@@ -247,7 +247,7 @@ impl Walk<'_> {
     /// A new `__r` of `ty`, written through when `write`, and the statement
     /// at `at` that names place `p` by it.
     pub(super) fn named(&mut self, ty: CTy, p: Place, write: bool, at: Span) -> (LocalId, Stmt) {
-        let l = self.local(Local { name: "__r".into(), ty, kind: LocalKind::Alias { write } });
+        let l = self.local(Local { kind: LocalKind::Alias { write }, ..Local::value("__r", ty) });
         (l, Stmt { span: at, kind: StmtKind::Alias(l, p) })
     }
 }

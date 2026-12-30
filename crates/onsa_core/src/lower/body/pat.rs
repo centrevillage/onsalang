@@ -130,7 +130,7 @@ fn bind(
                 l = *ids.entry(l.0).or_insert_with(|| {
                     let name = cx.info.locals[l.0 as usize].name.clone();
                     let id = LocalId(cx.locals.len() as u32);
-                    cx.locals.push(Local::value(name, at.e.ty));
+                    cx.locals.push(Local { written: true, ..Local::value(name, at.e.ty) });
                     id
                 });
             }

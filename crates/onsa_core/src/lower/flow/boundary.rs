@@ -362,7 +362,15 @@ fn process<'b>(
     // parameter is; those of an `Out` are written at their places.
     let in_struct = views.0.as_ref().and_then(|v| v.struct_ty(&lw.m.tys));
     let ins = if in_struct.is_some() {
-        ins.into_iter().zip(sig_inputs).map(|(e, (n, _))| g.let_(n, e)).collect()
+        ins.into_iter()
+            .zip(sig_inputs)
+            .map(|(e, (n, _))| {
+                let input = g.let_(n, e);
+                let ExprKind::Local(l) = input.kind else { unreachable!() };
+                g.cx.locals[l.0 as usize].written = true;
+                input
+            })
+            .collect()
     } else {
         ins
     };
@@ -414,6 +422,7 @@ fn process<'b>(
             _ => index_as(sp, i_e.clone(), Bounds::Known, &lw.m.tys)?,
         };
         let l = g.cx.temp(name, ty);
+        g.cx.locals[l.0 as usize].written = true;
         body.push(stmt(span, StmtKind::Let(l, v)));
         inputs.push(local_expr(&g.cx, l, span));
     }

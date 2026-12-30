@@ -304,7 +304,7 @@ fn a_write_of_the_greatest_takes_the_guess_back() {
     let alias = |write: bool| {
         move |f: &mut FnDef, s: &Expr| {
             let a = LocalId(f.locals.len() as u32);
-            f.locals.push(Local { name: "a".into(), ty: Types::U32, kind: LocalKind::Alias { write } });
+            f.locals.push(Local { kind: LocalKind::Alias { write }, ..Local::value("a", Types::U32) });
             vec![stmt(StmtKind::Alias(a, n(s)))]
         }
     };
@@ -325,7 +325,7 @@ fn a_literal_of_the_state_takes_the_guess_back() {
         let ctl = m.fns.iter_mut().find(|f| f.name == "t.f.__ctl").expect("ctl");
         let state = ctl.params[0].ty;
         let l = LocalId(ctl.locals.len() as u32);
-        ctl.locals.push(Local { name: "o".into(), ty: state, kind: LocalKind::Value });
+        ctl.locals.push(Local::value("o", state));
         let of = |(i, ty): (u32, CTy)| {
             let lit =
                 if ty == Types::U32 { Lit::Int(i128::from(if i == 1 { v } else { 0 })) } else { Lit::Bool(false) };

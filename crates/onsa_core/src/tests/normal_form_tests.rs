@@ -763,7 +763,7 @@ fn a_place_reads_no_local_its_value_defines() {
     // An `Alias` of the value: the index reads it.
     check(|f| {
         let (a, d) = (LocalId(f.locals.len() as u32), LocalId(3));
-        f.locals.push(Local { name: "a".into(), ty: Types::U32, kind: LocalKind::Alias { write: false } });
+        f.locals.push(Local { kind: LocalKind::Alias { write: false }, ..Local::value("a", Types::U32) });
         let (p, e) = assign(&mut stmts(f)[2]);
         let Place::Index(_, i, ..) = p else { panic!("an index") };
         let ExprKind::Binary { lhs, .. } = &mut i.kind else { panic!("a `%`") };

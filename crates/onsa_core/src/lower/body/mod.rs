@@ -205,7 +205,7 @@ impl<'b> FnCx<'b> {
         let n = head.len();
         let mut tys = bind_tys(lw, head.into_iter().chain(named), &args, span)?;
         let locals = tys.split_off(n).into_iter().zip(locals);
-        let locals = locals.map(|(ty, l)| Local::value(l.name.clone(), ty)).collect();
+        let locals = locals.map(|(ty, l)| Local { written: true, ..Local::value(l.name.clone(), ty) }).collect();
         let mut head = tys.into_iter();
         let ret = match made {
             Some(t) => t,

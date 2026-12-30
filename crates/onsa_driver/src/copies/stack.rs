@@ -3,11 +3,11 @@
 //! (such as output ports) are outside this list.
 use super::*;
 use onsa_core::walk::*;
-use onsa_core::{Block, CTy, FnDef, ItemGraph, StmtKind, TyKind};
+use onsa_core::{Block, CTy, FnDef, ItemGraph, LetStorage, Local, StmtKind};
 
 struct Value<'a> {
     span: Span,
-    name: &'a str,
+    local: Option<&'a Local>,
     part: Option<u32>,
     bytes: u32,
 }
@@ -19,11 +19,11 @@ struct Locals<'a> {
 }
 
 impl<'a> Locals<'a> {
-    fn add(&mut self, span: Span, name: &'a str, part: Option<u32>, ty: CTy) {
+    fn add(&mut self, span: Span, local: Option<&'a Local>, part: Option<u32>, ty: CTy) {
         if self.m.tys.is_aggregate(ty) {
             let bytes = onsa_core::size_align(self.m, ty).0;
             if bytes >= NOTED_COPY_BYTES {
-                self.values.push(Value { span, name, part, bytes });
+                self.values.push(Value { span, local, part, bytes });
             }
         }
     }
@@ -32,19 +32,16 @@ impl<'a> Locals<'a> {
         for st in &b.stmts {
             if let StmtKind::Let(l, e) = &st.kind {
                 let local = &self.def.locals[l.0 as usize];
-                let homes = self.def.homes_of(*l);
-                if homes.is_empty() && Some(*l) != self.def.result_local() {
-                    self.add(e.span, &local.name, None, local.ty);
-                } else if homes.first().is_some_and(|h| h.part.is_some())
-                    && let TyKind::Tuple(ts) = self.m.tys.kind(local.ty)
-                {
-                    // A split tuple declares only the parts with no home.
-                    let mut fields = homes.iter().peekable();
-                    for (i, &ty) in (0..).zip(ts) {
-                        if fields.next_if(|h| h.part == Some(i)).is_none() {
-                            self.add(e.span, &local.name, Some(i), ty);
+                match self.def.let_storage(*l, &self.m.tys) {
+                    LetStorage::Declare => self.add(e.span, Some(local), None, local.ty),
+                    LetStorage::Split(parts) => {
+                        for (i, (ty, home)) in (0..).zip(parts) {
+                            if home.is_none() {
+                                self.add(e.span, Some(local), Some(i), ty);
+                            }
                         }
                     }
+                    LetStorage::At(_) | LetStorage::Result => {}
                 }
                 if self.def.skips_fill(*l) {
                     continue;
@@ -62,7 +59,7 @@ impl<'a> Locals<'a> {
             Child::Expr(_, Eval::Observed, _) => {}
             Child::Expr(e, _, role) => {
                 if role != Role::Dest && (made_apart(e, &self.m.tys) || shape(e) == Shape::Literal) {
-                    self.add(e.span, "", None, e.ty);
+                    self.add(e.span, None, None, e.ty);
                 }
                 expr_children(e, &mut |c| self.child(c));
             }
@@ -86,16 +83,12 @@ fn stack(m: &Module, sources: &SourceMap) -> Vec<(Entry, NotedCopy)> {
             }
             locals.values
         });
-        for &Value { span, name: local, part, bytes } in values.iter() {
-            let key = (span, stage, entry, local, part);
+        for &Value { span, local, part, bytes } in values.iter() {
+            let key = (span, stage, entry, local.map(|l| (&l.name, l.written)), part);
             let line = lines.entry(key).or_insert_with(|| {
                 let file = sources.file(span.file);
                 let at = file.line_col(span.start);
-                let text = if local.is_empty() || local.starts_with("__") || local.contains('.') {
-                    &file.text()[span.start as usize..span.end as usize]
-                } else {
-                    local
-                };
+                let text = local.filter(|l| l.written).map_or("", |l| l.name.as_str());
                 NotedCopy {
                     file: file.name().into(),
                     line: at.line,
@@ -176,11 +169,19 @@ pub fn audition_notes(m: &Module, sources: &SourceMap) -> (Vec<NotedCopy>, Vec<S
 pub(super) fn notes(m: &Module, sources: &SourceMap, copies: Vec<NotedCopy>) -> Vec<String> {
     let values = stack(m, sources);
     let (mut lines, merged) = copy_lines(&copies, &values);
+    // Keep full spans and tuple parts for pairing. Only the remaining
+    // stack lines share a position by their displayed start.
+    let mut shown = BTreeMap::new();
     for (i, (entry, v)) in values.iter().enumerate() {
         if !merged[i] {
-            lines.push(v.render(*entry, "may use the stack", "§12.5"));
+            let key = (&v.file, v.line, v.col, v.stage, *entry, &v.what, &v.flows);
+            let best = shown.entry(key).or_insert((*entry, v));
+            if v.bytes > best.1.bytes {
+                best.1 = v;
+            }
         }
     }
+    lines.extend(shown.into_values().map(|(entry, v)| v.render(entry, "may use the stack", "§12.5")));
     lines
 }
 

@@ -420,6 +420,8 @@ impl ConstDef {
 
 #[derive(Debug, Clone)]
 pub struct Local {
+    /// The name comes from a source binding (including a flow input).
+    pub written: bool,
     pub name: String,
     pub ty: CTy,
     pub kind: LocalKind,
@@ -428,7 +430,7 @@ pub struct Local {
 impl Local {
     /// A local that holds a value of its own.
     pub fn value(name: impl Into<String>, ty: CTy) -> Local {
-        Local { name: name.into(), ty, kind: LocalKind::Value }
+        Local { written: false, name: name.into(), ty, kind: LocalKind::Value }
     }
 }
 
@@ -535,7 +537,36 @@ pub struct Home {
     pub at: Place,
 }
 
+/// Where a Let stores its value. A split tuple has one place per field,
+/// with None for each field that requires a declaration of its own.
+pub enum LetStorage<'a, Parts> {
+    Declare,
+    Result,
+    At(&'a Place),
+    Split(Parts),
+}
+
 impl FnDef {
+    /// Hoisting changes where a declaration appears, not whether it is needed.
+    pub fn let_storage<'a>(
+        &'a self,
+        l: LocalId,
+        tys: &'a Types,
+    ) -> LetStorage<'a, impl Iterator<Item = (CTy, Option<&'a Place>)>> {
+        match self.homes_of(l) {
+            [] if Some(l) == self.result_local() => LetStorage::Result,
+            [] => LetStorage::Declare,
+            [h] if h.part.is_none() => LetStorage::At(&h.at),
+            homes => {
+                let TyKind::Tuple(ts) = tys.kind(self.locals[l.0 as usize].ty) else { unreachable!() };
+                let mut fields = homes.iter().peekable();
+                LetStorage::Split(
+                    (0..).zip(ts).map(move |(i, &t)| (t, fields.next_if(|h| h.part == Some(i)).map(|h| &h.at))),
+                )
+            }
+        }
+    }
+
     pub fn skips_fill(&self, l: LocalId) -> bool {
         self.no_fill.binary_search(&l).is_ok()
     }
