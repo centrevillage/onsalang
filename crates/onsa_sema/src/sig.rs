@@ -156,11 +156,11 @@ pub(crate) fn collect_and_lower(pkg: &Package, mut a: Analysis) -> Result<Analys
     }
     s.check_exported_fns();
     s.reserve_attr_values();
+    s.derived_fields(pkg);
     s.member_params(ordered);
     s.check_generated(flows);
     s.fail_ungenerated();
     s.name_non_copy_fields();
-    s.derived_fields(pkg);
     Ok(a)
 }
 

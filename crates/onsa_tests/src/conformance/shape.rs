@@ -168,7 +168,8 @@ impl Shape {
                 use onsa_core::params::ParamInputMeta;
                 let default = match pm {
                     Some(ParamInputMeta::Param(_)) => {
-                        m.knobs[&meta.fns.flow.flow].leaves(i)[0].number(onsa_core::ParamKey::Default)
+                        let leaves = m.knobs[&meta.fns.flow.flow].leaves(i).ok_or("unevaluated knobs")?;
+                        leaves[0].number(onsa_core::ParamKey::Default)
                     }
                     Some(ParamInputMeta::Host(k)) => Some(k.default()),
                     None => None,

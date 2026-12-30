@@ -1,0 +1,10 @@
+// onsa.toml
+// [test]
+// spec = ["§6.4", "§11.7", "§18.1"]
+
+// The payload fails Eq before the enum is checked for Ordinal.
+pub enum E: Eq {
+  @param(label: "a")
+  A(F32), //~ E0416
+  B,
+}

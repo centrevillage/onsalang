@@ -48,7 +48,7 @@
 // All three named flows exceed it by one. No plugin names spare_int_over.
 // The span of exactly 2^24 is in plugin_param_ok.
 
-@export pub flow int_over(x: F32 at sample, @param(min: 0, max: 16777217, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809 [p]
+@export pub flow int_over(x: F32 at sample, @param(min: 0, max: 16777217, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809 @45 [p]
 @export pub flow int_step_over(x: F32 at sample, @param(min: 0, max: 33554434, step: 2, default: 0) n: U32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809 [p]
 @export pub flow int_span_over(x: F32 at sample, @param(min: -16777216, max: 1, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809 [p]
 @export pub flow spare_int_over(x: F32 at sample, @param(min: 0, max: 16777217, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) }

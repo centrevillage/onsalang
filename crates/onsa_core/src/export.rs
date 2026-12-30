@@ -70,7 +70,7 @@ pub fn param_call(
 }
 
 pub fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Knob)> {
-    e.knobs.rows.iter().map(|p| (p.name.as_str(), p))
+    e.knobs.rows.iter().flatten().map(|p| (p.name.as_str(), p))
 }
 
 /// Numbers assigned by lowering, in Analysis.exports order within each kind.
@@ -168,7 +168,7 @@ impl FlowArg {
 impl FlowExport {
     pub fn param_inputs(&self) -> impl Iterator<Item = (&String, &CTy, Option<ParamInputMeta<&Knob>>)> {
         self.params.iter().enumerate().map(|(i, (name, ty, host))| {
-            let p = host.map(ParamInputMeta::Host).or_else(|| self.knobs.leaves(i).first().map(ParamInputMeta::Param));
+            let p = host.map(ParamInputMeta::Host).or_else(|| self.knobs.leaves(i)?.first().map(ParamInputMeta::Param));
             (name, ty, p)
         })
     }

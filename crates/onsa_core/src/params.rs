@@ -42,12 +42,13 @@ impl Knob {
 #[derive(Clone, Debug, Default)]
 pub struct KnobTable {
     pub ranges: Vec<std::ops::Range<usize>>,
-    pub rows: Vec<Knob>,
+    pub rows: Option<Vec<Knob>>,
 }
 
 impl KnobTable {
-    pub fn leaves(&self, input: usize) -> &[Knob] {
-        &self.rows[self.ranges[input].clone()]
+    /// Index in Params order. No values are available before evaluation.
+    pub fn leaves(&self, param_index: usize) -> Option<&[Knob]> {
+        self.rows.as_ref()?.get(self.ranges.get(param_index)?.clone())
     }
 }
 
@@ -379,7 +380,7 @@ pub fn check(m: &mut Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagn
             }
             rows.push(p);
         }
-        Arc::make_mut(m.knobs.get_mut(&owner).unwrap()).rows = rows;
+        Arc::make_mut(m.knobs.get_mut(&owner).unwrap()).rows = Some(rows);
     }
 }
 

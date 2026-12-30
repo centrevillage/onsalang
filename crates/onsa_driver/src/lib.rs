@@ -741,7 +741,7 @@ mod tests {
         let a = analyze_loaded(&mut loaded).unwrap();
         let m = lower_evaluated(&a, Purpose::Check).unwrap();
         let knobs = &m.knobs[&m.flows[0].fns.flow.flow];
-        let info = |i: usize| &knobs.leaves(i)[0];
+        let info = |i: usize| &knobs.leaves(i).unwrap()[0];
         for (index, value) in
             [Int(-5), Int(2), Float(0.5), Float(-0.0), Float(1.0000000000000002), Bool(true)].into_iter().enumerate()
         {
@@ -767,12 +767,15 @@ mod tests {
         let d = m.flows[0].fns.flow.flow;
         let before = &m.knobs[&d];
         assert_eq!(before.ranges, [0..1, 1..1, 1..1, 1..2]);
+        assert!(before.leaves(0).is_none());
+        assert!(before.leaves(3).is_none());
         let m = lower_evaluated(&a, Purpose::Check).unwrap();
         let table = &m.knobs[&d];
         assert_eq!(table.ranges, before.ranges);
-        assert_eq!(table.rows.len(), 2);
-        assert_eq!(table.rows[0].input, 1);
-        let p = &table.leaves(3)[0];
+        assert_eq!(table.rows.as_ref().unwrap().len(), 2);
+        assert_eq!(table.leaves(0).unwrap()[0].input, 1);
+        assert!(table.leaves(1).unwrap().is_empty());
+        let p = &table.leaves(3).unwrap()[0];
         assert_eq!((p.input, p.name.as_str(), p.id.as_str()), (4, "b", "level"));
         assert_eq!(m.const_(p.default.unwrap()).name, "t.f.__param_b_default");
         assert_eq!(p.number(onsa_core::ParamKey::Default), Some(onsa_core::ParamNumber::Int(2)));

@@ -552,10 +552,21 @@ fn knob_shapes_share_concrete_children_and_count_without_expanding() {
 }
 
 #[test]
-fn a_rejected_member_makes_its_shape_unread_even_in_an_earlier_input() {
+fn a_missing_key_leaves_the_shape_readable_in_an_earlier_input() {
     let a = check(
         "pub flow f(@param(default: missing) g: Group at param) -> F32 at sample { 0.0 }\n\
          pub struct Group { @param(min: 0) x: I32 }\n",
+    );
+    assert_eq!(codes(&a), [Code::E0809, Code::E0809]);
+    let ty = a.def(def(&a, "f")).as_flow().unwrap().inputs[0].ty;
+    assert!(a.knobs[&ty].is_ok());
+}
+
+#[test]
+fn a_rejected_field_type_makes_its_shape_unread_even_in_an_earlier_input() {
+    let a = check(
+        "pub flow f(@param(default: missing) g: Group at param) -> F32 at sample { 0.0 }\n\
+         pub struct Group { @param(label: \"x\") x: I64 }\n",
     );
     assert_eq!(codes(&a), [Code::E0809]);
     let ty = a.def(def(&a, "f")).as_flow().unwrap().inputs[0].ty;

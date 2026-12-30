@@ -455,9 +455,6 @@ impl<'p> Sema<'p> {
                         let Fields::Named(fs) = &self.a.def(id).as_struct().unwrap().fields else { continue };
                         let Some(field) = fs.get(i) else { continue };
                         let meta = self.member_param(&cx, attr, Some((field.ty, field.ty_span, f.vis)));
-                        if meta.is_none() {
-                            self.unread_knobs.insert(id);
-                        }
                         let owner = &mut self.a.defs[id.0 as usize].kind;
                         if let DefKind::Struct(StructDef { fields: Fields::Named(fs), .. }) = owner {
                             fs[i].param = meta;
@@ -477,9 +474,6 @@ impl<'p> Sema<'p> {
                         slot.get_or_insert(v.name.span);
                         let Some(attr) = a else { continue };
                         let meta = self.member_param(&cx, attr, None);
-                        if meta.is_none() {
-                            self.unread_knobs.insert(id);
-                        }
                         if let DefKind::Enum(ed) = &mut self.a.defs[id.0 as usize].kind {
                             ed.variants[i].param = meta;
                         }
@@ -487,6 +481,7 @@ impl<'p> Sema<'p> {
                     let mut d = if !e.generics.is_empty() {
                         continue;
                     } else if !self.ordinal(id) {
+                        self.unread_knobs.insert(id);
                         e0809(first.span, "an enum with `@param` must derive `Ordinal` (§11.7)".into())
                     } else if let Some((at, other)) = missing.zip(written) {
                         e0809(at, "write `id` on every variant or none (§11.7)".into())
@@ -495,7 +490,6 @@ impl<'p> Sema<'p> {
                         continue;
                     };
                     d.unit_start = Some(e.name.span.start);
-                    self.unread_knobs.insert(id);
                     self.report(id, d);
                 }
                 _ => {}
@@ -516,22 +510,27 @@ impl<'p> Sema<'p> {
         let id = cx.def;
         // SPEC-GAP(S-1624): do not look inside a generic declaration's attribute.
         if !self.a.def(id).generics().is_empty() {
+            self.unread_knobs.insert(id);
             self.report_mod(Feature::MemberParam.diagnostic(Stage::Names, attr.span, &[]));
             return None;
         }
         let (mut kind, mut group) = (None, false);
         if let Some((ty, span, vis)) = field {
             if vis == Vis::Priv {
+                self.unread_knobs.insert(id);
                 self.report_mod(e0809(attr.span, "a private field cannot take `@param` (§11.7)".into()));
                 return None;
             }
-            (kind, group) = self.param_type(cx, ty, span, KnobUse::Field(attr.span))?;
+            let Some(shape) = self.param_type(cx, ty, span, KnobUse::Field(attr.span)) else {
+                self.unread_knobs.insert(id);
+                return None;
+            };
+            (kind, group) = shape;
         }
+        // Bad keys or values leave the shape readable at independent uses (§18.1).
         let values = self.param_values(cx, attr, field.map(|f| f.0), kind, false)?;
         let place = if field.is_some() { ParamPlace::Field { group } } else { ParamPlace::Variant };
-        if !self.check_param_text(&values, place) {
-            self.unread_knobs.insert(id);
-        }
+        self.check_param_text(&values, place);
         Some(Box::new(ParamMeta { kind, values, span: attr.span }))
     }
 
@@ -598,8 +597,7 @@ impl<'p> Sema<'p> {
         }
     }
 
-    fn check_param_text(&mut self, values: &[ParamValue], place: ParamPlace) -> bool {
-        let mut valid = true;
+    fn check_param_text(&mut self, values: &[ParamValue], place: ParamPlace) {
         for v in values {
             let (Some(text), Some(def)) = (&v.text, v.def) else { continue };
             let rule = match v.key {
@@ -619,10 +617,8 @@ impl<'p> Sema<'p> {
                 }
                 _ => continue,
             };
-            valid = false;
             self.report_mod(e0809(self.a.def(def).span, format!("{rule} (§11.7)")));
         }
-        valid
     }
 
     /// Finish children before parents. A back edge reads the provisional
@@ -690,7 +686,7 @@ impl<'p> Sema<'p> {
         Ok(KnobShape { kind, leaves, needs })
     }
 
-    /// An unread type or a declaration with its own error gives no E0809 at its use (§18.1).
+    /// An unread type or a declaration with its own shape error gives no E0809 at its use (§18.1).
     // SPEC-GAP(S-1618): the shape conditions of a group are one predicate, reported at the field's `@param`.
     fn knob_kind(&mut self, ty: TyId) -> Result<KnobKind, KnobError> {
         use KnobError::*;

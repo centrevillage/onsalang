@@ -1,0 +1,72 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1"]
+
+// Bad keys and labels leave the shape readable at independent uses.
+pub struct Inner {
+  @param(min: 0.0, max: 1.0, nokey: 1) //~ E0809
+  x: F32,
+}
+
+pub struct Text {
+  @param(min: 0.0, max: 1.0, label: "\0") //~ E0809
+  x: F32,
+}
+
+pub struct Outer {
+  @param(nokey: 2) //~ E0809
+  g: Inner,
+  @param(label: "a/b") //~ E0809
+  h: Text,
+}
+
+pub enum Mode: Ordinal {
+  @param(label: " a") //~ E0809
+  A,
+  B,
+}
+
+@export
+pub flow gain(x: F32 at sample, p: Inner at param) -> F32 at sample { //~ E0809
+  x * p.x
+}
+
+@export
+pub flow select(x: F32 at sample, p: Mode at param) -> F32 at sample { //~ E0809
+  x
+}
+
+pub flow listen(x: F32 at sample, @param(default: 1) p: Inner at param) -> F32 at sample { //~ E0809
+  x * p.x
+}
+
+// An unannotated Str makes the group invalid. An annotated Str already
+// reports the shape error at the field, so its use adds no E0809.
+pub struct Invalid {
+  @param(min: 0, min: 1, max: 2) //~ E0809
+  x: I32,
+  y: Str,
+}
+
+pub struct Unread {
+  @param(label: "y") y: Str, //~ E0809
+}
+
+pub struct Defaults {
+  @param(default: 3) g: Invalid, //~ E0809
+  @param(default: 3) h: Unread,
+}
+
+pub enum PartialIds: Ordinal {
+  @param(id: 0) A,
+  B, //~ E0809
+}
+
+pub struct Range {
+  @param(min: 0, max: 2, step: 0) x: I32, //~ E0809
+}
+
+pub struct Uses {
+  @param(extra: 1) mode: PartialIds, //~ E0809
+  @param(label: "a/b") range: Range, //~ E0809
+}

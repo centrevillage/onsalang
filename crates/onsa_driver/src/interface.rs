@@ -819,7 +819,7 @@ impl Builder<'_> {
         let mut signature = self.flow_signature(d);
         let inputs = &mut signature.inputs;
         if let Some(table) = self.values.and_then(|m| m.knobs.get(&d)) {
-            for p in &table.rows {
+            for p in table.rows.iter().flatten() {
                 inputs[p.input].param = Some(Self::param_meta(p));
             }
         }

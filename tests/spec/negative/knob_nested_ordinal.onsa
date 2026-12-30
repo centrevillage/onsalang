@@ -1,0 +1,18 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7"]
+// fixes = 0
+
+// S-1624 (2). The field type is a struct containing the enum.
+pub enum Mode {
+  A,
+  B,
+}
+
+pub struct Inner {
+  mode: Mode,
+}
+
+pub struct Outer {
+  @param(label: "Controls") controls: Inner, //~ E0809
+}

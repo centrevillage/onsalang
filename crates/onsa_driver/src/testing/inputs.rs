@@ -105,7 +105,7 @@ pub(super) fn params_at(interp: &Interp, flow: &FlowMeta, point: Point, rng: &mu
     let fields = flow.params.iter().enumerate().map(|(i, (_, ty, meta))| {
         let n = match meta.as_ref().unwrap() {
             ParamInputMeta::Host(h) => h.default(),
-            ParamInputMeta::Param(_) => parameter(&knobs.leaves(i)[0], point, rng),
+            ParamInputMeta::Param(_) => parameter(&knobs.leaves(i).expect("evaluated knobs")[0], point, rng),
         };
         let lit = match n {
             ParamNumber::Int(x) => Lit::Int(x),
