@@ -445,8 +445,7 @@ mod u2 {
         let want: Vec<Out> = (0..200).map(|n| (n, [0xB0, 7, ((n + 1) % 128) as u8])).collect();
         assert_eq!(outs(r.all("outevents")[1], &[64, 64, 64, 8]), want);
 
-        // A = 1: cuts every 4096 frames. At 120 BPM the beat first becomes nonnegative
-        // at frame 3000, so the first interval starting on a nonnegative beat begins at 4096.
+        // A = 1: cuts every 4096 frames. Every interval sees the same negative beat.
         let r = run_active(
             made("count_ev")
                 .activate(RATE, 9000)
@@ -455,8 +454,7 @@ mod u2 {
                 .outevents(),
         );
         processes(&r);
-        let want: Vec<Out> = (4096..9000).map(|n| (n, [0xB0, 7, ((n + 1) % 128) as u8])).collect();
-        assert_eq!(outs(r.one("outevents"), &[9000]), want);
+        assert!(outs(r.one("outevents"), &[9000]).is_empty());
 
         // Notes of a flow with no audio input are not moved by any fade.
         let notes = [on(0, 5), on(1, 5), on(50, 6), on(95, 7), off(96, 7), on(299, 8)];
@@ -1111,14 +1109,12 @@ mod u3 {
     }
 
     #[test]
-    fn the_beat_of_a_cut_is_moved_on_by_the_frames_since_the_position_of_the_information() {
-        let step = 1.0 / 65536.0;
+    fn the_beat_at_each_cut_is_the_beat_given_by_the_host() {
         for rate in [44100.0, 48000.0, 96000.0] {
             let t = tempo_of(rate);
-            assert_eq!(t / 60.0 / rate, step);
             let playing = info(ALL_INFO | PLAYING, 4.0, t, 3.0, 4, 4);
             let stopped = info(ALL_INFO, 20.0, t, 16.0, 4, 4);
-            let at = |beat: f64, k: f32| Host { tempo: t, beat, bar: 3.0, num: 4, den: 4, k };
+            let at = |k: f32| Host { tempo: t, beat: 4.0, bar: 3.0, num: 4, den: 4, k };
             let cuts = [set(100, "k", 1.0), set(1000, "k", 2.0), set(1001, "k", 3.0)];
             let still = |k: f32| Host { tempo: t, beat: 20.0, bar: 16.0, num: 4, den: 4, k };
             let r = run_active(
@@ -1127,7 +1123,7 @@ mod u3 {
                     .xtransports(&[Some(playing)])
                     .input(&cuts)
                     .process(Mode::Separate, &[1536], &[])
-                    // The next call starts from its own information, not from the moved value.
+                    // The next call receives the same information.
                     .xtransports(&[Some(playing)])
                     .process(Mode::Separate, &[64], &[])
                     // Stopped: the position stays.
@@ -1142,15 +1138,10 @@ mod u3 {
             assert_outputs(
                 &format!("playing at {rate}"),
                 &runs[0],
-                &want(&[
-                    (100, at(4.0, 0.0)),
-                    (900, at(4.0 + 100.0 * step, 1.0)),
-                    (1, at(4.0 + 1000.0 * step, 2.0)),
-                    (535, at(4.0 + 1001.0 * step, 3.0)),
-                ]),
+                &want(&[(100, at(0.0)), (900, at(1.0)), (1, at(2.0)), (535, at(3.0))]),
                 0,
             );
-            assert_outputs(&format!("the next call at {rate}"), &runs[1], &want(&[(64, at(4.0, 3.0))]), 0);
+            assert_outputs(&format!("the next call at {rate}"), &runs[1], &want(&[(64, at(3.0))]), 0);
             assert_outputs(
                 &format!("stopped at {rate}"),
                 &runs[2],
@@ -1174,7 +1165,7 @@ mod u3 {
         );
         assert_outputs("no timeline", &processes(&r)[0], &want(&[(100, NONE), (100, Host { k: 1.0, ..NONE })]), 0);
 
-        // An ordinary tempo (not exact in binary): 120 BPM at 48000 is 2 beats a second, 1/12 of a beat in 2000 frames.
+        // An ordinary tempo: the cut after 1/12 of a beat still sees the initial beat.
         let r = run_active(
             made("info_k")
                 .activate(RATE, 2048)
@@ -1185,14 +1176,12 @@ mod u3 {
         let p = &processes(&r)[0];
         let beat = |n: usize| f64::from(f32::from_bits(p.outs[1][n])) + f64::from(f32::from_bits(p.outs[2][n]));
         assert_eq!(beat(0), 1.0);
-        assert!((beat(2000) - (1.0 + 1.0 / 12.0)).abs() < 1.0e-9, "{}", beat(2000));
+        assert_eq!(beat(2000), 1.0);
     }
 
     #[test]
-    fn a_transport_event_gives_new_values_from_its_frame_and_the_beat_goes_on_from_there() {
+    fn a_transport_event_gives_new_values_from_its_frame_until_the_next_transport_event() {
         let (t, t2) = (tempo_of(RATE), tempo_of(2.0 * RATE));
-        let (s, s2) = (1.0 / 65536.0, 1.0 / 32768.0);
-        assert_eq!(t2 / 60.0 / RATE, s2);
         let start = info(ALL_INFO | PLAYING, 4.0, t, 0.0, 4, 4);
         let events = [
             xtransport(100, info(ALL_INFO | PLAYING, 100.0, t2, 96.0, 7, 8)),
@@ -1218,11 +1207,11 @@ mod u3 {
             &want(&[
                 (100, Host { tempo: t, beat: 4.0, bar: 0.0, num: 4, den: 4, k: 0.0 }),
                 (100, second),
-                (100, Host { beat: 100.0 + 100.0 * s2, k: 1.0, ..second }),
+                (100, Host { k: 1.0, ..second }),
                 (50, third),
                 (50, Host { k: 2.0, ..third }),
                 (40, fourth),
-                (10, Host { beat: 0.5 + 40.0 * s, k: 3.0, ..fourth }),
+                (10, Host { k: 3.0, ..fourth }),
                 (62, Host { k: 3.0, ..NONE }),
             ]),
             0,
@@ -1295,5 +1284,223 @@ mod u3 {
         let saved = r.one("save").0[0].split(' ').next_back().unwrap().to_string();
         let want: String = "onsa-state 1 1.0.0\nk = 0x00000000\nend\n".bytes().map(|b| format!("{b:02x}")).collect();
         assert_eq!(saved, want);
+    }
+
+    // ---- S-1604: the wrapper does not change the values of `@host` where it cuts a call by itself --------------------
+
+    /// What `noted` (cuts.onsa) reads, the key of the last note on and the changes of the play state.
+    fn want_noted(parts: &[(usize, Host, f32, f32)]) -> Vec<Vec<f32>> {
+        let rows: Vec<(usize, [f32; 9])> = parts
+            .iter()
+            .map(|&(n, h, key, hist)| {
+                let [tempo, beat, beat_lo, bar, num, den, k] = row(h);
+                (n, [tempo, beat, beat_lo, bar, num, den, key, hist, k])
+            })
+            .collect();
+        (0..9).map(|c| rows.iter().flat_map(|&(n, r)| std::iter::repeat_n(r[c], n)).collect()).collect()
+    }
+
+    /// The position of `t` as a number of beats, as the flow gets it.
+    fn beat_of(t: &Tr) -> f64 {
+        t.beats as f64 / (1u64 << 31) as f64
+    }
+
+    /// Calls of 256 frames at a constant tempo and then at a tempo that falls from call to call, each cut by changes of a
+    /// parameter just after its head, in its middle and before its last frame: every part reads what the host told at the
+    /// head of its call.
+    #[test]
+    fn every_part_of_a_call_cut_by_parameter_changes_reads_the_values_of_the_head_of_the_call() {
+        const N: usize = 256;
+        for falling in [false, true] {
+            let mut beat = fixed(3.99);
+            let (mut transports, mut events, mut parts) = (Vec::new(), Vec::new(), Vec::new());
+            let mut k = 0.0f32;
+            for call in 0..6 {
+                let tempo = if falling { 180.0 - 20.0 * call as f64 } else { 120.0 };
+                let position = beat as f64 / (1u64 << 31) as f64;
+                let bar = 4.0 * (position / 4.0).floor();
+                transports.push(Some(info(ALL_INFO | PLAYING, position, tempo, bar, 7, 8)));
+                let head = Host { tempo, beat: position, bar, num: 7, den: 8, k: 0.0 };
+                let cuts = [1, 128, 255];
+                let mut from = 0;
+                for (i, &at) in cuts.iter().enumerate() {
+                    parts.push((at - from, Host { k, ..head }));
+                    k = (3 * call + i + 1) as f32;
+                    events.push(set(call * N + at, "k", f64::from(k)));
+                    from = at;
+                }
+                parts.push((N - from, Host { k, ..head }));
+                // A falling tempo: the next head is less far than the tempo of this head would give.
+                beat += fixed(N as f64 * tempo / (60.0 * RATE)) - if falling { 20_000 } else { 0 };
+            }
+            let r = run_active(made("info_k").activate(RATE, N).xtransports(&transports).input(&events).process(
+                Mode::Separate,
+                &[N; 6],
+                &[],
+            ));
+            let what = if falling { "a falling tempo" } else { "a constant tempo" };
+            assert_outputs(what, &processes(&r)[0], &want(&parts), 0);
+        }
+    }
+
+    /// More note events than one list takes cut a call of 64 frames; the parts after the cut read the head values too.
+    #[test]
+    fn a_cut_for_the_notes_that_do_not_fit_does_not_change_the_values_of_the_host() {
+        let t = tempo_of(RATE);
+        let notes = |at: usize, n: usize, key: i32| std::iter::repeat_n(on(at, key), n);
+        let first: Vec<In> = notes(10, 200, 60).chain(notes(40, 100, 61)).collect();
+        let second: Vec<In> = notes(0, 200, 62).chain(notes(20, 100, 63)).collect();
+        let r = run_active(
+            made("noted")
+                .activate(RATE, 64)
+                .xtransports(&[Some(info(ALL_INFO | PLAYING, 4.0, t, 3.0, 5, 8))])
+                .input(&first)
+                .process(Mode::Separate, &[64], &[])
+                .xtransports(&[Some(info(ALL_INFO | PLAYING, 6.0, t, 5.5, 5, 8))])
+                .input(&second)
+                .process(Mode::Separate, &[64], &[]),
+        );
+        let runs = processes(&r);
+        let a = Host { tempo: t, beat: 4.0, bar: 3.0, num: 5, den: 8, k: 0.0 };
+        let b = Host { beat: 6.0, bar: 5.5, ..a };
+        assert_outputs(
+            "the first call",
+            &runs[0],
+            &want_noted(&[(10, a, 0.0, 2.0), (30, a, 60.0, 2.0), (24, a, 61.0, 2.0)]),
+            0,
+        );
+        assert_outputs("the second call", &runs[1], &want_noted(&[(20, b, 62.0, 2.0), (44, b, 63.0, 2.0)]), 0);
+    }
+
+    /// A transport event in the middle of a call gives its values from its frame, and the cuts after it leave them as they are.
+    #[test]
+    fn the_values_of_a_transport_event_stay_over_the_cuts_after_it() {
+        let (t, t2) = (tempo_of(RATE), tempo_of(2.0 * RATE));
+        let events = [
+            set(50, "k", 1.0),
+            xtransport(100, info(ALL_INFO | PLAYING, 100.5, t2, 96.0, 7, 8)),
+            on(150, 60),
+            set(200, "k", 2.0),
+            set(300, "k", 3.0),
+            xtransport(320, info(ALL_INFO, 50.0, 60.0, 48.0, 3, 4)),
+            set(350, "k", 4.0),
+            on(400, 62),
+            set(450, "k", 5.0),
+        ];
+        let r = run_active(
+            made("noted")
+                .activate(RATE, 512)
+                .xtransports(&[Some(info(ALL_INFO | PLAYING, 4.0, t, 0.0, 4, 4))])
+                .input(&events)
+                .process(Mode::Separate, &[512], &[]),
+        );
+        let first = Host { tempo: t, beat: 4.0, bar: 0.0, num: 4, den: 4, k: 0.0 };
+        let second = Host { tempo: t2, beat: 100.5, bar: 96.0, num: 7, den: 8, k: 1.0 };
+        let third = Host { tempo: 60.0, beat: 50.0, bar: 48.0, num: 3, den: 4, k: 3.0 };
+        assert_outputs(
+            "transport events and cuts",
+            &processes(&r)[0],
+            &want_noted(&[
+                (50, first, 0.0, 2.0),
+                (50, Host { k: 1.0, ..first }, 0.0, 2.0),
+                (50, second, 0.0, 2.0),
+                (50, second, 60.0, 2.0),
+                (100, Host { k: 2.0, ..second }, 60.0, 2.0),
+                (20, Host { k: 3.0, ..second }, 60.0, 2.0),
+                (30, third, 60.0, 23.0),
+                (50, Host { k: 4.0, ..third }, 60.0, 23.0),
+                (50, Host { k: 4.0, ..third }, 62.0, 23.0),
+                (62, Host { k: 5.0, ..third }, 62.0, 23.0),
+            ]),
+            0,
+        );
+    }
+
+    /// A panic at frame 0 and a cut at frame 100: the flow starts again there and reads the beat of the head of the call
+    /// (S-1617, the provisional reading). Start or Continue is chosen by the beat that the tempo gives at frame 100
+    /// (spec 14.3): from a head of 0 that is not 0, from a head of -100 samples it is 0.
+    #[test]
+    fn after_a_restart_inside_a_call_the_beat_is_that_of_the_head_and_start_or_continue_that_of_the_place() {
+        const N: usize = 256;
+        let t = tempo_of(RATE);
+        let step = 1.0 / 65536.0;
+        for (head, code) in [(0.0, 2.0f32), (-100.0 * step, 1.0)] {
+            let next = head + N as f64 * step;
+            let r = run_active(
+                made("noted")
+                    .activate(RATE, N)
+                    .xtransports(&[Some(info(ALL_INFO | PLAYING, head, t, 0.0, 4, 4))])
+                    .input(&[on(0, 99), set(100, "k", 1.0), set(200, "k", 2.0)])
+                    .process(Mode::Separate, &[N], &[])
+                    .xtransports(&[Some(info(ALL_INFO | PLAYING, next, t, 0.0, 4, 4))])
+                    .process(Mode::Separate, &[N], &[]),
+            );
+            let runs = processes(&r);
+            let h = Host { tempo: t, beat: head, bar: 0.0, num: 4, den: 4, k: 1.0 };
+            let mut wanted =
+                want_noted(&[(100, h, 0.0, code), (100, h, 0.0, code), (56, Host { k: 2.0, ..h }, 0.0, code)]);
+            for channel in &mut wanted {
+                channel[..100].fill(0.0); // The call that panicked.
+            }
+            assert_outputs(&format!("the restart, head {head}"), &runs[0], &wanted, 0);
+            assert_outputs(
+                &format!("the next call, head {head}"),
+                &runs[1],
+                &want_noted(&[(N, Host { beat: next, k: 2.0, ..h }, 0.0, code)]),
+                0,
+            );
+        }
+    }
+
+    /// The tempo falls from 180 to 80 BPM in 4 s, the host tells each call of 2048 frames where its head is, and changes of
+    /// a parameter cut every call, the last at its last frame: a sequencer on `playhead~` rings each step once, and gives
+    /// bit for bit what it gives for calls that are not cut.
+    #[test]
+    fn a_sequencer_on_playhead_rings_each_step_once_when_the_tempo_falls_in_calls_that_are_cut() {
+        const N: usize = 2048;
+        const CALLS: usize = 94;
+        const HALF: usize = CALLS / 2;
+        const SECONDS: f64 = 4.0;
+        const CUTS: [usize; 4] = [100, 700, 1500, N - 1];
+        let song: Vec<Option<Tr>> = (0..CALLS)
+            .map(|call| {
+                let s = (call * N) as f64 / RATE;
+                let (fall, after) = (s.min(SECONDS), (s - SECONDS).max(0.0));
+                let tempo = 180.0 - 100.0 * fall / SECONDS;
+                let beat = (180.0 * fall - 50.0 * fall * fall / SECONDS + 80.0 * after) / 60.0;
+                Some(info(ALL_INFO | PLAYING, beat, tempo, 4.0 * (beat / 4.0).floor(), 4, 4))
+            })
+            .collect();
+        let run_song = |cut: bool| {
+            let mut s = made("seq").activate(RATE, N);
+            for (half, part) in song.chunks(HALF).enumerate() {
+                let mut events = Vec::new();
+                if cut {
+                    for call in 0..part.len() {
+                        for (i, at) in CUTS.iter().enumerate() {
+                            let k = (4 * (half * HALF + call) + i) % 100 + 1;
+                            events.push(set(call * N + at, "k", k as f64));
+                        }
+                    }
+                }
+                s = s.xtransports(part).input(&events).process(Mode::Separate, &[N; HALF], &[]);
+            }
+            joined(&processes(&run_active(s)))
+        };
+        let (whole, cut) = (run_song(false), run_song(true));
+        // The last beat that is shown is that of the last sample of the song; the steps are those up to it.
+        let last = song[CALLS - 1].unwrap();
+        let shown = beat_of(&last) + ((N - 1) as f64 + 0.001) * last.tempo / (60.0 * RATE);
+        let steps: Vec<f32> = (1..=(shown * 4.0).floor() as u32 + 1).map(|n| n as f32).collect();
+        assert!(steps.len() > 30, "{}", steps.len());
+        let rung = |p: &Processed| -> Vec<f32> {
+            p.outs[0].iter().map(|&b| f32::from_bits(b)).filter(|&v| v != 0.0).collect()
+        };
+        assert_eq!(rung(&whole), steps, "calls that are not cut");
+        assert_eq!(rung(&cut), steps, "calls that are cut");
+        // The changes did arrive at their frames.
+        assert_eq!([99, 100, N - 1].map(|n| f32::from_bits(cut.outs[1][n])), [0.0, 1.0, 4.0]);
+        let first_difference = whole.outs[0].iter().zip(&cut.outs[0]).position(|(a, b)| a != b);
+        assert_eq!(first_difference, None, "the frame where the calls that are cut ring elsewhere");
     }
 }

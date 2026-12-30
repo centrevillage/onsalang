@@ -148,7 +148,7 @@ pub flow count() -> F32 at sample {
   n
 }
 
-// A control change with the count, from 1, while the interval starts on a nonnegative beat.
+// A control change with the count, from 1, while the beat given by the host is nonnegative.
 @export
 pub flow count_ev(@host(beat) beat: F64 at param) -> midi.Message at event {
   let n: U32 = prev~(^n) +% 1

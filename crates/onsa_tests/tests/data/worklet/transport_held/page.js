@@ -1,0 +1,39 @@
+// M11-04 S-1604/t: inside a call of `process`, the events of `send` and the changes of an a-rate `AudioParam` do not change
+// `beat` and `bar_start`. They move at the head of a call and at the position of `setTransport` only (spec 14.4).
+// At 45000 BPM and 48000 Hz a beat is 64 samples (2 beats in a block), at 22500 BPM 128 samples; every value is exact.
+// A bar of 1 / 4 is one beat, so a beat moved on inside a block would move `bar_start` too.
+"use strict";
+
+module.exports = async ({ createNode, context, render, errors, assert }) => {
+  const sr = context.sampleRate;
+  // A time whose position is `frame`.
+  const at = (frame) => (frame - 0.5) / sr;
+  // The value of a list of steps [from, value] at i; `first` before the first of them.
+  const steps = (list, first = 0) => (i) => list.reduce((v, [from, w]) => (i >= from ? w : v), first);
+  const frames = 768;
+  const k = steps([[32, 1], [64, 2], [100, 3], [230, 4], [300, 5], [480, 6], [600, 7], [700, 8]]);
+
+  const node = await createNode(context, "wh_held");
+  node.setTransport({ tempo: 45000, beat: 0.25, bar_start: 0, sig_num: 1, sig_den: 4, playing: true });
+  node.send("v", 3, at(70));
+  node.setTransport({ beat: 10.5, bar_start: 10 }, at(200));
+  node.send("v", 4, at(240));
+  node.setTransport({ tempo: 22500 }, at(448));
+  node.send("v", 5, at(620));
+  const out = await render(node, { frames, params: { k: Array.from({ length: frames }, (_, i) => k(i)) } });
+
+  const want = {
+    // The head of each block, and 200 (a given beat) and 448 (only the tempo: the beat of that position).
+    beat: steps([[128, 2.25], [200, 10.5], [256, 11.375], [384, 13.375], [448, 14.375], [512, 14.875], [640, 15.875]], 0.25),
+    bar: steps([[128, 2], [200, 10], [256, 11], [384, 13], [448, 14], [640, 15]]),
+    v: steps([[70, 3], [240, 4], [620, 5]]),
+    k,
+  };
+  Object.keys(want).forEach((name, c) => {
+    const got = out[c][0];
+    assert.equal(got.length, frames, name);
+    const i = got.findIndex((v, i) => v !== want[name](i));
+    assert.ok(i < 0, `${name}: sample ${i}: got ${got[i]}, want ${want[name](i)}`);
+  });
+  assert.equal(errors.length, 0, String(errors));
+};

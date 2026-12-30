@@ -131,27 +131,26 @@ typedef struct onsa__flow {
   uint32_t (*latency)(const void* s);
 } onsa__flow;
 
-/* §14.3. A missing field arrives as zero. Always advance from the last
-   transport position, never from a rounded result at an earlier cut. */
-static double onsa__host_value(const onsa__host* h, uint32_t kind, uint32_t pos, double rate) {
-  double tempo = isfinite(h->tempo) && h->tempo > 0 ? h->tempo : 120;
+static bool onsa__has_beat(const onsa__host* h) {
+  return h->has_beat && isfinite(h->beat);
+}
+
+/* §14.3. A missing field arrives as zero. Keep the host's values across cuts. */
+static double onsa__host_value(const onsa__host* h, uint32_t kind) {
   switch (kind) {
-    case ONSA_HOST_TEMPO: return tempo;
+    case ONSA_HOST_TEMPO: return isfinite(h->tempo) && h->tempo > 0 ? h->tempo : 120;
     case ONSA_HOST_BAR_START: return isfinite(h->bar) ? h->bar : 0;
     case ONSA_HOST_SIG_NUM: return h->num ? h->num : 4;
     case ONSA_HOST_SIG_DEN: return h->den ? h->den : 4;
   }
-  if (!h->has_beat || !isfinite(h->beat)) return 0;
-  double beat = h->beat;
-  if (h->playing && pos > h->time) beat += (pos - h->time) * tempo / 60 / rate;
-  return isfinite(beat) ? beat : 0;
+  return onsa__has_beat(h) ? h->beat : 0;
 }
 
 static void onsa__write_host(onsa__call* c, void* params) {
   for (uint32_t i = 0; i < c->flow->host_count; i++) {
     const onsa_host_info* a = &c->flow->hosts[i];
     void* field = (unsigned char*)params + a->offset;
-    double x = onsa__host_value(&c->host, a->kind, c->pos, c->inst->rate);
+    double x = onsa__host_value(&c->host, a->kind);
     /* The first refresh already supplies params. Do not read unwritten fields. */
     if (a->kind == ONSA_HOST_SIG_NUM || a->kind == ONSA_HOST_SIG_DEN) {
       if (!c->params && *(uint16_t*)field != x) c->params = params;
@@ -436,7 +435,11 @@ static uint32_t onsa__span(const onsa__call* c, uint32_t frames) {
 
 static uint32_t onsa__play_value(const onsa__call* c, const onsa__host* h, uint32_t time) {
   if (!h->playing) return ONSA_TRANSPORT_STOP;
-  return onsa__host_value(h, ONSA_HOST_BEAT, time, c->inst->rate) == 0 ? ONSA_TRANSPORT_START : ONSA_TRANSPORT_CONTINUE;
+  /* Only the choice of START or CONTINUE uses the beat advanced to the cut. */
+  if (!onsa__has_beat(h)) return ONSA_TRANSPORT_START;
+  double beat = h->beat;
+  if (time > h->time) beat += (time - h->time) * onsa__host_value(h, ONSA_HOST_TEMPO) / 60 / c->inst->rate;
+  return isfinite(beat) && beat != 0 ? ONSA_TRANSPORT_CONTINUE : ONSA_TRANSPORT_START;
 }
 
 static bool onsa__is_transport(const onsa__call* c, const onsa__event* e) {
@@ -538,8 +541,7 @@ static void onsa__change_host(onsa__call* c, onsa__host h) {
   if (h.time < c->pos) h.time = c->pos;
   for (uint32_t i = 0; c->pos < h.time && i < c->flow->host_count; i++) {
     uint32_t k = c->flow->hosts[i].kind;
-    if (onsa__host_value(&c->host, k, c->pos, c->inst->rate) != onsa__host_value(&h, k, h.time, c->inst->rate))
-      onsa__run(c, h.time);
+    if (onsa__host_value(&c->host, k) != onsa__host_value(&h, k)) onsa__run(c, h.time);
   }
   c->host = h;
 }

@@ -1,0 +1,85 @@
+// M11-04 S-1604/t: the flows of the cuts that the plugins of tests/pipeline/clap_recover name (spec 14.3 "ホストの情報", 11.7,
+// 11.11; S-1604, S-1617, S-1542). The wrapper does not change the values of `@host` where it cuts a call by itself.
+
+use std.math.floor
+use std.midi
+use std.transport
+
+// What the flow reads at each sample. `beat` + `beat_lo` is the F64 beat to about 48 bits. `key` is the key of the last note
+// on (0 before the first), `hist` the changes of the play state as decimal digits, the newest the lowest (1 Start, 2 Continue,
+// 3 Stop; 0 before the first).
+pub struct Noted {
+  tempo: F32,
+  beat: F32,
+  beat_lo: F32,
+  bar: F32,
+  num: F32,
+  den: F32,
+  key: F32,
+  hist: F32,
+  k: F32,
+}
+
+// A note on of key 99 panics in the event stage.
+@export
+pub flow noted(
+  t: transport.Event at event,
+  m: midi.Message at event,
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @host(bar_start)
+  bar: F64 at param,
+  @host(sig_num)
+  num: U16 at param,
+  @host(sig_den)
+  den: U16 at param,
+  @param(min: 0.0, max: 100.0, default: 0.0)
+  k: F32 at param,
+) -> Noted at sample {
+  let tab = [0.0]
+  let bad: U32 = if midi.is_note_on(m) && (midi.note(m) as U32) == 99 { 1 } else { 0 }
+  let z: F32 = tab[bad]
+  let held = prev~(^key)
+  let key: F32 = if midi.is_note_on(m) { (midi.note(m) as F32) + z } else { held }
+  let code: U32 = if transport.is_start(t) { 1 } else if transport.is_continue(t) { 2 } else { 3 }
+  let h: U32 = (prev~(^h) % 100) * 10 + code
+  Noted {
+    tempo: F32.from(tempo),
+    beat: F32.from(beat),
+    beat_lo: F32.from(beat - (F32.from(beat) as F64)),
+    bar: F32.from(bar),
+    num: num as F32,
+    den: den as F32,
+    key: key at sample,
+    hist: F32.from(h at sample),
+    k: k,
+  }
+}
+
+pub struct Seq {
+  hit: F32,
+  k: F32,
+}
+
+// A sequencer of sixteenth notes on `playhead~`: at a new step, where the beat goes back, and where playing starts it gives
+// the number of the step + 1; 0 otherwise. `k` only shows where the call was cut.
+@export
+pub flow seq(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+  @param(min: 0.0, max: 100.0, default: 0.0)
+  k: F32 at param,
+) -> Seq at sample {
+  let now = transport.playhead~(t, beat, tempo)
+  let step = floor(now.beat * 4.0)
+  let moved = step != prev~(step)
+  let back = now.beat < prev~(now.beat)
+  let started = !prev~(now.playing)
+  let hit: F32 = if now.playing && (moved || back || started) { F32.from(step + 1.0) } else { 0.0 }
+  Seq { hit: hit, k: k }
+}

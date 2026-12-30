@@ -261,7 +261,8 @@ class Schedule {
     this.heads.push(!playing ? 0 : beat === 0 ? 1 : 2);
     this.told = playing;
   }
-  // Advance from the last change, never from an intermediate call.
+  // Advance from the last change for tell, but refresh host fields only at
+  // the start of process or at a setTransport message.
   update(pos, reset) {
     const s = this.state;
     let beat = s.beat;
@@ -284,6 +285,7 @@ class Schedule {
       if (!reset && was !== s.playing) this.tell(beat);
     }
     this.tell(beat);
+    if (pos !== currentFrame && pos !== s.frame) return false;
     let changed = false;
     for (let j = 0; j < this.hosts.length; j++) {
       const {key, cell} = this.hosts[j];

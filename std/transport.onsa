@@ -49,6 +49,9 @@ pub struct Head: Default {
 ///   let now = transport.playhead~(t, beat, tempo)
 ///   let step = floor(now.beat * 4.0)     // sixteenths
 ///
+/// Like the wrappers of `onsa build` (spec §14.3), a caller of the C API that
+/// splits a call does not move `beat` on at `tempo` for the later parts.
+///
 /// The beat is a thousandth of a sample ahead. A host gives a rounded beat
 /// (CLAP: a whole number of 2^-31 of a beat), so without it a step that begins
 /// exactly on a sample would begin on that sample or the next, by the sizes of

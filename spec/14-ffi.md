@@ -298,14 +298,14 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
   CLAP のホストに渡す値は、`scale` が `"log"` なら `log2(値)`、ほかは値そのもの（`Bool` は 0 と 1）で、範囲と既定の値も同じに写す。`CLAP_PARAM_IS_STEPPED` は、`Bool` と、`"linear"` で `min`・`max`・`step` が全て整数の値の形に立てる。つまみの名前は `label`、無ければ入力の名前である。
   CLAP の変調は全ての `@param` で受け、ホストに渡した値に量を足し、戻してから上の道を通す。量は次の変調まで保ち、`get_value` と状態には含めない。表示の文字列は全ての形式で同じで、形は `spec/tools.md` に書く。
   UI の文脈との受け渡しは、ラッパーが C のパラメータごとの原子的な変数で持ち、言語の同期型（§16.2）は使わない。
-- ホストの情報（`@host`、§11.7）: ラッパーは種類ごとにホストの値を確かめ、`tempo` が有限で 0 より大きい、`beat`・`bar_start` が有限（負はよい）、`sig_num`・`sig_den` が `U16` に収まる 1 以上の整数、を満たさない値の代わりに、与えられないときと同じ既定の値を書く。`beat` は、再生中に呼び出しを分けた位置では、`tempo` に書く値で進めた拍である。ほかの種類は、ホストが次に知らせるまで同じ値を書く（C の API の外の層。C の API と `render`・`onsa test` は値をそのまま渡す）。
+- ホストの情報（`@host`、§11.7）: ラッパーは種類ごとにホストの値を確かめ、`tempo` が有限で 0 より大きい、`beat`・`bar_start` が有限（負はよい）、`sig_num`・`sig_den` が `U16` に収まる 1 以上の整数、を満たさない値の代わりに、与えられないときと同じ既定の値を書く。どの種類も、ラッパーが分けた位置でも、ホストが次に知らせるまで同じ値を書く（C の API の外の層。C の API と `render`・`onsa test` は値をそのまま渡す）。
 - ノートとボイス: ホストのノートと MIDI は全て `midi.Message` に写す（CLAP のノートのイベントは MIDI 1.0 のノートオン・オフにし、速さは `round(v × 127)`、ノートオンは 1 以上）。`note_id`、音ごとの表情（CLAP の note expression）、MIDI 2.0、SysEx はこの版では未対応で、届いても flow に渡さない。`midi.Message` の入力ごとに一つのノートのポートを持つ。
   CLAP のチョークは速さ 0 のノートオフにする。−1 を含むノートオフとチョークは、当たる押されている鍵（ノートオンを写して、まだノートオフを写していない鍵）ごとのノートオフにし、−1 を含むノートオンは捨てる。ノートのポートで知らせる方言は、入力が CLAP と MIDI（好みは MIDI）、出力が MIDI である。
   プラグインにする flow のイベントの入力は `midi.Message` と `transport.Event`、出力は `midi.Message` だけで、他はそのターゲットで E0200 である。
   flow の `midi.Message` の出力は、CLAP の `CLAP_EVENT_MIDI`、VST3 はノートのイベントと `LegacyMIDICCOutEvent`、AU は MIDI の出力の block（AUv2 は `kAudioUnitProperty_MIDIOutputCallback`）に写す。
   VST3 の CC・ピッチベンド・チャンネルプレッシャーは `IMidiMapping` の隠したパラメータ（数値の ID は `0x80000000` 以上、保存しない）で受けて MIDI に戻す（同じ位置のノートとの順は保てない）。
   AU のターゲットで `midi.Message` の入力が二つ以上なら E0200 である（AU には、ホストに複数の MIDI の入力を名前付きで示す口が無い。AUv2 の `MusicDeviceMIDIEventList` の UMP のグループと AUv3 の `cable` の番号はあるが、ホストが入力ごとに分けて送るかは確かめていない。後で緩めても壊れない）。
-  `transport.Event` の入力には再生の状態の変化を写す（動き出した位置の `beat` が 0 なら `START`、それ以外は `CONTINUE`、止まると `STOP`）。
+  `transport.Event` の入力には再生の状態の変化を写す（ホストの知らせから動き出した位置まで `tempo` で進めた拍が 0 なら `START`、それ以外は `CONTINUE`、止まると `STOP`）。
   ラッパーは、初期化のたびに停止と全ての鍵が離れた状態から数える（再生中の起動と `_reset` では、次の `_process` の呼び出しの位置 0 に `CONTINUE` か `START` を写す）。再生の情報を渡さないホストは停止と読む。位置の飛びと繰り返しは写さない（`@host(beat)` で読む）。
   ボイスの割り当ては export する flow（利用者の Onsa のコード。イベントの段の状態と `par`）が持ち、`render`・`onsa test` で確かめられる。ボイスの終わりは知らせない。§17.6 の `Poly`（struct と関数）は export できないので、プラグインの入口にはならない。
 - 状態と構成: 状態は、パラメータの値だけを文字列の ID と値の組で保存する、次の文字の形である。
@@ -345,7 +345,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
   時刻は `AudioContext` の秒で、`ceil(時刻 × サンプルレート)` 番目のサンプルに置く。省いた時刻と過ぎた時刻は、届いた次の呼び出しの頭になる。同じ位置のイベントは送った順に並ぶ。
   イベントの出力は、型が境界の型の全てで、`detail` に `value` と `time` を持つ `output` イベントで渡す（`midi.Message` は `Uint8Array`）。
 - **テンポと再生の状態**: `setTransport({ tempo, beat, bar_start, sig_num, sig_den, playing }, 時刻)` で受ける。欄は `@host` の種類（§11.7）と、再生中か（初めは偽）で、省いた欄は変えない。時刻の読みは `send` と同じで、値は置いた位置のものである。同じ位置では `send` のイベントより先に効く。
-  包みはこれをホストの知らせとして §14.3 のとおりに写し、再生中は `beat` を `tempo` で、`bar_start` を小節（`sig_num × 4 / sig_den` 拍）ごとに進める。`transport.Event` の入力は `playing` の変化だけを受ける。
+  包みはこれをホストの知らせとして §14.3 のとおりに写し、再生中は、AudioWorklet の `process` の一回の頭と `setTransport` の位置でだけ、`beat` を `tempo` で、`bar_start` を小節（`sig_num × 4 / sig_den` 拍）ごとに進める。`transport.Event` の入力は `playing` の変化だけを受ける。
 - **panic**: `_process` が 1 を返したことは、ノードごとに一度、`console.error` と `panic` イベント（`message`・`file`・`line`）で知らせる。
 
 ```js

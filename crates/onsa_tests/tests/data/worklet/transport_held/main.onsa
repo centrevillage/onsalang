@@ -1,0 +1,22 @@
+// M11-04 S-1604/t: what a flow reads from the host where the wrapper cuts a call of `process` by itself (spec 14.4, 14.3).
+
+pub struct Held {
+  beat: F32,
+  bar: F32,
+  v: F32,
+  k: F32,
+}
+
+// `v` is the last value of `send`, `k` an a-rate `AudioParam`; a change of it cuts the call.
+@export
+pub flow held(
+  v: F32 at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(bar_start)
+  bar: F64 at param,
+  @param(min: 0.0, max: 100.0, default: 0.0)
+  k: F32 at param,
+) -> Held at sample {
+  Held { beat: F32.from(beat), bar: F32.from(bar), v: v at sample, k: k }
+}

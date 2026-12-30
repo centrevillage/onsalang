@@ -266,3 +266,19 @@ test "a new tempo while the count is waiting does not take the beat back" {
   stays(bs, ps, 0, 35, 127.001 * S120, true)
   counts(bs, ps, 35, 64, 110.0 * S120 + 35.0 * S60, S60)
 }
+
+// S-1542 (4), S-1604: the tempo is constant and each beat given is where the count is, until the head of a loop of three
+// calls, which is smaller than the beat given before: the beat goes back there, and at the next round again.
+test "the beat goes back at the head of a loop longer than a call" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  let calls: U32 = 8
+  for k in 0 ..< calls {
+    let base = 2.0 + ((64 * (k % 3)) as F64) * S120
+    let events: U32 = if k == 0 { 1 } else { 0 }
+    probe.process(inout st, probe.Params { beat: base, tempo: 120.0 }, start.slice(0, events), inout probe.Out { beat: bs.slice(0, 64), playing: ps.slice(0, 64) })
+    counts(bs, ps, 0, 64, base, S120)
+  }
+}

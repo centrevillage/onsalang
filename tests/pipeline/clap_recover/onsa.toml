@@ -157,3 +157,20 @@ name = "info_note"
 vendor = "Onsa test"
 version = "1.0.0"
 category = "instrument"
+
+# S-1604 (with cuts.onsa): the rows from here.
+[[plugin]]
+flow = "cuts.noted"
+id = "cr.noted"
+name = "noted"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "cuts.seq"
+id = "cr.seq"
+name = "seq"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
