@@ -1,0 +1,252 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.7", "§11.11", "§11.10", "§14.3"]
+
+// M11-04 U3/t, S-1542 (the doc comments of `std.transport`: `Head`, `playhead`). The values are by
+// hand. At 48 kHz and 120 BPM a sample is 1/24000 of a beat (S120), at 90 BPM 1/32000, at 60 BPM
+// 1/48000. The beat is a thousandth of a sample ahead. The calls are made with `process`, each with
+// the `beat` and `tempo` of that call.
+use std.dsp.test.assert_near
+use std.transport
+
+const S120: F64 = 1.0 / 24000.0
+const S90: F64 = 1.0 / 32000.0
+const S60: F64 = 1.0 / 48000.0
+
+flow probe(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+) -> transport.Head at sample {
+  transport.playhead~(t, beat, tempo)
+}
+
+flow reset_at_5(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+) -> transport.Head at sample {
+  transport.playhead~(t, beat, tempo).reset_if~(sample_tick() == 5)
+}
+
+// playing: the samples lo ..< hi count from `base` at lo, `step` beats a sample
+fn counts(bs: Span[F64], ps: Span[Bool], lo: U32, hi: U32, base: F64, step: F64) {
+  for i in lo ..< hi {
+    assert_near(bs[i], base + (((i - lo) as F64) + 0.001) * step, 1.0e-12)
+    assert ps[i]
+  }
+}
+
+// the samples lo ..< hi stay at `value`, playing or not
+fn stays(bs: Span[F64], ps: Span[Bool], lo: U32, hi: U32, value: F64, playing: Bool) {
+  for i in lo ..< hi {
+    assert_near(bs[i], value, 1.0e-12)
+    assert ps[i] == playing
+  }
+}
+
+test "before the first Start it is the beat of the call, a thousandth of a sample ahead at its tempo" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  probe.process(inout st, probe.Params { beat: 0.0, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 16), playing: ps.slice(0, 16) })
+  stays(bs, ps, 0, 16, 0.001 * S120, false)
+  probe.process(inout st, probe.Params { beat: 5.5, tempo: 60.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 16), playing: ps.slice(0, 16) })
+  stays(bs, ps, 0, 16, 5.5 + 0.001 * S60, false)
+}
+
+// 128 samples at 120 BPM, then the host is where the count is and gives 90 BPM, then goes on
+test "while playing it counts samples at the tempo from the beat given" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  probe.process(inout st, probe.Params { beat: 0.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 128), playing: ps.slice(0, 128) })
+  counts(bs, ps, 0, 128, 0.0, S120)
+  probe.process(inout st, probe.Params { beat: 128.0 * S120, tempo: 90.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 128), playing: ps.slice(0, 128) })
+  counts(bs, ps, 0, 128, 128.0 * S120, S90)
+  probe.process(inout st, probe.Params { beat: 128.0 * S120 + 128.0 * S90, tempo: 90.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 64), playing: ps.slice(0, 64) })
+  counts(bs, ps, 0, 64, 128.0 * S120 + 128.0 * S90, S90)
+}
+
+// back by 2^-31 of a beat (less than the count goes in a thousandth of a sample), back by a loop, then forward
+test "the beat goes back for a smaller beat, however little, and follows a jump forward" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  let little: F64 = 1.0 - 1.0 / 2147483648.0
+  probe.process(inout st, probe.Params { beat: 1.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  counts(bs, ps, 0, 32, 1.0, S120)
+  probe.process(inout st, probe.Params { beat: little, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  counts(bs, ps, 0, 32, little, S120)
+  probe.process(inout st, probe.Params { beat: 0.5, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  counts(bs, ps, 0, 32, 0.5, S120)
+  probe.process(inout st, probe.Params { beat: 8.0, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  counts(bs, ps, 0, 32, 8.0, S120)
+}
+
+// The first call ends at 127.001 samples. The host then says 100: 100 + n + 0.001 is below that up to n = 26
+// and equal to it at n = 27, so the beat passes it from n = 28 and is at 139.001 at the end. The tempo then fell
+// to 60 inside the call and the host says 130: 130 + (n + 0.001) / 2 is below 139.001 up to n = 18.
+test "a beat behind the count waits until the song has caught up" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  probe.process(inout st, probe.Params { beat: 0.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 128), playing: ps.slice(0, 128) })
+  counts(bs, ps, 0, 128, 0.0, S120)
+  probe.process(inout st, probe.Params { beat: 100.0 * S120, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 40), playing: ps.slice(0, 40) })
+  stays(bs, ps, 0, 28, 127.001 * S120, true)
+  counts(bs, ps, 28, 40, 128.0 * S120, S120)
+  probe.process(inout st, probe.Params { beat: 130.0 * S120, tempo: 60.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 64), playing: ps.slice(0, 64) })
+  stays(bs, ps, 0, 19, 139.001 * S120, true)
+  counts(bs, ps, 19, 64, 130.0 * S120 + 19.0 * S60, S60)
+}
+
+test "a beat smaller than the one given before goes back also while the count is waiting" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  probe.process(inout st, probe.Params { beat: 0.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 128), playing: ps.slice(0, 128) })
+  probe.process(inout st, probe.Params { beat: 100.0 * S120, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 10), playing: ps.slice(0, 10) })
+  stays(bs, ps, 0, 10, 127.001 * S120, true)
+  probe.process(inout st, probe.Params { beat: 90.0 * S120, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  counts(bs, ps, 0, 32, 90.0 * S120, S120)
+}
+
+// Stop at 50 of the first call; stopped in the second; Continue at 20 of the third
+test "a Stop inside a call takes the beat back to the beat of the call, a Continue counts from where it is" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let first: [probe.Event; 2] = [probe.Event.t(0, transport.Event.START), probe.Event.t(50, transport.Event.STOP)]
+  let third: [probe.Event; 1] = [probe.Event.t(20, transport.Event.CONTINUE)]
+  probe.process(inout st, probe.Params { beat: 2.0, tempo: 120.0 }, first, inout probe.Out { beat: bs.slice(0, 100), playing: ps.slice(0, 100) })
+  counts(bs, ps, 0, 50, 2.0, S120)
+  stays(bs, ps, 50, 100, 2.0 + 0.001 * S120, false)
+  probe.process(inout st, probe.Params { beat: 3.0, tempo: 60.0 }, first.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  stays(bs, ps, 0, 32, 3.0 + 0.001 * S60, false)
+  probe.process(inout st, probe.Params { beat: 3.0, tempo: 120.0 }, third, inout probe.Out { beat: bs.slice(0, 64), playing: ps.slice(0, 64) })
+  stays(bs, ps, 0, 20, 3.0 + 0.001 * S120, false)
+  counts(bs, ps, 20, 64, 3.0, S120)
+}
+
+// a loop no longer than a call: every call gives the same beat, and the beat runs on until a Stop
+test "the same beat given again is not a new one" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  let stop: [probe.Event; 1] = [probe.Event.t(8, transport.Event.STOP)]
+  probe.process(inout st, probe.Params { beat: 1.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 64), playing: ps.slice(0, 64) })
+  counts(bs, ps, 0, 64, 1.0, S120)
+  probe.process(inout st, probe.Params { beat: 1.0, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 64), playing: ps.slice(0, 64) })
+  counts(bs, ps, 0, 64, 1.0 + 64.0 * S120, S120)
+  probe.process(inout st, probe.Params { beat: 1.0, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 64), playing: ps.slice(0, 64) })
+  counts(bs, ps, 0, 64, 1.0 + 128.0 * S120, S120)
+  probe.process(inout st, probe.Params { beat: 1.0, tempo: 120.0 }, stop, inout probe.Out { beat: bs.slice(0, 16), playing: ps.slice(0, 16) })
+  counts(bs, ps, 0, 8, 1.0 + 192.0 * S120, S120)
+  stays(bs, ps, 8, 16, 1.0 + 0.001 * S120, false)
+}
+
+test "after reset it is not playing until the next Start or Continue" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  let cont: [probe.Event; 1] = [probe.Event.t(8, transport.Event.CONTINUE)]
+  probe.process(inout st, probe.Params { beat: 4.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  counts(bs, ps, 0, 32, 4.0, S120)
+  probe.reset(inout st)
+  probe.process(inout st, probe.Params { beat: 4.0, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 16), playing: ps.slice(0, 16) })
+  stays(bs, ps, 0, 16, 4.0 + 0.001 * S120, false)
+  probe.process(inout st, probe.Params { beat: 4.0, tempo: 120.0 }, cont, inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  stays(bs, ps, 0, 8, 4.0 + 0.001 * S120, false)
+  counts(bs, ps, 8, 32, 4.0, S120)
+}
+
+// the condition is true at sample 5 only: not playing from there, the Continue at 8 starts the count again
+test "after reset_if~ it is not playing until the next Start or Continue" {
+  let evs: [reset_at_5.Event; 2] = [
+    reset_at_5.Event.t(0, transport.Event.START),
+    reset_at_5.Event.t(8, transport.Event.CONTINUE),
+  ]
+  let o = reset_at_5.render(reset_at_5.Params { beat: 4.0, tempo: 120.0 }, evs, 16, 48000.0)
+  counts(o.beat, o.playing, 0, 5, 4.0, S120)
+  stays(o.beat, o.playing, 5, 8, 4.0 + 0.001 * S120, false)
+  counts(o.beat, o.playing, 8, 16, 4.0, S120)
+}
+
+// After a NaN or an infinity the values while it can be held are not checked; what ends it is.
+test "after a NaN tempo, a smaller beat ends it" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  let zero: F64 = 0.0
+  probe.process(inout st, probe.Params { beat: 1.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  probe.process(inout st, probe.Params { beat: 1.0 + 32.0 * S120, tempo: zero / zero }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  probe.process(inout st, probe.Params { beat: 0.5, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  counts(bs, ps, 0, 32, 0.5, S120)
+}
+
+test "after a NaN beat, a Stop ends it and a Continue counts again" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  let zero: F64 = 0.0
+  let again: [probe.Event; 2] = [probe.Event.t(0, transport.Event.STOP), probe.Event.t(10, transport.Event.CONTINUE)]
+  probe.process(inout st, probe.Params { beat: 1.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  probe.process(inout st, probe.Params { beat: zero / zero, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  probe.process(inout st, probe.Params { beat: 2.0, tempo: 120.0 }, again, inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  stays(bs, ps, 0, 10, 2.0 + 0.001 * S120, false)
+  counts(bs, ps, 10, 32, 2.0, S120)
+}
+
+test "after an infinite tempo, reset ends it" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  let zero: F64 = 0.0
+  probe.process(inout st, probe.Params { beat: 1.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  probe.process(inout st, probe.Params { beat: 1.0 + 32.0 * S120, tempo: 1.0 / zero }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 32), playing: ps.slice(0, 32) })
+  probe.reset(inout st)
+  probe.process(inout st, probe.Params { beat: 2.0, tempo: 120.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 16), playing: ps.slice(0, 16) })
+  stays(bs, ps, 0, 16, 2.0 + 0.001 * S120, false)
+  probe.process(inout st, probe.Params { beat: 2.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 16), playing: ps.slice(0, 16) })
+  counts(bs, ps, 0, 16, 2.0, S120)
+}
+
+// S-1542 (3): the samples are counted from the last change of the tempo too. The beat given stays 0, so the
+// second call goes on at 60 BPM from the place counted at 120 BPM (128 samples), the thousandth at 60 BPM.
+test "a new tempo with the same beat goes on from where the count is" {
+  var st = probe.init(48000.0)
+  var bs: [F64; 128] = [0.0; 128]
+  var ps: [Bool; 128] = [false; 128]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  probe.process(inout st, probe.Params { beat: 0.0, tempo: 120.0 }, start, inout probe.Out { beat: bs.slice(0, 128), playing: ps.slice(0, 128) })
+  counts(bs, ps, 0, 128, 0.0, S120)
+  probe.process(inout st, probe.Params { beat: 0.0, tempo: 60.0 }, start.slice(0, 0), inout probe.Out { beat: bs.slice(0, 128), playing: ps.slice(0, 128) })
+  counts(bs, ps, 0, 128, 128.0 * S120, S60)
+}
+
+// playing already starts at sample 0 only: the later events change nothing
+test "a Start or a Continue while playing does not start the count again" {
+  let evs: [probe.Event; 3] = [
+    probe.Event.t(0, transport.Event.START),
+    probe.Event.t(16, transport.Event.CONTINUE),
+    probe.Event.t(24, transport.Event.START),
+  ]
+  let o = probe.render(probe.Params { beat: 0.0, tempo: 120.0 }, evs, 32, 48000.0)
+  counts(o.beat, o.playing, 0, 32, 0.0, S120)
+}

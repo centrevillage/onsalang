@@ -1,0 +1,68 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.7", "§11.11", "§14.3"]
+
+// M11-04 U3/t, S-1542 (the doc of `std.transport.playhead`: "a step begins on the first sample that
+// is at most a thousandth of a sample before it"). 48 kHz and 120 BPM: a beat is 24000 samples, so a
+// sixteenth step begins on each multiple of 6000 samples and a triplet eighth on each multiple of
+// 8000. The host gives the beat of the first sample of each call as CLAP does, a whole number of
+// 2^-31 of a beat (rounded down here). The steps do not depend on the size of the calls.
+use std.math.floor
+use std.transport
+
+flow probe(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+) -> transport.Head at sample {
+  transport.playhead~(t, beat, tempo)
+}
+
+fn host_beat(pos: U32) -> F64 {
+  floor((pos as F64) / 24000.0 * 2147483648.0) / 2147483648.0
+}
+
+// `calls` calls of `size` samples (at most 1000) from the sample `first` of the song
+fn steps(first: U32, calls: U32, size: U32) {
+  var st = probe.init(48000.0)
+  var bs: [F64; 1000] = [0.0; 1000]
+  var ps: [Bool; 1000] = [false; 1000]
+  let start: [probe.Event; 1] = [probe.Event.t(0, transport.Event.START)]
+  for k in 0 ..< calls {
+    let pos = first + k * size
+    let events: U32 = if k == 0 { 1 } else { 0 }
+    probe.process(
+      inout st,
+      probe.Params { beat: host_beat(pos), tempo: 120.0 },
+      start.slice(0, events),
+      inout probe.Out { beat: bs.slice(0, size), playing: ps.slice(0, size) },
+    )
+    for i in 0 ..< size {
+      assert floor(bs[i] * 4.0) == (((pos + i) / 6000) as F64)
+      assert floor(bs[i] * 3.0) == (((pos + i) / 8000) as F64)
+      assert ps[i]
+    }
+  }
+}
+
+// the steps begin on the samples 6000 and 8000
+test "steps from the head of the song, calls of 128" {
+  steps(0, 64, 128)
+}
+
+test "steps from the head of the song, calls of 1000" {
+  steps(0, 9, 1000)
+}
+
+// From 200 samples before beat 1024 (sample 24576000): a sixteenth step and a triplet step begin at
+// sample 200 of the run, the next ones at 6200 and 8200.
+test "steps after beat 1024, calls of 128" {
+  steps(24575800, 65, 128)
+}
+
+test "steps after beat 1024, calls of 1000" {
+  steps(24575800, 9, 1000)
+}

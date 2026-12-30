@@ -1,0 +1,141 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.9", "§11.10", "§6.4"]
+
+// M11-04 U3/t, S-1542: `Head` is `Default` (0 beats, not playing), so it goes through `prev~`,
+// `.when~` and `.down~`. 48 kHz and 120 BPM: a sample is 1/24000 of a beat (S120); the beat is a
+// thousandth of a sample ahead.
+use std.dsp.test.assert_near
+use std.transport
+
+const S120: F64 = 1.0 / 24000.0
+
+fn default_of[T: Default]() -> T {
+  T.default()
+}
+
+flow only_when(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+  run: Bool at param,
+) -> transport.Head at sample {
+  transport.playhead~(t, beat, tempo).when~(run)
+}
+
+flow first_three(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+) -> transport.Head at sample {
+  transport.playhead~(t, beat, tempo).when~(sample_tick() < 3)
+}
+
+flow before(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+) -> transport.Head at sample {
+  let now = transport.playhead~(t, beat, tempo)
+  prev~(now)
+}
+
+// a part at a quarter of the rate: its sample is four samples of the caller
+flow quarter(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+) -> transport.Head at sample {
+  let now = transport.playhead~(t, beat, tempo).down~(4)
+  now at sample
+}
+
+pub struct Two {
+  one: F64,
+  two: F64,
+}
+
+// two replicas, the second at twice the tempo
+flow twice(
+  t: transport.Event at event,
+  @host(beat)
+  beat: F64 at param,
+  @host(tempo)
+  tempo: F64 at param,
+) -> Two at sample {
+  let heads = par i in 0 ..< 2 { transport.playhead~(t, beat, tempo * ((i + 1) as F64)) }
+  Two { one: heads[0].beat, two: heads[1].beat }
+}
+
+test "the default of Head is beat 0, not playing" {
+  let h = transport.Head.default()
+  assert h.beat == 0.0
+  assert !h.playing
+  let g: transport.Head = default_of()
+  assert g.beat == 0.0
+  assert !g.playing
+}
+
+test "a part that never runs gives the default Head" {
+  let evs: [only_when.Event; 1] = [only_when.Event.t(0, transport.Event.START)]
+  let o = only_when.render(only_when.Params { beat: 2.0, tempo: 120.0, run: false }, evs, 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.beat[i] == 0.0
+    assert !o.playing[i]
+  }
+}
+
+// stopped by `when~` from sample 3: the last output is held, also over the Stop at 5
+test "a part that stops holds its last Head" {
+  let evs: [first_three.Event; 2] = [
+    first_three.Event.t(0, transport.Event.START),
+    first_three.Event.t(5, transport.Event.STOP),
+  ]
+  let o = first_three.render(first_three.Params { beat: 2.0, tempo: 120.0 }, evs, 8, 48000.0)
+  for i in 0 ..< 3 {
+    assert_near(o.beat[i], 2.0 + ((i as F64) + 0.001) * S120, 1.0e-12)
+    assert o.playing[i]
+  }
+  for i in 3 ..< 8 {
+    assert_near(o.beat[i], 2.0 + 2.001 * S120, 1.0e-12)
+    assert o.playing[i]
+  }
+}
+
+test "prev~ of a Head starts at the default" {
+  let evs: [before.Event; 1] = [before.Event.t(0, transport.Event.START)]
+  let o = before.render(before.Params { beat: 2.0, tempo: 120.0 }, evs, 6, 48000.0)
+  assert o.beat[0] == 0.0
+  assert !o.playing[0]
+  for i in 1 ..< 6 {
+    assert_near(o.beat[i], 2.0 + (((i - 1) as F64) + 0.001) * S120, 1.0e-12)
+    assert o.playing[i]
+  }
+}
+
+test "a part at a quarter of the rate counts its own samples" {
+  let evs: [quarter.Event; 1] = [quarter.Event.t(0, transport.Event.START)]
+  let o = quarter.render(quarter.Params { beat: 2.0, tempo: 120.0 }, evs, 12, 48000.0)
+  for i in 0 ..< 12 {
+    assert_near(o.beat[i], 2.0 + (((i / 4) as F64) + 0.001) * (4.0 * S120), 1.0e-12)
+    assert o.playing[i]
+  }
+}
+
+test "the replicas of a par count on their own" {
+  let evs: [twice.Event; 1] = [twice.Event.t(0, transport.Event.START)]
+  let o = twice.render(twice.Params { beat: 2.0, tempo: 120.0 }, evs, 6, 48000.0)
+  for i in 0 ..< 6 {
+    assert_near(o.one[i], 2.0 + ((i as F64) + 0.001) * S120, 1.0e-12)
+    assert_near(o.two[i], 2.0 + ((i as F64) + 0.001) * (2.0 * S120), 1.0e-12)
+  }
+}
