@@ -41,9 +41,9 @@ pub struct Head: Default {
   playing: Bool,
 }
 
-/// The beat of each sample. `@host(beat)` is the beat of the first sample of a
-/// call only; between, this counts samples at `tempo` from the last new `beat`
-/// or `tempo`, or from where playing starts.
+/// The beat of each sample. `@host(beat)` is not given per sample: this counts
+/// samples at `tempo` from the last new `beat` or `tempo`, or from where playing
+/// starts.
 /// Pass on the three inputs as the flow that is exported got them:
 ///
 ///   let now = transport.playhead~(t, beat, tempo)
@@ -66,7 +66,7 @@ pub struct Head: Default {
 /// when the host places the song behind the count (a tempo that fell inside a
 /// call), the beat waits until the song has caught up, so no step begins twice.
 /// While not playing it is the `beat` of the call, still ahead: a Stop inside
-/// a call takes it back to the beat of the first sample of that call.
+/// a call takes it back to the `beat` of that call.
 /// A loop no longer than a call may not be seen, even when the host splits the
 /// calls at its ends: calls can give the same `beat` every time, and the beat then
 /// runs on past the loop until a Stop.

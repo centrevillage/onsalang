@@ -10552,7 +10552,7 @@ origin = "Rust"
 stage = "syntax"
 code = "E0002"
 spec = ["6.4", "6.5", "18.1"]
-rule = "属性は `@name(…)` と書き、属性は `@repr`・`@fp`・`@param`・`@mem` だけである。trait の実装は型の宣言の頭に `: trait + trait` と書く"
+rule = "属性は `@name(…)` と書き、属性は §6.5 の一覧のものだけである。trait の実装は型の宣言の頭に `: trait + trait` と書く"
 
 [[form.example]]
 source = '''
@@ -10620,7 +10620,7 @@ origin = "Rust"
 stage = "syntax"
 code = "E0002"
 spec = ["6.4", "6.5", "18.1"]
-rule = "属性は `@name(…)` と書き、属性は `@repr`・`@fp`・`@param`・`@mem` だけである。trait の実装は型の宣言の頭に `: trait + trait` と書く"
+rule = "属性は `@name(…)` と書き、属性は §6.5 の一覧のものだけである。trait の実装は型の宣言の頭に `: trait + trait` と書く"
 
 [[form.example]]
 source = '''
