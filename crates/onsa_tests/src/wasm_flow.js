@@ -56,7 +56,7 @@ for (const {bytes, names, messages, size, bulk, expected} of JSON.parse(require(
     assert.equal(init(a), 0);
     assert.equal(init(b), 0);
     assert.equal(w.w_probe_latency(a), 9);
-    assert.equal(w.w_probe_param_index(0x6e0c38ea), 0);
+    assert.equal(w.w_probe_param_index(0x2e0c38ea), 0);
     assert.equal(w.w_probe_param_index(0xffffffff), -1);
     w.w_probe_params_default(param);
     assert.equal(mem.readUInt32LE(param), 3);

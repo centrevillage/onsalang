@@ -151,21 +151,21 @@ fn the_list_of_parameters_has_the_ids_names_flags_and_ranges() {
     let log = |x: f64| x.log2();
     // (number of the string id, name, stepped, min, max, default); the numbers are FNV-1a by hand (nums.py).
     let want: [(u32, &str, bool, f64, f64, f64); 11] = [
-        (1630810064, "Power", true, 0.0, 1.0, 1.0),
+        (557068240, "Power", true, 0.0, 1.0, 1.0),
         (741716276, "steps", true, -4.0, 16.0, 3.0),
         // id "voices.n", name the input's: max 16 is not a point (the last is 15), and the default 4 is between 3 and 5: up.
         (672781050, "voices", true, 1.0, 15.0, 5.0),
-        (1700501364, "whole", true, 0.0, 8.0, 2.0),
+        (626759540, "whole", true, 0.0, 8.0, 2.0),
         (463071197, "Level", false, -60.0, 12.0, f(-0.1)),
-        (1801646368, "cutoff", false, log(20.0), log(20000.0), log(1000.0)),
+        (727904544, "cutoff", false, log(20.0), log(20000.0), log(1000.0)),
         // a "log" integer is not stepped.
         (597743964, "size", false, 0.0, 10.0, 6.0),
         // min is not an integer: not stepped.
-        (1455343780, "half", false, 0.5, 4.5, 1.5),
+        (381601956, "half", false, 0.5, 4.5, 1.5),
         // the default 0.27 is off the steps: the host is told the nearest one.
         (725256714, "off", false, 0.0, 1.0, f(0.3)),
         // no step: not stepped.
-        (1849714221, "cont", false, -1.0, 1.0, 0.25),
+        (775972397, "cont", false, -1.0, 1.0, 0.25),
         (409318665, &long, false, 0.0, 1.0, 0.5),
     ];
     assert_eq!(got.len(), want.len(), "count");

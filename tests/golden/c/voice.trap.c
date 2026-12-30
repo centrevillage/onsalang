@@ -558,12 +558,12 @@ const onsa_host_info voice_echo_host_info[1] = { { 0 } };
 const onsa_event_in_info voice_echo_event_in_info[1] = { { 0 } };
 uint32_t voice_echo_latency(const voice_echo* s) { (void)s; return 0; }
 const onsa_param_info voice_echo_param_info[2] = {
-  { "time", "time", UINT32_C(1564253156), (uint32_t)offsetof(voice_echo_params, time), "s", "", ONSA_PARAM_F32, { .f = { 0x1.47ae14p-7, 0x1p+0, 0x1.333334p-2, 0, ONSA_PARAM_LINEAR } } },
+  { "time", "time", UINT32_C(490511332), (uint32_t)offsetof(voice_echo_params, time), "s", "", ONSA_PARAM_F32, { .f = { 0x1.47ae14p-7, 0x1p+0, 0x1.333334p-2, 0, ONSA_PARAM_LINEAR } } },
   { "feedback", "feedback", UINT32_C(914662914), (uint32_t)offsetof(voice_echo_params, feedback), "", "", ONSA_PARAM_F32, { .f = { 0x0p+0, 0x1.e66666p-1, 0x1p-1, 0, ONSA_PARAM_LINEAR } } },
 };
 int voice_echo_param_index(uint32_t number) {
   switch (number) {
-    case UINT32_C(1564253156): return 0;
+    case UINT32_C(490511332): return 0;
     case UINT32_C(914662914): return 1;
     default: return -1;
   }

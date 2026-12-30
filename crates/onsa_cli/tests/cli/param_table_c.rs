@@ -1,5 +1,5 @@
 //! The tables of the C API of an exported flow: `<p>_param_info`, `<p>_param_index`, and the tables of the events and of `@host` that a flow with none has (W10-03 U2/t; spec §14.2 the table of the names, "表とマクロ
-//! （… ）は全ての flow に置く", and `onsa_param_info`; §11.7 `@param` and the number of an `id`; S-87, S-104, S-112, S-587, R-99). By hand from the text; no golden. The numbers are FNV-1a of the `id`, low 31 bits
+//! （… ）は全ての flow に置く", and `onsa_param_info`; §11.7 `@param` and the number of an `id`; S-87, S-104, S-112, S-587, R-99). By hand from the text; no golden. The numbers are FNV-1a of the `id`, low 30 bits
 //! (§11.7). The rows are found by `_param_index` of their number, not by the place in the table (S-1388). Not written, because of other works: `process` (U1), the wrapper of an exported fn (U3), the events (W10-07), `@host`
 //! (W10-08), the runtime (W10-04); the rules of `id` are in tests/spec/negative/param_id_rules.onsa.
 
@@ -126,42 +126,42 @@ int main(void) {
   int i;
   need(PT_TONE_PARAM_COUNT == 11 && PT_RENAMED_PARAM_COUNT == 2, "tone", "count");
   if (PT_TONE_PARAM_COUNT != 11 || PT_RENAMED_PARAM_COUNT != 2) return 0;
-  ROW(p, cutoff, 0x6b62f120u);
+  ROW(p, cutoff, 0x2b62f120u);
   floats(p, "cutoff", ONSA_PARAM_F32, ONSA_PARAM_LOG, "Hz", "Cutoff", 20.0, 20000.0, 1000.0, (double)0.1f);
-  ROW(mix, mix, 0x578f5b61u);
+  ROW(mix, mix, 0x178f5b61u);
   floats(mix, "mix", ONSA_PARAM_F32, ONSA_PARAM_LINEAR, "", "", 0.0, 1.0, 0.5, 0.0);
-  ROW(p, trim, 0x75943bc9u);
+  ROW(p, trim, 0x35943bc9u);
   floats(p, "trim", ONSA_PARAM_F64, ONSA_PARAM_LINEAR, "", "", 0.0, 1.0, 0.1, 0.0);
   ROW(p, steps, 0x2c35b134u);
   ints(p, "steps", ONSA_PARAM_I8, 0, 100, 3, 1);
-  ROW(p, shift, 0x54019347u);
+  ROW(p, shift, 0x14019347u);
   ints(p, "shift", ONSA_PARAM_I16, -10, 100, -2, 1);
   ROW(p, count, 0x39b1ddf4u);
   ints(p, "count", ONSA_PARAM_I32, 0, 100, 4, 1);
   ROW(p, span, 0x290182c1u);
   ints(p, "span", ONSA_PARAM_I32, -10, 10, 2, 2);
-  ROW(p, taps, 0x744ac703u);
+  ROW(p, taps, 0x344ac703u);
   ints(p, "taps", ONSA_PARAM_U8, 0, 100, 3, 1);
   ROW(p, bins, 0x3a534ab7u);
   ints(p, "bins", ONSA_PARAM_U16, 0, 100, 7, 1);
-  ROW(p, big, 0x53cacdb9u);
+  ROW(p, big, 0x13cacdb9u);
   ints(p, "big", ONSA_PARAM_U32, 0, 20000000, 16777217, 1);
-  ROW(p, on, 0x61342fd0u);
+  ROW(p, on, 0x21342fd0u);
   if (p != NULL) need(p->kind == ONSA_PARAM_BOOL && p->v.b.def && same(p->unit, "") && same(p->label, ""), "on", "kind, def, unit or label");
   /* Every row is found by its own number, and the numbers that no row has are -1. */
   for (i = 0; i < 11; i++) need(pt_tone_param_index(t[i].number) == i, "tone", "index of a row");
   need(pt_tone_param_index(0u) == -1 && pt_tone_param_index(0x7fffffffu) == -1 && pt_tone_param_index(0xffffffffu) == -1, "tone", "index of 0, 0x7fffffff, 0xffffffff");
-  need(pt_tone_param_index(0xeb62f120u) == -1 && pt_tone_param_index(0x6b62f121u) == -1, "tone", "index of a number next to cutoff");
+  need(pt_tone_param_index(0x2b62f11fu) == -1 && pt_tone_param_index(0x2b62f121u) == -1, "tone", "index of a number next to cutoff");
   /* A value written at `offset` is the field. */
   memset(&params, 0, sizeof params);
   if (mix != NULL) memcpy((unsigned char*)&params + mix->offset, &quarter, sizeof quarter);
   need(params.mix == 0.25f, "mix", "write at offset");
   /* The number is of the `id`, not of the name: `freq` has the id of `cutoff`, and `amount` the id `freq`. */
-  p = row(r, 2, pt_renamed_param_index(0x6b62f120u), "freq", "cutoff", 0x6b62f120u);
+  p = row(r, 2, pt_renamed_param_index(0x2b62f120u), "freq", "cutoff", 0x2b62f120u);
   if (p != NULL) need(p->offset == (uint32_t)offsetof(pt_renamed_params, freq), "freq", "offset");
   p = row(r, 2, pt_renamed_param_index(0x0db3dbf7u), "amount", "freq", 0x0db3dbf7u);
   if (p != NULL) need(p->offset == (uint32_t)offsetof(pt_renamed_params, amount), "amount", "offset");
-  need(pt_renamed_param_index(0x7785ce49u) == -1, "renamed", "the number of the name amount");
+  need(pt_renamed_param_index(0x3785ce49u) == -1, "renamed", "the number of the name amount");
   if (bad == 0) printf("ok\n");
   return 0;
 }
@@ -253,7 +253,7 @@ pub flow mixed(
     built(&d, "src");
     let program = "#include \"pt_bools.h\"
 int main(void) {
-  const onsa_param_info* mute = &pt_mixed_param_info[pt_mixed_param_index(0x56069f54u)];
+  const onsa_param_info* mute = &pt_mixed_param_info[pt_mixed_param_index(0x16069f54u)];
   return mute->kind == ONSA_PARAM_BOOL && !mute->v.b.def ? 0 : 1;
 }
 ";

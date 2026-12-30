@@ -303,7 +303,9 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
   CLAP のチョークは速さ 0 のノートオフにする。−1 を含むノートオフとチョークは、当たる押されている鍵（ノートオンを写して、まだノートオフを写していない鍵）ごとのノートオフにし、−1 を含むノートオンは捨てる。ノートのポートで知らせる方言は、入力が CLAP と MIDI（好みは MIDI）、出力が MIDI である。
   プラグインにする flow のイベントの入力は `midi.Message` と `transport.Event`、出力は `midi.Message` だけで、他はそのターゲットで E0200 である。
   flow の `midi.Message` の出力は、CLAP の `CLAP_EVENT_MIDI`、VST3 はノートのイベントと `LegacyMIDICCOutEvent`、AU は MIDI の出力の block（AUv2 は `kAudioUnitProperty_MIDIOutputCallback`）に写す。
-  VST3 の CC・ピッチベンド・チャンネルプレッシャーは `IMidiMapping` の隠したパラメータ（数値の ID は `0x80000000` 以上、保存しない）で受けて MIDI に戻す（同じ位置のノートとの順は保てない）。
+  VST3 の CC・ピッチベンド・チャンネルプレッシャーは、ラッパーが足すパラメータを `IMidiMapping` で結んで受け、MIDI に戻す（同じ位置のノートとの順は保てない）。
+  数値の ID は `0x40000000 + (入力 × 16 + チャンネル) × 256 + 番号` で、入力は `midi.Message` の入力を 0 から数えた番号、番号は CC の 0〜127、128 がチャンネルプレッシャー、129 がピッチベンドである（130〜255 は使わない）。`0x50000000`〜`0x7FFFFFFF` は予約で、`midi.Message` の入力が 65,536 を超える flow は VST3 のターゲットで E0200。
+  これらのパラメータの値 `t` が NaN なら MIDI に戻さずに捨てる。ほかは `[0, 1]` に収め、CC とチャンネルプレッシャーでは `t × 127`、ピッチベンドでは `t × 16383` に最も近い整数（真ん中は大きい側）に戻す。これらのパラメータには旗を付けず、状態に保存しない。
   AU のターゲットで `midi.Message` の入力が二つ以上なら E0200 である（AU には、ホストに複数の MIDI の入力を名前付きで示す口が無い。AUv2 の `MusicDeviceMIDIEventList` の UMP のグループと AUv3 の `cable` の番号はあるが、ホストが入力ごとに分けて送るかは確かめていない。後で緩めても壊れない）。
   `transport.Event` の入力には再生の状態の変化を写す（ホストの知らせから動き出した位置まで `tempo` で進めた拍が 0 なら `START`、それ以外は `CONTINUE`、止まると `STOP`）。
   ラッパーは、初期化のたびに停止と全ての鍵が離れた状態から数える（再生中の起動と `_reset` では、次の `_process` の呼び出しの位置 0 に `CONTINUE` か `START` を写す）。再生の情報を渡さないホストは停止と読む。位置の飛びと繰り返しは写さない（`@host(beat)` で読む）。

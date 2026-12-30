@@ -301,9 +301,9 @@ impl Script {
 /// `CLAP_CORE_EVENT_SPACE_ID`.
 const CORE: u16 = 0;
 
-/// The numeric id of a parameter (11.7: FNV-1a of 32 bits, the low 31 bits).
+/// The numeric id of a parameter (11.7: FNV-1a of 32 bits, the low 30 bits).
 pub fn number(id: &str) -> u32 {
-    id.bytes().fold(0x811C_9DC5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) & 0x7FFF_FFFF
+    id.bytes().fold(0x811C_9DC5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) & 0x3fff_ffff
 }
 
 // ---- the events and the commands -----------------------------------------------------------------------------------

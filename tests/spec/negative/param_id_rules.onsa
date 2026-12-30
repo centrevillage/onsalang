@@ -2,11 +2,12 @@
 // [test]
 // spec = ["§11.7", "§14.2", "§18.1"]
 
-// W10-03 U2/t, S-104 (spec §11.7: an `id` is "空でなく、ASCII の英字・数字・`_`・`.` からなり、同じ flow の中で重複してはならない（E0809）", "同じ flow の中で数値が衝突すると E0809", the number being the low 31 bits of
+// W10-03 U2/t, S-104 (spec §11.7: an `id` is "空でなく、ASCII の英字・数字・`_`・`.` からなり、同じ flow の中で重複してはならない（E0809）", "同じ flow の中で数値が衝突すると E0809", the number being the low 30 bits of
 // FNV-1a of the bytes of the `id`; the name of an input is its `id` when it has no `id` key), in a flow that is exported and in one that is not (`onsa check` reports it, whatever the target is). The heading of each flow is on
 // one line, so the line of the mark is the line of the `id`, of the input and of the attribute, wherever the report is in them; the place and the words are not decided here. One error in each flow (§18.1). Worked by hand
-// (FNV-1a 32 bits, then `& 0x7FFFFFFF`): `podpy` is 0xeec55017 and `pieaxa` is 0x6ec55017, which differ in the top bit only; `dsbjm` is 0x3bba6d8b and `hraba` is 0xbbba6d8b (the same way);
-// `glbvs` and `yacxa` are both 0xa1bc9a4f. The right forms are in flow_semantics/param_id_ok.onsa.
+// (FNV-1a 32 bits, then `& 0x3FFFFFFF`): `podpy` is 0xeec55017 and `pieaxa` is 0x6ec55017, which differ in bit 31 only (both numbers are 0x2ec55017); `dsbjm` is 0x3bba6d8b and `hraba` is 0xbbba6d8b (the same way,
+// both 0x3bba6d8b); `glbvs` and `yacxa` are both 0xa1bc9a4f (number 0x21bc9a4f); `swea` is 0x7de3214d and `ltijmzj` is 0x3de3214d, which differ in bit 30 only: their low 31 bits differ and their numbers are both
+// 0x3de3214d, so only the 30 bits of the rule make them collide. The right forms are in flow_semantics/param_id_ok.onsa.
 
 pub flow id_empty(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, id: "") p: F32 at param) -> F32 at sample { x }   //~ E0809
 
@@ -38,3 +39,5 @@ pub flow numbers_of_two_names(x: F32 at sample, @param(min: 0.0, max: 1.0, defau
 pub flow numbers_of_two_ids(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, id: "dsbjm") a: F32 at param, @param(min: 0.0, max: 1.0, default: 0.5, id: "hraba") b: F32 at param) -> F32 at sample { x }   //~ E0809
 
 pub flow number_of_a_name_and_an_id(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) glbvs: F32 at param, @param(min: 0.0, max: 1.0, default: 0.5, id: "yacxa") b: F32 at param) -> F32 at sample { x }   //~ E0809
+
+pub flow numbers_that_differ_in_bit_30(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) swea: F32 at param, @param(min: 0.0, max: 1.0, default: 0.5) ltijmzj: F32 at param) -> F32 at sample { x }   //~ E0809

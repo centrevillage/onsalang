@@ -195,12 +195,12 @@ const onsa_event_in_info pve_gain_event_in_info[1] = { { 0 } };
 uint32_t pve_gain_latency(const pve_gain* s) { (void)s; return 0; }
 const onsa_param_info pve_gain_param_info[2] = {
   { "level", "level", UINT32_C(463071197), (uint32_t)offsetof(pve_gain_params, level), "dB", "", ONSA_PARAM_F32, { .f = { (-0x1.ep+5), 0x1.8p+3, (-0x1.ep+4), 0x1p-1, ONSA_PARAM_LINEAR } } },
-  { "taps", "taps", UINT32_C(1951057667), (uint32_t)offsetof(pve_gain_params, taps), "", "", ONSA_PARAM_U8, { .i = { INT64_C(0), INT64_C(200), INT64_C(100), INT64_C(4), ONSA_PARAM_LINEAR } } },
+  { "taps", "taps", UINT32_C(877315843), (uint32_t)offsetof(pve_gain_params, taps), "", "", ONSA_PARAM_U8, { .i = { INT64_C(0), INT64_C(200), INT64_C(100), INT64_C(4), ONSA_PARAM_LINEAR } } },
 };
 int pve_gain_param_index(uint32_t number) {
   switch (number) {
     case UINT32_C(463071197): return 0;
-    case UINT32_C(1951057667): return 1;
+    case UINT32_C(877315843): return 1;
     default: return -1;
   }
 }

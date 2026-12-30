@@ -68,9 +68,9 @@ pub fn info(m: &Module, p: &Params) -> ParamInfo {
         };
         numbers.push((key, number));
     }
-    // FNV-1a, low 31 bits (§11.7).
+    // FNV-1a, low 30 bits (§11.7).
     let hash = p.id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x01000193));
-    ParamInfo { id: p.id.clone(), number: hash & 0x7fff_ffff, kind: p.kind, numbers, texts: p.texts.clone() }
+    ParamInfo { id: p.id.clone(), number: hash & 0x3fff_ffff, kind: p.kind, numbers, texts: p.texts.clone() }
 }
 
 /// A number of `@param` in the JSON: a number of the kind of the input's

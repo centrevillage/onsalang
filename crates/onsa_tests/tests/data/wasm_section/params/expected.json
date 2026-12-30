@@ -29,7 +29,7 @@
             "offset": 0,
             "param": {
               "id": "cutoff",
-              "number": 1801646368,
+              "number": 727904544,
               "unit": "Hz",
               "label": "",
               "min": 20.0,
@@ -42,7 +42,7 @@
             "name": "mute",
             "ty": "Bool",
             "offset": 4,
-            "param": {"id": "mute", "number": 1443274580, "unit": "", "label": "Mute", "default": false, "scale": "linear"}
+            "param": {"id": "mute", "number": 369532756, "unit": "", "label": "Mute", "default": false, "scale": "linear"}
           },
           {
             "name": "voices",
@@ -50,7 +50,7 @@
             "offset": 5,
             "param": {
               "id": "voices",
-              "number": 1816020030,
+              "number": 742278206,
               "unit": "",
               "label": "",
               "min": 0,
@@ -67,7 +67,7 @@
             "offset": 8,
             "param": {
               "id": "mix.dry",
-              "number": 1547858006,
+              "number": 474116182,
               "unit": "",
               "label": "",
               "min": 0.0,
@@ -80,7 +80,7 @@
             "name": "trim",
             "ty": "I16",
             "offset": 16,
-            "param": {"id": "trim", "number": 1972648905, "unit": "", "label": "", "min": -10, "max": 12, "default": -3, "scale": "linear"}
+            "param": {"id": "trim", "number": 898907081, "unit": "", "label": "", "min": -10, "max": 12, "default": -3, "scale": "linear"}
           },
           {
             "name": "count",
