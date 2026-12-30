@@ -1,0 +1,11 @@
+// 範囲の外（未確認）: AudioWorklet の包み（§14.4）は a-rate の AudioParam（F32）でつまみを受ける。
+// 2^24 を超える整数の値（U32 のつまみ、M11-05 の後は列挙子の ID）は F32 で正確に表せない。
+// §14.4 の「載る flow」は F64 のつまみだけを外し、§11.7 の 2^24 の条件はプラグイン（§14.3）だけに当たる。
+@export
+pub flow big(
+  x: F32 at sample,
+  @param(min: 0, max: 4294967295, default: 16777217)
+  n: U32 at param,
+) -> F32 at sample {
+  x
+}
