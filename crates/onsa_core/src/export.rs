@@ -4,7 +4,7 @@ pub mod c_names;
 pub const ABI_VERSION: u32 = 1;
 
 use crate::params::ParamInputMeta;
-use crate::{CTy, ConstId, DefId, FixedField, FnId, Mode, Module, ParamInfo, TyKind, TypeId, Types};
+use crate::{CTy, ConstId, DefId, FixedField, FnId, Knob, Mode, Module, TyKind, TypeId, Types};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::{Analysis, def::FlowTy};
@@ -69,11 +69,8 @@ pub fn param_call(
     Some((i, p.local))
 }
 
-pub fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &ParamInfo)> {
-    e.params.iter().filter_map(|(name, _, p)| match p {
-        Some(ParamInputMeta::Param(info)) => Some((name.as_str(), info)),
-        _ => None,
-    })
+pub fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Knob)> {
+    e.knobs.rows.iter().map(|p| (p.name.as_str(), p))
 }
 
 /// Numbers assigned by lowering, in Analysis.exports order within each kind.
@@ -114,7 +111,8 @@ pub struct FlowExport {
     pub flow: usize,
     names: FlowNames,
     pub init: Vec<(String, CTy)>,
-    pub params: Vec<(String, CTy, Option<ParamInputMeta<ParamInfo>>)>,
+    pub params: Vec<(String, CTy, Option<crate::HostKind>)>,
+    knobs: std::sync::Arc<crate::params::KnobTable>,
     pub input: Option<ProcessArg>,
     pub output: Option<ProcessArg>,
     /// The element type of the event input span and its struct definition.
@@ -168,6 +166,13 @@ impl FlowArg {
 }
 
 impl FlowExport {
+    pub fn param_inputs(&self) -> impl Iterator<Item = (&String, &CTy, Option<ParamInputMeta<&Knob>>)> {
+        self.params.iter().enumerate().map(|(i, (name, ty, host))| {
+            let p = host.map(ParamInputMeta::Host).or_else(|| self.knobs.leaves(i).first().map(ParamInputMeta::Param));
+            (name, ty, p)
+        })
+    }
+
     pub fn init_args(&self) -> &'static [FlowArg] {
         use FlowArg::*;
         if self.init.is_empty() { &[State, Bulk, SampleRate] } else { &[State, Bulk, Config, SampleRate] }
@@ -565,15 +570,16 @@ fn flow_export(m: &Module, flow: usize, names: FlowNames) -> FlowExport {
         seconds: l.seconds.map(|d| m.const_ids[&d]),
     });
     let marks = Marks { poisoned: mark(FixedField::Poisoned), initialized: mark(FixedField::Initialized) };
+    let knobs = m.knobs[&meta.fns.flow.flow].clone();
     let params = meta
         .params
         .iter()
         .map(|(name, ty, p)| {
-            let meta = p.as_ref().map(|p| match p {
-                ParamInputMeta::Param(p) => ParamInputMeta::Param(crate::params::info(m, p)),
-                ParamInputMeta::Host(k) => ParamInputMeta::Host(*k),
-            });
-            (name.clone(), *ty, meta)
+            let host = match p {
+                Some(ParamInputMeta::Host(k)) => Some(*k),
+                _ => None,
+            };
+            (name.clone(), *ty, host)
         })
         .collect();
     let (input, output) = meta.process_views.as_ref().unwrap_or_else(|| bug(Some(at), "export without `process`"));
@@ -609,7 +615,22 @@ fn flow_export(m: &Module, flow: usize, names: FlowNames) -> FlowExport {
     let output = meta.out_per_frame.is_none().then(|| arg(output, signals));
     let init = meta.init.clone();
     let bulk = m.bulk_of(m.fn_(meta.fns.init).ret).map(|b| (b.id, mark(FixedField::Bulk)));
-    FlowExport { at, flow, names, init, params, input, output, event_ty, events, event_out, marks, latency, bulk }
+    FlowExport {
+        at,
+        flow,
+        names,
+        init,
+        params,
+        knobs,
+        input,
+        output,
+        event_ty,
+        events,
+        event_out,
+        marks,
+        latency,
+        bulk,
+    }
 }
 
 /// Target `panic` setting (spec §9.2).

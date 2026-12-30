@@ -948,7 +948,7 @@ fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<ParamInput>, Vec<
         match stage {
             ClockStage::Param => {
                 let meta = match &i.meta {
-                    Some(InputMeta::Param(p)) => Some(ParamInputMeta::Param(crate::params::bind(&i.name, p, |d| {
+                    Some(InputMeta::Param(p)) => Some(ParamInputMeta::Param(crate::params::bind(p, |d| {
                         lw.const_id(d, Vec::new(), lw.a.def(d).span)
                     })?)),
                     Some(InputMeta::Host(k)) => Some(ParamInputMeta::Host(*k)),

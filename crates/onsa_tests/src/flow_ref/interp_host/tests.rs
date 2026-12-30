@@ -306,6 +306,7 @@ fn small_module() -> Module {
         values: Default::default(),
         exports: Default::default(),
         const_ids: Default::default(),
+        knobs: Default::default(),
         type_decls: Default::default(),
         probe_start: Default::default(),
         repr_c: Default::default(),

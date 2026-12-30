@@ -126,7 +126,7 @@ struct Bounds {
     max: ParamNumberIface,
 }
 
-fn parameter(p: &ParamInfo) -> Parameter<'_> {
+fn parameter(p: &Knob) -> Parameter<'_> {
     use ParamKey::*;
     Parameter {
         id: &p.id,
@@ -199,7 +199,7 @@ fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
     let (bulk_size, bulk_align) = target::bulk_size_align(m, init.ret);
     let config = f.config.map(|id| record(m, init.params[0].ty, id, e.init.iter().map(|(n, t)| field(m, n, *t))));
     let params = f.params.map(|id| {
-        let fields = e.params.iter().map(|(n, t, p)| {
+        let fields = e.param_inputs().map(|(n, t, p)| {
             let mut item = field(m, n, *t);
             let Some(p) = p else { return item };
             match p {

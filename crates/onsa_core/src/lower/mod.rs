@@ -397,7 +397,7 @@ pub fn lower_selected(
     }
     // With only one root, a failure leaves nothing independent to evaluate.
     let recover = saved.filter(|_| ready.len() > 1 && !lw.m.consts.is_empty());
-    match (complete(lw, opts, &flat), recover) {
+    let mut m = match (complete(lw, opts, &flat), recover) {
         (Err(LowerFailure::Diagnostics(ds)), Some(saved)) => {
             let m = roots::for_evaluation(pkg, a, opts, &flat, places, held, ready)?;
             if m.consts.is_empty() {
@@ -407,7 +407,9 @@ pub fn lower_selected(
             Ok(m)
         }
         (result, _) => result,
-    }
+    }?;
+    crate::params::prepare(&mut m, a);
+    Ok(m)
 }
 
 #[derive(Clone, Copy)]

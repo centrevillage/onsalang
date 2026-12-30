@@ -394,7 +394,7 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
     let mut unavailable = vec![];
     let mut out = vec![];
     let init = flow.init.iter().map(|(n, t)| (n, t, None));
-    for (name, ty, meta) in init.chain(flow.params.iter().map(|(n, t, p)| (n, t, p.as_ref()))) {
+    for (name, ty, meta) in init.chain(flow.param_inputs()) {
         let width = onsa_core::size_align(&a.module, *ty).0 as usize;
         let (key, knob) = match meta {
             Some(Host(h)) => {

@@ -3,17 +3,14 @@ use std::fmt::Write as _;
 
 use crate::emit::{Cx, f64_lit, int_lit};
 use onsa_core::export::{ApiName::*, FlowExport};
-use onsa_core::params::{ParamInputMeta, export_text};
-use onsa_core::{HostKind, IntKind, ParamInfo as Info, ParamKey::*, ParamKind, ParamNumber};
+use onsa_core::params::export_text;
+use onsa_core::{HostKind, IntKind, Knob, ParamKey, ParamKey::*, ParamKind, ParamNumber};
 
 pub(crate) use onsa_core::export::parameters;
 
 /// The rows of the table of hosts, in the order of the fields of `Params` (§14.2).
 fn hosts(e: &FlowExport) -> impl Iterator<Item = (&str, HostKind)> {
-    e.params.iter().filter_map(|(name, _, p)| match p {
-        Some(ParamInputMeta::Host(k)) => Some((name.as_str(), *k)),
-        _ => None,
-    })
+    e.params.iter().filter_map(|(name, _, host)| Some((name.as_str(), (*host)?)))
 }
 
 fn event_kind(cx: &mut Cx, t: onsa_core::CTy) -> String {
@@ -112,8 +109,8 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
     s.push_str("    default: return -1;\n  }\n}\n\n");
 }
 
-fn value(p: &Info) -> (&'static str, String) {
-    let scale = if export_text(p, Scale) == Info::LOG_SCALE { "ONSA_PARAM_LOG" } else { "ONSA_PARAM_LINEAR" };
+fn value(p: &Knob) -> (&'static str, String) {
+    let scale = if export_text(p, Scale) == ParamKey::LOG_SCALE { "ONSA_PARAM_LOG" } else { "ONSA_PARAM_LINEAR" };
     let def = p.number(Default).expect("required parameter default");
     match p.kind {
         ParamKind::Float(k) => {

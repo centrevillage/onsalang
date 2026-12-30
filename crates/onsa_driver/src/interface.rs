@@ -44,7 +44,7 @@ use std::fmt::Write as _;
 
 use onsa_core::target::{FieldLayout, NamedLayout, Target};
 use onsa_diag::{SourceMap, Span};
-use onsa_sema::def::{DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, InputMeta, ParamKey, ParamNumber};
+use onsa_sema::def::{DefKind, Fields, FlowDef, FlowTy, GenericKind, InputMeta, ParamKey, ParamNumber};
 use onsa_sema::flow::{Field, FieldOf, FieldTy, FlowInfo, Part, PlanKind};
 use onsa_sema::flow_names::{Delay, PAR};
 use onsa_sema::ty::{BOOL_NAME, FloatKind, IntKind};
@@ -745,14 +745,9 @@ impl Builder<'_> {
     /// The metadata of the `@param` of `input`: each number in the input's
     /// type ([`onsa_syntax::show_float`]), each text
     /// as a literal ([`onsa_syntax::quote_str`], R-487).
-    fn param_meta(&self, input: &FlowInput) -> Option<ParamIfaceMeta> {
-        let InputMeta::Param(meta) = input.meta.as_ref()? else { return None };
-        let m = self.values.expect("bound parameter roots");
-        let ids = onsa_core::params::bind(&input.name, meta, |d| m.const_ids.get(&d).copied().ok_or(d))
-            .unwrap_or_else(|d| onsa_diag::internal::bug(Some(self.a.def(d).span), "missing parameter root"));
-        let p = onsa_core::params::info(m, &ids);
-        let width = onsa_core::params::float_width(&p);
-        let number = |k| onsa_core::params::json_number(&p, k);
+    fn param_meta(p: &onsa_core::Knob) -> ParamIfaceMeta {
+        let width = onsa_core::params::float_width(p);
+        let number = |k| onsa_core::params::json_number(p, k);
         let text = |k| p.text(k).map(str::to_string);
         let numbers = p.numbers.iter().map(|&(k, n)| {
             let shown = match n {
@@ -765,12 +760,12 @@ impl Builder<'_> {
         let mut shown: Vec<(ParamKey, String)> =
             numbers.chain(p.texts.iter().map(|(k, t)| (*k, onsa_syntax::quote_str(t)))).collect();
         // §11.7: show only written keys, even when the implicit ID is the same.
-        let id = meta.values.iter().any(|v| v.key == ParamKey::Id).then(|| p.id.clone());
+        let id = p.id_span.is_some().then(|| p.id.clone());
         if let Some(id) = &id {
             shown.push((ParamKey::Id, onsa_syntax::quote_str(id)));
         }
         shown.sort_by_key(|&(k, _)| k as u8);
-        Some(ParamIfaceMeta {
+        ParamIfaceMeta {
             min: number(ParamKey::Min),
             max: number(ParamKey::Max),
             default: number(ParamKey::Default),
@@ -780,7 +775,7 @@ impl Builder<'_> {
             label: text(ParamKey::Label),
             id,
             shown: shown.into_iter().map(|(k, v)| format!("{}: {v}", k.name())).collect(),
-        })
+        }
     }
 
     fn flow_signature(&self, d: DefId) -> FlowIface {
@@ -823,8 +818,12 @@ impl Builder<'_> {
         let f = def.as_flow().expect("flow def");
         let mut signature = self.flow_signature(d);
         let inputs = &mut signature.inputs;
+        if let Some(table) = self.values.and_then(|m| m.knobs.get(&d)) {
+            for p in &table.rows {
+                inputs[p.input].param = Some(Self::param_meta(p));
+            }
+        }
         for (input, i) in inputs.iter_mut().zip(&f.inputs) {
-            input.param = self.param_meta(i);
             if let Some(InputMeta::Host(k)) = &i.meta {
                 input.host = Some(k.name());
             }

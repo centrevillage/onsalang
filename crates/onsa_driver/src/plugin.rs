@@ -6,11 +6,10 @@ use std::fs;
 use onsa_backend_c::CUnit;
 use onsa_backend_c::plugin::{Plugin, glue};
 use onsa_core::export::{ExportPlan, Signal, event_inputs};
-use onsa_core::params::ParamInputMeta;
-use onsa_core::{FloatKind, Module, ParamInfo, ParamKey, ParamNumber, StdEvent, TyKind};
+use onsa_core::{FloatKind, Knob, Module, ParamKey, ParamNumber, StdEvent, TyKind};
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Code, Diagnostic, Stage};
-use onsa_sema::{Clock, def::InputMeta};
+use onsa_sema::Clock;
 use onsa_syntax::ast::ItemKind;
 
 use crate::build::{BuildError, BuildReport, TargetSettings, compile};
@@ -53,15 +52,9 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
         if let Some((_, at)) = ins.chain(outs).find(|(s, _)| !bus(s)) {
             ds.push(Feature::PluginBus.diagnostic(Stage::Build, at, &[]));
         }
-        for ((i, _), (_, _, meta)) in inputs(Clock::Param).zip(&export.params) {
-            match (&i.meta, meta) {
-                (Some(InputMeta::Param(attr)), Some(ParamInputMeta::Param(p))) => {
-                    if let Some(msg) = param_error(p) {
-                        ds.push(Diagnostic::new(Stage::Build, Code::E0809, attr.span, msg));
-                    }
-                }
-                (Some(InputMeta::Host(_)), Some(ParamInputMeta::Host(_))) => {}
-                _ => unreachable!(),
+        for (_, p) in onsa_core::export::parameters(export) {
+            if let Some(msg) = param_error(p) {
+                ds.push(Diagnostic::new(Stage::Build, Code::E0809, p.span, msg));
             }
         }
         let events = event_inputs(module, &module.flows[export.flow].fns);
@@ -79,7 +72,7 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
     ds
 }
 
-fn param_error(p: &ParamInfo) -> Option<&'static str> {
+fn param_error(p: &Knob) -> Option<&'static str> {
     use ParamNumber::Int;
     let (min, max) = (p.number(ParamKey::Min), p.number(ParamKey::Max));
     if let (Some(Int(min)), Some(Int(max)), Int(step)) = (min, max, p.number(ParamKey::Step).unwrap_or(Int(1)))

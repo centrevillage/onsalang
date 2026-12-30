@@ -49,11 +49,11 @@ struct Key {
     of_bool: bool,
 }
 
-impl ParamInfo {
+impl ParamKey {
     pub const LOG_SCALE: &'static str = "log";
 }
 
-const SCALES: &[&str] = &["linear", ParamInfo::LOG_SCALE];
+const SCALES: &[&str] = &["linear", ParamKey::LOG_SCALE];
 
 /// The keys of `@param` (§11.7, a closed list): the one table.
 const KEYS: [Key; 8] = [

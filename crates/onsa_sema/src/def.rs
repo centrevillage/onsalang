@@ -606,28 +606,6 @@ pub enum ParamNumber {
     Bool(bool),
 }
 
-/// The values of the `@param` of an input, evaluated, in the order written.
-#[derive(Debug, Clone)]
-pub struct ParamInfo {
-    /// Resolved by Core, including the implicit ID (§11.7).
-    pub id: String,
-    pub number: u32,
-    pub kind: ParamKind,
-    pub numbers: Vec<(ParamKey, ParamNumber)>,
-    /// Of the text keys other than `id`, and `scale`.
-    pub texts: Vec<(ParamKey, String)>,
-}
-
-impl ParamInfo {
-    pub fn number(&self, key: ParamKey) -> Option<ParamNumber> {
-        self.numbers.iter().find(|(k, _)| *k == key).map(|(_, n)| *n)
-    }
-
-    pub fn text(&self, key: ParamKey) -> Option<&str> {
-        self.texts.iter().find(|(k, _)| *k == key).map(|(_, t)| t.as_str())
-    }
-}
-
 /// Information supplied by the host (§11.7), in the order of `HOST_KINDS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HostKind {

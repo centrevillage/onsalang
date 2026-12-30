@@ -3,7 +3,7 @@
 use super::{SelectedFlow, random_seed};
 use crate::backends::wire;
 use onsa_core::{
-    CTy, FloatKind, FlowMeta, Lit, ParamInfo, ParamKey, ParamNumber, StdEvent, TyKind, Types,
+    CTy, FloatKind, FlowMeta, Knob, Lit, ParamKey, ParamNumber, StdEvent, TyKind, Types,
     params::{self, ParamInputMeta},
 };
 use onsa_interp::{ArrayData, Interp, SpanRef, Value, random::Rng, slot};
@@ -101,10 +101,11 @@ fn points(interp: &Interp, flow: &FlowMeta, rng: &mut Rng) -> Vec<(Point, Option
 }
 
 pub(super) fn params_at(interp: &Interp, flow: &FlowMeta, point: Point, rng: &mut Rng) -> Value {
-    let fields = flow.params.iter().map(|(_, ty, meta)| {
+    let knobs = &interp.m.knobs[&flow.fns.flow.flow];
+    let fields = flow.params.iter().enumerate().map(|(i, (_, ty, meta))| {
         let n = match meta.as_ref().unwrap() {
             ParamInputMeta::Host(h) => h.default(),
-            ParamInputMeta::Param(p) => parameter(&params::info(interp.m, p), point, rng),
+            ParamInputMeta::Param(_) => parameter(&knobs.leaves(i)[0], point, rng),
         };
         let lit = match n {
             ParamNumber::Int(x) => Lit::Int(x),
@@ -122,7 +123,7 @@ pub(super) fn unit(rng: &mut Rng) -> f64 {
     f64::from(rng.u32_in(0, u32::MAX)) / f64::from(u32::MAX)
 }
 
-fn parameter(p: &ParamInfo, point: Point, rng: &mut Rng) -> ParamNumber {
+fn parameter(p: &Knob, point: Point, rng: &mut Rng) -> ParamNumber {
     use ParamNumber::*;
     let default = p.number(ParamKey::Default).unwrap();
     if point == Point::Default {

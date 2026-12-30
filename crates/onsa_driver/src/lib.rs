@@ -573,7 +573,7 @@ fn lower_and_evaluate(
             }
             limits = steps;
             diagnostics.extend(evaluated);
-            onsa_core::params::check(&module, defs, &mut diagnostics);
+            onsa_core::params::check(&mut module, defs, &mut diagnostics);
             if !partial && diagnostics.is_empty() && limits.is_empty() {
                 let never = module.never_parts();
                 if let Some(&(def, e)) = inputs.never.difference(&never).next() {
@@ -728,7 +728,7 @@ mod tests {
 
     #[test]
     fn param_values_keep_the_input_type_and_distinct_roots() {
-        use onsa_core::{ParamKey::*, ParamNumber::*, params};
+        use onsa_core::{ParamKey::*, ParamNumber::*};
         let src = "pub flow g(
   @param(min: -10, max: 100, default: { let n: I8 = -5\n n }) a: I8 at param,
   @param(min: 0, max: 100, default: { let n: I8 = 2\n n }) b: I8 at param,
@@ -740,11 +740,8 @@ mod tests {
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let a = analyze_loaded(&mut loaded).unwrap();
         let m = lower_evaluated(&a, Purpose::Check).unwrap();
-        let ps = &m.flows[0].params;
-        let info = |i: usize| {
-            let Some(params::ParamInputMeta::Param(p)) = &ps[i].2 else { panic!() };
-            params::info(&m, p)
-        };
+        let knobs = &m.knobs[&m.flows[0].fns.flow.flow];
+        let info = |i: usize| &knobs.leaves(i)[0];
         for (index, value) in
             [Int(-5), Int(2), Float(0.5), Float(-0.0), Float(1.0000000000000002), Bool(true)].into_iter().enumerate()
         {
@@ -757,6 +754,28 @@ mod tests {
             let name = format!("t.g.__param_{input}_default");
             assert_eq!(m.consts.iter().filter(|c| c.name == name).count(), 1);
         }
+    }
+
+    #[test]
+    fn knob_ranges_are_fixed_before_evaluation() {
+        let src = "pub flow f(x: F32 at sample, @param(default: true) a: Bool at param,
+  @host(tempo) bpm: F64 at param, other: I32 at param,
+  @param(id: \"level\", min: 0, default: 1 + 1, max: 4) b: U8 at param) -> F32 at sample { x }";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let a = analyze_loaded(&mut loaded).unwrap();
+        let m = lower_core(&a).unwrap();
+        let d = m.flows[0].fns.flow.flow;
+        let before = &m.knobs[&d];
+        assert_eq!(before.ranges, [0..1, 1..1, 1..1, 1..2]);
+        let m = lower_evaluated(&a, Purpose::Check).unwrap();
+        let table = &m.knobs[&d];
+        assert_eq!(table.ranges, before.ranges);
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.rows[0].input, 1);
+        let p = &table.leaves(3)[0];
+        assert_eq!((p.input, p.name.as_str(), p.id.as_str()), (4, "b", "level"));
+        assert_eq!(m.const_(p.default.unwrap()).name, "t.f.__param_b_default");
+        assert_eq!(p.number(onsa_core::ParamKey::Default), Some(onsa_core::ParamNumber::Int(2)));
     }
 
     #[test]

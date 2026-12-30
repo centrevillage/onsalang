@@ -734,6 +734,8 @@ pub struct Module {
     pub exports: crate::export::Exports,
     /// Flows of the user package: generated functions, parameters.
     pub flows: Vec<crate::lower::flow::FlowMeta>,
+    /// One table per flow declaration, shared across rate instances and export plans.
+    pub knobs: HashMap<DefId, std::sync::Arc<crate::params::KnobTable>>,
     /// Places where an aggregate value is copied (§12.7; `onsa audit --memory`, T4-9).
     pub moves: Vec<MoveSite>,
     /// Caller, callee and upper bound on calls per invocation, after placement.

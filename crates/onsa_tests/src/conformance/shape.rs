@@ -162,12 +162,13 @@ impl Shape {
         let params = pfields
             .iter()
             .zip(&meta.params)
-            .map(|((n, t), (_, _, pm))| {
+            .enumerate()
+            .map(|(i, ((n, t), (_, _, pm)))| {
                 let s = scalar_of(m, *t, &format!("the `param` input `{n}`"))?;
                 use onsa_core::params::ParamInputMeta;
                 let default = match pm {
-                    Some(ParamInputMeta::Param(p)) => {
-                        onsa_core::params::info(m, p).number(onsa_core::ParamKey::Default)
+                    Some(ParamInputMeta::Param(_)) => {
+                        m.knobs[&meta.fns.flow.flow].leaves(i)[0].number(onsa_core::ParamKey::Default)
                     }
                     Some(ParamInputMeta::Host(k)) => Some(k.default()),
                     None => None,

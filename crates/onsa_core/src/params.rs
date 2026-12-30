@@ -1,12 +1,82 @@
 //! Numeric keys of `@param` and `@latency` are constants. Text keys keep their literal (§11.7).
 
-use crate::{ConstId, Lit, Module, ParamInfo, ParamKey, ParamKind, ParamNumber, values};
+use crate::{ConstId, Lit, Module, ParamKey, ParamKind, ParamNumber, values};
 use onsa_diag::{Code, Diagnostic, Span, Stage};
-use onsa_sema::def::{Fields, ParamValue};
+use onsa_sema::def::{Fields, InputMeta, ParamValue};
 use onsa_sema::{DefId, Defs, def::ParamMeta};
 use std::collections::HashMap;
+use std::sync::Arc;
 
-/// Metadata of a `param` input, before (`Params`) or after (`ParamInfo`) evaluation.
+/// One evaluated knob of a flow (§11.7).
+#[derive(Debug, Clone)]
+pub struct Knob {
+    /// Index in the original heading (or the field list for a field check).
+    pub input: usize,
+    pub name: String,
+    pub name_span: Span,
+    pub span: Span,
+    pub id_span: Option<Span>,
+    pub default: Option<ConstId>,
+    /// Resolved by Core, including the implicit ID (§11.7).
+    pub id: String,
+    pub number: u32,
+    pub kind: ParamKind,
+    pub numbers: Vec<(ParamKey, ParamNumber)>,
+    /// Of the text keys other than `id`, and `scale`.
+    pub texts: Vec<(ParamKey, String)>,
+}
+
+impl Knob {
+    pub fn number(&self, key: ParamKey) -> Option<ParamNumber> {
+        self.numbers.iter().find(|(k, _)| *k == key).map(|(_, n)| *n)
+    }
+
+    pub fn text(&self, key: ParamKey) -> Option<&str> {
+        self.texts.iter().find(|(k, _)| *k == key).map(|(_, t)| t.as_str())
+    }
+}
+
+/// Leaf numbers and the half-open ranges in `Params` order are fixed by
+/// KnobShape before evaluation. Hosts have empty ranges. Evaluation fills
+/// the values and IDs of the rows without changing their order or ranges.
+#[derive(Clone, Debug, Default)]
+pub struct KnobTable {
+    pub ranges: Vec<std::ops::Range<usize>>,
+    pub rows: Vec<Knob>,
+}
+
+impl KnobTable {
+    pub fn leaves(&self, input: usize) -> &[Knob] {
+        &self.rows[self.ranges[input].clone()]
+    }
+}
+
+/// Include independent attribute roots even when lowering omitted their flow.
+pub(crate) fn prepare(m: &mut Module, a: &onsa_sema::Analysis) {
+    let flows = m.flows.iter().map(|f| f.fns.flow.flow);
+    let owners = m
+        .consts
+        .iter()
+        .filter(|c| matches!(c.kind, crate::ConstKind::Param))
+        .map(|c| a.def(c.decl).owner.expect("attribute owner"));
+    for d in flows.chain(owners) {
+        let Some(flow) = a.def(d).as_flow() else { continue };
+        m.knobs.entry(d).or_insert_with(|| {
+            let mut table = KnobTable::default();
+            let mut end = 0;
+            for i in flow.inputs.iter().filter(|i| i.caller_clock() == onsa_sema::Clock::Param) {
+                let start = end;
+                if matches!(i.meta, Some(InputMeta::Param(_))) {
+                    end += a.knobs[&i.ty].as_ref().expect("scalar knob").leaves as usize;
+                }
+                table.ranges.push(start..end);
+            }
+            Arc::new(table)
+        });
+    }
+}
+
+/// Metadata of a `param` input, before (`Params`) or after (`Knob`) evaluation.
 #[derive(Clone, Debug)]
 pub enum ParamInputMeta<P> {
     Param(P),
@@ -15,35 +85,24 @@ pub enum ParamInputMeta<P> {
 
 #[derive(Clone, Debug)]
 pub struct Params {
-    id: String,
-    kind: ParamKind,
     pub(crate) numbers: Vec<(ParamKey, ConstId)>,
-    texts: Vec<(ParamKey, String)>,
 }
 
 impl Params {
-    fn new(name: &str, meta: &ParamMeta) -> Option<Self> {
-        let id = meta.values.iter().find(|v| v.key == ParamKey::Id).map_or(Some(name), |v| v.text.as_deref())?;
-        Some(Self { id: id.to_owned(), kind: meta.kind, numbers: Vec::new(), texts: Vec::new() })
-    }
-
     pub(crate) fn default_id(&self) -> ConstId {
         self.numbers.iter().find(|(k, _)| *k == ParamKey::Default).expect("required default").1
     }
 }
 
-/// Bind the keys to their roots, also for an interface whose flow itself
-/// could not be lowered.
-pub fn bind<E>(name: &str, meta: &ParamMeta, mut id: impl FnMut(DefId) -> Result<ConstId, E>) -> Result<Params, E> {
-    let mut p = Params::new(name, meta).expect("checked string literal");
+/// Bind numeric keys for the generated default and verification.
+pub(crate) fn bind<E>(meta: &ParamMeta, mut id: impl FnMut(DefId) -> Result<ConstId, E>) -> Result<Params, E> {
+    let mut numbers = Vec::new();
     for v in &meta.values {
         if v.key.is_number() {
-            p.numbers.push((v.key, id(v.def.expect("numeric parameter definition"))?));
-        } else if v.key != ParamKey::Id {
-            p.texts.push((v.key, v.text.clone().expect("checked string literal")));
+            numbers.push((v.key, id(v.def.expect("numeric parameter definition"))?));
         }
     }
-    Ok(p)
+    Ok(Params { numbers })
 }
 
 /// A numeric attribute value after evaluation (§11.6–7).
@@ -81,16 +140,41 @@ fn visit(m: &Module, v: values::ValueId, path: &str, check: &mut impl FnMut(&str
     }
 }
 
-/// Read only after successful evaluation. The scalar's type determines
-/// signedness and the width of the float (§11.7).
-pub fn info(m: &Module, p: &Params) -> ParamInfo {
-    let mut numbers = Vec::new();
-    for &(key, id) in &p.numbers {
-        numbers.push((key, number(attr_literal(m, id))));
-    }
+fn knob<K>(m: &Module, defs: &Defs, source: (usize, &str, Span), meta: &ParamMeta<K>, kind: ParamKind) -> Knob {
+    let (input, name, name_span) = source;
+    let id = meta.values.iter().find(|v| v.key == ParamKey::Id);
+    let id_span = id.and_then(|v| v.def).map(|d| defs[d.0 as usize].span);
+    let id = id.and_then(|v| v.text.as_deref()).unwrap_or(name);
     // FNV-1a, low 30 bits (§11.7).
-    let hash = p.id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x01000193));
-    ParamInfo { id: p.id.clone(), number: hash & 0x3fff_ffff, kind: p.kind, numbers, texts: p.texts.clone() }
+    let hash = id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x01000193));
+    let mut p = Knob {
+        input,
+        name: name.to_owned(),
+        name_span,
+        span: meta.span,
+        id_span,
+        default: None,
+        id: id.to_owned(),
+        number: hash & 0x3fff_ffff,
+        kind,
+        numbers: Vec::new(),
+        texts: Vec::new(),
+    };
+    for v in &meta.values {
+        if v.key.is_number() {
+            let Some(&id) = v.def.and_then(|d| m.const_ids.get(&d)) else { continue };
+            if v.key == ParamKey::Default {
+                p.default = Some(id);
+            } else if m.const_value(id).is_some() {
+                p.numbers.push((v.key, number(attr_literal(m, id))));
+            }
+        } else if v.key != ParamKey::Id
+            && let Some(text) = &v.text
+        {
+            p.texts.push((v.key, text.clone()));
+        }
+    }
+    p
 }
 
 /// A number of `@param` in the JSON: a number of the kind of the input's
@@ -103,14 +187,14 @@ pub enum ParamNumberIface {
     Bool(bool),
 }
 
-pub fn float_width(p: &ParamInfo) -> onsa_syntax::FloatWidth {
+pub fn float_width(p: &Knob) -> onsa_syntax::FloatWidth {
     match p.kind {
         ParamKind::Float(k) => k.width(),
         ParamKind::Int(_) | ParamKind::Bool => onsa_syntax::FloatWidth::F64,
     }
 }
 
-pub fn json_number(p: &ParamInfo, k: ParamKey) -> Option<ParamNumberIface> {
+pub fn json_number(p: &Knob, k: ParamKey) -> Option<ParamNumberIface> {
     let width = float_width(p);
     p.number(k).map(|n| match n {
         ParamNumber::Float(x) => ParamNumberIface::Float(onsa_syntax::float_shown(x, width)),
@@ -119,7 +203,7 @@ pub fn json_number(p: &ParamInfo, k: ParamKey) -> Option<ParamNumberIface> {
     })
 }
 
-pub fn export_text(p: &ParamInfo, key: ParamKey) -> &str {
+pub fn export_text(p: &Knob, key: ParamKey) -> &str {
     p.text(key).unwrap_or(if key == ParamKey::Scale { "linear" } else { "" })
 }
 
@@ -154,7 +238,7 @@ fn decimal_grid(kind: crate::FloatKind, lo: f64, step: f64, hi: f64) -> (f64, f6
     (scaled(&a), scaled(&b), top, scale)
 }
 
-pub fn grid(p: &ParamInfo) -> Grid {
+pub fn grid(p: &Knob) -> Grid {
     use ParamKey::*;
     use ParamNumber::*;
     if p.kind == ParamKind::Bool {
@@ -193,8 +277,8 @@ pub fn grid(p: &ParamInfo) -> Grid {
     grid
 }
 
-/// Check only evaluated values, including those of independent units (§18.1).
-pub fn check(m: &Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
+/// Fill the rows and check only evaluated values, including those of independent units (§18.1).
+pub fn check(m: &mut Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     // Even a partial lowering may have an attribute root without its
     // flow. Visit each owner once, in declaration order as in a full check.
     let owners = m
@@ -202,6 +286,7 @@ pub fn check(m: &Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnosti
         .iter()
         .filter(|c| matches!(c.kind, crate::ConstKind::Param | crate::ConstKind::Latency))
         .map(|c| defs[c.decl.0 as usize].owner.expect("attribute owner"))
+        .chain(m.knobs.keys().copied())
         .collect::<std::collections::BTreeSet<_>>();
     for owner in owners {
         let def = &defs[owner.0 as usize];
@@ -230,25 +315,15 @@ pub fn check(m: &Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnosti
         }
         if let Some(s) = def.as_struct() {
             let Fields::Named(fields) = &s.fields else { continue };
-            for f in fields {
+            for (i, f) in fields.iter().enumerate() {
                 let Some(meta) = &f.param else { continue };
                 let Some(kind) = meta.kind else { continue };
-                let mut p = Params { id: f.name.clone(), kind, numbers: vec![], texts: vec![] };
-                let default = meta.values.iter().find(|v| v.key == ParamKey::Default).and_then(evaluated);
-                for v in &meta.values {
-                    if v.key == ParamKey::Scale {
-                        p.texts.push((v.key, v.text.clone().unwrap()));
-                    } else if v.key != ParamKey::Default
-                        && let Some((id, _)) = evaluated(v)
-                    {
-                        p.numbers.push((v.key, id));
-                    }
-                }
-                let mut p = info(m, &p);
+                let mut p = knob(m, defs, (i, &f.name, f.span), meta, kind);
+                let default = p.default.and_then(|id| m.const_value(id));
                 let start = diagnostics.len();
                 check_values(&p, &meta.values, defs, diagnostics);
                 if diagnostics.len() == start
-                    && let Some((_, v)) = default
+                    && let Some(v) = default
                 {
                     visit(m, v, "", &mut |path, lit| {
                         p.numbers.push((ParamKey::Default, number(lit)));
@@ -280,28 +355,31 @@ pub fn check(m: &Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnosti
                 ));
             }
         }
+        let Some(table) = m.knobs.get(&owner) else { continue };
         let mut ids = Ids::default();
-        for input in &flow.inputs {
-            let Some(onsa_sema::def::InputMeta::Param(meta)) = &input.meta else { continue };
-            let id = meta.values.iter().find(|v| v.key == ParamKey::Id);
-            // In a partial module a rejected ID expression need not be a literal.
-            let Some(mut p) = Params::new(&input.name, meta) else { continue };
-            for v in &meta.values {
-                if let Some(&id) = v.def.and_then(|d| m.const_ids.get(&d)) {
-                    p.numbers.push((v.key, id));
-                } else if v.key == ParamKey::Scale {
-                    p.texts.push((v.key, v.text.clone().expect("checked scale")));
-                }
-            }
-            if p.numbers.is_empty() {
+        let mut rows = Vec::new();
+        let inputs = flow.inputs.iter().enumerate().filter(|(_, i)| i.caller_clock() == onsa_sema::Clock::Param);
+        for ((i, input), range) in inputs.zip(&table.ranges) {
+            if range.is_empty() {
                 continue;
             }
-            p.numbers.retain(|&(_, id)| m.const_value(id).is_some());
-            let p = info(m, &p);
-            let span = id.and_then(|v| v.def).map_or(input.name_span, |d| defs[d.0 as usize].span);
-            ids.check(&p, span, diagnostics);
-            check_values(&p, &meta.values, defs, diagnostics);
+            let Some(InputMeta::Param(meta)) = &input.meta else { unreachable!() };
+            let mut p = knob(m, defs, (i, &input.name, input.name_span), meta, meta.kind);
+            if let Some(id) = p.default
+                && m.const_value(id).is_some()
+            {
+                p.numbers.push((ParamKey::Default, number(attr_literal(m, id))));
+            }
+            // A partial module can lack all roots or have a rejected ID expression.
+            if meta.values.iter().any(|v| v.def.is_some_and(|d| m.const_ids.contains_key(&d)))
+                && !meta.values.iter().any(|v| v.key == ParamKey::Id && v.text.is_none())
+            {
+                ids.check(&p, p.id_span.unwrap_or(p.name_span), diagnostics);
+                check_values(&p, &meta.values, defs, diagnostics);
+            }
+            rows.push(p);
         }
+        Arc::make_mut(m.knobs.get_mut(&owner).unwrap()).rows = rows;
     }
 }
 
@@ -312,7 +390,7 @@ struct Ids {
 }
 
 impl Ids {
-    fn check(&mut self, p: &ParamInfo, span: Span, diagnostics: &mut Vec<Diagnostic>) {
+    fn check(&mut self, p: &Knob, span: Span, diagnostics: &mut Vec<Diagnostic>) {
         let error =
             |message: String| Diagnostic::new(Stage::Build, Code::E0809, span, format!("`@param` {message} (§11.7)"));
         if p.id.is_empty() || !p.id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.')) {
@@ -334,7 +412,7 @@ impl Ids {
 }
 
 /// Each comparison depends only on its operands (§11.7).
-fn check_values(p: &ParamInfo, values: &[ParamValue], defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
+fn check_values(p: &Knob, values: &[ParamValue], defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     use ParamKey::*;
 
     let key = |k| values.iter().find(|v| v.key == k);
@@ -376,7 +454,7 @@ fn check_values(p: &ParamInfo, values: &[ParamValue], defs: &Defs, diagnostics: 
     if let Some(x) = step.filter(|&x| x <= 0.0) {
         error(Step, format!("`step` must be positive, found {}", show(x)));
     }
-    if p.text(Scale) == Some(ParamInfo::LOG_SCALE)
+    if p.text(Scale) == Some(ParamKey::LOG_SCALE)
         && let Some(x) = min.filter(|&x| x <= 0.0)
     {
         error(Min, format!("`scale: \"log\"` requires a positive `min`, found {}", show(x)));
