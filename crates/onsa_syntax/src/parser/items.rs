@@ -500,7 +500,9 @@ impl<'a> Parser<'a> {
                 // `pub` on it is redundant (`field_pub`); `priv` is written
                 // in any struct (S-672).
                 if let VisRead::Word(word) = p.parse_vis("a field name")? {
-                    p.read_form(word, None, None);
+                    if !p.late_attribute(true)? {
+                        p.read_form(word, None, None);
+                    }
                 }
                 p.parse_name(Declared::Field, "field name")?;
                 p.expect(TokenKind::Colon)?;
@@ -611,8 +613,9 @@ impl<'a> Parser<'a> {
     /// word before no name (`pub(crate) A`) is the general E0002 at the name.
     fn variant_word(&mut self) -> PResult<()> {
         if matches!(self.peek_kind(), TokenKind::KwPub | TokenKind::KwPriv)
-            && self.peek2().kind == TokenKind::Ident
+            && matches!(self.peek2().kind, TokenKind::Ident | TokenKind::At)
             && let VisRead::Word(word) = self.parse_vis("variant name")?
+            && !self.late_attribute(true)?
         {
             self.read_word(word, foreign::WordOn::Inheriting);
         }

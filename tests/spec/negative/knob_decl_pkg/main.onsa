@@ -1,0 +1,26 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1", "§15.1"]
+// fixes = 1
+
+// M11-05 U1b, S-1515, S-1622: the checks of `@param` with types of another module of the package. The fix that adds
+// `Ordinal` edits the module of the enum. An error of a `@param` is in its own module, and the module that uses the
+// type reports nothing for it.
+
+use modes.{Plain, Secret, Shape, Step, Wrong}
+
+pub struct Panel {
+  @param(label: "shape") shape: Shape,                //~ E0809 @33
+  @param(label: "secret") secret: Secret,             //~ E0809 @35
+  @param(label: "plain") plain: Plain,
+  @param(label: "wrong") wrong: Wrong,
+  @param(label: "step") step: Step,
+}
+
+pub fn read(p: Panel) -> F32 {
+  let base = match p.step {
+    Step.Up => p.wrong.y,
+    Step.Down => p.secret.gain,
+  }
+  if p.plain.on { base } else { 0.0 }
+}

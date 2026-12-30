@@ -207,6 +207,7 @@ impl Analysis {
             let d = self.def(id);
             if let Some(owner) = d.owner
                 && (d.item.is_none() || d.item == self.def(owner).item)
+                && !self.defs.member_attr(id.0 as usize)
             {
                 children.entry(owner).or_default().push(id);
             }

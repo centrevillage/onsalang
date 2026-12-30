@@ -126,7 +126,7 @@ impl<'a> Parser<'a> {
             }
             // In this order: the attribute after `rt` is not for `parse_attrs`.
             let rt = self.rt_before_form().then(|| self.peek_index());
-            if self.late_attribute()? || rt.is_some() {
+            if self.late_attribute(false)? || rt.is_some() {
                 rt_form = rt.or(rt_form);
                 continue;
             }
@@ -329,7 +329,7 @@ impl<'a> Parser<'a> {
             return false;
         }
         let form = self.on_line_after(rt).filter(|&next| match self.tokens[next].kind {
-            TokenKind::At => self.late_attribute_end(next).is_some(),
+            TokenKind::At => self.late_attribute_end(next, false).is_some(),
             TokenKind::Hash => {
                 self.hash_end(next).and_then(|e| self.on_line_after(e)).is_some_and(|n| self.head_goes_on(n))
             }
@@ -350,12 +350,12 @@ impl<'a> Parser<'a> {
     /// was not read (S-460): what is in it is not looked at.
     // S-949: an old attribute here (`pub @derive(Eq) struct P`, `pub @relaxed
     // fn h`) is this E0002 too, whatever its name: its place is the first error.
-    fn late_attribute(&mut self) -> PResult<bool> {
+    pub(super) fn late_attribute(&mut self, member: bool) -> PResult<bool> {
         let at = self.peek_index();
         if self.tokens[at].kind != TokenKind::At {
             return Ok(false);
         }
-        let Some(last) = self.late_attribute_end(at) else { return Ok(false) };
+        let Some(last) = self.late_attribute_end(at, member) else { return Ok(false) };
         let fixes = self.moved_attribute(at, last).into_iter().collect();
         self.start(NodeKind::Attr)?;
         let span = Span::new(self.file, self.tokens[at].span.start, self.tokens[last].span.end);
@@ -369,9 +369,11 @@ impl<'a> Parser<'a> {
 
     /// The last token of the form `@name` or `@name(…)` at `at`, when its `(`
     /// closes on its line and the head goes on after it on that line (§18.1).
-    fn late_attribute_end(&self, at: usize) -> Option<usize> {
+    fn late_attribute_end(&self, at: usize, member: bool) -> Option<usize> {
         let last = self.attribute_end(at)?;
-        self.on_line_after(last).filter(|&n| self.head_goes_on(n)).map(|_| last)
+        self.on_line_after(last)
+            .filter(|&n| self.head_goes_on(n) || member && self.tokens[n].kind == TokenKind::Ident)
+            .map(|_| last)
     }
 
     /// The candidate of the attribute from `at` to `last` after the

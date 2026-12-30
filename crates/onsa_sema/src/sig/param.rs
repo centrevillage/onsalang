@@ -69,6 +69,10 @@ const KEYS: [Key; 8] = [
 ];
 
 impl ParamKey {
+    pub fn has_nul(self, text: &str) -> bool {
+        matches!(self, Self::Label | Self::Unit) && text.contains('\0')
+    }
+
     pub fn is_number(self) -> bool {
         KEYS.iter().any(|k| k.key == self && matches!(k.takes, Takes::Number))
     }
@@ -154,7 +158,11 @@ fn keyed_args<'a>(
         };
         let Some(k) = names.iter().position(|&n| n == key.name) else {
             let msg = format!("unknown `@{name}` key `{}`; keys are {} ({section})", key.name, names.join(" "));
-            errs.push(e0809(key.span, msg).with_found(key.name.clone()));
+            let mut d = e0809(key.span, msg).with_found(key.name.clone());
+            if name == onsa_syntax::attrs::PARAM && key.name == "group" {
+                d = d.with_rule("group knobs by placing their fields in a struct (§11.7)");
+            }
+            errs.push(d);
             continue;
         };
         if let Some(first) = seen[k] {
@@ -220,13 +228,32 @@ impl<'p> Sema<'p> {
             self.report(id, d);
             return None;
         };
+        let values = self.param_values(cx, (id, input), attr, Some(ty), Some(kind), true)?;
+        Some(ParamMeta { kind, values, span: attr.span })
+    }
+
+    fn param_values(
+        &mut self,
+        cx: &Cx<'p>,
+        (id, input): (DefId, &str),
+        attr: &Attr,
+        ty: Option<TyId>,
+        kind: Option<ParamKind>,
+        flow: bool,
+    ) -> Option<Vec<ParamValue>> {
+        let accepts = |k: &Key| match kind {
+            Some(ParamKind::Bool) => k.of_bool,
+            Some(_) => true,
+            None => matches!(k.key, ParamKey::Label | ParamKey::Id) || ty.is_some() && k.key == ParamKey::Default,
+        };
         let mut seen: [Option<Span>; KEYS.len()] = [None; KEYS.len()];
         let (mut errs, mut values) = (Vec::new(), Vec::new());
         let names = KEYS.each_ref().map(|k| k.key.name());
         for (k, key, value) in keyed_args(attr, &names, "§11.7", &mut seen, &mut errs) {
-            if kind == ParamKind::Bool && !KEYS[k].of_bool {
-                let of_bool: Vec<&str> = KEYS.iter().filter(|k| k.of_bool).map(|k| k.key.name()).collect();
-                let msg = format!("a `Bool` input takes the `@param` keys {} alone (§11.7)", of_bool.join(" "));
+            if !accepts(&KEYS[k]) {
+                let of_bool: Vec<&str> = KEYS.iter().filter(|k| accepts(k)).map(|k| k.key.name()).collect();
+                let place = if flow { "a `Bool` input" } else { "this declaration" };
+                let msg = format!("{place} takes the `@param` keys {} alone (§11.7)", of_bool.join(" "));
                 errs.push(e0809(key.span, msg).with_found(key.name.clone()));
                 continue;
             }
@@ -245,7 +272,7 @@ impl<'p> Sema<'p> {
             let mut missing: Vec<_> = KEYS
                 .iter()
                 .zip(seen)
-                .filter(|(k, s)| k.required && (kind != ParamKind::Bool || k.of_bool) && s.is_none())
+                .filter(|(k, s)| k.required && accepts(k) && (flow || k.key != ParamKey::Default) && s.is_none())
                 .map(|(k, _)| k.key)
                 .collect();
             missing.sort_by_key(|&key| key != ParamKey::Default);
@@ -256,26 +283,40 @@ impl<'p> Sema<'p> {
                 if !keys.is_empty() {
                     keys.push_str(" and ");
                 }
-                let msg = format!("`@param` of `{}` needs {keys}`{}`", self.a.display_type(ty), last.name());
+                let msg = format!("`@param` of `{}` needs {keys}`{}`", self.a.display_type(ty.unwrap()), last.name());
                 errs.push(e0809(attr.span, msg));
             }
         }
         // A flow cut by a syntax error or `@mem` is not checked further (§18.1).
-        if !errs.is_empty() || self.a.failed.contains_key(&id) {
+        if attr.args.is_empty() && errs.is_empty() {
+            errs.push(e0809(attr.span, "`@param` needs at least one key (§11.7)".into()));
+        }
+        if !flow && !errs.is_empty() {
+            self.a.diagnostics.extend(errs);
+            return None;
+        }
+        if !errs.is_empty() || flow && self.a.failed.contains_key(&id) {
             errs.into_iter().for_each(|d| self.report(id, d));
             return None;
         }
         let values = values.into_iter().map(|(k, key_span, value, text)| {
+            let key = KEYS[k].key;
+            let mut of = AttrValue::Param(key);
             let ty = match KEYS[k].takes {
-                Takes::Number => ty,
+                Takes::Number if key == ParamKey::Default => ty.unwrap(),
+                Takes::Number => self.a.types.intern(kind.unwrap().ty()),
+                Takes::Text if ty.is_none() && key == ParamKey::Id => {
+                    of = AttrValue::VariantId;
+                    self.a.types.intern(Ty::Int(IntKind::U32))
+                }
                 Takes::Text => self.a.types.intern(Ty::Builtin(BuiltinTy::Str, Vec::new())),
                 Takes::Word(_) => return ParamValue { key: KEYS[k].key, key_span, def: None, text },
             };
             let name = format!("__param_{input}_{}", KEYS[k].key.name());
-            let def = self.attr_value_def(cx, id, name, AttrValue::Param(KEYS[k].key), value, ty);
+            let def = self.attr_value_def(cx, id, name, of, value, ty);
             ParamValue { key: KEYS[k].key, key_span, def: Some(def), text }
         });
-        Some(ParamMeta { kind, values: values.collect(), span: attr.span })
+        Some(values.collect())
     }
 
     /// The def of an attribute value of the flow `flow`: a `const` of the type `ty`, of the flow's
@@ -329,5 +370,169 @@ impl<'p> Sema<'p> {
             self.a.display_type(ty)
         );
         e0809(span, msg)
+    }
+}
+
+fn param(attrs: &[Attr]) -> Option<&Attr> {
+    Attr::find(attrs, onsa_syntax::attrs::PARAM)
+}
+
+impl<'p> Sema<'p> {
+    /// All signatures are known, including types declared after a field.
+    pub(super) fn member_params(&mut self) {
+        for id in self.a.new_defs() {
+            let def = self.a.def(id);
+            if def.owner.is_some() || !matches!(def.kind, DefKind::Struct(_) | DefKind::Enum(_)) {
+                continue;
+            }
+            let (Some(item), Some(cx)) = (def.item, self.cx_for(id, vec![], None)) else { continue };
+            match &cx.ast.item(item).kind {
+                ItemKind::Struct(s) => {
+                    for (i, f) in s.fields.iter().enumerate() {
+                        let Some(attr) = param(&f.attrs) else { continue };
+                        let Fields::Named(fs) = &self.a.def(id).as_struct().unwrap().fields else { continue };
+                        let Some(field) = fs.get(i) else { continue };
+                        let meta = self.member_param(&cx, attr, &f.name, Some((field.ty, field.ty_span, f.vis)));
+                        let owner = &mut self.a.defs[id.0 as usize].kind;
+                        if let DefKind::Struct(StructDef { fields: Fields::Named(fs), .. }) = owner {
+                            fs[i].param = meta;
+                        }
+                    }
+                }
+                ItemKind::Enum(e) => {
+                    let Some(first) = e.variants.iter().find_map(|v| param(&v.attrs)) else { continue };
+                    let (mut written, mut missing) = (None, None);
+                    for (i, v) in e.variants.iter().enumerate() {
+                        let a = param(&v.attrs);
+                        let has_id = a
+                            .into_iter()
+                            .flat_map(|a| &a.args)
+                            .any(|arg| matches!(arg, AttrArg::Named { key, .. } if key.name == ParamKey::Id.name()));
+                        let slot = if has_id { &mut written } else { &mut missing };
+                        slot.get_or_insert(v.name.span);
+                        let Some(attr) = a else { continue };
+                        let meta = self.member_param(&cx, attr, &v.name, None);
+                        if let DefKind::Enum(ed) = &mut self.a.defs[id.0 as usize].kind {
+                            ed.variants[i].param = meta;
+                        }
+                    }
+                    let mut d = if !e.generics.is_empty() {
+                        continue;
+                    } else if !self.ordinal(id) {
+                        e0809(first.span, "an enum with `@param` must derive `Ordinal` (§11.7)".into())
+                    } else if let Some((at, other)) = missing.zip(written) {
+                        e0809(at, "write `id` on every variant or none (§11.7)".into())
+                            .with_note(other, "this variant has an ID")
+                    } else {
+                        continue;
+                    };
+                    d.unit_start = Some(e.name.span.start);
+                    self.report(id, d);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn ordinal(&self, id: DefId) -> bool {
+        self.a.def(id).derives().is_some_and(|ds| ds.contains(&Derive::Ordinal))
+    }
+
+    fn member_param(
+        &mut self,
+        cx: &Cx<'p>,
+        attr: &Attr,
+        name: &Ident,
+        field: Option<(TyId, Span, Vis)>,
+    ) -> Option<Box<ParamMeta<Option<ParamKind>>>> {
+        let id = cx.def;
+        // SPEC-GAP(S-1624): do not look inside a generic declaration's attribute.
+        if !self.a.def(id).generics().is_empty() {
+            self.report_mod(Feature::MemberParam.diagnostic(Stage::Names, attr.span, &[]));
+            return None;
+        }
+        let (mut kind, mut group) = (None, false);
+        if let Some((ty, span, vis)) = field {
+            if vis == Vis::Priv {
+                self.report_mod(e0809(attr.span, "a private field cannot take `@param` (§11.7)".into()));
+                return None;
+            }
+            match self.knob_type(ty, &mut HashSet::default()) {
+                Ok(t) => {
+                    kind = param_kind(self.a.types.get(t));
+                    group = matches!(self.a.types.get(t), Ty::Named(d, _) if self.a.def(*d).as_struct().is_some());
+                }
+                Err(missing) => {
+                    let mut d = e0809(span, "this field is neither a knob nor a group of knobs (§11.7)".into());
+                    d.unit_start = Some(attr.span.start);
+                    if let Some(owner) = missing {
+                        let def = self.a.def(owner);
+                        let ItemKind::Enum(e) = &self.module(def.module)?.parsed.ast.item(def.item?).kind else {
+                            return None;
+                        };
+                        if e.variants.iter().any(|v| param(&v.attrs).is_some()) {
+                            return None;
+                        }
+                        if self.a.modules.pkg_of(cx.m) == self.a.modules.pkg_of(def.module)
+                            && e.variants.len() >= 2
+                            && e.variants.iter().all(|v| v.fields.is_empty())
+                        {
+                            let (at, sep) = e.derives.listed().last().map_or((e.name.span, ": "), |p| (p.span, " + "));
+                            let text = format!("{sep}{}", Bound::Ordinal.name());
+                            d = d.with_fix(Fix::insert("derive `Ordinal`", at.file, at.end, text));
+                        }
+                    }
+                    self.report_mod(d);
+                    return None;
+                }
+            }
+        }
+        let values = self.param_values(cx, (id, &name.name), attr, field.map(|f| f.0), kind, false)?;
+        for v in &values {
+            let Some(text) = &v.text else { continue };
+            let rule = match v.key {
+                key if key.has_nul(text) => "a label or unit cannot contain U+0000",
+                ParamKey::Label if group && text.contains('/') => "a group label cannot contain `/`",
+                ParamKey::Label if field.is_none() && text.trim() != text => "trim whitespace around the label",
+                _ => continue,
+            };
+            self.report_mod(e0809(self.a.def(v.def?).span, format!("{rule} (§11.7)")));
+        }
+        Some(Box::new(ParamMeta { kind, values, span: attr.span }))
+    }
+
+    /// One shape test. Return the element type or the enum lacking Ordinal.
+    // SPEC-GAP(S-1618): the shape conditions of a group are one predicate, reported at the field's `@param`.
+    fn knob_type(&mut self, ty: TyId, seen: &mut HashSet<TyId>) -> Result<TyId, Option<DefId>> {
+        match self.a.types.get(ty).clone() {
+            Ty::Array(t, n) if matches!(self.a.types.get(n), Ty::ConstVal(1..)) => self.knob_type(t, seen),
+            Ty::Named(id, args) => {
+                let def = self.a.def(id);
+                if let Some(e) = def.as_enum() {
+                    self.ordinal(id).then_some(()).ok_or(Some(id))?;
+                    return (e.variants.len() >= 2).then_some(ty).ok_or(None);
+                }
+                let Some(StructDef { fields: Fields::Named(fs), flow_ty: None, .. }) = def.as_struct() else {
+                    return Err(None);
+                };
+                if !seen.insert(ty) {
+                    return Ok(ty);
+                }
+                let ast = self.module(def.module).map(|m| &m.parsed.ast);
+                let hidden = match ast.zip(def.item).map(|(a, i)| &a.item(i).kind) {
+                    Some(ItemKind::Struct(s)) => s.fields.iter().any(|f| f.vis == Vis::Priv),
+                    _ => fs.iter().any(|f| f.vis == Vis::Priv),
+                };
+                if fs.is_empty() || hidden || self.a.decls.cyclic.contains(&id) {
+                    return Err(None);
+                }
+                for t in fs.iter().map(|f| f.ty).collect::<Vec<_>>() {
+                    let t = self.a.types.subst(t, &args);
+                    self.knob_type(t, seen).map_err(|_| None)?;
+                }
+                Ok(ty)
+            }
+            t => param_kind(&t).map(|_| ty).ok_or(None),
+        }
     }
 }

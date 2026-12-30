@@ -134,7 +134,7 @@ pub struct FnIface {
     pub signature: String,
 }
 
-// SPEC-GAP(S-1600): only a written `@fp(relaxed)` has a JSON field.
+// S-1600: only a written `@fp(relaxed)` has a JSON field.
 fn serialize_fp<S: serde::Serializer>(_: &bool, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str("relaxed")
 }

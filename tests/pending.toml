@@ -199,13 +199,6 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
 
 [[pending]]
-kind = "test-case"
-target = "tests/spec/types/knob_types_pkg"
-reasons = ["S-1515", "S-1516"]
-until = "M11-05"
-note = "フィールドと列挙子の @param を持つ型。U1b の宣言の検査が入るまで E0200（U1a の仮の E0200）"
-
-[[pending]]
 kind = "spec-example"
 target = "§11.7 b899a99e: use std.dsp.db_to_amp"
 reasons = ["S-1515", "S-1516"]

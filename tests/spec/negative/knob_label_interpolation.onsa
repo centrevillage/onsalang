@@ -1,0 +1,15 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§6.6"]
+
+// M11-05 U1b/t, S-1515 (spec §11.7: the values of the keys are written "`const` の初期化式と同じ規則で …（§6.6。`const` の名前、関連定数、
+// 関数の呼び出し、補間を書ける" on a field as on an input). Moved by the parent from knob_decl_forms_ok.onsa, where the test writer put it:
+// a string key with a hole is E0200 in this version on an input and on a field alike (R-291, phase 2; the same as
+// param_value_not_literal.onsa for an input). When phase 2 reads it, this case turns into one that passes.
+
+priv const FIRST: U32 = 7
+
+pub struct Sends {
+  @param(min: 0.0, max: 1.0, default: [0.0, 1.0], label: "Send {FIRST}")   //~ E0200
+  sends: [F32; 2],
+}

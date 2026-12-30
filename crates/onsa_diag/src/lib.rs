@@ -278,6 +278,9 @@ pub struct Diagnostic {
     /// only, the one place that makes one (not in the JSON).
     #[serde(skip)]
     pub feature: Option<unsupported::Feature>,
+    /// §18.1 when the primary span points outside the unit being checked.
+    #[serde(skip)]
+    pub unit_start: Option<u32>,
 }
 
 impl Diagnostic {
@@ -305,6 +308,7 @@ impl Diagnostic {
             fixes: Vec::new(),
             notes: Vec::new(),
             feature: None,
+            unit_start: None,
         }
     }
 

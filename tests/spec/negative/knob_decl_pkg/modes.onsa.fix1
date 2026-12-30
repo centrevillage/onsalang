@@ -1,0 +1,32 @@
+//! Types of the knobs of another module (spec §11.7).
+
+/// Lacks only `Ordinal`.
+pub enum Shape: Ordinal {
+  Round,
+  Flat,
+}
+
+/// Has a `priv` field: not a group.
+pub struct Secret {
+  priv level: F32,
+  gain: F32,
+}
+
+/// A group without any `@param`.
+pub struct Plain {
+  on: Bool,
+}
+
+/// No module uses this struct.
+pub struct Unused {
+  @param(min: 1.0, max: 0.0) x: F32,                  //~ E0809
+}
+
+pub struct Wrong {
+  @param(min: 0.0) y: F32,                            //~ E0809
+}
+
+pub enum Step: Ordinal {
+  @param(id: 1) Up,
+  @param(id: 1) Down,                                 //~ E0809 @14
+}

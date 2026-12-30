@@ -1,0 +1,140 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§3.3", "§4.7", "§6.6", "§18.1"]
+// fixes = 1
+
+// M11-05 U1b, S-1515, S-1516, S-1622: the values of `@param` on a field of a struct and on a variant of an enum: the
+// types of the values (E0401, with the literal of the other kind as the fix), the constraints (E0809) and the IDs of
+// the variants. No flow takes these types. Each field and each variant is a unit of its own; a missing ID and an ID
+// written twice are errors of the enum declaration (§18.1). One wrong thing in each unit.
+
+priv const LOW: F32 = 2.0
+
+priv const HIGH: F32 = 1.0
+
+priv const ZERO: U8 = 0
+
+priv const NONE: U32 = 0
+
+priv const TWO: U32 = 2
+
+pub enum Mode: Ordinal {
+  Low,
+  High,
+}
+
+pub struct Inner {
+  @param(min: 0.0, max: 1.0) level: F32,
+}
+
+// ---- constraints: finite, `min < max`, `default` in the range (an array: every element), `step > 0`, `scale`
+
+pub struct Constraints {
+  @param(min: F32.NAN, max: 1.0) nan_min: F32,                               //~ E0809
+  @param(min: 0.0, max: F32.INFINITY) infinite_max: F32,                     //~ E0809
+  @param(min: 0.0, max: 1.0, default: F64.NAN) nan_default: F64,             //~ E0809
+  @param(min: 0.0, max: 1.0, step: F32.INFINITY) infinite_step: F32,         //~ E0809
+  @param(min: 1.0, max: 1.0) equal_ends: F32,                                //~ E0809
+  @param(min: LOW, max: HIGH) inverted: F32,                                 //~ E0809
+  @param(min: 5, max: 2) inverted_integers: I16,                             //~ E0809
+  @param(min: 0.0, max: 1.0, default: 1.5) above: F32,                       //~ E0809
+  @param(min: 2, max: 10, default: 1) below: U8,                             //~ E0809
+  @param(min: 0.0, max: 1.0, default: [0.5, 2.0]) second_element: [F32; 2],  //~ E0809
+  @param(min: 0, max: 3, default: [[1, 2], [3, 4]]) nested: [[U8; 2]; 2],    //~ E0809
+  @param(min: 0.0, max: 1.0, step: 0.0) step_zero: F32,                      //~ E0809
+  @param(min: 0, max: 10, step: -1) step_negative: I32,                      //~ E0809
+  @param(min: 0.0, max: 10.0, scale: "log") log_from_zero: F32,              //~ E0809
+  @param(min: -1, max: 10, scale: "log") log_from_negative: I8,              //~ E0809
+  @param(min: 0.0, max: 1.0, scale: "exp") other_scale: F32,                 //~ E0809
+}
+
+// ---- texts: no U+0000 in `unit` and `label`, no `/` in the `label` of a group or of an array of groups
+
+pub struct Texts {
+  @param(min: 0.0, max: 1.0, unit: "Hz\0") nul_unit: F32,                    //~ E0809
+  @param(label: "On\u{0}") nul_label: Bool,                                  //~ E0809
+  @param(label: "A/B") slash_group: Inner,                                   //~ E0809
+  @param(label: "a/b") slash_group_array: [Inner; 2],                        //~ E0809
+}
+
+// ---- the type of a value: no implicit conversion (E0401); the fix is for a whole number of the other kind
+
+pub struct WrongTypes {
+  @param(min: 0, max: 1.0) integer_for_float: F32,                           //~ E0401
+  @param(min: 2.0, max: 8) float_for_integer: I32,                           //~ E0401
+  @param(min: 2.5, max: 8) fraction_for_integer: I32,                        //~ E0401
+  @param(min: 0, max: 10, default: -1) negative_unsigned: U8,                //~ E0401
+  @param(min: 0.0, max: 1.0, default: 0.5) one_value_for_an_array: [F32; 2], //~ E0401
+  @param(min: [0.0; 2], max: 1.0) array_for_min: [F32; 2],                   //~ E0401
+  @param(default: 1) integer_for_bool: Bool,                                 //~ E0401
+  @param(default: 0) integer_for_enum: Mode,                                 //~ E0401
+  @param(label: 3) integer_for_text: Bool,                                   //~ E0401
+}
+
+pub struct WrongValues {
+  @param(min: 0, max: 256) out_of_the_type: U8,                              //~ E0408
+  @param(min: 0, max: 1 / ZERO) panics: U8,                                  //~ E0419
+}
+
+// ---- an ID on one variant: every variant writes one (the error is at the first variant without it)
+
+pub enum MissingFirst: Ordinal {
+  A,                                                                         //~ E0809
+  @param(id: 1) B,
+  C,
+}
+
+pub enum MissingLater: Ordinal {
+  @param(id: 0) A,
+  @param(label: "b") B,                                                      //~ E0809
+  C,
+}
+
+// ---- the same ID twice: the error is at the later value
+
+pub enum Twice: Ordinal {
+  @param(id: 3) A,
+  @param(id: 1) B,
+  @param(id: 3) C,                                                           //~ E0809 @14
+}
+
+pub enum TwiceByValue: Ordinal {
+  @param(id: TWO) A,
+  @param(id: 1 + 1) B,                                                       //~ E0809 @14
+}
+
+// ---- the value of an `id` is a `U32`; a wrong one counts as written
+
+pub enum IdTooLarge: Ordinal {
+  @param(id: 4294967296) A,                                                  //~ E0408
+  @param(id: 1) B,
+}
+
+pub enum IdNegative: Ordinal {
+  @param(id: -1) A,                                                          //~ E0401
+  @param(id: 0) B,
+}
+
+pub enum IdText: Ordinal {
+  @param(id: "0") A,                                                         //~ E0401
+  @param(id: 1) B,
+}
+
+pub enum IdPanics: Ordinal {
+  @param(id: 1 / NONE) A,                                                    //~ E0419
+  @param(id: 1) B,
+}
+
+pub enum WrongIdAndMissing: Ordinal {
+  @param(id: "0") A,                                                         //~ E0401
+  B,                                                                         //~ E0809
+}
+
+// ---- the `label` of a variant: no white space at an end, no U+0000, a `Str`
+
+pub enum VariantLabels: Ordinal {
+  @param(label: " lead") A,                                                  //~ E0809
+  @param(label: "trail ") B,                                                 //~ E0809
+  @param(label: "x\0") C,                                                    //~ E0809
+  @param(label: 3) D,                                                        //~ E0401
+}

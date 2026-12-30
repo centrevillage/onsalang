@@ -799,7 +799,7 @@ impl<'a> Lowerer<'a> {
 
     fn is_field_default(&self, id: DefId) -> bool {
         let def = self.a.def(id);
-        matches!(def.kind, DefKind::Const(_))
+        matches!(&def.kind, DefKind::Const(c) if c.of_attr.is_none())
             && def.owner.is_some_and(|o| matches!(self.a.def(o).kind, DefKind::Struct(_)))
     }
 
@@ -1194,8 +1194,8 @@ impl<'a> Lowerer<'a> {
         entry.hot = c.hot;
         if c.is_attr_number() {
             entry.kind = match c.of_attr.expect("numeric attribute") {
-                onsa_sema::def::AttrValue::Param(_) => ConstKind::Param,
                 onsa_sema::def::AttrValue::Latency => ConstKind::Latency,
+                _ => ConstKind::Param,
             };
         } else if self.is_field_default(d) {
             entry.kind = ConstKind::FieldDefault;

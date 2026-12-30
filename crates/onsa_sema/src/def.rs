@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use onsa_diag::Span;
-use onsa_syntax::ast::{Attr, ExprId, ItemId, Mode, Vis};
+use onsa_syntax::ast::{ExprId, ItemId, Mode, Vis};
 use serde::{Deserialize, Serialize};
 
 use crate::BaseError;
@@ -96,10 +96,18 @@ impl Defs {
         (0..self.len()).map(|i| &self[i])
     }
 
-    /// Compare rounds, skipping only a prefix shared by the two analyses.
+    pub(crate) fn member_attr(&self, i: usize) -> bool {
+        let d = &self[i];
+        matches!(&d.kind, DefKind::Const(c) if c.of_attr.is_some())
+            && d.owner.is_some_and(|o| self[o.0 as usize].as_flow().is_none())
+    }
+
+    /// Compare every addressable index. Member values are anonymous and appended
+    /// last, once the length of a field's array is known (§4.5).
     pub fn same_names(&self, other: &Self) -> bool {
         let start = if Arc::ptr_eq(&self.std, &other.std) { self.std.slots.len() } else { 0 };
-        self.len() == other.len() && (start..self.len()).all(|i| self[i].name == other[i].name)
+        let end = |d: &Self| (start..d.len()).rev().find(|&i| !d.member_attr(i)).map_or(start, |i| i + 1);
+        end(self) == end(other) && (start..end(self)).all(|i| self[i].name == other[i].name)
     }
 
     pub(crate) fn flows_read_back(&self) -> Vec<String> {
@@ -356,7 +364,7 @@ impl FlowFn {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldDef {
     /// The `@param` written here (§11.7), with expressions in the declaring module.
-    pub param: Option<Box<Attr>>,
+    pub param: Option<Box<ParamMeta<Option<ParamKind>>>>,
     pub name: String,
     pub ty: TyId,
     /// The visibility the field has: `priv` when written so, else the
@@ -433,7 +441,7 @@ impl FlowTy {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VariantDef {
     /// As on [`FieldDef::param`].
-    pub param: Option<Box<Attr>>,
+    pub param: Option<Box<ParamMeta<Option<ParamKind>>>>,
     pub name: String,
     pub fields: Vec<TyId>,
     /// The types written, one for each of `fields`, as [`FieldDef::ty_span`].
@@ -475,7 +483,7 @@ impl ConstDef {
     pub fn is_attr_number(&self) -> bool {
         match self.of_attr {
             Some(AttrValue::Param(k)) => k.is_number(),
-            Some(AttrValue::Latency) => true,
+            Some(AttrValue::Latency | AttrValue::VariantId) => true,
             None => false,
         }
     }
@@ -484,6 +492,7 @@ impl ConstDef {
 /// The attribute key whose value a [`ConstDef`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttrValue {
+    VariantId,
     Param(ParamKey),
     Latency,
 }
@@ -550,8 +559,8 @@ pub struct ParamValue {
 
 /// `@param(...)` metadata (§11.7): the keys written, in order, each once.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParamMeta {
-    pub kind: ParamKind,
+pub struct ParamMeta<K = ParamKind> {
+    pub kind: K,
     pub values: Vec<ParamValue>,
     pub span: Span,
 }

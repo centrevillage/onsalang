@@ -1,0 +1,99 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.7", "§6.4", "§6.6", "§4.4"]
+
+// M11-05 U1b, S-1515, S-1516, S-1620: declarations with `@param` that pass the checks of the declaration side. No
+// flow takes them as knobs. A `Bool` or an enum field needs no `@param`; an empty `label` is allowed; an enum writes
+// no `id` or one on every variant, in any order and with gaps; a value is a constant expression.
+
+priv const TOP: F32 = 20000.0
+
+priv const FIRST: U32 = 7
+
+priv fn low() -> F32 {
+  TOP / 1000.0
+}
+
+/// No `id`: the IDs are the numbers of the declaration order.
+pub enum Mode: Ordinal {
+  Off,
+  @param(label: "")
+  Soft,
+  @param(label: "A/B test")
+  Hard,
+}
+
+/// Every variant writes an `id`: any order, gaps, the ends of `U32`, constants.
+pub enum Wave: Ordinal {
+  @param(id: FIRST, label: "Saw wave")
+  Saw,
+  @param(id: 4294967295)
+  Square,
+  @param(id: 0)
+  Pulse,
+  @param(id: FIRST * 2)
+  Noise,
+}
+
+/// No `@param` at all: the group is made of `Bool` and enum fields.
+pub struct Switches {
+  on: Bool,
+  mode: Mode,
+  steps: [Bool; 4],
+  modes: [[Mode; 2]; 2],
+}
+
+pub struct Numbers {
+  @param(min: low(), max: TOP, default: TOP, unit: "Hz", scale: "log", label: "Freq")
+  freq: F32 = 100.0,
+  @param(min: -1.0, max: 1.0, default: -1.0, step: 100.0, scale: "linear", label: "")
+  bias: F64,
+  @param(min: -128, max: 127, label: "semi/tone", unit: "")
+  semi: I8,
+  @param(min: 0, max: 4294967295, default: 0, id: "seed")
+  seed: U32,
+  @param(min: 0.0, max: 1.0, default: [0.0, 1.0], label: "Send")
+  sends: [F32; 2],
+  @param(min: 1, max: 8, default: [[1, 8], [2, 3]])
+  table: [[U16; 2]; 2],
+  @param(default: false, unit: "on/off", label: "Bypass", id: "bypass")
+  bypass: Bool,
+  @param(default: Wave.Pulse, label: "")
+  wave: Wave,
+  @param(default: [Mode.Hard; 2], id: "modes")
+  pair: [Mode; 2],
+  count: I64 = 3,
+}
+
+pub struct Rack {
+  @param(label: "")
+  switches: Switches,
+  @param(label: "Out", default: Switches { on: true, mode: Mode.Hard, steps: [false; 4], modes: [[Mode.Off; 2]; 2] })
+  out: Switches,
+  @param(label: "Bank")
+  bank: [[Switches; 2]; 3],
+}
+
+test "the ids of the variants do not change the ordinal" {
+  assert Wave.Saw.ordinal() == 0
+  assert Wave.Pulse.ordinal() == 2
+  assert Wave.from_ordinal(1).unwrap().ordinal() == 1
+  let past = match Wave.from_ordinal(4) {
+    Some(_) => false,
+    None => true,
+  }
+  assert past
+}
+
+test "a struct with `@param` is a struct like any other" {
+  let s = Switches { on: true, mode: Mode.Soft, steps: [true; 4], modes: [[Mode.Off; 2]; 2] }
+  let r = Rack { switches: s, out: s, bank: [[s; 2]; 3] }
+  assert r.bank[2][1].on
+  let n = Numbers {
+    bias: 0.5, semi: 1, seed: 2, sends: [0.0; 2], table: [[1; 2]; 2], bypass: false, wave: Wave.Saw,
+    pair: [Mode.Off; 2], ...
+  }
+  assert n.freq == 100.0
+  assert n.count == 3
+}

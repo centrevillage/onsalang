@@ -180,11 +180,11 @@ pub(crate) enum Why {
 }
 
 /// The error of a part written ([`Sema::part`]): why, and its diagnostic.
-struct Unread(Why, Diagnostic);
+struct Unread(Why, Box<Diagnostic>);
 
 impl From<Diagnostic> for Unread {
     fn from(d: Diagnostic) -> Self {
-        Unread(Why::Wrong, d)
+        Unread(Why::Wrong, Box::new(d))
     }
 }
 
@@ -458,7 +458,7 @@ impl<'p> Sema<'p> {
     /// with a part named by an alias with an error as the error type (S-757).
     pub(super) fn judge(&mut self, cx: &Cx<'p>, t: TypeId, ty: TyId, pos: Pos) -> Result<TyId, Why> {
         self.root(cx, t, ty, pos).map_err(|Unread(why, d)| {
-            self.report(cx.def, d);
+            self.report(cx.def, *d);
             why
         })
     }
@@ -516,7 +516,7 @@ impl<'p> Sema<'p> {
                 // A bare member came through a `use`: fail_ungenerated
                 // reports it there, after this pass for conversion flows.
                 Some(TypeKind::Path { path, .. }) if path.segments.len() > 1 && !failed(path) => {
-                    Err(Unread(Why::Absent, err.with_found(src(cx, span))))
+                    Err(Unread(Why::Absent, Box::new(err.with_found(src(cx, span)))))
                 }
                 _ => Ok(self.a.types.error()),
             };
@@ -535,7 +535,7 @@ impl<'p> Sema<'p> {
     pub(super) fn judge_args(&mut self, cx: &Cx<'p>, args: &[TypeId], ty: TyId, span: Span) -> Option<TyId> {
         let kids = args.iter().map(|&t| self.written(cx, t)).collect();
         let r = self.parts(cx, (ty, ARGUMENT, span), (true, kids), None);
-        r.map_err(|e| self.report(cx.def, e.1)).ok()
+        r.map_err(|e| self.report(cx.def, *e.1)).ok()
     }
 
     /// The part `ty` at `at` and `span` of [`Self::part`], with its parts as

@@ -1,0 +1,191 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§6.5", "§18.1"]
+// fixes = 1
+
+// M11-05 U1b, S-1515, S-1516: the checks of the declaration side of `@param` on a field of a struct and on a variant
+// of an enum: the closed list of keys of each place (§11.7), the required keys, the types that are knobs, arrays of
+// knobs or groups, `priv`, `Ordinal`, and type or const parameters. No flow takes these types: the errors are of the
+// declarations. The `@param` of each field and of each variant is a unit of its own, and the variants of an enum
+// without `Ordinal` are one error of the enum (§18.1). One fix at most: it adds `Ordinal` to the enum of the field.
+
+use std.text.FixedStr
+
+pub enum Mode: Ordinal {
+  Low,
+  High,
+}
+
+pub struct Inner {
+  @param(min: 0.0, max: 1.0) level: F32,
+}
+
+// ---- required keys and the list of keys of a numeric knob: one struct, an error for each field
+
+pub struct NumericKeys {
+  @param(max: 1.0) no_min: F32,                                  //~ E0809
+  @param(min: 0.0) no_max: F32,                                  //~ E0809
+  @param(default: 0.5) no_range: F64,                            //~ E0809
+  @param(unit: "ms") only_unit: U8,                              //~ E0809
+  @param(min: 0) array_no_max: [I16; 2],                         //~ E0809
+  @param(min: 0.0, max: 1.0, color: "red") unknown_key: F32,     //~ E0809
+  @param(min: 0.0, max: 1.0, group: "a") group_key: F32,         //~ E0809
+  @param(min: 0, max: 10, min: 1) key_twice: I32,                //~ E0809
+  @param no_argument_list: F32,                                  //~ E0809
+  @param(min: 0.0, max: 1.0) fine: F32,
+}
+
+// ---- a key that the row of the type does not have: `Bool`, enum, group, and their arrays
+
+pub struct NotNumericKeys {
+  @param(min: false) bool_min: Bool,                             //~ E0809
+  @param(max: true) bool_max: Bool,                              //~ E0809
+  @param(step: true) bool_step: Bool,                            //~ E0809
+  @param(scale: "linear") bool_scale: Bool,                      //~ E0809
+  @param no_argument_list: Bool,                                 //~ E0809
+  @param() empty_list: Mode,                                     //~ E0809
+  @param(unit: "x") enum_unit: Mode,                             //~ E0809
+  @param(min: Mode.Low) enum_min: Mode,                          //~ E0809
+  @param(unit: "x") group_unit: Inner,                           //~ E0809
+  @param(min: 0.0) group_min: Inner,                             //~ E0809
+  @param(max: true) bool_array: [Bool; 2],                       //~ E0809
+  @param(unit: "x") enum_array: [Mode; 2],                       //~ E0809
+  @param(step: 1) group_array: [Inner; 2],                       //~ E0809
+}
+
+// ---- the keys of a variant are `label` and `id`, and a `@param` of a variant has at least one
+
+pub enum VariantKeys: Ordinal {
+  @param(default: true) A,                                       //~ E0809
+  @param(unit: "x") B,                                           //~ E0809
+  @param(min: 0) C,                                              //~ E0809
+  @param D,                                                      //~ E0809
+  @param() E,                                                    //~ E0809
+  @param(label: "a", label: "b") F,                              //~ E0809
+  G,
+}
+
+// ---- a type that is no knob, no array of knobs and no group: the error is at the type
+
+pub struct HasPriv {
+  priv level: F32,
+  gain: F32,
+}
+
+pub struct HoldsHasPriv {
+  inner: HasPriv,
+}
+
+pub struct HoldsI64 {
+  count: I64,
+}
+
+pub struct Empty {}
+
+pub enum Payload {
+  Some1(F32),
+  None1,
+}
+
+pub enum One: Ordinal {
+  Only,
+}
+
+pub flow tone(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  x * p
+}
+
+pub struct BadTypes {
+  @param(min: 0, max: 10) wide: I64,                             //~ E0809 @33
+  @param(min: 0, max: 10) unsigned: U64,                         //~ E0809 @37
+  @param(label: "c") c: Char,                                    //~ E0809 @25
+  @param(label: "t") t: (F32, F32),                              //~ E0809 @25
+  @param(label: "o") o: Option[F32],                             //~ E0809 @25
+  @param(label: "u") u: (),                                      //~ E0809 @25
+  @param(label: "f") f: FixedStr[8],                             //~ E0809 @25
+  @param(label: "p") payload: Payload,                           //~ E0809 @31
+  @param(label: "1") one: One,                                   //~ E0809 @27
+  @param(min: 0, max: 1) wide_array: [[I64; 2]; 2],              //~ E0809 @38
+  @param(min: 0.0, max: 1.0) no_element: [F32; 0],               //~ E0809 @42
+  @param(label: "e") empty: Empty,                               //~ E0809 @29
+  @param(label: "h") hidden: HasPriv,                            //~ E0809 @30
+  @param(label: "n") nested: HoldsHasPriv,                       //~ E0809 @30
+  @param(label: "w") holds_wide: HoldsI64,                       //~ E0809 @34
+  @param(label: "tp") of_a_flow: tone.Params,                    //~ E0809 @34
+}
+
+// ---- a `priv` field: the error is at the `@param`
+
+pub struct PrivFields {
+  @param(min: 0.0, max: 1.0) priv level: F32,                    //~ E0809 @3
+  @param(label: "on") priv on: Bool,                             //~ E0809 @3
+}
+
+// ---- an enum of this package that lacks only `Ordinal`: a fix adds it
+
+pub enum Plain {
+  P,
+  Q,
+}
+
+pub enum Listed: PartialEq {
+  R,
+  S,
+}
+
+pub struct UsesPlain {
+  @param(label: "p") plain: Plain,                               //~ E0809 @29
+}
+
+pub struct UsesListed {
+  @param(label: "l") listed: [Listed; 2],                        //~ E0809 @30
+}
+
+// ---- a variant of an enum without `Ordinal`: one error at the first `@param`, none at the field that uses the enum
+
+pub enum Bare {
+  A,
+  @param(label: "b") B,                                          //~ E0809 @3
+  @param(label: "c") C,
+}
+
+pub struct UsesBare {
+  @param(label: "x") bare: Bare,
+}
+
+pub enum BarePayload {
+  @param(label: "a") A(F32),                                     //~ E0809 @3
+  B,
+}
+
+// ---- type and const parameters: this version has no `@param` inside them (E0200)
+
+pub struct GenericKnobs[T] {
+  @param(min: 0.0, max: 1.0) gain: F32,                          //~ E0200
+  @param(label: "on") on: Bool,                                  //~ E0200
+  other: T,
+}
+
+pub struct ConstKnobs[const N: U32] {
+  @param(min: 0.0, max: 1.0) taps: [F32; N],                     //~ E0200
+}
+
+pub enum GenericTag[T]: Ordinal {
+  @param(label: "a") A,                                          //~ E0200
+  @param(label: "b") B,                                          //~ E0200
+}
+
+pub enum ConstTag[const N: U32]: Ordinal {
+  @param(label: "a") A,                                          //~ E0200
+  B,
+}
+
+// ---- the types with a wrong `@param` are read: the uses of their fields and variants report nothing
+
+pub fn reads(n: NumericKeys, b: BadTypes, q: PrivFields) -> F32 {
+  if b.c == 'a' && q.on { n.no_min } else { q.level }
+}
+
+pub fn names() -> VariantKeys {
+  VariantKeys.D
+}

@@ -104,7 +104,7 @@ features! {
     WasmStack: Language, "a WASM stack that exceeds the 32-bit address space", None;
     UserTargets: Language, "`target` declarations outside `std` (they need a build target)", None;
     ConstGenericKinds: Language, "const generics other than `U32`", None;
-    MemberParam: Language, "`@param` on a struct field or an enum variant", None;
+    MemberParam: Language, "`@param` inside a generic struct or enum", None;
     /// S-697, §4.4: `{}`: the type of the field, which holds a parameter of
     /// its struct.
     ParamFieldDefaults: Language, "the default of a field of the type `{}`, which depends on a parameter of its struct", None;

@@ -14,7 +14,7 @@
 //! - each default of a field of a struct read whole (a unit whose `parent` is
 //!   the struct's unit, which has no heading: a default that the parser did
 //!   not finish is an error of the struct's unit);
-//! - each repeated `@param` of a field or variant, at the second attribute;
+//! - the `@param` of each field or variant;
 //! - with the item, the `;` and the other tokens after it on the line where it
 //!   ends (`const A: I32 = 1;`, S-254, S-274);
 //! - a run of tokens that belong to no item, up to the next item, over lines
@@ -145,7 +145,7 @@ impl Units {
             .iter()
             .map(|d| {
                 d.stage.check_rank()?;
-                self.of(d.span)
+                self.of(d.unit_start.map_or(d.span, |at| Span::empty(d.span.file, at)))
             })
             .collect();
         let mut heading_error = vec![false; self.list.len()];
@@ -406,7 +406,7 @@ impl Builder<'_> {
         }
     }
 
-    /// The defaults and repeated `@param` of the struct or enum `decl`, whose
+    /// The defaults and `@param` of the struct or enum `decl`, whose
     /// unit is `parent` (§18.1).
     fn member_units(&mut self, decl: NodeId, parent: usize) {
         let first = self.list.len();
@@ -416,13 +416,13 @@ impl Builder<'_> {
         let variants = of_kind(decl, NodeKind::VariantList).flat_map(|l| of_kind(l, NodeKind::Variant));
         let text = self.text;
         for m in fields.chain(variants) {
-            let mut params = of_kind(m, NodeKind::Attr).filter(|&a| {
+            let params = of_kind(m, NodeKind::Attr).filter(|&a| {
                 cst.child_tokens(a)
                     .map(|t| cst.token(t))
                     .any(|t| t.kind == TokenKind::Ident && t.span.text_in(text) == crate::attrs::PARAM)
             });
-            if let Some(a) = params.nth(1) {
-                self.push(cst.span(a), None, Some(parent));
+            if let Some(span) = params.map(|a| cst.span(a)).reduce(Span::to) {
+                self.push(span, None, Some(parent));
             }
             for d in of_kind(m, NodeKind::FieldDefault).filter(|&d| cst.is_complete(d)) {
                 self.push(cst.span(d), self.item_of.get(&d).copied(), Some(parent));

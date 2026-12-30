@@ -76,10 +76,12 @@ impl Failures {
         for d in &a.diagnostics {
             of_file.entry(d.span.file).or_default().push(d);
         }
+        let flat = flatten(pkg);
+        let mut attrs = HashMap::default();
         let mut failed: HashMap<(FileId, ItemId), Stage> = HashMap::default();
         // None is in a base's modules: its std has no diagnostic, and the
         // stages after it report in the defs they run on.
-        for m in a.new_pkgs(&flatten(pkg)).flat_map(|(_, p)| &p.modules) {
+        for m in a.new_pkgs(&flat).flat_map(|(_, p)| &p.modules) {
             let theirs = of_file.remove(&m.file).unwrap_or_default();
             let ds: Vec<&Diagnostic> = m.parsed.diagnostics.iter().chain(theirs).collect();
             if ds.is_empty() {
@@ -107,6 +109,8 @@ impl Failures {
                 };
                 if let (Some(stage), Some(item)) = (stage, unit.item) {
                     failed.insert((m.file, item), stage);
+                } else if let Some(stage) = stage {
+                    attrs.insert((m.file, u), stage);
                 }
             }
         }
@@ -115,6 +119,13 @@ impl Failures {
         by_def.extend(a.new_defs().filter_map(|id| {
             let def = a.def(id);
             let file = a.modules.get(def.module).file?;
+            if a.defs.member_attr(id.0 as usize) {
+                let unit = a.modules.source(&flat, def.module)?.parsed.units.of(def.span)?;
+                // A label constraint does not block the enum's independent ID check.
+                let variant = def.owner.is_some_and(|o| a.def(o).as_enum().is_some());
+                let s = *attrs.get(&(file, unit))?;
+                return (!variant || s != Stage::Flow).then_some((id, s));
+            }
             failed.get(&(file, def.item?)).map(|&s| (id, s))
         }));
         Failures { by_def }

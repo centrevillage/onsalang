@@ -2,6 +2,7 @@
 
 use crate::{ConstId, Lit, Module, ParamInfo, ParamKey, ParamKind, ParamNumber, values};
 use onsa_diag::{Code, Diagnostic, Span, Stage};
+use onsa_sema::def::{Fields, ParamValue};
 use onsa_sema::{DefId, Defs, def::ParamMeta};
 use std::collections::HashMap;
 
@@ -54,19 +55,38 @@ pub fn attr_literal(m: &Module, id: ConstId) -> Lit {
     values::literal(c.ty, bits)
 }
 
+fn number(lit: Lit) -> ParamNumber {
+    match lit {
+        Lit::Int(x) => ParamNumber::Int(x),
+        Lit::F32(x) => ParamNumber::Float(x.into()),
+        Lit::F64(x) => ParamNumber::Float(x),
+        Lit::Bool(x) => ParamNumber::Bool(x),
+        _ => unreachable!(),
+    }
+}
+
+/// Visit the first occurrence of each repeated element, stopping at the first error.
+fn visit(m: &Module, v: values::ValueId, path: &str, check: &mut impl FnMut(&str, Lit) -> bool) -> bool {
+    use values::ValueNode::*;
+    let ty = m.values.ty(v);
+    match m.values.node(v) {
+        Scalar(bits) => check(path, values::literal(ty, *bits)),
+        Scalars(_) => {
+            let crate::TyKind::Array(t, n) = *m.tys.kind(ty) else { unreachable!() };
+            (0..n).all(|i| check(&format!("{path}.{i}"), values::literal(t, m.values.scalar(v, i as usize))))
+        }
+        Repeat(child, _) => visit(m, *child, &format!("{path}.0"), check),
+        Parts(xs) => xs.iter().enumerate().all(|(i, &x)| visit(m, x, &format!("{path}.{i}"), check)),
+        _ => unreachable!(),
+    }
+}
+
 /// Read only after successful evaluation. The scalar's type determines
 /// signedness and the width of the float (§11.7).
 pub fn info(m: &Module, p: &Params) -> ParamInfo {
     let mut numbers = Vec::new();
     for &(key, id) in &p.numbers {
-        let number = match attr_literal(m, id) {
-            Lit::Int(x) => ParamNumber::Int(x),
-            Lit::F32(x) => ParamNumber::Float(x.into()),
-            Lit::F64(x) => ParamNumber::Float(x),
-            Lit::Bool(x) => ParamNumber::Bool(x),
-            _ => onsa_diag::internal::bug(Some(m.const_(id).span), "invalid number of `@param`"),
-        };
-        numbers.push((key, number));
+        numbers.push((key, number(attr_literal(m, id))));
     }
     // FNV-1a, low 30 bits (§11.7).
     let hash = p.id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x01000193));
@@ -184,7 +204,68 @@ pub fn check(m: &Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnosti
         .map(|c| defs[c.decl.0 as usize].owner.expect("attribute owner"))
         .collect::<std::collections::BTreeSet<_>>();
     for owner in owners {
-        let flow = defs[owner.0 as usize].as_flow().expect("attribute of a flow");
+        let def = &defs[owner.0 as usize];
+        let evaluated = |v: &ParamValue| {
+            let id = *m.const_ids.get(&v.def?)?;
+            Some((id, m.const_value(id)?))
+        };
+        if let Some(e) = def.as_enum() {
+            let mut ids = HashMap::new();
+            for meta in e.variants.iter().filter_map(|v| v.param.as_ref()) {
+                let Some((id, _)) = meta.values.iter().find(|v| v.key == ParamKey::Id).and_then(evaluated) else {
+                    continue;
+                };
+                let Lit::Int(n) = attr_literal(m, id) else { unreachable!() };
+                let span = m.const_(id).span;
+                if let Some(first) = ids.insert(n, span) {
+                    let mut d =
+                        Diagnostic::new(Stage::Build, Code::E0809, span, format!("duplicate variant ID {n} (§11.7)"))
+                            .with_note(first, "first used here");
+                    d.unit_start = Some(def.name_span.start);
+                    diagnostics.push(d);
+                    break;
+                }
+            }
+            continue;
+        }
+        if let Some(s) = def.as_struct() {
+            let Fields::Named(fields) = &s.fields else { continue };
+            for f in fields {
+                let Some(meta) = &f.param else { continue };
+                let Some(kind) = meta.kind else { continue };
+                let mut p = Params { id: f.name.clone(), kind, numbers: vec![], texts: vec![] };
+                let default = meta.values.iter().find(|v| v.key == ParamKey::Default).and_then(evaluated);
+                for v in &meta.values {
+                    if v.key == ParamKey::Scale {
+                        p.texts.push((v.key, v.text.clone().unwrap()));
+                    } else if v.key != ParamKey::Default
+                        && let Some((id, _)) = evaluated(v)
+                    {
+                        p.numbers.push((v.key, id));
+                    }
+                }
+                let mut p = info(m, &p);
+                let start = diagnostics.len();
+                check_values(&p, &meta.values, defs, diagnostics);
+                if diagnostics.len() == start
+                    && let Some((_, v)) = default
+                {
+                    visit(m, v, "", &mut |path, lit| {
+                        p.numbers.push((ParamKey::Default, number(lit)));
+                        check_values(&p, &meta.values, defs, diagnostics);
+                        p.numbers.pop();
+                        if !path.is_empty()
+                            && let Some(d) = diagnostics.get_mut(start)
+                        {
+                            d.message = format!("{}{path}: {}", f.name, d.message);
+                        }
+                        diagnostics.len() == start
+                    });
+                }
+            }
+            continue;
+        }
+        let flow = def.as_flow().expect("attribute owner");
         if let Some(d) = flow.latency.and_then(|l| l.seconds)
             && let Some(&id) = m.const_ids.get(&d)
             && m.const_value(id).is_some()
@@ -219,7 +300,7 @@ pub fn check(m: &Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnosti
             let p = info(m, &p);
             let span = id.and_then(|v| v.def).map_or(input.name_span, |d| defs[d.0 as usize].span);
             ids.check(&p, span, diagnostics);
-            check_values(&p, meta, defs, diagnostics);
+            check_values(&p, &meta.values, defs, diagnostics);
         }
     }
 }
@@ -253,10 +334,10 @@ impl Ids {
 }
 
 /// Each comparison depends only on its operands (§11.7).
-fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
+fn check_values(p: &ParamInfo, values: &[ParamValue], defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     use ParamKey::*;
 
-    let key = |k| meta.values.iter().find(|v| v.key == k);
+    let key = |k| values.iter().find(|v| v.key == k);
     let mut error = |k, message: String| {
         let v = key(k).expect("reported parameter key");
         let span = v.def.map_or(v.key_span, |d| defs[d.0 as usize].span);
@@ -296,7 +377,7 @@ fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &Defs, diagnostics: &mut 
         error(Step, format!("`step` must be positive, found {}", show(x)));
     }
     for k in [Unit, Label] {
-        if key(k).and_then(|v| v.text.as_ref()).is_some_and(|s| s.contains('\0')) {
+        if key(k).and_then(|v| v.text.as_ref()).is_some_and(|s| k.has_nul(s)) {
             error(k, format!("`{}` must not contain U+0000, which ends a string of the C API", k.name()));
         }
     }

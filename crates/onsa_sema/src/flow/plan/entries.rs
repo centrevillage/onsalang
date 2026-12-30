@@ -231,7 +231,7 @@ fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, M
         flow.nodes.iter_mut().zip(late).for_each(|(n, late)| n.late = late);
     }
     node_work(flow);
-    // SPEC-GAP(S-1597): check placement only on the declaration walk.
+    // S-1597: check placement only on the declaration walk.
     fields::build(a, key, latency, check_paths.then_some(pkg));
 }
 
