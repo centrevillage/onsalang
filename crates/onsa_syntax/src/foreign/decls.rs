@@ -68,8 +68,8 @@ pub(super) const HASH_ATTRIBUTE_ROWS: &[RowId] =
 /// declaration, one that closes on its line is read on after (§18.1, S-435)
 /// and the parser asks about it when it has read the head, at the place of
 /// the declaration (`c.place`, `c.declaration`; [`super::at_heading_hash`]).
-/// At an input of a flow (the node opened at the `#`), the parser fails at
-/// it.
+/// At a flow input, field or variant (the node opened at the `#`), the
+/// parser fails at it.
 /// After an item on its line, a `#[` before an item starts the next one,
 /// whose line the general E0002 makes (S-401, [`Want::LineEnd`]).
 pub(super) fn hash_attribute(c: &Cursor) -> Option<(RowId, Hit)> {
@@ -100,7 +100,9 @@ pub(super) fn hash_attribute_in(c: &Cursor, head_failed: bool) -> Option<(RowId,
         |outer: &[NodeKind]| unread && outer.iter().enumerate().all(|(n, &k)| c.open_at(n).is_some_and(|o| o.0 == k));
     let place = c
         .place
-        .or_else(|| opened_in(&[NodeKind::Param, NodeKind::ParamList, NodeKind::Flow]).then_some(Place::FlowInput));
+        .or_else(|| opened_in(&[NodeKind::Param, NodeKind::ParamList, NodeKind::Flow]).then_some(Place::FlowInput))
+        .or_else(|| opened_in(&[NodeKind::Name, NodeKind::Field]).then_some(Place::Field))
+        .or_else(|| opened_in(&[NodeKind::Name, NodeKind::Variant]).then_some(Place::Variant));
     let Some(e) = close else {
         // Not closed on its line: in the head of a declaration, the head
         // is not read on (§18.1, S-435), so its place is not known.

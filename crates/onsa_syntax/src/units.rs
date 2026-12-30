@@ -14,6 +14,7 @@
 //! - each default of a field of a struct read whole (a unit whose `parent` is
 //!   the struct's unit, which has no heading: a default that the parser did
 //!   not finish is an error of the struct's unit);
+//! - each repeated `@param` of a field or variant, at the second attribute;
 //! - with the item, the `;` and the other tokens after it on the line where it
 //!   ends (`const A: I32 = 1;`, S-254, S-274);
 //! - a run of tokens that belong to no item, up to the next item, over lines
@@ -371,8 +372,8 @@ impl Builder<'_> {
                             self.ctx = outer;
                             self.list[u].members = first..self.list.len();
                         }
-                        if self.cst.kind(decl) == NodeKind::Struct {
-                            self.field_defaults(decl, u);
+                        if matches!(self.cst.kind(decl), NodeKind::Struct | NodeKind::Enum) {
+                            self.member_units(decl, u);
                         }
                     }
                     // Tokens of no item from the start of an item (§18.1), as
@@ -405,15 +406,27 @@ impl Builder<'_> {
         }
     }
 
-    /// The units of the defaults of the fields of the struct `decl`, whose
+    /// The defaults and repeated `@param` of the struct or enum `decl`, whose
     /// unit is `parent` (§18.1).
-    fn field_defaults(&mut self, decl: NodeId, parent: usize) {
+    fn member_units(&mut self, decl: NodeId, parent: usize) {
         let first = self.list.len();
         let cst = self.cst;
         let of_kind = |n, kind| cst.child_nodes(n).filter(move |&c| cst.kind(c) == kind);
         let fields = of_kind(decl, NodeKind::FieldList).flat_map(|l| of_kind(l, NodeKind::Field));
-        for d in fields.flat_map(|f| of_kind(f, NodeKind::FieldDefault)).filter(|&d| cst.is_complete(d)) {
-            self.push(cst.span(d), self.item_of.get(&d).copied(), Some(parent));
+        let variants = of_kind(decl, NodeKind::VariantList).flat_map(|l| of_kind(l, NodeKind::Variant));
+        let text = self.text;
+        for m in fields.chain(variants) {
+            let mut params = of_kind(m, NodeKind::Attr).filter(|&a| {
+                cst.child_tokens(a)
+                    .map(|t| cst.token(t))
+                    .any(|t| t.kind == TokenKind::Ident && t.span.text_in(text) == crate::attrs::PARAM)
+            });
+            if let Some(a) = params.nth(1) {
+                self.push(cst.span(a), None, Some(parent));
+            }
+            for d in of_kind(m, NodeKind::FieldDefault).filter(|&d| cst.is_complete(d)) {
+                self.push(cst.span(d), self.item_of.get(&d).copied(), Some(parent));
+            }
         }
         self.list[parent].members = first..self.list.len();
     }

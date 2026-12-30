@@ -136,6 +136,13 @@ impl<'a> Dumper<'a> {
         }
     }
 
+    fn attrs(&mut self, attrs: &[Attr]) {
+        for a in attrs {
+            self.attr(a);
+            self.out.push(' ');
+        }
+    }
+
     fn attr(&mut self, a: &Attr) {
         let _ = write!(self.out, "@{}", a.name.name);
         if !a.args.is_empty() {
@@ -178,6 +185,7 @@ impl<'a> Dumper<'a> {
                 }
                 for f in &s.fields {
                     self.nested(|d| {
+                        d.attrs(&f.attrs);
                         d.vis(f.vis);
                         let _ = write!(d.out, "{}: ", f.name.name);
                         d.ty(f.ty);
@@ -194,6 +202,7 @@ impl<'a> Dumper<'a> {
                 self.derives(&e.derives);
                 for v in &e.variants {
                     self.nested(|d| {
+                        d.attrs(&v.attrs);
                         d.out.push_str(&v.name.name);
                         if !v.fields.is_empty() {
                             d.out.push('(');
@@ -371,10 +380,7 @@ impl<'a> Dumper<'a> {
             if i > 0 {
                 self.out.push_str(", ");
             }
-            for a in &p.attrs {
-                self.attr(a);
-                self.out.push(' ');
-            }
+            self.attrs(&p.attrs);
             self.mode(p.mode);
             match &p.name {
                 ParamName::Ident(id) => self.out.push_str(&id.name),

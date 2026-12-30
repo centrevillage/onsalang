@@ -1,0 +1,54 @@
+//! Types whose fields and variants have `@param` (spec §6.5, §11.7). No flow uses them as knobs.
+
+/// The variants without an `id`.
+pub enum Mode: Ordinal {
+  Low,
+  @param(label: "Band pass")
+  Band,
+  High,
+}
+
+const NEXT: U32 = 2
+
+/// Every variant has an `id`, in any order.
+pub enum Wave: Ordinal {
+  @param(id: 0)
+  Saw,
+  /// Added after the first release.
+  @param(id: NEXT, label: "Sq")
+  Square,
+  @param(id: 1)
+  Pulse,
+}
+
+const MAX_HZ: F32 = 20000.0
+
+pub struct Eq4 {
+  @param(min: 20.0, max: MAX_HZ, default: 1000.0, unit: "Hz", scale: "log", label: "Freq")
+  freq: F32 = 500.0,
+  @param(min: -24.0, max: 24.0, step: 0.5, unit: "dB", label: "Gain", id: "g")
+  gain: F32,
+  @param(min: 1, max: 8)
+  order: U32,
+  @param(default: false, label: "On")
+  on: Bool,
+  mode: Mode,
+}
+
+@repr(c)
+pub struct Gate {
+  @param(min: -80.0, max: 0.0, default: -40.0, unit: "dB")
+  threshold: F32,
+}
+
+/// Structs, arrays and enums as fields.
+pub struct Strip {
+  @param(label: "EQ")
+  eq: [Eq4; 4],
+  @param(id: "", default: Gate { threshold: -30.0 })
+  gate: Gate,
+  @param(min: 0.0, max: 1.0, default: [0.5; 2])
+  sends: [F32; 2],
+  @param(default: Wave.Pulse)
+  wave: Wave,
+}

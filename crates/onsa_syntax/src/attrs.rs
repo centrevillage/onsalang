@@ -18,7 +18,7 @@ use crate::token::{Token, TokenKind};
 pub const REPR: &str = "repr";
 /// `@fp(relaxed)`: the operations may be contracted and reassociated (§15.5).
 pub const FP: &str = "fp";
-/// `@param(…)`: the metadata of an input of a flow (§11.7).
+/// `@param(…)`: parameter metadata (§11.7).
 pub const PARAM: &str = "param";
 /// `@host(…)`: information supplied by the host (§11.7).
 pub const HOST: &str = "host";
@@ -51,6 +51,8 @@ pub enum Place {
     Flow,
     /// An input of a flow.
     FlowInput,
+    Field,
+    Variant,
     /// A `let` statement.
     Let,
     /// A constant with an initializer.
@@ -67,6 +69,8 @@ impl Place {
             Place::MemberFn => "a member function",
             Place::Flow => "a flow",
             Place::FlowInput => "an input of a flow",
+            Place::Field => "a struct field",
+            Place::Variant => "an enum variant",
             Place::Let => "a `let`",
             Place::Const => "a constant",
             Place::Other(what) => what,
@@ -108,7 +112,7 @@ pub static ATTRIBUTES: &[Attribute] = &[
             ("strict-ftz", Some("the profile `strict-ftz` is chosen by `fp` in the manifest (§15.5)")),
         ],
     },
-    Attribute { name: PARAM, places: &[Place::FlowInput], args: Args::Free, unset: &[] },
+    Attribute { name: PARAM, places: &[Place::FlowInput, Place::Field, Place::Variant], args: Args::Free, unset: &[] },
     Attribute { name: HOST, places: &[Place::FlowInput], args: Args::OneOf(HOST_KINDS), unset: &[] },
     Attribute { name: LATENCY, places: &[Place::Flow], args: Args::Free, unset: &[] },
     Attribute { name: MEM, places: &[Place::Let, Place::Const], args: Args::Free, unset: &[] },
@@ -198,7 +202,7 @@ pub struct Written<'a> {
 /// [`ATTRIBUTES`].
 macro_rules! attributes_rule {
     () => {
-        "the attributes are `@repr(c)` on a struct, `@fp(relaxed)` on a fn or a flow, `@param(…)` or `@host(…)` on an input of a flow, `@latency(…)` on a flow, `@mem(bulk)` on a `let`, `@mem(hot)` on a constant with a value and `@export` on a fn or a flow of the top level, and no others (§6.5)"
+        "the attributes are `@repr(c)` on a struct, `@fp(relaxed)` on a fn or a flow, `@param(…)` on an input of a flow, a struct field or an enum variant, `@host(…)` on an input of a flow, `@latency(…)` on a flow, `@mem(bulk)` on a `let`, `@mem(hot)` on a constant with a value and `@export` on a fn or a flow of the top level, and no others (§6.5)"
     };
 }
 pub(crate) use attributes_rule;

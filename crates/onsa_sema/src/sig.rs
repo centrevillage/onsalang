@@ -328,7 +328,8 @@ impl<'p> Sema<'p> {
                     let ty = self.lower_type(&cx, f.ty);
                     let default = f.default.filter(|_| read).map(|d| self.field_default(&cx, f, d, (ty, vis)));
                     let ty_span = cx.ast.ty(f.ty).span;
-                    fields.push(FieldDef { name: f.name.name.clone(), ty, vis, span: f.span, ty_span, default });
+                    let param = self.member_param(id, &f.attrs);
+                    fields.push(FieldDef { param, name: f.name.name.clone(), ty, vis, span: f.span, ty_span, default });
                 }
                 let fields = Fields::Named(fields);
                 if let DefKind::Struct(sd) = &mut self.a.defs[id.0 as usize].kind {
@@ -346,6 +347,7 @@ impl<'p> Sema<'p> {
                     .variants
                     .iter()
                     .map(|v| VariantDef {
+                        param: self.member_param(id, &v.attrs),
                         name: v.name.name.clone(),
                         fields: v.fields.iter().map(|&t| self.lower_type(&cx, t)).collect(),
                         field_spans: v.fields.iter().map(|&t| cx.ast.ty(t).span).collect(),
@@ -368,6 +370,13 @@ impl<'p> Sema<'p> {
             _ => {}
         }
         None
+    }
+
+    /// Keep the declaration's metadata until the §11.7 checks are in place (M11-05 U1b).
+    fn member_param(&mut self, owner: DefId, attrs: &[Attr]) -> Option<Box<Attr>> {
+        let attr = Attr::find(attrs, onsa_syntax::attrs::PARAM)?;
+        self.unsupported(owner, attr.span, Feature::MemberParam, &[]);
+        Some(Box::new(attr.clone()))
     }
 
     /// The def of the default `item` of the field `f` of the struct `cx.def`,

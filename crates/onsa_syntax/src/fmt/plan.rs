@@ -171,13 +171,15 @@ impl Plan {
         }
     }
 
-    /// The line breaks round the attributes of an item and of the inputs in
+    /// The line breaks round the attributes of an item and of elements in
     /// a list in the block form (`n` of the form `form`): each on a line of
     /// its own (§3.2, S-501).
     fn attributes(&mut self, cst: &Cst, n: NodeId, form: Option<Form>) {
         match cst.kind(n) {
             NodeKind::Item => self.own_lines(cst, n),
-            NodeKind::ParamList if form == Some(Form::Block) => cst.child_nodes(n).for_each(|p| self.own_lines(cst, p)),
+            NodeKind::ParamList | NodeKind::FieldList | NodeKind::VariantList if form == Some(Form::Block) => {
+                cst.child_nodes(n).for_each(|p| self.own_lines(cst, p))
+            }
             _ => {}
         }
     }

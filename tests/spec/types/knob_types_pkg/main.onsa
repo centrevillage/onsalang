@@ -1,0 +1,24 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.5", "§11.7", "§4.4"]
+
+// M11-05 U1a, S-1515, S-1516: `@param` goes on a field of a struct and on a variant of an enum. Declaring
+// and using such types with no flow that takes them as knobs is accepted, and the attribute changes no
+// value (§6.5): `...` fills a field with the default of the field, not with the `default` of its `@param`.
+
+use knobs.{Eq4, Mode}
+
+fn pick(m: Mode) -> I32 {
+  match m {
+    Mode.Low => 1,
+    Mode.Band => 2,
+    Mode.High => 3,
+  }
+}
+
+test "the default of the field is not the default of the knob" {
+  let band = Eq4 { gain: 1.0, order: 2, on: true, mode: Mode.Band, ... }
+  assert band.freq == 500.0
+  assert pick(band.mode) == 2
+}

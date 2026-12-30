@@ -238,7 +238,20 @@ impl<'a> Parser<'a> {
     /// repeats the name of one before it is the E0005 of the repeat, whatever
     /// the arguments (§6.5, §4.5, S-490).
     pub(super) fn check_attrs(&mut self, seen: &[SeenAttr], place: Place, declaration: Option<usize>) {
-        let repeat = onsa_diag::first_repeat(seen.iter().map(|a| self.token_text(a.name)));
+        let mut repeat = onsa_diag::first_repeat(seen.iter().map(|a| self.token_text(a.name)));
+        // SPEC-GAP(S-1623): a member's `@param` repeats independently of other attributes,
+        // which already fail at their first occurrence. Keep the failed unit out of the signature.
+        if repeat.is_some() && matches!(place, Place::Field | Place::Variant) {
+            let mut params =
+                seen.iter().enumerate().filter(|(_, a)| a.name.span.text_in(self.text) == crate::attrs::PARAM);
+            if let (Some((i, first)), Some((j, _))) = (params.next(), params.next()) {
+                repeat = Some((i, j));
+                self.events[first.finish] = Event::Finish { complete: false };
+                for (_, a) in params {
+                    self.events[a.finish] = Event::Finish { complete: false };
+                }
+            }
+        }
         for (k, a) in seen.iter().enumerate() {
             // A repeat whose value is wrong too (`@fp(relaxed) @fp(fast) fn h`) is the E0005 of the
             // repeat, with no candidate (S-988): the names are compared before the table.
@@ -481,6 +494,8 @@ impl<'a> Parser<'a> {
                 let docs = p.element_docs();
                 let f = p.start(NodeKind::Field)?;
                 p.attach_docs(docs);
+                let attrs = p.parse_attrs(false)?;
+                p.check_attrs(&attrs, Place::Field, None);
                 // A field inherits the visibility of its struct (§15.1):
                 // `pub` on it is redundant (`field_pub`); `priv` is written
                 // in any struct (S-672).
@@ -552,6 +567,8 @@ impl<'a> Parser<'a> {
                 let docs = p.element_docs();
                 let v = p.start(NodeKind::Variant)?;
                 p.attach_docs(docs);
+                let attrs = p.parse_attrs(false)?;
+                p.check_attrs(&attrs, Place::Variant, None);
                 p.variant_word()?;
                 p.parse_name(Declared::Variant, "variant name")?;
                 // S-412: the `(` of the fields of a variant follows the

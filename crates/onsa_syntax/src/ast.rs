@@ -690,6 +690,7 @@ pub enum Repr {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Field {
+    pub attrs: Vec<Attr>,
     pub vis: Vis,
     pub name: Ident,
     pub ty: TypeId,
@@ -709,6 +710,7 @@ pub struct EnumDecl {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Variant {
+    pub attrs: Vec<Attr>,
     pub name: Ident,
     /// Empty for unit variants.
     pub fields: Vec<TypeId>,

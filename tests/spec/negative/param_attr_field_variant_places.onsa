@@ -1,0 +1,100 @@
+// onsa.toml
+// [test]
+// spec = ["§6.5", "§11.7", "§18.1"]
+
+// M11-05 U1a, S-1515: a field of a struct and a variant of an enum take `@param` and no other attribute
+// (§6.5). Every other attribute there, `@host` too, is E0005, and so is `@param` twice on one field or
+// variant, whatever the arguments are; `@param` on the head of an enum stays E0005. The attribute and the
+// name are written on one line. One error in each struct and enum, but two in the last two: the `@param`
+// of each field and of each variant is a unit of its own (§18.1). The names with a wrong attribute are
+// read, so the uses of them report nothing.
+
+pub struct HostOnField {
+  @host(tempo) bpm: F64,                                 //~ E0005
+}
+
+pub enum HostOnVariant: Ordinal {
+  Free,
+  @host(tempo) Synced,                                   //~ E0005
+}
+
+pub struct ParamAndHost {
+  @param(min: 20.0, max: 300.0) @host(tempo) bpm: F64,   //~ E0005
+}
+
+pub struct FpOnField {
+  @fp(relaxed) x: F32,                                   //~ E0005
+}
+
+pub enum FpOnVariant {
+  @fp(relaxed) A,                                        //~ E0005
+  B,
+}
+
+pub struct MemOnField {
+  @mem(bulk) x: F32,                                     //~ E0005
+}
+
+pub struct ReprOnField {
+  @repr(c) x: F32,                                       //~ E0005
+}
+
+pub enum LatencyOnVariant {
+  A,
+  @latency(samples: 1) B,                                //~ E0005
+}
+
+pub struct ExportOnField {
+  @export x: F32,                                        //~ E0005
+}
+
+pub enum ExportOnVariant {
+  @export A,                                             //~ E0005
+  B,
+}
+
+pub struct UnknownOnField {
+  @bogus x: F32,                                         //~ E0005
+}
+
+pub enum UnknownOnVariant {
+  @bogus A,                                              //~ E0005
+  B,
+}
+
+@repr(c)
+pub struct InAReprStruct {
+  @fp(relaxed) x: F32,                                   //~ E0005
+}
+
+pub struct InAGenericStruct[T] {
+  @fp(relaxed) x: T,                                     //~ E0005
+}
+
+@param(label: "Mode")                                    //~ E0005
+pub enum ParamOnEnum: Ordinal {
+  A,
+  B,
+}
+
+pub struct TwiceOnFields {
+  @param(min: 0.0) @param(max: 1.0) a: F32,              //~ E0005
+  @param(bogus: 1) @param(bogus: 1) b: F32,              //~ E0005
+}
+
+pub enum TwiceOnVariants: Ordinal {
+  @param(id: 1) @param(label: "x") A,                    //~ E0005
+  @param(label: "y") @param(label: "y") B,               //~ E0005
+}
+
+pub fn reads(p: FpOnField, q: MemOnField) -> F32 {
+  p.x + q.x
+}
+
+pub fn names() -> FpOnVariant {
+  FpOnVariant.A
+}
+
+pub fn own_error() -> I32 {
+  zz                                                     //~ E0302
+}

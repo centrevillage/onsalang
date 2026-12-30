@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use onsa_diag::Span;
-use onsa_syntax::ast::{ExprId, ItemId, Mode, Vis};
+use onsa_syntax::ast::{Attr, ExprId, ItemId, Mode, Vis};
 use serde::{Deserialize, Serialize};
 
 use crate::BaseError;
@@ -355,6 +355,8 @@ impl FlowFn {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldDef {
+    /// The `@param` written here (§11.7), with expressions in the declaring module.
+    pub param: Option<Box<Attr>>,
     pub name: String,
     pub ty: TyId,
     /// The visibility the field has: `priv` when written so, else the
@@ -430,6 +432,8 @@ impl FlowTy {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VariantDef {
+    /// As on [`FieldDef::param`].
+    pub param: Option<Box<Attr>>,
     pub name: String,
     pub fields: Vec<TyId>,
     /// The types written, one for each of `fields`, as [`FieldDef::ty_span`].

@@ -63,7 +63,7 @@ prefix = "vc_"
 ```
 
 export される flow と関数は `pub` で（でなければ E0303。位置は宣言の名前で、可視性の語の無い宣言には `pub` を足す修正候補を付け、`priv` を書いた宣言には候補を付けず、export するなら `pub` に、しないなら `@export` を外すことを note で示す）、関数の引数と返り値、flow の `init` の入力は、下の境界の型に限る。効果行は、そのターゲットの `provides` にある効果しか持てない（E0610）。
-`@export` の宣言の検査（`pub`、名前の末尾の `_`、入力と出力の欄の名前の C・C++ のキーワード、境界の型、§11.7 の `@param` か `@host`）はターゲットに依らないので、`onsa check` が宣言の位置で出す。ターゲットで決まる検査（効果行の E0610、容量の E0820、C の名前の E1011、§14.3 のプラグインの条件）は、そのターゲットのビルドで出す。
+`@export` の宣言の検査（`pub`、名前の末尾の `_`、入力（`param` の入力の struct のフィールドを含む）と出力の欄の名前の C・C++ のキーワード、境界の型、§11.7 の `param` の入力の条件）はターゲットに依らないので、`onsa check` が宣言の位置で出す。ターゲットで決まる検査（効果行の E0610、容量の E0820、C の名前の E1011、§14.3 のプラグインの条件）は、そのターゲットのビルドで出す。
 ヘッダはパッケージに 1 つで、名前は `<prefix><package>.h`。export する全ての flow と関数を宣言する。
 次はパッケージ `voice`（§15.3、`prefix = "vc_"`）の例で、`voice` は §17.4 の flow、数値は例である。
 
@@ -82,7 +82,7 @@ extern "C" {
 #define VC_VOICE_BULK_SIZE  0       /* bulk 領域のバイト数 */
 #define VC_VOICE_ALIGN      4       /* fast 領域の整列 */
 #define VC_VOICE_BULK_ALIGN 1       /* bulk 領域の整列（BULK_SIZE が 0 なら 1） */
-#define VC_VOICE_PARAM_COUNT 4      /* @param の数（vc_voice_param_info の長さ） */
+#define VC_VOICE_PARAM_COUNT 4      /* つまみの数（vc_voice_param_info の長さ） */
 #define VC_VOICE_HOST_COUNT 0       /* @host の数（vc_voice_host_info の長さ） */
 #define VC_VOICE_EVENT_IN_COUNT 0   /* イベントの入力の数（vc_voice_event_in_info の長さ） */
 #define VC_VOICE_EVENT_OUT_KIND ONSA_EVENT_NONE /* イベントの出力の種類 */
@@ -101,7 +101,7 @@ int  vc_voice_process(vc_voice* s, const vc_voice_params* params,
      /* 0: ok, 1: poisoned か未初期化。1 なら出力は全て 0。params は前と同じ値なら NULL でよい。
         frames は U32（§4.1） */
 
-extern const onsa_param_info vc_voice_param_info[];    /* @param のメタデータ。Params のフィールドの順。長さは VC_VOICE_PARAM_COUNT */
+extern const onsa_param_info vc_voice_param_info[];    /* つまみのメタデータ（§11.7）。並びは下記。長さは VC_VOICE_PARAM_COUNT */
 int vc_voice_param_index(uint32_t number);   /* 数値の ID（§11.7）から上の表の添字。無ければ -1 */
 extern const onsa_host_info vc_voice_host_info[];          /* @host の入力の表（§11.7）。長さは VC_VOICE_HOST_COUNT */
 extern const onsa_event_in_info vc_voice_event_in_info[];  /* イベントの入力の表。長さは VC_VOICE_EVENT_IN_COUNT */
@@ -188,9 +188,9 @@ pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む
 | 関数 | `<p>_init`、`<p>_reset`、`<p>_process`、`<p>_param_index`、`<p>_latency` | 常に生成する |
 | | `<p>_params_default` | `param` の入力のある flow だけ |
 | | `<p>_new`、`<p>_free` | `Alloc` を `provides` するターゲットだけ |
-| データ | `<p>_param_info` | `@param` のメタデータ。長さを書かない配列として宣言し、長さは `<P>_PARAM_COUNT` |
+| データ | `<p>_param_info` | つまみのメタデータ。長さを書かない配列として宣言し、長さは `<P>_PARAM_COUNT` |
 | | `<p>_host_info`、`<p>_event_in_info` | `@host` の入力とイベントの入力の表。長さは `<P>_HOST_COUNT`、`<P>_EVENT_IN_COUNT` |
-| マクロ | `<P>_SIZE`、`<P>_ALIGN`、`<P>_BULK_SIZE`、`<P>_BULK_ALIGN`、`<P>_PARAM_COUNT` | 配置と `@param` の数（§12.4、§11.7） |
+| マクロ | `<P>_SIZE`、`<P>_ALIGN`、`<P>_BULK_SIZE`、`<P>_BULK_ALIGN`、`<P>_PARAM_COUNT` | 配置とつまみの数（§12.4、§11.7） |
 | | `<P>_HOST_COUNT`、`<P>_EVENT_IN_COUNT`、`<P>_EVENT_OUT_KIND`、`<P>_OUT_EVENTS_PER_FRAME` | `@host` とイベントの入出力 |
 | | `<P>_EV_<入力の名前の大文字>` | イベントの入力の番号（イベントの入力ごと） |
 
@@ -209,12 +209,24 @@ pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む
 - `prefix` の値は、小文字の英字・数字・`_` からなり、英字で始まって `_` で終わる（`vc_`、`my_synth_`）。空は書けない（C の名前が libc や他のライブラリの名前と重なり、ヘッダの名前が `onsa.h` や標準のヘッダを隠す）。`__` を含むもの（C++ では予約の名前）と、`onsa_` で始まるものも書けない。いずれも E1103 である。
   つないだ名前が C や C++ の予約の名前や標準の名前にならない `prefix` を選ぶのは、パッケージの作者の責務である。
   `@export` の項目の名前は、同じ理由で末尾に `_` を書けない（flow の `lp_` は `t_lp__init` のように生成する名前に `__` を作るので、関数も同じ規則にする）。名前の規則の E0320（§2.3）で、ターゲットに依らないので `onsa check` が宣言の位置で出し、修正候補は末尾の `_` を除いた名前である（予約語になるか、既にある名前と重なるときは候補を出さない）。
-- 公開の struct（`<p>_params`・`<p>_config` など）の欄は宣言の順に並ぶ。欄の C の名前は、Onsa の入力の名前と出力の struct の欄の名前のままである。export する flow の入力の名前（種類と数によらない）と `sample` の出力の struct の欄の名前が、C（C23 まで）か C++（C++23 まで）のキーワードか代替の綴り（`and`・`not` など）に当たれば E0320 である（修正候補は §2.3）。一覧は `edition`（§15.3）ごとに固定し、語を足すのは版を改めるときである。キーワードでない標準の名前（`errno`、`uint32_t`）を避けるのは、`prefix` と同じく作者の責務である。
+- 公開の struct（`<p>_params`・`<p>_config` など）の欄は宣言の順に並ぶ。欄の C の名前は、Onsa の入力の名前、`param` の入力の struct のフィールドの名前、出力の struct の欄の名前のままである。export する flow の入力の名前（種類と数によらない）と、`param` の入力の struct のフィールドの名前（入れ子の中も）と、`sample` の出力の struct の欄の名前が、C（C23 まで）か C++（C++23 まで）のキーワードか代替の綴り（`and`・`not` など）に当たれば E0320 である（修正候補は §2.3）。一覧は `edition`（§15.3）ごとに固定し、語を足すのは版を改めるときである。キーワードでない標準の名前（`errno`、`uint32_t`）を避けるのは、`prefix` と同じく作者の責務である。
 
 ```onsa
 @export
 pub flow tone(new: F32 at init, x: F32 at sample) -> F32 at sample { x * new } // E0320: new は C++ のキーワード
 ```
+
+- `<p>_params` の欄は、数と `Bool` は §14.1 の C の型、enum は列挙子の ID（型は §11.7。コメントに ID と列挙子の名前を書く）、配列は C の配列、struct は型の名前の無い struct で書き、入れ子も同じである。
+
+  ```c
+  typedef struct {
+    float level;
+    uint8_t mode;     /* 0 Low, 1 Band, 2 High */
+    struct { float freq; float gain; } eq[4];
+  } vc_strip_params;
+  ```
+
+  列挙子の ID でない値（§11.7）は、`_process` が 1 を返す理由にはならない。
 
 - ランタイムは `onsa_` と `ONSA_` で始まる名前を全て持つ（公開の名前は `onsa.h` の型と列挙子、`ONSA_ABI_VERSION`、下の表、§14.4 の panic の記録。内部の記号は `onsa__` / `ONSA__` で始まる）。`prefix` は `onsa_` で始まれないので、生成する名前とランタイムの名前は重ならない。ランタイムに名前を足しても、既存のパッケージの名前とは重ならない。
 - 生成するファイルの名前は `<prefix><package>` を幹にする: ヘッダ `<prefix><package>.h`、C のソース `<prefix><package>.c`、静的ライブラリ `lib<prefix><package>.a`、プラグインの束 `<prefix><package>.clap`（`.vst3`・`.component` も同じ）、WASM のモジュール `<prefix><package>.wasm` と、その包み `<prefix><package>.js`、試聴のページ `<prefix><package>.html`。ランタイムのヘッダは固定の名前 `onsa.h` と `onsa__runtime.h` で、`prefix` の規則からパッケージのファイルとは重ならない。`@export` の項目が無いパッケージの `kind = "source"`・`"staticlib"`・`"wasm-worklet"` のビルドは、これらのファイルを書かず、書かないことを知らせて成功で終わる。
@@ -225,7 +237,7 @@ pub flow tone(new: F32 at init, x: F32 at sample) -> F32 at sample { x * new } /
 - `onsa.h` の中身は、パッケージやターゲットの設定に依らない。`onsa.h` は ABI の版 `ONSA_ABI_VERSION`（整数。この版では 1）を定義し、パッケージのヘッダは `onsa.h` を取り込んだ直後に版を確かめて、違えば `#error` で止める。
   インクルードガードが同じなので一つの C ファイルには一つの `onsa.h` しか読まれず、違う版を前提にしたパッケージのヘッダを一緒に取り込むと、型の配置が黙って食い違うからである。版は、`onsa.h` の共有の部分（型、列挙子、下の表のフックとマクロの名前と形）を互換でなく変えたときに上げ、コンパイラの版とは結び付けない。
   ホストは `ONSA_ABI_VERSION` を読んで版ごとに書き分けられる。パッケージのヘッダと、別のビルドで作ったライブラリの組み合わせは検査しない（ヘッダとライブラリは一緒に生成される）。
-- `onsa_param_info`（`onsa.h`）の値の欄は、入力の型（§11.7）で形が変わる。真偽を `1.0` / `0.0` のような数で表さない。
+- `onsa_param_info`（`onsa.h`）の値の欄は、つまみの型（§11.7）で形が変わる。真偽を `1.0` / `0.0` のような数で表さない。
 
 ```c
 typedef enum onsa_param_kind {
@@ -233,17 +245,23 @@ typedef enum onsa_param_kind {
   ONSA_PARAM_U8, ONSA_PARAM_U16, ONSA_PARAM_U32, ONSA_PARAM_BOOL
 } onsa_param_kind;
 typedef enum onsa_param_scale { ONSA_PARAM_LINEAR, ONSA_PARAM_LOG } onsa_param_scale;
+typedef struct onsa_enum_value {
+  const char* label;   /* 表示の字（§11.7） */
+  uint32_t id;         /* 列挙子の ID（§11.7） */
+} onsa_enum_value;
 typedef struct onsa_param_info {
-  const char* name;
+  const char* name;    /* コードの経路（"eq.0.freq"） */
   const char* id;
   uint32_t number;     /* 数値の ID（§11.7）。ホストとプラグインのラッパーが使う */
   uint32_t offset;     /* Params の中の位置。flow を知らずに値を書くホストのため */
   const char* unit;    /* 無ければ "" */
-  const char* label;   /* 無ければ "" */
+  const char* label;   /* 表示の字（§11.7） */
+  const char* group;   /* 組の名前（§11.7）。無ければ "" */
   uint32_t kind;       /* onsa_param_kind */
   union {
     struct { double  min, max, def, step; uint32_t scale; } f;  /* F32, F64。scale は onsa_param_scale */
-    struct { int64_t min, max, def, step; uint32_t scale; } i;  /* 整数 */
+    struct { int64_t min, max, def, step; uint32_t scale;
+             const onsa_enum_value* values; } i;                /* 整数と enum。values は enum でなければ NULL */
     struct { bool def; } b;                                             /* Bool */
   } v;
 } onsa_param_info;
@@ -267,8 +285,11 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - 種類と `scale` の欄は `uint32_t` で持つ（列挙の大きさは C のコンパイラで違う）。
 
 - `double` と `int64_t` は、§11.7 の全ての型の値を正確に表す。書かれていない `step` は、浮動小数では `0`、整数では `1` で埋める。
+- `_param_info` はつまみ一つに一行で、`Params` の欄の宣言の順に、入れ子と配列は中へ先に進む順で並ぶ。
+- enum のつまみは `i` の欄を使い、`min`・`max`・`def` は列挙子の ID、`step` は 1、`scale` は `ONSA_PARAM_LINEAR` である。`kind` は §11.7 の種類で、整数のつまみとは `values` があることで見分ける。
+  `values` は列挙子の表示の字と ID を宣言の順に並べた表で、`label` が NULL の行で終わる。
 - `onsa_host_info`（`onsa.h`）は、`@host` の入力（§11.7）の名前、種類（列挙 `onsa_host_kind`）、`Params` の中の位置 `uint32_t offset` を持つ。行は `Params` の欄の順に並ぶ。ホストは行を `kind` で見分ける。`@host` の入力は `_param_info` に入れない。`onsa_event_in_info` は、イベントの入力の名前と種類（`onsa_event_kind`）を持つ。
-- `void <p>_params_default(<p>_params* params)` は、`@param` の入力の欄に `default`（`strict-ftz` の値は §15.5）を、`@host` の入力の欄に種類の既定の値（§11.7）を書く（Onsa の名前空間には同じ関数が無い、§11.6）。
+- `void <p>_params_default(<p>_params* params)` は、つまみの欄につまみの既定値（enum は列挙子の ID。`strict-ftz` の値は §15.5）を、`@host` の入力の欄に種類の既定の値（§11.7）を書く（Onsa の名前空間には同じ関数が無い、§11.6）。
 - `uint32_t <p>_latency(const <p>* s)` は、`_init` が §11.6 の式で計算して状態に書いた遅れのサンプル数（`@latency` が無ければ 0。未初期化なら 0）を返す。
 - ホストやファームウェアが定義するマクロと関数は、次の表で全てである。
 
@@ -293,10 +314,10 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - マニフェスト: パッケージの表 `[[plugin]]`（§15.3）に `flow`・`id`・`name`・`vendor`・`version`・`category` を書き（全て必須、閉じた一覧）、AU では `au = { subtype, manufacturer }` も書く。プラグインの種類のターゲットは、全ての `[[plugin]]` を一つの束に入れる。
   値の規則は §15.3 の表にあり、値は直さずに形式の欄へ渡す。CLAP の `features` は `category` に当たる一つだけである（`effect` は `audio-effect`、ほかは同じ字）。AU の型（`aumu`・`aufx`・`aumf`・`aumi`）は `category` と MIDI の入力の有無から決まる。
   VST3 のクラスの ID は `id` から決まった関数で作る。
-- パラメータ: ラッパーが `Params` に書く値は、`step` があれば（整数の型は無くても 1、`Bool` は 0 と 1 の二つ）最も近い値の段（§11.7。真ん中は大きい側）、無ければ `[min, max]` に収めた値である。ホストの値、変調を足した値、打ち込まれた字、状態の値、既定の値は、全てこの道を通る（C の API の外の層で、C の API が値を飽和させない約束（§11.7）とは別）。
-  変化はラッパーが変化の位置で呼び出しを分けて届ける（§11.6）。同じ位置の変化は一つにまとめて渡し、長さ 0 の区間では呼ばない。数値の `@param` の条件は §11.7。
-  CLAP のホストに渡す値は、`scale` が `"log"` なら `log2(値)`、ほかは値そのもの（`Bool` は 0 と 1）で、範囲と既定の値も同じに写す。`CLAP_PARAM_IS_STEPPED` は、`Bool` と、`"linear"` で `min`・`max`・`step` が全て整数の値の形に立てる。つまみの名前は `label`、無ければ入力の名前である。
-  CLAP の変調は全ての `@param` で受け、ホストに渡した値に量を足し、戻してから上の道を通す。量は次の変調まで保ち、`get_value` と状態には含めない。表示の文字列は全ての形式で同じで、形は `spec/tools.md` に書く。
+- パラメータ: ラッパーが `Params` に書く値は、`step` があれば（整数の型は無くても 1、`Bool` は 0 と 1 の二つ）最も近い値の段（§11.7。真ん中は大きい側）、無ければ `[min, max]` に収めた値である。enum のつまみでは、範囲には収めず、最も近い整数（真ん中は大きい側）にする（列挙子の ID でない値と NaN は §11.7）。ホストの値、変調を足した値、打ち込まれた字、状態の値、既定の値は、全てこの道を通る（C の API の外の層で、C の API が値を飽和させない約束（§11.7）とは別）。
+  変化はラッパーが変化の位置で呼び出しを分けて届ける（§11.6）。同じ位置の変化は一つにまとめて渡し、長さ 0 の区間では呼ばない。つまみの条件は §11.7。
+  CLAP のホストに渡す値は、`scale` が `"log"` なら `log2(値)`、ほかは値そのもの（`Bool` は 0 と 1）で、範囲と既定の値も同じに写す。`CLAP_PARAM_IS_STEPPED` は、`Bool` と enum と、`"linear"` で `min`・`max`・`step` が全て整数の値の形に立てる。enum には `CLAP_PARAM_IS_ENUM` も立てる。CLAP の `name` にはつまみの字、`module` には組の名前（§11.7）を渡す。
+  CLAP の変調は全てのつまみで受け、ホストに渡した値（`get_value` の値で、上の道を通した後のもの）に量を足し、戻してから上の道を通す。量は次の変調まで保ち、`get_value` と状態には含めない。表示の文字列は全ての形式で同じで、形は `spec/tools.md` に書く。
   UI の文脈との受け渡しは、ラッパーが C のパラメータごとの原子的な変数で持ち、言語の同期型（§16.2）は使わない。
 - ホストの情報（`@host`、§11.7）: ラッパーは種類ごとにホストの値を確かめ、`tempo` が有限で 0 より大きい、`beat`・`bar_start` が有限（負はよい）、`sig_num`・`sig_den` が `U16` に収まる 1 以上の整数、を満たさない値の代わりに、与えられないときと同じ既定の値を書く。どの種類も、ラッパーが分けた位置でも、ホストが次に知らせるまで同じ値を書く（C の API の外の層。C の API と `render`・`onsa test` は値をそのまま渡す）。
 - ノートとボイス: ホストのノートと MIDI は全て `midi.Message` に写す（CLAP のノートのイベントは MIDI 1.0 のノートオン・オフにし、速さは `round(v × 127)`、ノートオンは 1 以上）。`note_id`、音ごとの表情（CLAP の note expression）、MIDI 2.0、SysEx はこの版では未対応で、届いても flow に渡さない。`midi.Message` の入力ごとに一つのノートのポートを持つ。
@@ -314,11 +335,12 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 
   ```
   状態 = "onsa-state 1 " 版 LF { id " = " 値 LF } "end" LF
-  値   = "0x" 16 進の小文字 8 桁（F32 のビット）か 16 桁（F64 のビット） | [ "-" ] 数字 1〜10 桁 | "true" | "false"
+  値   = LF を除くバイトの並び
   ```
 
+  値は、`F32` ならビットを表す `"0x"` と 16 進の小文字 8 桁、`F64` なら 16 桁、整数と enum（列挙子の ID）なら `[ "-" ]` と数字 1〜10 桁、`Bool` なら `true` か `false` で書く。
   版はプラグインの `version`、行は `Params` の順で、値は flow が読む値である。読みは行の順に依らず、版を使わず、`end` の行の後ろを読まない。この形に合わない入力と、この flow の同じ `id` が二度ある入力は読み込みの失敗で、パラメータを変えない。
-  知らない `id` の行は捨てる。無い `id`、形が入力の型と違う値、NaN と無限大は `default`、ほかの値はパラメータの道を通す。
+  知らない `id` の行は、値を見ずに捨てる。無い `id`、つまみの型の書き方でない値、NaN と無限大は既定値、ほかの値はパラメータの道を通す。
   `init` の入力（`Config`）を持つ flow はプラグインにできない（そのターゲットで E0200）。
   ラッパーは CLAP の `activate`・VST3 の `setupProcessing`・AU の `allocateRenderResources` で `_init` を呼び（最大のフレームの数でイベントの入力と出力の列の大きさを決め、列が足りなければ呼び出しを分ける）、ホストが求めたときだけ `_reset` を呼ぶ。`_init` が 1 を返したら、起動を失敗として返し、ホストのログに知らせる。起動の失敗の後もホストが呼び続けたときは、処理は無音を返してつまみの値の変化だけを受け取り、`reset` は何もしない。`_process` が 1 を返したら、次の `_process` の呼び出しの前に `_reset` を呼び、ホストのログに一度知らせる。
   一つの位置のイベントが列に入りきらなければ、1 サンプルの呼び出しに分け、残りを次のサンプルの位置に置く。送るのはホストの一回の呼び出しの中で決まった回数までで、残りと、その呼び出しの終わりを越える分は捨て、ホストのログに一度知らせる。
@@ -335,14 +357,16 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - **公開する名前**は、§14.2 の表の関数、export した関数、`memory`、下の panic の記録で全てである。この版の `.wasm` は import を持たない。
 - **メモリ**: 状態、bulk の領域、引数の指す領域は、呼ぶ側が `memory.grow` で足したページに置く。呼ぶ側は自分が足していないページに書かず、`.wasm` は足されたページに、渡された番地を通してだけ触れる。
 - **表**: マクロ、表（`_param_info` など）、構造体の宣言の代わりに、同じ内容と関数ごとの引数の並びを持つ JSON を、カスタムセクション `onsa` に一つ置く。大きさと位置はバイトである。書かれていない `step` は欄を置かない。どの flow でも同じもの（再生の状態の番号、イベントの列の構造体の位置など）は入れない。§14.2 の宣言から読む。読み手は知らない欄を読み飛ばす。使用許諾の文の要る他のプロジェクトのコードが `.wasm` に入るときは、その文も JSON の欄に置く。
+  `params.fields[]` は、つまみか `@host` の入力一つに一行で、順は `Params` の欄の順である（§14.2）。`name` はコードの経路で、つまみの行は `_param_info` の行の中身を `param` の欄に、`@host` の行は種類を `host` の欄に持つ。`_param_index` の返す添字は、つまみの行だけを数えたものである。
+  enum の行の `ty` は §11.7 の種類（`"U8"`・`"U16"`・`"U32"`）である。`param` の欄の `min`・`max`・`default` は列挙子の ID で、列挙子の ID と表示の字の組を宣言の順に並べた `values`（`[{"id":0,"label":"Low"}, …]`）も持つ。
 - **狭い引数**: export した関数の `I8`・`I16`・`U8`・`U16`・`Bool` の引数は、受けた `i32` を C の変換と同じに型へ直す（整数は下位のビット、`Bool` は 0 以外が真）。
 - **panic の記録**: `ONSA_PANIC_HANDLER` の代わりに、panic は書き換えられる大域変数に値を書く。`onsa_panic_msg`・`onsa_panic_file` の値は 0 で終わる UTF-8 の番地、`onsa_panic_line` の値は行（0 は記録が無い）である。`.wasm` は記録を消さない。`panic_messages = false` では、`msg` と `file` は空の文字列を指す。
 - **要る環境**: `.wasm` は WebAssembly の例外の命令を使う。
 - **包み**は §14.3 のラッパーと同じ規則に従う。ホストは包みを使う JavaScript（ページ）で、違いは次の項で全てである。§14.3 の `[[plugin]]`、状態の保存と読み込み、遅れと尾の報告、バイパスは無い。知らない名前（flow、入力、`init` と `setTransport` の欄）は例外になる。`init`・`send`・`setTransport` の値は、呼んだ所で JavaScript の変換により入力の型に直し、直せない値は例外になる。`undefined` の欄は、書かなかったものと読む。スレッドの間のメッセージの形と、処理器の登録の名前は約束しない。
-- **載る flow**: 包みに載るのは、`sample` の入出力が `F32` の 1 か 2 チャンネルで、`F64` の `@param` の無い flow である。ほかの flow は `.wasm` にだけ出し、ビルドはその flow と理由を知らせて成功で終わる。`createNode` に渡すと、`Promise` が同じ理由で失敗する。
+- **載る flow**: 包みに載るのは、`sample` の入出力が `F32` の 1 か 2 チャンネルで、`F64` のつまみの無い flow である。ほかの flow は `.wasm` にだけ出し、ビルドはその flow と理由を知らせて成功で終わる。`createNode` に渡すと、`Promise` が同じ理由で失敗する。
 - **ノード**: `createNode(context, <C の名前>, { init, module })` は `AudioWorkletNode` の `Promise` を返す。`init` は `init` の入力の値で、全て要る。`module` はコンパイル済みの `.wasm` で、省けば隣の `.wasm` を読む。`_init` が 1 を返せば `Promise` は失敗する。`close()` は処理を終える。
   ノードの入力は `sample` の入力の順、出力は出力の欄の順で、どちらも無い flow は無音の出力を一つ持つ。チャンネルの数が違う入力を持つ flow の 1 チャンネルの入力には、左右の平均を渡す。
-- **パラメータ**: `@param` の入力は、`id` を名前とする a-rate の `AudioParam` で受ける。値は `scale` によらず値そのものである。
+- **パラメータ**: つまみ一つを、その文字列の ID を名前とする a-rate の `AudioParam` 一つで受ける。値は `scale` によらず値そのもので、enum では列挙子の ID である。enum の `AudioParam` には `minValue` と `maxValue` を決めない。
 - **イベント**: `send(<入力の名前>, 値, 時刻)` で受ける。型は境界の型（§11.11）の全てで、`midi.Message` は 1〜3 バイトの並び、`()` は `undefined` である。`transport.Event` の入力には使えない（例外）。
   時刻は `AudioContext` の秒で、`ceil(時刻 × サンプルレート)` 番目のサンプルに置く。省いた時刻と過ぎた時刻は、届いた次の呼び出しの頭になる。同じ位置のイベントは送った順に並ぶ。
   イベントの出力は、型が境界の型の全てで、`detail` に `value` と `time` を持つ `output` イベントで渡す（`midi.Message` は `Uint8Array`）。

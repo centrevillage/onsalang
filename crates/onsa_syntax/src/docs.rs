@@ -117,10 +117,10 @@ pub(crate) fn elements_take_docs(list: NodeKind, around: NodeKind) -> bool {
 
 /// Whether a `///` in a node of `kind`, past where it starts, is between
 /// the attributes of a declaration and the declaration, where it documents
-/// nothing (S-432): an `Item` and a `Param` start at their attributes and
-/// hold their doc comments in `Docs`, before them.
+/// nothing (S-432): the nodes that can hold `Docs` start at their attributes
+/// and hold their doc comments before them.
 pub(crate) fn in_a_heading(kind: NodeKind) -> bool {
-    matches!(kind, NodeKind::Item | NodeKind::Param)
+    may_take_doc(kind)
 }
 
 /// Whether a node of `kind` is a declaration that can hold a `Docs` node:

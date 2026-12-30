@@ -64,12 +64,17 @@ impl<'a> Lower<'a> {
         }
     }
 
+    fn member_attrs(&mut self, n: NodeId) -> Vec<Attr> {
+        self.of_kind(n, NodeKind::Attr).into_iter().filter(|&a| self.cst.is_complete(a)).map(|a| self.attr(a)).collect()
+    }
+
     pub(super) fn field(&mut self, f: NodeId) -> Field {
+        let attrs = self.member_attrs(f);
         let vis = self.child(f, NodeKind::Vis).map_or(Vis::Default, |v| self.vis(v));
         let name = self.name(f);
         let ty = self.first_type(f).unwrap_or_else(|| self.bug(f, "a type"));
         let default = self.child(f, NodeKind::FieldDefault).map(|d| self.field_default(d));
-        Field { vis, name, ty, default, span: self.span(f) }
+        Field { attrs, vis, name, ty, default, span: self.span(f) }
     }
 
     /// The default `d` of a field: an item, for its unit (§18.1), that is in
@@ -83,12 +88,13 @@ impl<'a> Lower<'a> {
     }
 
     pub(super) fn variant(&mut self, v: NodeId) -> Variant {
+        let attrs = self.member_attrs(v);
         let name = self.name(v);
         let fields = match self.child(v, NodeKind::VariantFields) {
             Some(f) => self.of_class(f, Class::Type).into_iter().map(|t| self.ty(t)).collect(),
             None => Vec::new(),
         };
-        Variant { name, fields, span: self.span(v) }
+        Variant { attrs, name, fields, span: self.span(v) }
     }
 
     /// The members of a declaration's list: the members read whole and the
