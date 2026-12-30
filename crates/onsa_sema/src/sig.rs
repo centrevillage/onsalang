@@ -80,6 +80,7 @@ pub(crate) struct Sema<'p> {
     held_consts: Vec<(DefId, Vec<DefId>, crate::constarg::ConstErr)>,
     /// Attribute arguments by owner, attribute and position, including repeated keys.
     attr_slots: HashMap<(DefId, Span, usize), DefId>,
+    unread_knobs: HashSet<DefId>,
 }
 
 /// Lowering context for one item.
@@ -145,7 +146,7 @@ pub(crate) fn collect_and_lower(pkg: &Package, mut a: Analysis) -> Result<Analys
     // Each type is judged after those it names, and what is known of the
     // types goes as one is read otherwise (`unread`): the kinds it reads are
     // of the fields with an error as the error type (§18.1, R-464).
-    s.wellformed();
+    let ordered = s.wellformed();
     s.check_trait_impls();
     let failures = crate::stages::Failures::of(pkg, s.a);
     for (def, owners, e) in std::mem::take(&mut s.held_consts) {
@@ -155,11 +156,11 @@ pub(crate) fn collect_and_lower(pkg: &Package, mut a: Analysis) -> Result<Analys
     }
     s.check_exported_fns();
     s.reserve_attr_values();
+    s.member_params(ordered);
     s.check_generated(flows);
     s.fail_ungenerated();
     s.name_non_copy_fields();
     s.derived_fields(pkg);
-    s.member_params();
     Ok(a)
 }
 
@@ -174,6 +175,7 @@ impl<'p> Sema<'p> {
             misfit: HashMap::default(),
             held_consts: Vec::new(),
             attr_slots: HashMap::default(),
+            unread_knobs: HashSet::default(),
         }
     }
 

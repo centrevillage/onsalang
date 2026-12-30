@@ -544,6 +544,38 @@ pub enum ParamKind {
     Bool,
 }
 
+/// A node of the shared knob shape (§11.7). Children are concrete types in
+/// declaration order. Arrays keep one child, regardless of their length.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum KnobKind {
+    Leaf(ParamKind),
+    Enum(DefId),
+    Array(TyId, u32),
+    Struct(DefId, Vec<TyId>),
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum KnobError {
+    Unread,
+    Invalid,
+    MissingOrdinal(DefId),
+}
+
+/// What at least one leaf still needs for export, before enclosing attributes.
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
+pub struct KnobNeeds {
+    pub range: bool,
+    pub default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KnobShape {
+    pub kind: KnobKind,
+    /// Saturating count, including every occurrence of a shared child.
+    pub leaves: u64,
+    pub needs: KnobNeeds,
+}
+
 /// A key of `@param` with its value: a number or a text has a def, a
 /// `const` of the input's type or of `Str` ([`ConstDef::of_attr`]), whose
 /// initializer the types stage checks; `scale` has none.

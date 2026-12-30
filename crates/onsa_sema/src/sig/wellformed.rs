@@ -213,7 +213,7 @@ impl<'p> Sema<'p> {
     /// was kept since the cycle began that holds it (its flows' types too) goes
     /// ([`crate::summary::Summaries::begin`]); the defs after the types
     /// change no kind.
-    pub(super) fn wellformed(&mut self) {
+    pub(super) fn wellformed(&mut self) -> Vec<DefId> {
         let first = self.types_first();
         for component in first.chunk_by(|a, b| a.1 == b.1) {
             let decls = component.iter().filter(|f| f.2).flat_map(|f| match &self.a.def(f.0).kind {
@@ -240,12 +240,14 @@ impl<'p> Sema<'p> {
                 }
             }
         }
-        let first: HashSet<DefId> = first.into_iter().map(|f| f.0).collect();
+        let ordered: Vec<_> = first.into_iter().map(|f| f.0).collect();
+        let first: HashSet<_> = ordered.iter().copied().collect();
         self.a.known.summaries.get_mut().begin(HashSet::default());
         for d in self.a.new_defs().filter(|d| !first.contains(d)) {
             let read = self.wellformed_def(d);
             self.read_as(read);
         }
+        ordered
     }
 
     /// The roots `read` of [`Self::wellformed_def`], read otherwise.

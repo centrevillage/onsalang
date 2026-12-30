@@ -26,8 +26,7 @@ impl ParamKind {
     }
 }
 
-/// The kind of the value type `ty` of an input (an alias is lowered by
-/// then), `None` of a type `@param` does not go on (E0809).
+/// The scalar kind of a knob, after lowering aliases (§11.7).
 pub(crate) fn param_kind(ty: &Ty) -> Option<ParamKind> {
     PARAM_KINDS.into_iter().find(|k| k.ty() == *ty)
 }
@@ -218,11 +217,8 @@ impl<'p> Sema<'p> {
             return None;
         }
         // S-1121: a value type out of the list is the one E0809 of the attribute.
-        let Some(kind) = param_kind(self.a.types.get(ty)) else {
-            let d = self.wrong_param_type(ty, ty_span);
-            self.report(id, d);
-            return None;
-        };
+        let (kind, _) = self.param_type(cx, ty, ty_span, KnobUse::Input)?;
+        let kind = kind?;
         let values = self.param_values(cx, attr, Some(ty), Some(kind), true)?;
         self.check_param_text(&values, ParamPlace::Input);
         Some(ParamMeta { kind, values, span: attr.span })
@@ -413,24 +409,6 @@ impl<'p> Sema<'p> {
         c.of_attr = Some(of_attr);
         id
     }
-
-    /// The E0809 of an input with `@param` whose value type `ty`, written at
-    /// `span`, is not in the list (§11.7).
-    pub(super) fn wrong_param_type(&mut self, ty: TyId, span: Span) -> Diagnostic {
-        let listed: Vec<String> = PARAM_KINDS
-            .iter()
-            .map(|k| {
-                let t = self.a.types.intern(k.ty());
-                self.a.display_type(t)
-            })
-            .collect();
-        let msg = format!(
-            "`@param` goes on an input whose value type is one of {}; this one is `{}` (§11.7)",
-            listed.join(" "),
-            self.a.display_type(ty)
-        );
-        e0809(span, msg)
-    }
 }
 
 fn param(attrs: &[Attr]) -> Option<&Attr> {
@@ -443,16 +421,28 @@ enum ParamPlace {
     Variant,
 }
 
-enum KnobError {
-    Unread,
-    Invalid,
-    MissingOrdinal(DefId),
+pub(super) enum KnobUse {
+    Input,
+    Audition,
+    Field(Span),
+}
+
+impl KnobNeeds {
+    pub(super) fn under<K>(mut self, meta: Option<&ParamMeta<K>>) -> Self {
+        if let Some(m) = meta {
+            // An accepted numeric attribute always has both endpoints.
+            self.range &= !m.values.iter().any(|v| v.key == ParamKey::Min);
+            self.default &= !m.values.iter().any(|v| v.key == ParamKey::Default);
+        }
+        self
+    }
 }
 
 impl<'p> Sema<'p> {
-    /// All signatures are known, including types declared after a field.
-    pub(super) fn member_params(&mut self) {
-        for id in self.a.new_defs() {
+    /// Use the dependency order of wellformed so even a later declaration's
+    /// attributes are settled before a containing type reads its shape.
+    pub(super) fn member_params(&mut self, ordered: Vec<DefId>) {
+        for id in ordered {
             let def = self.a.def(id);
             if def.owner.is_some() || !matches!(def.kind, DefKind::Struct(_) | DefKind::Enum(_)) {
                 continue;
@@ -465,6 +455,9 @@ impl<'p> Sema<'p> {
                         let Fields::Named(fs) = &self.a.def(id).as_struct().unwrap().fields else { continue };
                         let Some(field) = fs.get(i) else { continue };
                         let meta = self.member_param(&cx, attr, Some((field.ty, field.ty_span, f.vis)));
+                        if meta.is_none() {
+                            self.unread_knobs.insert(id);
+                        }
                         let owner = &mut self.a.defs[id.0 as usize].kind;
                         if let DefKind::Struct(StructDef { fields: Fields::Named(fs), .. }) = owner {
                             fs[i].param = meta;
@@ -484,6 +477,9 @@ impl<'p> Sema<'p> {
                         slot.get_or_insert(v.name.span);
                         let Some(attr) = a else { continue };
                         let meta = self.member_param(&cx, attr, None);
+                        if meta.is_none() {
+                            self.unread_knobs.insert(id);
+                        }
                         if let DefKind::Enum(ed) = &mut self.a.defs[id.0 as usize].kind {
                             ed.variants[i].param = meta;
                         }
@@ -499,6 +495,7 @@ impl<'p> Sema<'p> {
                         continue;
                     };
                     d.unit_start = Some(e.name.span.start);
+                    self.unread_knobs.insert(id);
                     self.report(id, d);
                 }
                 _ => {}
@@ -528,17 +525,43 @@ impl<'p> Sema<'p> {
                 self.report_mod(e0809(attr.span, "a private field cannot take `@param` (§11.7)".into()));
                 return None;
             }
-            match self.knob_type(ty, &mut HashSet::default()) {
-                Ok(t) => {
-                    kind = param_kind(self.a.types.get(t));
-                    group = matches!(self.a.types.get(t), Ty::Named(d, _) if self.a.def(*d).as_struct().is_some());
-                }
-                Err(KnobError::Unread) => return None,
-                Err(reason) => {
-                    let mut d = e0809(span, "this field is neither a knob nor a group of knobs (§11.7)".into());
-                    d.unit_start = Some(attr.span.start);
-                    if let KnobError::MissingOrdinal(owner) = reason {
-                        let def = self.a.def(owner);
+            (kind, group) = self.param_type(cx, ty, span, KnobUse::Field(attr.span))?;
+        }
+        let values = self.param_values(cx, attr, field.map(|f| f.0), kind, false)?;
+        let place = if field.is_some() { ParamPlace::Field { group } } else { ParamPlace::Variant };
+        if !self.check_param_text(&values, place) {
+            self.unread_knobs.insert(id);
+        }
+        Some(Box::new(ParamMeta { kind, values, span: attr.span }))
+    }
+
+    /// The one type test and diagnostic for §11.7. Until U1c-4a a flow
+    /// input must still be a scalar, even after an Ordinal fix.
+    pub(super) fn param_type(
+        &mut self,
+        cx: &Cx<'p>,
+        ty: TyId,
+        span: Span,
+        place: KnobUse,
+    ) -> Option<(Option<ParamKind>, bool)> {
+        self.ensure_knob(ty);
+        let mut shape = self.a.knobs[&ty].as_ref();
+        if matches!(place, KnobUse::Field(_)) {
+            while let Ok(KnobShape { kind: KnobKind::Array(t, _), .. }) = shape {
+                shape = self.a.knobs[t].as_ref();
+            }
+        }
+        match shape {
+            Ok(KnobShape { kind: KnobKind::Leaf(k), .. }) => Some((Some(*k), false)),
+            Ok(s) if matches!(place, KnobUse::Field(_)) => Some((None, matches!(s.kind, KnobKind::Struct(..)))),
+            Err(KnobError::Unread) => None,
+            other => {
+                let msg = format!("`{}` cannot be used as a knob here (§11.7)", self.a.display_type(ty));
+                let mut d = e0809(span, msg);
+                if let KnobUse::Field(at) = place {
+                    d.unit_start = Some(at.start);
+                    if let Err(KnobError::MissingOrdinal(owner)) = other {
+                        let def = self.a.def(*owner);
                         let module = self.module(def.module)?;
                         let ItemKind::Enum(e) = &module.parsed.ast.item(def.item?).kind else {
                             return None;
@@ -565,16 +588,18 @@ impl<'p> Sema<'p> {
                         }
                     }
                     self.report_mod(d);
-                    return None;
+                } else if matches!(place, KnobUse::Audition) {
+                    self.flow_export_error(cx.def, d);
+                } else {
+                    self.report(cx.def, d);
                 }
+                None
             }
         }
-        let values = self.param_values(cx, attr, field.map(|f| f.0), kind, false)?;
-        self.check_param_text(&values, if field.is_some() { ParamPlace::Field { group } } else { ParamPlace::Variant });
-        Some(Box::new(ParamMeta { kind, values, span: attr.span }))
     }
 
-    fn check_param_text(&mut self, values: &[ParamValue], place: ParamPlace) {
+    fn check_param_text(&mut self, values: &[ParamValue], place: ParamPlace) -> bool {
+        let mut valid = true;
         for v in values {
             let (Some(text), Some(def)) = (&v.text, v.def) else { continue };
             let rule = match v.key {
@@ -594,13 +619,80 @@ impl<'p> Sema<'p> {
                 }
                 _ => continue,
             };
+            valid = false;
             self.report_mod(e0809(self.a.def(def).span, format!("{rule} (§11.7)")));
         }
+        valid
+    }
+
+    /// Finish children before parents. A back edge reads the provisional
+    /// Unread. Each concrete type is opened once, including failed shapes.
+    pub(super) fn ensure_knob(&mut self, ty: TyId) {
+        if self.a.knobs.contains_key(&ty) {
+            return;
+        }
+        let mut stack = vec![(ty, None)];
+        while let Some((t, pending)) = stack.pop() {
+            if let Some(kind) = pending {
+                let shape = self.knob_shape(kind);
+                self.a.knobs.insert(t, shape);
+                continue;
+            }
+            if self.a.knobs.contains_key(&t) {
+                continue;
+            }
+            match self.knob_kind(t) {
+                Err(e) => {
+                    self.a.knobs.insert(t, Err(e));
+                }
+                Ok(kind) => {
+                    self.a.knobs.insert(t, Err(KnobError::Unread));
+                    let pos = stack.len();
+                    match &kind {
+                        KnobKind::Struct(_, ts) => stack.extend(ts.iter().map(|&t| (t, None))),
+                        KnobKind::Array(t, _) => stack.push((*t, None)),
+                        _ => {}
+                    }
+                    stack.insert(pos, (t, Some(kind)));
+                }
+            }
+        }
+    }
+
+    fn knob_shape(&self, kind: KnobKind) -> Result<KnobShape, KnobError> {
+        let child = |t: &TyId| self.a.knobs[t].as_ref().map_err(|e| *e);
+        let mut leaves = 1u64;
+        let mut needs = KnobNeeds { range: false, default: true };
+        match &kind {
+            KnobKind::Leaf(k) => needs.range = *k != ParamKind::Bool,
+            KnobKind::Enum(_) => {}
+            KnobKind::Array(t, n) => {
+                let s = child(t)?;
+                leaves = s.leaves.saturating_mul(u64::from(*n));
+                needs = s.needs;
+            }
+            KnobKind::Struct(id, ts) => {
+                let Fields::Named(fs) = &self.a.def(*id).as_struct().unwrap().fields else { unreachable!() };
+                leaves = 0;
+                needs = KnobNeeds::default();
+                for (f, t) in fs.iter().zip(ts) {
+                    let s = child(t).map_err(|e| match e {
+                        KnobError::MissingOrdinal(_) => KnobError::Invalid,
+                        other => other,
+                    })?;
+                    leaves = leaves.saturating_add(s.leaves);
+                    let n = s.needs.under(f.param.as_deref());
+                    needs.range |= n.range;
+                    needs.default |= n.default;
+                }
+            }
+        }
+        Ok(KnobShape { kind, leaves, needs })
     }
 
     /// An unread type or a declaration with its own error gives no E0809 at its use (§18.1).
     // SPEC-GAP(S-1618): the shape conditions of a group are one predicate, reported at the field's `@param`.
-    fn knob_type(&mut self, ty: TyId, seen: &mut HashSet<TyId>) -> Result<TyId, KnobError> {
+    fn knob_kind(&mut self, ty: TyId) -> Result<KnobKind, KnobError> {
         use KnobError::*;
         if self.a.types.has_error(ty) {
             return Err(Unread);
@@ -608,55 +700,35 @@ impl<'p> Sema<'p> {
         match self.a.types.get(ty).clone() {
             Ty::Array(t, n) => match self.a.types.get(n) {
                 Ty::ConstVal(0) => Err(Invalid),
-                Ty::ConstVal(_) => self.knob_type(t, seen),
+                Ty::ConstVal(n) => Ok(KnobKind::Array(t, *n)),
                 _ => Err(Unread),
             },
             Ty::Named(id, args) => {
-                if self.a.decls.cyclic.contains(&id) {
+                if self.a.decls.cyclic.contains(&id) || self.unread_knobs.contains(&id) {
                     return Err(Unread);
                 }
                 let def = self.a.def(id);
                 let item = self.module(def.module).zip(def.item).map(|(m, i)| &m.parsed.ast.item(i).kind);
                 if let Some(e) = def.as_enum() {
                     if !self.ordinal(id) {
-                        if let Some(ItemKind::Enum(e)) = item
-                            && e.variants.iter().any(|v| param(&v.attrs).is_some())
-                        {
-                            return Err(Unread);
-                        }
                         return Err(MissingOrdinal(id));
                     }
-                    return (e.variants.len() >= 2).then_some(ty).ok_or(Invalid);
+                    return (e.variants.len() >= 2).then_some(KnobKind::Enum(id)).ok_or(Invalid);
                 }
                 let Some(StructDef { fields: Fields::Named(fs), flow_ty: None, .. }) = def.as_struct() else {
                     return Err(Invalid);
                 };
-                if !seen.insert(ty) {
-                    return Ok(ty);
-                }
                 let hidden = match item {
-                    Some(ItemKind::Struct(s)) => {
-                        let mut private = s.fields.iter().filter(|f| f.vis == Vis::Priv);
-                        if private.clone().any(|f| param(&f.attrs).is_some()) {
-                            return Err(Unread);
-                        }
-                        private.next().is_some()
-                    }
+                    Some(ItemKind::Struct(s)) => s.fields.iter().any(|f| f.vis == Vis::Priv),
                     _ => fs.iter().any(|f| f.vis == Vis::Priv),
                 };
                 if fs.is_empty() || hidden {
                     return Err(Invalid);
                 }
-                for t in fs.iter().map(|f| f.ty).collect::<Vec<_>>() {
-                    let t = self.a.types.subst(t, &args);
-                    self.knob_type(t, seen).map_err(|e| match e {
-                        MissingOrdinal(_) => Invalid,
-                        other => other,
-                    })?;
-                }
-                Ok(ty)
+                let ts = fs.iter().map(|f| f.ty).collect::<Vec<_>>();
+                Ok(KnobKind::Struct(id, ts.into_iter().map(|t| self.a.types.subst(t, &args)).collect()))
             }
-            t => param_kind(&t).map(|_| ty).ok_or(Invalid),
+            t => param_kind(&t).map(KnobKind::Leaf).ok_or(Invalid),
         }
     }
 }

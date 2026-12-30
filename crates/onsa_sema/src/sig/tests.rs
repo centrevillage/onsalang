@@ -525,3 +525,52 @@ fn an_event_output_of_a_type_no_event_has_is_a_port_in_error() {
     let in_error = |name: &str| a.def(def(&a, name)).as_flow().unwrap().ports_in_error;
     assert_eq!(["affine", "view", "fits"].map(in_error), [true, true, false]);
 }
+
+#[test]
+fn knob_shapes_share_concrete_children_and_count_without_expanding() {
+    use crate::def::{Fields, KnobKind};
+    let a = check(
+        "pub struct Root { @param(label: \"r\") r: Group }\n\
+         pub struct Group { a: [Parts; 3], b: Parts, c: Wrap[Bool], d: Wrap[I32] }\n\
+         pub struct Parts { @param(min: 0, max: 9, default: 3) x: I32, m: Mode }\n\
+         pub enum Mode: Ordinal { A, B }\n\
+         pub struct Wrap[T] { value: T }\n",
+    );
+    assert_eq!(codes(&a), []);
+    let Fields::Named(fs) = &a.def(def(&a, "Root")).as_struct().unwrap().fields else { panic!() };
+    let shape = |ty| a.knobs[&ty].as_ref().unwrap();
+    let group = shape(fs[0].ty);
+    assert_eq!(group.leaves, 10);
+    assert!(group.needs.range && group.needs.default);
+    let KnobKind::Struct(_, children) = &group.kind else { panic!() };
+    assert!(matches!(shape(children[0]).kind, KnobKind::Array(t, 3) if t == children[1]));
+    assert_eq!(shape(children[0]).leaves, 6);
+    assert!(!shape(children[0]).needs.range);
+    assert!(shape(children[0]).needs.default);
+    assert!(!shape(children[2]).needs.range);
+    assert!(shape(children[3]).needs.range);
+}
+
+#[test]
+fn a_rejected_member_makes_its_shape_unread_even_in_an_earlier_input() {
+    let a = check(
+        "pub flow f(@param(default: missing) g: Group at param) -> F32 at sample { 0.0 }\n\
+         pub struct Group { @param(min: 0) x: I32 }\n",
+    );
+    assert_eq!(codes(&a), [Code::E0809]);
+    let ty = a.def(def(&a, "f")).as_flow().unwrap().inputs[0].ty;
+    assert!(matches!(a.knobs[&ty], Err(crate::def::KnobError::Unread)));
+}
+
+#[test]
+fn knob_counts_saturate_on_both_array_lengths_and_field_sums() {
+    use crate::def::Fields;
+    let a = check(
+        "pub struct Root { @param(label: \"r\") r: [Group; 2], @param(label: \"s\") s: Sum }\n\
+         pub struct Group { x: [[[Bool; 65536]; 65536]; 2147483648] }\n\
+         pub struct Sum { a: Group, b: Group }\n",
+    );
+    let Fields::Named(fs) = &a.def(def(&a, "Root")).as_struct().unwrap().fields else { panic!() };
+    assert_eq!(a.knobs[&fs[0].ty].as_ref().unwrap().leaves, u64::MAX);
+    assert_eq!(a.knobs[&fs[1].ty].as_ref().unwrap().leaves, u64::MAX);
+}

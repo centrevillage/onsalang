@@ -287,6 +287,9 @@ pub struct Analysis {
     /// Types of ports invalidated by a clock error, by input or flow name (S-1530).
     #[serde(skip)]
     pub bad_clock_types: HashMap<Span, TyId>,
+    /// Knob shapes by concrete type. Leaf numbers and intervals follow from
+    /// shape alone (depth first, increasing indices), unchanged by evaluation.
+    pub knobs: HashMap<TyId, Result<def::KnobShape, def::KnobError>>,
     /// Boundary errors of flows without `@export`, for audition only (S-1509).
     #[serde(skip)]
     pub export_errors: HashMap<DefId, Vec<Diagnostic>>,

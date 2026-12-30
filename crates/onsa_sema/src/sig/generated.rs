@@ -545,11 +545,13 @@ impl<'p> Sema<'p> {
                     (None, Some(a)) => {
                         self.lower_host_attr(h.flow, a, clock, (ty, span), &mut hosts).map(InputMeta::Host)
                     }
-                    (None, None) => {
-                        self.check_export_input(h.flow, k, span);
-                        None
-                    }
+                    (None, None) => None,
                 };
+                match &meta {
+                    Some(InputMeta::Param(m)) => self.check_export_input(cx, k, span, Some(m)),
+                    None if param.is_none() && host.is_none() => self.check_export_input(cx, k, span, None),
+                    _ => {}
+                }
                 if let DefKind::Flow(fd) = &mut self.a.defs[h.flow.0 as usize].kind {
                     fd.inputs[k].meta = meta;
                 }
@@ -577,19 +579,32 @@ impl<'p> Sema<'p> {
     /// A missing attribute on an exported `param` input (§11.7, §14.2).
     /// No candidate (S-833): the writer chooses the attribute and values.
     /// Audition needs no attribute, but only the types `@param` goes on (S-1509).
-    fn check_export_input(&mut self, flow: DefId, k: usize, ty_span: Span) {
+    fn check_export_input(&mut self, cx: &Cx<'p>, k: usize, ty_span: Span, meta: Option<&ParamMeta>) {
+        let flow = cx.def;
         let input = &self.flow_def(flow).inputs[k];
         if input.clock != Clock::Param {
             return;
         }
+        let ty = input.ty;
         if self.a.def(flow).export.is_none() {
-            let ty = input.ty;
-            if param::param_kind(self.a.types.get(ty)).is_none() {
-                let d = self.wrong_param_type(ty, ty_span);
-                self.flow_export_error(flow, d);
+            if meta.is_none() {
+                self.param_type(cx, ty, ty_span, param::KnobUse::Audition);
             }
             return;
         }
+        self.ensure_knob(ty);
+        match &self.a.knobs[&ty] {
+            Err(KnobError::Unread) => return,
+            Ok(shape) => {
+                let needs = shape.needs.under(meta);
+                // Until U1c-4a even a complete group is not a flat input.
+                if !needs.range && !needs.default && matches!(shape.kind, KnobKind::Leaf(_)) {
+                    return;
+                }
+            }
+            _ => {}
+        }
+        let input = &self.flow_def(flow).inputs[k];
         let name = &self.a.def(flow).name;
         let msg = format!(
             "the `param` input `{}` of the exported flow `{name}` has neither `@param` nor `@host`",
