@@ -1,0 +1,18 @@
+// onsa.toml
+// [test]
+// spec = ["§6.5", "§11.7", "§18.1"]
+
+pub struct Controls {
+  @param(min: 0.0, max: 1.0)
+  @fp(relaxed) //~ E0005
+  @param(label: "x") //~ E0005
+  a: F32,
+}
+
+pub enum Mode: Ordinal {
+  @param(label: "a")
+  @fp(relaxed) //~ E0005
+  @param(label: "x") //~ E0005
+  A,
+  B,
+}

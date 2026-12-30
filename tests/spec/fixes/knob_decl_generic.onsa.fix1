@@ -1,0 +1,19 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1"]
+// fixes = 1
+// [[test.fix]]
+// at = "18:6"
+// code = "E0809"
+// candidate = 1
+// clean = true
+
+pub enum Mode[T, const N: U32]: Ordinal {
+  A,
+  B,
+}
+
+pub struct Controls {
+  @param(label: "m")
+  m: Mode[F32, 2], //~ E0809
+}

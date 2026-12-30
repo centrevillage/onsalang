@@ -795,6 +795,27 @@ mod tests {
         assert_eq!(ds.iter().map(|d| d.message.as_str()).collect::<Vec<_>>(), [text]);
     }
 
+    // The case markers check locations. Also check the code paths (§11.7) and the unit (§18.1).
+    #[test]
+    fn knob_default_paths() {
+        let src = include_str!("../../../tests/spec/negative/knob_decl_paths.onsa");
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        assert_eq!(ds.len(), 2, "{ds:?}");
+        for path in ["a.0", "b.1.1"] {
+            assert!(ds.iter().any(|d| d.message.contains(path)), "missing {path} in {ds:?}");
+        }
+    }
+
+    #[test]
+    fn knob_duplicate_id_unit() {
+        let src = include_str!("../../../tests/spec/negative/knob_decl_id_labels.onsa");
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        let duplicate = ds.iter().find(|d| d.span.text_in(src) == "1").expect("duplicate ID");
+        assert_eq!(duplicate.unit_start, Some(src.find("Mode").unwrap() as u32));
+    }
+
     #[test]
     fn failed_param_min_is_not_missing() {
         let src =

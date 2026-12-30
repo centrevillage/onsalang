@@ -1,0 +1,49 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1"]
+
+// The use of an unread type or an erroneous group adds no E0809.
+pub struct Unknown {
+  @param(label: "x") x: Nope, //~ E0302
+}
+
+pub flow f(x: F32 at sample, @param(default: 0.0) p: Nope at param) -> F32 at sample { //~ E0302
+  x
+}
+
+pub struct One {
+  a: F32,
+}
+
+pub struct WrongArity {
+  @param(label: "x") x: One[I32], //~ E0412
+}
+
+pub struct Cycle { //~ E0311
+  @param(label: "x") x: Cycle,
+}
+
+const N: U32 = panic("x") //~ E0419
+
+pub struct Length {
+  @param(min: 0.0, max: 1.0) a: [F32; N],
+}
+
+pub struct Hidden {
+  @param(min: 0.0, max: 1.0) priv a: F32, //~ E0809
+}
+
+pub enum Mode {
+  @param(label: "a") A, //~ E0809
+  B,
+}
+
+pub struct Inner {
+  e: Mode,
+}
+
+pub struct Outer {
+  @param(label: "x") x: Unknown,
+  @param(label: "h") h: Hidden,
+  @param(label: "i") i: Inner,
+}

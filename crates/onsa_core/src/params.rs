@@ -376,11 +376,6 @@ fn check_values(p: &ParamInfo, values: &[ParamValue], defs: &Defs, diagnostics: 
     if let Some(x) = step.filter(|&x| x <= 0.0) {
         error(Step, format!("`step` must be positive, found {}", show(x)));
     }
-    for k in [Unit, Label] {
-        if key(k).and_then(|v| v.text.as_ref()).is_some_and(|s| k.has_nul(s)) {
-            error(k, format!("`{}` must not contain U+0000, which ends a string of the C API", k.name()));
-        }
-    }
     if p.text(Scale) == Some(ParamInfo::LOG_SCALE)
         && let Some(x) = min.filter(|&x| x <= 0.0)
     {

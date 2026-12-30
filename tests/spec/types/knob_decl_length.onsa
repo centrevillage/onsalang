@@ -1,0 +1,10 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§11.7"]
+
+const N: U32 = 1 + 1
+
+pub struct Sample {
+  @param(min: 0.0, max: 1.0)
+  values: [F32; N],
+}

@@ -421,8 +421,8 @@ impl Builder<'_> {
                     .map(|t| cst.token(t))
                     .any(|t| t.kind == TokenKind::Ident && t.span.text_in(text) == crate::attrs::PARAM)
             });
-            if let Some(span) = params.map(|a| cst.span(a)).reduce(Span::to) {
-                self.push(span, None, Some(parent));
+            for a in params {
+                self.push(cst.span(a), None, Some(parent));
             }
             for d in of_kind(m, NodeKind::FieldDefault).filter(|&d| cst.is_complete(d)) {
                 self.push(cst.span(d), self.item_of.get(&d).copied(), Some(parent));

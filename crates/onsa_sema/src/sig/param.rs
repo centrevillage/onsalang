@@ -69,10 +69,6 @@ const KEYS: [Key; 8] = [
 ];
 
 impl ParamKey {
-    pub fn has_nul(self, text: &str) -> bool {
-        matches!(self, Self::Label | Self::Unit) && text.contains('\0')
-    }
-
     pub fn is_number(self) -> bool {
         KEYS.iter().any(|k| k.key == self && matches!(k.takes, Takes::Number))
     }
@@ -229,6 +225,7 @@ impl<'p> Sema<'p> {
             return None;
         };
         let values = self.param_values(cx, (id, input), attr, Some(ty), Some(kind), true)?;
+        self.check_param_text(&values, ParamPlace::Input);
         Some(ParamMeta { kind, values, span: attr.span })
     }
 
@@ -377,6 +374,18 @@ fn param(attrs: &[Attr]) -> Option<&Attr> {
     Attr::find(attrs, onsa_syntax::attrs::PARAM)
 }
 
+enum ParamPlace {
+    Input,
+    Field { group: bool },
+    Variant,
+}
+
+enum KnobError {
+    Unread,
+    Invalid,
+    MissingOrdinal(DefId),
+}
+
 impl<'p> Sema<'p> {
     /// All signatures are known, including types declared after a field.
     pub(super) fn member_params(&mut self) {
@@ -462,24 +471,35 @@ impl<'p> Sema<'p> {
                     kind = param_kind(self.a.types.get(t));
                     group = matches!(self.a.types.get(t), Ty::Named(d, _) if self.a.def(*d).as_struct().is_some());
                 }
-                Err(missing) => {
+                Err(KnobError::Unread) => return None,
+                Err(reason) => {
                     let mut d = e0809(span, "this field is neither a knob nor a group of knobs (§11.7)".into());
                     d.unit_start = Some(attr.span.start);
-                    if let Some(owner) = missing {
+                    if let KnobError::MissingOrdinal(owner) = reason {
                         let def = self.a.def(owner);
-                        let ItemKind::Enum(e) = &self.module(def.module)?.parsed.ast.item(def.item?).kind else {
+                        let module = self.module(def.module)?;
+                        let ItemKind::Enum(e) = &module.parsed.ast.item(def.item?).kind else {
                             return None;
                         };
-                        if e.variants.iter().any(|v| param(&v.attrs).is_some()) {
-                            return None;
-                        }
                         if self.a.modules.pkg_of(cx.m) == self.a.modules.pkg_of(def.module)
                             && e.variants.len() >= 2
                             && e.variants.iter().all(|v| v.fields.is_empty())
                         {
-                            let (at, sep) = e.derives.listed().last().map_or((e.name.span, ": "), |p| (p.span, " + "));
-                            let text = format!("{sep}{}", Bound::Ordinal.name());
-                            d = d.with_fix(Fix::insert("derive `Ordinal`", at.file, at.end, text));
+                            let insertion = if let Some(p) = e.derives.listed().last() {
+                                Some((p.span, " + "))
+                            } else if let Some(g) = def.generics().first() {
+                                module.tree.as_ref().and_then(|tree| {
+                                    let kind = onsa_syntax::cst::NodeKind::GenericParams;
+                                    let list = tree.cst.covering_node_of(g.span, kind)?;
+                                    Some((tree.cst.span(list), ": "))
+                                })
+                            } else {
+                                Some((e.name.span, ": "))
+                            };
+                            if let Some((at, sep)) = insertion {
+                                let text = format!("{sep}{}", Bound::Ordinal.name());
+                                d = d.with_fix(Fix::insert("derive `Ordinal`", at.file, at.end, text));
+                            }
                         }
                     }
                     self.report_mod(d);
@@ -488,51 +508,93 @@ impl<'p> Sema<'p> {
             }
         }
         let values = self.param_values(cx, (id, &name.name), attr, field.map(|f| f.0), kind, false)?;
-        for v in &values {
-            let Some(text) = &v.text else { continue };
-            let rule = match v.key {
-                key if key.has_nul(text) => "a label or unit cannot contain U+0000",
-                ParamKey::Label if group && text.contains('/') => "a group label cannot contain `/`",
-                ParamKey::Label if field.is_none() && text.trim() != text => "trim whitespace around the label",
-                _ => continue,
-            };
-            self.report_mod(e0809(self.a.def(v.def?).span, format!("{rule} (§11.7)")));
-        }
+        self.check_param_text(&values, if field.is_some() { ParamPlace::Field { group } } else { ParamPlace::Variant });
         Some(Box::new(ParamMeta { kind, values, span: attr.span }))
     }
 
-    /// One shape test. Return the element type or the enum lacking Ordinal.
+    fn check_param_text(&mut self, values: &[ParamValue], place: ParamPlace) {
+        for v in values {
+            let (Some(text), Some(def)) = (&v.text, v.def) else { continue };
+            let rule = match v.key {
+                ParamKey::Unit | ParamKey::Label if text.contains('\0') => {
+                    if matches!(place, ParamPlace::Input) {
+                        let key = v.key.name();
+                        format!("`@param` `{key}` must not contain U+0000, which ends a string of the C API")
+                    } else {
+                        "a label or unit cannot contain U+0000".into()
+                    }
+                }
+                ParamKey::Label if matches!(place, ParamPlace::Field { group: true }) && text.contains('/') => {
+                    "a group label cannot contain `/`".into()
+                }
+                ParamKey::Label if matches!(place, ParamPlace::Variant) && text.trim() != text => {
+                    "trim whitespace around the label".into()
+                }
+                _ => continue,
+            };
+            self.report_mod(e0809(self.a.def(def).span, format!("{rule} (§11.7)")));
+        }
+    }
+
+    /// An unread type or a declaration with its own error gives no E0809 at its use (§18.1).
     // SPEC-GAP(S-1618): the shape conditions of a group are one predicate, reported at the field's `@param`.
-    fn knob_type(&mut self, ty: TyId, seen: &mut HashSet<TyId>) -> Result<TyId, Option<DefId>> {
+    fn knob_type(&mut self, ty: TyId, seen: &mut HashSet<TyId>) -> Result<TyId, KnobError> {
+        use KnobError::*;
+        if self.a.types.has_error(ty) {
+            return Err(Unread);
+        }
         match self.a.types.get(ty).clone() {
-            Ty::Array(t, n) if matches!(self.a.types.get(n), Ty::ConstVal(1..)) => self.knob_type(t, seen),
+            Ty::Array(t, n) => match self.a.types.get(n) {
+                Ty::ConstVal(0) => Err(Invalid),
+                Ty::ConstVal(_) => self.knob_type(t, seen),
+                _ => Err(Unread),
+            },
             Ty::Named(id, args) => {
+                if self.a.decls.cyclic.contains(&id) {
+                    return Err(Unread);
+                }
                 let def = self.a.def(id);
+                let item = self.module(def.module).zip(def.item).map(|(m, i)| &m.parsed.ast.item(i).kind);
                 if let Some(e) = def.as_enum() {
-                    self.ordinal(id).then_some(()).ok_or(Some(id))?;
-                    return (e.variants.len() >= 2).then_some(ty).ok_or(None);
+                    if !self.ordinal(id) {
+                        if let Some(ItemKind::Enum(e)) = item
+                            && e.variants.iter().any(|v| param(&v.attrs).is_some())
+                        {
+                            return Err(Unread);
+                        }
+                        return Err(MissingOrdinal(id));
+                    }
+                    return (e.variants.len() >= 2).then_some(ty).ok_or(Invalid);
                 }
                 let Some(StructDef { fields: Fields::Named(fs), flow_ty: None, .. }) = def.as_struct() else {
-                    return Err(None);
+                    return Err(Invalid);
                 };
                 if !seen.insert(ty) {
                     return Ok(ty);
                 }
-                let ast = self.module(def.module).map(|m| &m.parsed.ast);
-                let hidden = match ast.zip(def.item).map(|(a, i)| &a.item(i).kind) {
-                    Some(ItemKind::Struct(s)) => s.fields.iter().any(|f| f.vis == Vis::Priv),
+                let hidden = match item {
+                    Some(ItemKind::Struct(s)) => {
+                        let mut private = s.fields.iter().filter(|f| f.vis == Vis::Priv);
+                        if private.clone().any(|f| param(&f.attrs).is_some()) {
+                            return Err(Unread);
+                        }
+                        private.next().is_some()
+                    }
                     _ => fs.iter().any(|f| f.vis == Vis::Priv),
                 };
-                if fs.is_empty() || hidden || self.a.decls.cyclic.contains(&id) {
-                    return Err(None);
+                if fs.is_empty() || hidden {
+                    return Err(Invalid);
                 }
                 for t in fs.iter().map(|f| f.ty).collect::<Vec<_>>() {
                     let t = self.a.types.subst(t, &args);
-                    self.knob_type(t, seen).map_err(|_| None)?;
+                    self.knob_type(t, seen).map_err(|e| match e {
+                        MissingOrdinal(_) => Invalid,
+                        other => other,
+                    })?;
                 }
                 Ok(ty)
             }
-            t => param_kind(&t).map(|_| ty).ok_or(None),
+            t => param_kind(&t).map(|_| ty).ok_or(Invalid),
         }
     }
 }
