@@ -1,0 +1,409 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.5", "§5.1"]
+
+// M11-06 A/t2, S-1513 (tasks/inner_let/spec_approved.diff): the forms a let of a nested block can take, in pairs (`split_X` writes the lets, `direct_X` writes the values where they are read), with the values
+// derived by hand from the direct form (§11.3: "値は `let` に分けても分けなくても同じである"). §11.2: "使える式は…`let`（タプル・struct の分解を含む）…" and "`let` には値型の注釈を書ける"; §5.1: "値を使わないときは `_` で明示する（`let _ = e`…）".
+// The inner lets that read `param` or `init` are in branches chosen at sample (§11.3: "条件のどれかが `init`・`param` より後の段…で決まるなら巻き上げず、評価が届いたときに評価する"), or in the value of a let of
+// the body whose values are all of `init` or all of `param`.
+
+pub struct Pt {
+  x: I32,
+  y: I32,
+}
+
+struct Gain {
+  k: I32,
+}
+
+impl Gain {
+  rt fn apply(self, v: I32) -> I32 {
+    v * self.k
+  }
+}
+
+pub rt fn twice(v: I32) -> I32 {
+  v * 2
+}
+
+// ---------------------------------------------------------------- a tuple taken apart
+
+pub flow split_tuple(x: I32 at sample, c: Bool at sample) -> I32 at sample {
+  if c {
+    let (a, b) = (x + 1, x * 2)
+    a * 100 + b
+  } else {
+    let (b, a) = (x, x + 3)
+    a * 100 + b
+  }
+}
+
+pub flow direct_tuple(x: I32 at sample, c: Bool at sample) -> I32 at sample {
+  if c { (x + 1) * 100 + x * 2 } else { (x + 3) * 100 + x }
+}
+
+test "a let of a nested block that takes a tuple apart" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let cs: [Bool; 4] = [true, true, false, true]
+  let s = split_tuple.render(split_tuple.In { x: xs, c: cs }, 8.0)
+  let d = direct_tuple.render(direct_tuple.In { x: xs, c: cs }, 8.0)
+  assert s.out[0] == -104 && s.out[1] == 100 && s.out[2] == 401 && s.out[3] == 610
+  assert d.out[0] == -104 && d.out[1] == 100 && d.out[2] == 401 && d.out[3] == 610
+}
+
+pub flow split_nested_tuple(x: I32 at sample) -> I32 at sample {
+  let y = {
+    let (p, q) = {
+      let s = x * x
+      (s, s + x)
+    }
+    let (a, (b, c)) = (p, (q, x + 2))
+    a * 10000 + b * 100 + c
+  }
+  y
+}
+
+pub flow direct_nested_tuple(x: I32 at sample) -> I32 at sample {
+  let y = (x * x) * 10000 + (x * x + x) * 100 + (x + 2)
+  y
+}
+
+test "a tuple taken from a block, and a nested pattern" {
+  let xs: [I32; 3] = [0, 1, 5]
+  let s = split_nested_tuple.render(xs, 8.0)
+  let d = direct_nested_tuple.render(xs, 8.0)
+  assert s.out[0] == 2 && s.out[1] == 10203 && s.out[2] == 253007
+  assert d.out[0] == 2 && d.out[1] == 10203 && d.out[2] == 253007
+}
+
+// ---------------------------------------------------------------- a struct taken apart
+
+pub flow split_struct(x: I32 at sample) -> I32 at sample {
+  if x > -100 {
+    let Pt { x: a, y: b } = Pt { x: x + 1, y: x * 3 }
+    let Pt { y: c, _ } = Pt { x: a, y: b + a }
+    a * 10000 + b * 100 + c
+  } else {
+    0
+  }
+}
+
+pub flow direct_struct(x: I32 at sample) -> I32 at sample {
+  if x > -100 { (x + 1) * 10000 + (x * 3) * 100 + (x * 3 + (x + 1)) } else { 0 }
+}
+
+test "a let of a nested block that takes a struct apart" {
+  let xs: [I32; 3] = [0, 1, 5]
+  let s = split_struct.render(xs, 8.0)
+  let d = direct_struct.render(xs, 8.0)
+  assert s.out[0] == 10001 && s.out[1] == 20305 && s.out[2] == 61521
+  assert d.out[0] == 10001 && d.out[1] == 20305 && d.out[2] == 61521
+}
+
+// ---------------------------------------------------------------- `let _`, and a name read by `let _` only
+
+pub flow split_underscore(x: I32 at sample) -> I32 at sample {
+  if x > 0 {
+    let _ = x * 100
+    let a = x + 1
+    let b = x * 7
+    let _ = b
+    a * 2
+  } else {
+    let _ = x
+    x - 1
+  }
+}
+
+pub flow direct_underscore(x: I32 at sample) -> I32 at sample {
+  if x > 0 { (x + 1) * 2 } else { x - 1 }
+}
+
+test "let _ in a nested block gives no value to the block" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_underscore.render(xs, 8.0)
+  let d = direct_underscore.render(xs, 8.0)
+  assert s.out[0] == -3 && s.out[1] == -1 && s.out[2] == 4 && s.out[3] == 12
+  assert d.out[0] == -3 && d.out[1] == -1 && d.out[2] == 4 && d.out[3] == 12
+}
+
+// ---------------------------------------------------------------- the type of the annotation
+
+pub flow split_annotated(x: I32 at sample) -> I64 at sample {
+  let y = {
+    let a: I64 = (x as I64) * 100000
+    let b: I64 = a * a
+    b + 1
+  }
+  y
+}
+
+pub flow direct_annotated(x: I32 at sample) -> I64 at sample {
+  ((x as I64) * 100000) * ((x as I64) * 100000) + 1
+}
+
+test "a type annotation of a let in a block" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_annotated.render(xs, 8.0)
+  let d = direct_annotated.render(xs, 8.0)
+  assert s.out[0] == 40000000001 && s.out[1] == 1 && s.out[2] == 10000000001 && s.out[3] == 250000000001
+  assert d.out[0] == 40000000001 && d.out[1] == 1 && d.out[2] == 10000000001 && d.out[3] == 250000000001
+}
+
+// ---------------------------------------------------------------- calls of `rt fn` and a method
+
+pub flow split_calls(x: I32 at sample) -> I32 at sample {
+  match x {
+    0 => {
+      let t = twice(x + 1)
+      t
+    },
+    _ => {
+      let g = Gain { k: x + 1 }
+      let m = g.apply(x)
+      let t = twice(m)
+      t + m
+    },
+  }
+}
+
+pub flow direct_calls(x: I32 at sample) -> I32 at sample {
+  match x {
+    0 => twice(x + 1),
+    _ => twice(Gain { k: x + 1 }.apply(x)) + Gain { k: x + 1 }.apply(x),
+  }
+}
+
+test "a let of a block holds the result of a function or of a method" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_calls.render(xs, 8.0)
+  let d = direct_calls.render(xs, 8.0)
+  assert s.out[0] == 6 && s.out[1] == 2 && s.out[2] == 6 && s.out[3] == 90
+  assert d.out[0] == 6 && d.out[1] == 2 && d.out[2] == 6 && d.out[3] == 90
+}
+
+// ---------------------------------------------------------------- `param` and `init` values in branches chosen at sample
+
+pub flow split_param_in_sample_branch(x: I32 at sample, p: I32 at param, n: I32 at init) -> I32 at sample {
+  if x > 0 {
+    let g = p * 10 + n
+    g + x
+  } else {
+    let g = p - n
+    g * x
+  }
+}
+
+pub flow direct_param_in_sample_branch(x: I32 at sample, p: I32 at param, n: I32 at init) -> I32 at sample {
+  if x > 0 { (p * 10 + n) + x } else { (p - n) * x }
+}
+
+test "a let that reads param and init in a branch of sample follows the param of each call" {
+  // p = 2, n = 3: (2-3)*(-2) = 2, 0, 20+3+1 = 24, 20+3+5 = 28. p = 100: (100-3)*(-2) = -194, 0, 1003+1, 1003+5.
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  var st = split_param_in_sample_branch.init(split_param_in_sample_branch.Config { n: 3 }, 8.0)
+  var du = direct_param_in_sample_branch.init(direct_param_in_sample_branch.Config { n: 3 }, 8.0)
+  var a: [I32; 4] = [0; 4]
+  var b: [I32; 4] = [0; 4]
+  split_param_in_sample_branch.process(inout st, split_param_in_sample_branch.Params { p: 2 }, xs, inout a)
+  direct_param_in_sample_branch.process(inout du, direct_param_in_sample_branch.Params { p: 2 }, xs, inout b)
+  assert a[0] == 2 && a[1] == 0 && a[2] == 24 && a[3] == 28
+  assert b[0] == 2 && b[1] == 0 && b[2] == 24 && b[3] == 28
+  split_param_in_sample_branch.process(inout st, split_param_in_sample_branch.Params { p: 100 }, xs, inout a)
+  direct_param_in_sample_branch.process(inout du, direct_param_in_sample_branch.Params { p: 100 }, xs, inout b)
+  assert a[0] == -194 && a[1] == 0 && a[2] == 1004 && a[3] == 1008
+  assert b[0] == -194 && b[1] == 0 && b[2] == 1004 && b[3] == 1008
+}
+
+// ---------------------------------------------------------------- the value of a let of the body, all of `param`
+
+pub flow split_param_block(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let z = {
+    let y = p + p
+    let w = y * y
+    w - p
+  }
+  x + z
+}
+
+pub flow direct_param_block(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let z = (p + p) * (p + p) - p
+  x + z
+}
+
+pub flow split_param_choice(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let z = if p > 0 {
+    let a = p * 2
+    a + 1
+  } else {
+    let a = -p
+    a * 100
+  }
+  let v = match p {
+    0 => {
+      let b = p + 5
+      b
+    },
+    k => {
+      let b = k * k
+      b
+    },
+  }
+  x + z * 1000 + v
+}
+
+pub flow direct_param_choice(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let z = if p > 0 { p * 2 + 1 } else { -p * 100 }
+  let v = match p {
+    0 => p + 5,
+    k => k * k,
+  }
+  x + z * 1000 + v
+}
+
+test "a let of the body of param that holds lets" {
+  // p = 3: (6*6)-3 = 33. p = -2: (16)+2 = 18.
+  let xs: [I32; 2] = [1, 10]
+  let a = split_param_block.render(split_param_block.Params { p: 3 }, xs, 8.0)
+  let b = direct_param_block.render(direct_param_block.Params { p: 3 }, xs, 8.0)
+  assert a.out[0] == 34 && a.out[1] == 43
+  assert b.out[0] == 34 && b.out[1] == 43
+  let c = split_param_block.render(split_param_block.Params { p: -2 }, xs, 8.0)
+  assert c.out[0] == 19 && c.out[1] == 28
+}
+
+test "a choice of param that holds lets" {
+  // p = 3: z = 7, v = 9. p = -2: z = 200, v = 4. p = 0: z = 0, v = 5.
+  let xs: [I32; 1] = [1]
+  let a = split_param_choice.render(split_param_choice.Params { p: 3 }, xs, 8.0)
+  let b = split_param_choice.render(split_param_choice.Params { p: -2 }, xs, 8.0)
+  let c = split_param_choice.render(split_param_choice.Params { p: 0 }, xs, 8.0)
+  assert a.out[0] == 7010 && b.out[0] == 200005 && c.out[0] == 6
+  let d = direct_param_choice.render(direct_param_choice.Params { p: 3 }, xs, 8.0)
+  let e = direct_param_choice.render(direct_param_choice.Params { p: -2 }, xs, 8.0)
+  let f = direct_param_choice.render(direct_param_choice.Params { p: 0 }, xs, 8.0)
+  assert d.out[0] == 7010 && e.out[0] == 200005 && f.out[0] == 6
+}
+
+pub flow split_init_block(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  let z = {
+    let y = n * 3
+    y + 1
+  }
+  x + z
+}
+
+pub flow direct_init_block(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  let z = n * 3 + 1
+  x + z
+}
+
+test "a let of the body of init that holds lets" {
+  let xs: [I32; 2] = [1, 10]
+  let a = split_init_block.render(split_init_block.Config { n: 4 }, xs, 8.0)
+  let b = direct_init_block.render(direct_init_block.Config { n: 4 }, xs, 8.0)
+  assert a.out[0] == 14 && a.out[1] == 23
+  assert b.out[0] == 14 && b.out[1] == 23
+}
+
+// ---------------------------------------------------------------- guards, `&&` and `||`
+
+pub flow split_guards(x: I32 at sample) -> I32 at sample {
+  match x {
+    v if {
+      let w = v * 2
+      w > 4
+    } => v + 100,
+    v if {
+      let w = v - 1
+      w < -2
+    } => v - 100,
+    v => {
+      let w = v
+      w * 7
+    },
+  }
+}
+
+pub flow direct_guards(x: I32 at sample) -> I32 at sample {
+  match x {
+    v if v * 2 > 4 => v + 100,
+    v if v - 1 < -2 => v - 100,
+    v => v * 7,
+  }
+}
+
+test "a let in a guard" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_guards.render(xs, 8.0)
+  let d = direct_guards.render(xs, 8.0)
+  assert s.out[0] == -102 && s.out[1] == 0 && s.out[2] == 7 && s.out[3] == 105
+  assert d.out[0] == -102 && d.out[1] == 0 && d.out[2] == 7 && d.out[3] == 105
+}
+
+pub flow split_right_sides(x: I32 at sample) -> I32 at sample {
+  let a = x > 0 && ({
+    let q = 100 / x
+    q > 30
+  })
+  let b = x <= 0 || ({
+    let q = 100 / x
+    q > 30
+  })
+  (if a { 1 } else { 0 }) * 10 + (if b { 1 } else { 0 })
+}
+
+pub flow direct_right_sides(x: I32 at sample) -> I32 at sample {
+  let a = x > 0 && 100 / x > 30
+  let b = x <= 0 || 100 / x > 30
+  (if a { 1 } else { 0 }) * 10 + (if b { 1 } else { 0 })
+}
+
+test "a let in the right side of && and ||" {
+  // x = 0 reaches neither right side that divides.
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_right_sides.render(xs, 8.0)
+  let d = direct_right_sides.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 1 && s.out[2] == 11 && s.out[3] == 0
+  assert d.out[0] == 1 && d.out[1] == 1 && d.out[2] == 11 && d.out[3] == 0
+}
+
+// ---------------------------------------------------------------- the output of events
+
+pub flow split_events(x: I32 at sample) -> I32 at event {
+  if x > 0 {
+    let a = x * 2
+    let b = a + 1
+    Some(b)
+  } else if x < 0 {
+    let a = -x
+    Some(a * 100)
+  } else {
+    None
+  }
+}
+
+pub flow direct_events(x: I32 at sample) -> I32 at event {
+  if x > 0 { Some(x * 2 + 1) } else if x < 0 { Some(-x * 100) } else { None }
+}
+
+pub flow split_events_of_a_block(x: I32 at sample) -> I32 at event {
+  let e = {
+    let a = x * 3
+    if a > 3 { Some(a) } else { None }
+  }
+  e
+}
+
+test "a let in the expression of an output of events" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_events.render(xs, 8.0)
+  let d = direct_events.render(xs, 8.0)
+  assert s.out.len() == 3 && d.out.len() == 3
+  assert s.out[0] == (0, 200) && s.out[1] == (2, 3) && s.out[2] == (3, 11)
+  assert d.out[0] == (0, 200) && d.out[1] == (2, 3) && d.out[2] == (3, 11)
+  // the block as the value of a let of the body: x = 5 only is over 3
+  let o = split_events_of_a_block.render(xs, 8.0)
+  assert o.out.len() == 1 && o.out[0] == (3, 15)
+}

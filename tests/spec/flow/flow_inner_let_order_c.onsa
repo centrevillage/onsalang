@@ -1,0 +1,353 @@
+// onsa.toml
+// [package]
+// name = "flow_inner_let_order_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "filo_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.3", "§3.5", "§9.2", "§11.11"]
+//
+// # M11-06 A/t2, S-1513 (tasks/inner_let/spec_approved.diff): the order of the lets of a nested block, seen as the panic that is reported first, and the values of C for some forms. §11.3 (the table of the order of one stage):
+// # "中のブロックは、そのブロックの式を評価する所で…`let` を上から、最後に値の式", and §3.5 ("左から右に評価する…"; "panic しうる式が複数あるときは、この順で最初に panic する式が報告される"). The value of a flow derived by hand; the line of a panic is that of
+// # the expression (the marked lines below). The table is `[10, 20, 30]`: `t[x % 5]` is out of range for x % 5 >= 3, `100 / (x % 7)` divides by zero for x % 7 == 0. x = 14: both; x = 4: the index only; x = 0: the division only;
+// # x = 1: neither (20 and 100).
+//
+// # Two lets of a block, the one above first.
+// [[test.host]]
+// name = "c: the lets of a block are evaluated from the top"
+// target = "host"
+// flow = "flow_inner_let_order_c.index_first"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 194 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 0], status = 1, output = [0, 0], panic_line = 195 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [120, 120] },
+// ]
+// [[test.host]]
+// name = "c: the lets of a block are evaluated from the top, the division above"
+// target = "host"
+// flow = "flow_inner_let_order_c.division_first"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 206 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 4], status = 1, output = [0, 0], panic_line = 207 },
+// ]
+//
+// # A `let _` above the value expression.
+// [[test.host]]
+// name = "c: a let _ is evaluated before the value of its block"
+// target = "host"
+// flow = "flow_inner_let_order_c.underscore_first"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 218 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 4], status = 1, output = [0, 0], panic_line = 219 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [20, 20] },
+// ]
+//
+// # A block is an operand: its lets are evaluated where the block is, between the operands on its left and on its right.
+// [[test.host]]
+// name = "c: the left operand is evaluated before the lets of the block on the right"
+// target = "host"
+// flow = "flow_inner_let_order_c.operand_before"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 227 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 0], status = 1, output = [0, 0], panic_line = 228 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [120, 120] },
+// ]
+// [[test.host]]
+// name = "c: the lets of the block on the left are evaluated before the right operand"
+// target = "host"
+// flow = "flow_inner_let_order_c.operand_after"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 238 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 4], status = 1, output = [0, 0], panic_line = 240 },
+// ]
+//
+// # The arguments of a call, in order.
+// [[test.host]]
+// name = "c: the first argument is evaluated before the lets of the block of the second"
+// target = "host"
+// flow = "flow_inner_let_order_c.arguments"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 248 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 0], status = 1, output = [0, 0], panic_line = 250 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [120, 120] },
+// ]
+//
+// # The left side of `&&` before the lets of the right side. x = 0: the left side is true (t[0] = 10 > 0), the right side divides.
+// [[test.host]]
+// name = "c: the left side of && is evaluated before the lets of the right side"
+// target = "host"
+// flow = "flow_inner_let_order_c.and_sides"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 259 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 0], status = 1, output = [0, 0], panic_line = 260 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [1, 1] },
+// ]
+//
+// # A block inside a let of a block: the inner block is evaluated where its `let` is, before the next let.
+// [[test.host]]
+// name = "c: a block inside a let is evaluated before the next let"
+// target = "host"
+// flow = "flow_inner_let_order_c.nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 271 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 4], status = 1, output = [0, 0], panic_line = 274 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [120, 120] },
+// ]
+//
+// # A let of the body whose value is a block comes before the next let of the body.
+// [[test.host]]
+// name = "c: the lets of a block are evaluated before the next let of the body"
+// target = "host"
+// flow = "flow_inner_let_order_c.before_a_later_let"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 284 },
+// ]
+//
+// # The first guard is evaluated before the lets of the second.
+// [[test.host]]
+// name = "c: a guard is evaluated before the lets of the next guard"
+// target = "host"
+// flow = "flow_inner_let_order_c.guards"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 295 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 0], status = 1, output = [0, 0], panic_line = 297 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [1, 1] },
+// ]
+//
+// # In each replica of a `par` the lets are evaluated from the top (both replicas reach the same expression first).
+// [[test.host]]
+// name = "c: the lets of a replica are evaluated from the top"
+// target = "host"
+// flow = "flow_inner_let_order_c.replicas"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 14], status = 1, output = [0, 0], panic_line = 308 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 0], status = 1, output = [0, 0], panic_line = 309 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [241, 241] },
+// ]
+//
+// # Values in C. x = 0: ys = [0, 4], x % 3 = 0: 0 * 10 + 4. x = 1: ys = [4, 1], k = 1: u = 7, 7 + 4. x = 2: ys = [1, 10], k = 2: u = 14, 14 - 10. x = 3: ys = [10, 2]: 102. x = 4: ys = [2, 16], k = 1: 7 + 2.
+// [[test.host]]
+// name = "c: the values of lets in par, if and match"
+// target = "host"
+// flow = "flow_inner_let_order_c.values"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 5, input = [0, 1, 2, 3, 4], status = 0, output = [4, 11, 4, 102, 9] },
+// ]
+//
+// # Events: x = 1 at position 0 gives 3 + 1, x = 5 at position 2 gives 15 + 1.
+// [[test.host]]
+// name = "c: the values of lets in the expression of an output of events"
+// target = "host"
+// flow = "flow_inner_let_order_c.emits"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1, 2, 5, 0], status = 0, events_out = [[0, 4], [2, 16]] },
+// ]
+
+pub rt fn add(a: U32, b: U32) -> U32 {
+  a + b
+}
+
+@export
+pub flow index_first(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  if x != 99 {
+    let a = t[x % 5]
+    let b = 100 / (x % 7)
+    a + b
+  } else {
+    0
+  }
+}
+
+@export
+pub flow division_first(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  if x != 99 {
+    let b = 100 / (x % 7)
+    let a = t[x % 5]
+    a + b
+  } else {
+    0
+  }
+}
+
+@export
+pub flow underscore_first(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  let y = {
+    let _ = 100 / (x % 7)
+    t[x % 5]
+  }
+  y
+}
+
+@export
+pub flow operand_before(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  let y = t[x % 5] + ({
+    let c = 100 / (x % 7)
+    c
+  })
+  y
+}
+
+@export
+pub flow operand_after(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  let y = ({
+    let c = 100 / (x % 7)
+    c
+  }) + t[x % 5]
+  y
+}
+
+@export
+pub flow arguments(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  add(
+    t[x % 5],
+    {
+      let c = 100 / (x % 7)
+      c
+    },
+  )
+}
+
+@export
+pub flow and_sides(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  let b = t[x % 5] > 0 && ({
+    let q = 100 / (x % 7)
+    q > 0
+  })
+  if b { 1 } else { 0 }
+}
+
+@export
+pub flow nested(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  let y = {
+    let a = {
+      let b = 100 / (x % 7)
+      b
+    }
+    let c = t[x % 5]
+    a + c
+  }
+  y
+}
+
+@export
+pub flow before_a_later_let(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  let y = {
+    let c = 100 / (x % 7)
+    c
+  }
+  let w = t[x % 5]
+  y + w
+}
+
+@export
+pub flow guards(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  match x % 11 {
+    _ if t[x % 5] > 100 => 0,
+    _ if ({
+      let q = 100 / (x % 7)
+      q > 0
+    }) => 1,
+    _ => 2,
+  }
+}
+
+@export
+pub flow replicas(x: U32 at sample) -> U32 at sample {
+  let t: [U32; 3] = [10, 20, 30]
+  let r = par j in 0 ..< 2 {
+    let a = t[x % 5]
+    let b = 100 / (x % 7)
+    a + b + j
+  }
+  r[0] + r[1]
+}
+
+@export
+pub flow values(x: U32 at sample) -> U32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a = x + i
+    if a % 2 == 0 {
+      let h = a / 2
+      h
+    } else {
+      let h = a * 3
+      h + 1
+    }
+  }
+  match x % 3 {
+    0 => {
+      let (p, q) = (ys[0], ys[1])
+      p * 10 + q
+    },
+    k => {
+      let u = k * 7
+      if u > 7 {
+        let v = u - ys[1]
+        v
+      } else {
+        u + ys[0]
+      }
+    },
+  }
+}
+
+@export
+pub flow emits(x: U32 at sample) -> U32 at event {
+  if x % 2 == 1 {
+    let a = x * 3
+    let b = a + 1
+    Some(b)
+  } else {
+    None
+  }
+}

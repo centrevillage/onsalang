@@ -1,0 +1,402 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.5"]
+
+// M11-06 A/t2, S-1513 (tasks/inner_let/spec_approved.diff): the values of a let in a nested block, in pairs. `split_X` writes the lets, `direct_X` is the same flow with the values written where they are read,
+// and both have the values derived by hand from the direct form (§11.3: "値は `let` に分けても分けなくても同じである（`let` は名前を付けるだけ）"). §11.2: "中のブロック（`par` の本体、`if`・`match` の枝、式の位置の `{ … }`）も同じ形で、
+// `let` 文の並びと、ブロックの値になる最後の式である". §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として…評価する". Every inner let here is a value of sample, or is in a branch chosen at sample;
+// none has a part, a delay or `^`.
+
+pub rt fn sub(a: I32, b: I32) -> I32 {
+  a - b
+}
+
+// ---------------------------------------------------------------- the arms of `if`, the same name in the two arms
+
+pub flow split_if_arms(x: I32 at sample, c: Bool at sample) -> I32 at sample {
+  if c {
+    let a = x * 2
+    let b = a + 1
+    a * b
+  } else {
+    let a = x - 1
+    a * a
+  }
+}
+
+pub flow direct_if_arms(x: I32 at sample, c: Bool at sample) -> I32 at sample {
+  if c { (x * 2) * (x * 2 + 1) } else { (x - 1) * (x - 1) }
+}
+
+test "lets in the arms of if, with the same name in both" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let cs: [Bool; 4] = [true, false, true, false]
+  let s = split_if_arms.render(split_if_arms.In { x: xs, c: cs }, 8.0)
+  let d = direct_if_arms.render(direct_if_arms.In { x: xs, c: cs }, 8.0)
+  assert s.out[0] == 12 && s.out[1] == 1 && s.out[2] == 6 && s.out[3] == 16
+  assert d.out[0] == 12 && d.out[1] == 1 && d.out[2] == 6 && d.out[3] == 16
+}
+
+// ---------------------------------------------------------------- the arms of `match`, lets that read the arm bindings
+
+pub flow split_match_arms(x: I32 at sample) -> I32 at sample {
+  match x {
+    0 => {
+      let a = x + 7
+      a * a
+    },
+    v if v > 1 => {
+      let a = x * v
+      let b = a - v
+      b
+    },
+    v => {
+      let a = v - x * 3
+      a
+    },
+  }
+}
+
+pub flow direct_match_arms(x: I32 at sample) -> I32 at sample {
+  match x {
+    0 => (x + 7) * (x + 7),
+    v if v > 1 => x * v - v,
+    v => v - x * 3,
+  }
+}
+
+test "lets in the arms of match that read the arm bindings" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_match_arms.render(xs, 8.0)
+  let d = direct_match_arms.render(xs, 8.0)
+  assert s.out[0] == 4 && s.out[1] == 49 && s.out[2] == -2 && s.out[3] == 20
+  assert d.out[0] == 4 && d.out[1] == 49 && d.out[2] == -2 && d.out[3] == 20
+}
+
+// ---------------------------------------------------------------- an arm binding read by an inner let, and by a let of a block inside it
+
+pub flow split_arm_binding_deeper(x: I32 at sample) -> I32 at sample {
+  match x {
+    v => {
+      let w = v * 2
+      if w > 1 {
+        let u = w + v
+        u
+      } else {
+        w - v
+      }
+    },
+  }
+}
+
+pub flow direct_arm_binding_deeper(x: I32 at sample) -> I32 at sample {
+  match x {
+    v => if v * 2 > 1 { v * 2 + v } else { v * 2 - v },
+  }
+}
+
+test "an arm binding read through lets of two depths" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_arm_binding_deeper.render(xs, 8.0)
+  let d = direct_arm_binding_deeper.render(xs, 8.0)
+  assert s.out[0] == -2 && s.out[1] == 0 && s.out[2] == 3 && s.out[3] == 15
+  assert d.out[0] == -2 && d.out[1] == 0 && d.out[2] == 3 && d.out[3] == 15
+}
+
+// ---------------------------------------------------------------- a plain block as the value of a let, and as an operand
+
+pub flow split_block_of_let(x: I32 at sample) -> I32 at sample {
+  let y = {
+    let a = x * 3
+    let b = a - x
+    b * a
+  }
+  y
+}
+
+pub flow direct_block_of_let(x: I32 at sample) -> I32 at sample {
+  let y = (x * 3 - x) * (x * 3)
+  y
+}
+
+pub flow split_block_operand(x: I32 at sample) -> I32 at sample {
+  x + ({
+    let a = x * x
+    a + 1
+  }) * 2
+}
+
+pub flow direct_block_operand(x: I32 at sample) -> I32 at sample {
+  x + (x * x + 1) * 2
+}
+
+test "a plain block with lets" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_block_of_let.render(xs, 8.0)
+  let d = direct_block_of_let.render(xs, 8.0)
+  assert s.out[0] == 24 && s.out[1] == 0 && s.out[2] == 6 && s.out[3] == 150
+  assert d.out[0] == 24 && d.out[1] == 0 && d.out[2] == 6 && d.out[3] == 150
+  let t = split_block_operand.render(xs, 8.0)
+  let e = direct_block_operand.render(xs, 8.0)
+  assert t.out[0] == 8 && t.out[1] == 2 && t.out[2] == 5 && t.out[3] == 57
+  assert e.out[0] == 8 && e.out[1] == 2 && e.out[2] == 5 && e.out[3] == 57
+}
+
+// ---------------------------------------------------------------- three depths
+
+pub flow split_three_depths(x: I32 at sample, c: Bool at sample) -> I32 at sample {
+  if c {
+    let a = x + 1
+    if x > 0 {
+      let b = a * 2
+      {
+        let d = b + a
+        d * x
+      }
+    } else {
+      let b = a - 1
+      b
+    }
+  } else {
+    x
+  }
+}
+
+pub flow direct_three_depths(x: I32 at sample, c: Bool at sample) -> I32 at sample {
+  if c {
+    if x > 0 { ((x + 1) * 2 + (x + 1)) * x } else { (x + 1) - 1 }
+  } else {
+    x
+  }
+}
+
+test "lets in blocks three deep" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let cs: [Bool; 4] = [true, false, true, true]
+  let s = split_three_depths.render(split_three_depths.In { x: xs, c: cs }, 8.0)
+  let d = direct_three_depths.render(direct_three_depths.In { x: xs, c: cs }, 8.0)
+  assert s.out[0] == -2 && s.out[1] == 0 && s.out[2] == 6 && s.out[3] == 90
+  assert d.out[0] == -2 && d.out[1] == 0 && d.out[2] == 6 && d.out[3] == 90
+}
+
+// ---------------------------------------------------------------- the names of the outer and of the enclosing blocks
+
+pub flow split_outer_and_inner(x: I32 at sample) -> I32 at sample {
+  let o = x * 10
+  let y = {
+    let i = o + x
+    let j = i * o
+    j - i - o + x
+  }
+  y + o
+}
+
+pub flow direct_outer_and_inner(x: I32 at sample) -> I32 at sample {
+  let o = x * 10
+  let y = (o + x) * o - (o + x) - o + x
+  y + o
+}
+
+test "a let of a block reads the outer lets, the input and the lets above it" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_outer_and_inner.render(xs, 8.0)
+  let d = direct_outer_and_inner.render(xs, 8.0)
+  assert s.out[0] == 460 && s.out[1] == 0 && s.out[2] == 100 && s.out[3] == 2700
+  assert d.out[0] == 460 && d.out[1] == 0 && d.out[2] == 100 && d.out[3] == 2700
+}
+
+// ---------------------------------------------------------------- a chain of `else if`, one name in all the arms
+
+pub flow split_else_if(x: I32 at sample) -> I32 at sample {
+  if x > 3 {
+    let a = x
+    a * 2
+  } else if x > 0 {
+    let a = x * 3
+    a + 1
+  } else {
+    let a = -x
+    a * 10
+  }
+}
+
+pub flow direct_else_if(x: I32 at sample) -> I32 at sample {
+  if x > 3 { x * 2 } else if x > 0 { x * 3 + 1 } else { -x * 10 }
+}
+
+test "the same name in the arms of a chain of else if" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_else_if.render(xs, 8.0)
+  let d = direct_else_if.render(xs, 8.0)
+  assert s.out[0] == 20 && s.out[1] == 0 && s.out[2] == 4 && s.out[3] == 10
+  assert d.out[0] == 20 && d.out[1] == 0 && d.out[2] == 4 && d.out[3] == 10
+}
+
+// ---------------------------------------------------------------- a block as the first condition and as the subject of `match`, the same names in sibling blocks
+
+pub flow split_condition_and_subject(x: I32 at sample) -> I32 at sample {
+  let y = if ({
+    let s = x * x
+    s > 3
+  }) {
+    let s = x + 100
+    s
+  } else {
+    x
+  }
+  let z = match ({
+    let m = x + 2
+    m
+  }) {
+    0 => 1000,
+    3 => 2000,
+    _ => {
+      let m = x
+      m * 5
+    },
+  }
+  y + z
+}
+
+pub flow direct_condition_and_subject(x: I32 at sample) -> I32 at sample {
+  let y = if x * x > 3 { x + 100 } else { x }
+  let z = match x + 2 {
+    0 => 1000,
+    3 => 2000,
+    _ => x * 5,
+  }
+  y + z
+}
+
+test "a block as a condition and as the subject of match" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_condition_and_subject.render(xs, 8.0)
+  let d = direct_condition_and_subject.render(xs, 8.0)
+  assert s.out[0] == 1098 && s.out[1] == 0 && s.out[2] == 2001 && s.out[3] == 130
+  assert d.out[0] == 1098 && d.out[1] == 0 && d.out[2] == 2001 && d.out[3] == 130
+}
+
+// ---------------------------------------------------------------- blocks as arguments of a call and as elements of an array
+
+pub flow split_call_arguments(x: I32 at sample) -> I32 at sample {
+  sub({
+    let a = x * 5
+    a
+  }, {
+    let a = x + 1
+    a * 2
+  })
+}
+
+pub flow direct_call_arguments(x: I32 at sample) -> I32 at sample {
+  sub(x * 5, (x + 1) * 2)
+}
+
+pub flow split_array_elements(x: I32 at sample) -> I32 at sample {
+  let t = [{
+    let a = x + 1
+    a * a
+  }, {
+    let a = x + 2
+    a * a
+  }]
+  t[0] * 1000 + t[1]
+}
+
+pub flow direct_array_elements(x: I32 at sample) -> I32 at sample {
+  let t = [(x + 1) * (x + 1), (x + 2) * (x + 2)]
+  t[0] * 1000 + t[1]
+}
+
+test "blocks as arguments and as elements" {
+  let xs: [I32; 4] = [-2, 0, 1, 5]
+  let s = split_call_arguments.render(xs, 8.0)
+  let d = direct_call_arguments.render(xs, 8.0)
+  assert s.out[0] == -8 && s.out[1] == -2 && s.out[2] == 1 && s.out[3] == 13
+  assert d.out[0] == -8 && d.out[1] == -2 && d.out[2] == 1 && d.out[3] == 13
+  let t = split_array_elements.render(xs, 8.0)
+  let e = direct_array_elements.render(xs, 8.0)
+  assert t.out[0] == 1000 && t.out[1] == 1004 && t.out[2] == 4009 && t.out[3] == 36049
+  assert e.out[0] == 1000 && e.out[1] == 1004 && e.out[2] == 4009 && e.out[3] == 36049
+}
+
+// ---------------------------------------------------------------- the body of a `par`
+
+pub flow split_par_body(x: U32 at sample) -> [U32; 3] at sample {
+  par i in 0 ..< 3 {
+    let a = x + i
+    let b = a * a
+    b + a
+  }
+}
+
+pub flow direct_par_body(x: U32 at sample) -> [U32; 3] at sample {
+  par i in 0 ..< 3 { (x + i) * (x + i) + (x + i) }
+}
+
+test "lets in the body of a par are those of the replica" {
+  let xs: [U32; 3] = [0, 1, 5]
+  let s = split_par_body.render(xs, 8.0)
+  let d = direct_par_body.render(xs, 8.0)
+  assert s.out[0][0] == 0 && s.out[1][0] == 2 && s.out[2][0] == 6
+  assert s.out[0][1] == 2 && s.out[1][1] == 6 && s.out[2][1] == 12
+  assert s.out[0][2] == 30 && s.out[1][2] == 42 && s.out[2][2] == 56
+  assert d.out[0][0] == 0 && d.out[1][0] == 2 && d.out[2][0] == 6
+  assert d.out[0][1] == 2 && d.out[1][1] == 6 && d.out[2][1] == 12
+  assert d.out[0][2] == 30 && d.out[1][2] == 42 && d.out[2][2] == 56
+}
+
+pub flow split_par_with_if(x: U32 at sample) -> U32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a = x + i
+    if a % 2 == 0 {
+      let h = a / 2
+      h
+    } else {
+      let h = a * 3
+      h + 1
+    }
+  }
+  let zs = par i in 0 ..< 2 {
+    let a = ys[i] * 10
+    a + x
+  }
+  zs[0] * 100 + zs[1]
+}
+
+pub flow direct_par_with_if(x: U32 at sample) -> U32 at sample {
+  let ys = par i in 0 ..< 2 { if (x + i) % 2 == 0 { (x + i) / 2 } else { (x + i) * 3 + 1 } }
+  let zs = par i in 0 ..< 2 { ys[i] * 10 + x }
+  zs[0] * 100 + zs[1]
+}
+
+test "an if in the body of a par, sibling pars with the same name" {
+  let xs: [U32; 3] = [0, 1, 4]
+  let s = split_par_with_if.render(xs, 8.0)
+  let d = direct_par_with_if.render(xs, 8.0)
+  assert s.out[0] == 40 && s.out[1] == 4111 && s.out[2] == 2564
+  assert d.out[0] == 40 && d.out[1] == 4111 && d.out[2] == 2564
+}
+
+pub flow split_par_in_par(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    let r = par j in 0 ..< 2 {
+      let a = x + i * 10 + j
+      a
+    }
+    r[0] + r[1] * 100
+  }
+}
+
+pub flow direct_par_in_par(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 { (x + i * 10) + (x + i * 10 + 1) * 100 }
+}
+
+test "a par with lets inside a par with lets" {
+  let xs: [U32; 2] = [0, 3]
+  let s = split_par_in_par.render(xs, 8.0)
+  let d = direct_par_in_par.render(xs, 8.0)
+  assert s.out[0][0] == 100 && s.out[1][0] == 1110 && s.out[0][1] == 403 && s.out[1][1] == 1413
+  assert d.out[0][0] == 100 && d.out[1][0] == 1110 && d.out[0][1] == 403 && d.out[1][1] == 1413
+}

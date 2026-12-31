@@ -1,0 +1,297 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§9.2", "§3.5"]
+
+// M11-06 A/t2, S-1513 (tasks/inner_let/spec_approved.diff): when a let of a nested block is evaluated, shown by a division by zero. §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する";
+// "条件の位置は、`if` / `match` の枝、`match` のガード、`&&` / `||` の右辺である"; "条件のどれかが `init`・`param` より後の段…で決まるなら巻き上げず、評価が届いたときに評価する"; §3.5: "`if` / `match` と `&&` / `||` も fn と同じく、取る分岐と
+// 必要な右辺だけを評価する". In each test the calls before the marked line reach no division by zero, and the marked line reaches one. A panic of `sample` is in the frame that reaches it, a panic of `param` is in a
+// call of 0 frames ("`param` の式の値と panic は、`process` の呼び出しごとに 1 回（0 フレームの呼び出しでも、§11.6）"), a panic of `init` is in `init`.
+
+// ---------------------------------------------------------------- branches chosen at sample: a let that is not read on the taken path, and `let _`
+
+pub flow unread_on_the_path(x: I32 at sample, d: I32 at param, k: I32 at param) -> I32 at sample {
+  if x > 0 {
+    let c = 100 / d
+    if k > 0 { c } else { x }
+  } else {
+    -1
+  }
+}
+
+pub flow underscore_in_an_arm(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  if x > 0 {
+    let _ = 100 / d
+    x
+  } else {
+    -x
+  }
+}
+
+pub flow arm_of_match(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match x {
+    0 => {
+      let c = 100 / d
+      c
+    },
+    _ => x,
+  }
+}
+
+pub flow inner_of_two(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  if x > 0 {
+    if x > 10 {
+      let c = 100 / d
+      c
+    } else {
+      x
+    }
+  } else {
+    0
+  }
+}
+
+test "a let that the taken path does not read is evaluated where it is written, in the taken branch only" {
+  // d = 0, k = 0: a call of 0 frames and the frames with x <= 0 evaluate no let of the arm; x = 3 does, though `c` is not read (k <= 0).
+  let xs: [I32; 3] = [-1, -2, 3]
+  var out: [I32; 3] = [7; 3]
+  var st = unread_on_the_path.init(8.0)
+  unread_on_the_path.process(inout st, unread_on_the_path.Params { d: 0, k: 0 }, xs.slice(0, 0), inout out.slice(0, 0))
+  unread_on_the_path.process(inout st, unread_on_the_path.Params { d: 0, k: 0 }, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == -1 && out[1] == -1
+  unread_on_the_path.process(inout st, unread_on_the_path.Params { d: 0, k: 0 }, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let that the taken path does not read is evaluated where it is written, in the taken branch only"
+  assert out[2] == 0
+}
+
+test "a let _ of a taken arm is evaluated, and of an arm not taken is not" {
+  let xs: [I32; 3] = [-1, -2, 3]
+  var out: [I32; 3] = [7; 3]
+  var st = underscore_in_an_arm.init(8.0)
+  underscore_in_an_arm.process(inout st, underscore_in_an_arm.Params { d: 0 }, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 1 && out[1] == 2
+  underscore_in_an_arm.process(inout st, underscore_in_an_arm.Params { d: 0 }, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let _ of a taken arm is evaluated, and of an arm not taken is not"
+  assert out[2] == 0
+}
+
+test "a let of an arm of match is evaluated when the arm is taken" {
+  let xs: [I32; 3] = [1, 2, 0]
+  var out: [I32; 3] = [7; 3]
+  var st = arm_of_match.init(8.0)
+  arm_of_match.process(inout st, arm_of_match.Params { d: 0 }, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 1 && out[1] == 2
+  arm_of_match.process(inout st, arm_of_match.Params { d: 0 }, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let of an arm of match is evaluated when the arm is taken"
+  assert out[2] == 0
+}
+
+test "a let of an inner arm is evaluated only when both arms are taken" {
+  let xs: [I32; 3] = [-1, 5, 11]
+  var out: [I32; 3] = [7; 3]
+  var st = inner_of_two.init(8.0)
+  inner_of_two.process(inout st, inner_of_two.Params { d: 0 }, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 0 && out[1] == 5
+  inner_of_two.process(inout st, inner_of_two.Params { d: 0 }, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let of an inner arm is evaluated only when both arms are taken"
+  assert out[2] == 0
+}
+
+// ---------------------------------------------------------------- the right side of `&&` and `||`, and a guard
+
+pub flow right_of_and(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  let b = x > 0 && ({
+    let c = 100 / d
+    c > 3
+  })
+  if b { 1 } else { 0 }
+}
+
+pub flow right_of_or(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  let b = x > 0 || ({
+    let c = 100 / d
+    c > 3
+  })
+  if b { 1 } else { 0 }
+}
+
+pub flow guard_of_a_later_arm(x: I32 at sample, d: I32 at param) -> I32 at sample {
+  match x {
+    v if v > 0 => v,
+    v if {
+      let c = 100 / d
+      c > v
+    } => v + 1,
+    v => v - 1,
+  }
+}
+
+test "a let in the right side of && is evaluated when the right side is reached" {
+  let xs: [I32; 3] = [-1, 0, 3]
+  var out: [I32; 3] = [7; 3]
+  var st = right_of_and.init(8.0)
+  right_of_and.process(inout st, right_of_and.Params { d: 0 }, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 0 && out[1] == 0
+  right_of_and.process(inout st, right_of_and.Params { d: 0 }, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let in the right side of && is evaluated when the right side is reached"
+  assert out[2] == 0
+}
+
+test "a let in the right side of || is evaluated when the left side is false" {
+  let xs: [I32; 3] = [1, 2, -3]
+  var out: [I32; 3] = [7; 3]
+  var st = right_of_or.init(8.0)
+  right_of_or.process(inout st, right_of_or.Params { d: 0 }, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 1 && out[1] == 1
+  right_of_or.process(inout st, right_of_or.Params { d: 0 }, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let in the right side of || is evaluated when the left side is false"
+  assert out[2] == 0
+}
+
+test "a let in a guard is evaluated when the guard is reached" {
+  let xs: [I32; 3] = [1, 2, -3]
+  var out: [I32; 3] = [7; 3]
+  var st = guard_of_a_later_arm.init(8.0)
+  guard_of_a_later_arm.process(inout st, guard_of_a_later_arm.Params { d: 0 }, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 1 && out[1] == 2
+  guard_of_a_later_arm.process(inout st, guard_of_a_later_arm.Params { d: 0 }, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let in a guard is evaluated when the guard is reached"
+  assert out[2] == 0
+}
+
+// ---------------------------------------------------------------- blocks that no condition guards: a plain block and the body of a `par`
+
+pub flow plain_block(x: I32 at sample) -> I32 at sample {
+  let y = {
+    let _ = 100 / x
+    x + 1
+  }
+  y
+}
+
+// Only the replica of i = 0 divides by zero (x = 0). `q` is read by the arm of i == 1 only, and the replica of i = 0 takes the other arm.
+pub flow replica_reads_none(x: U32 at sample) -> U32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let q = 100 / (x + i)
+    if i == 0 { x } else { q }
+  }
+  ys[0] + ys[1]
+}
+
+test "a let of a plain block is evaluated whether or not the value reads it" {
+  let xs: [I32; 3] = [1, 2, 0]
+  var out: [I32; 3] = [7; 3]
+  var st = plain_block.init(8.0)
+  plain_block.process(inout st, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 2 && out[1] == 3
+  plain_block.process(inout st, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let of a plain block is evaluated whether or not the value reads it"
+  assert out[2] == 0
+}
+
+test "a let in the body of a par is evaluated in every replica, read or not" {
+  // x = 1: 1 + 100 / 2 = 51. x = 4: 4 + 100 / 5 = 24. x = 0: the replica of i = 0 computes 100 / 0.
+  let xs: [U32; 3] = [1, 4, 0]
+  var out: [U32; 3] = [7; 3]
+  var st = replica_reads_none.init(8.0)
+  replica_reads_none.process(inout st, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 51 && out[1] == 24
+  replica_reads_none.process(inout st, xs.slice(2, 3), inout out.slice(2, 3)) //~ PANIC "a let in the body of a par is evaluated in every replica, read or not"
+  assert out[2] == 0
+}
+
+// ---------------------------------------------------------------- the value of a let of the body of `param` or of `init`
+
+pub flow param_block(x: I32 at sample, p: I32 at param, d: I32 at param) -> I32 at sample {
+  let z = {
+    let _ = 100 / d
+    p + 1
+  }
+  x + z
+}
+
+pub flow param_choice(x: I32 at sample, p: I32 at param, d: I32 at param) -> I32 at sample {
+  let z = if p > 0 {
+    let c = 100 / d
+    if p > 1 { c } else { p }
+  } else {
+    0
+  }
+  x + z
+}
+
+pub flow init_block(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  let z = {
+    let _ = 100 / n
+    n + 1
+  }
+  x + z
+}
+
+pub flow param_right_side(x: I32 at sample, p: I32 at param, d: I32 at param) -> I32 at sample {
+  let z = p > 0 || ({
+    let q = 100 / d
+    q > 3
+  })
+  if z { x } else { -x }
+}
+
+pub flow param_guard(x: I32 at sample, p: I32 at param, d: I32 at param) -> I32 at sample {
+  let z = match p {
+    k if k > 0 => k,
+    k if {
+      let q = 100 / d
+      q > k
+    } => 1000,
+    _ => 2000,
+  }
+  x + z
+}
+
+test "a let in a let of the body of param is evaluated at the call, with no frame" {
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [7; 2]
+  var st = param_block.init(8.0)
+  param_block.process(inout st, param_block.Params { p: 3, d: 5 }, xs, inout out)
+  assert out[0] == 5 && out[1] == 6
+  param_block.process(inout st, param_block.Params { p: 3, d: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a let in a let of the body of param is evaluated at the call, with no frame"
+  assert out[0] == 5
+}
+
+test "a let in an arm chosen at param is evaluated when the arm is taken, at the call" {
+  // p = 0: no division. p = 1, d = 5: p. p = 2, d = 5: 20. p = 1, d = 0: `c` is not read, the division is made at the call.
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [7; 2]
+  var st = param_choice.init(8.0)
+  param_choice.process(inout st, param_choice.Params { p: 0, d: 0 }, xs, inout out)
+  assert out[0] == 1 && out[1] == 2
+  param_choice.process(inout st, param_choice.Params { p: 1, d: 5 }, xs, inout out)
+  assert out[0] == 2 && out[1] == 3
+  param_choice.process(inout st, param_choice.Params { p: 2, d: 5 }, xs, inout out)
+  assert out[0] == 21 && out[1] == 22
+  param_choice.process(inout st, param_choice.Params { p: 1, d: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a let in an arm chosen at param is evaluated when the arm is taken, at the call"
+  assert out[0] == 21
+}
+
+test "a let in a let of the body of init is evaluated at init" {
+  let a = init_block.render(init_block.Config { n: 4 }, [1, 2], 8.0)
+  assert a.out[0] == 6 && a.out[1] == 7
+  let _ = init_block.init(init_block.Config { n: 0 }, 8.0) //~ PANIC "a let in a let of the body of init is evaluated at init"
+}
+
+test "a let in the right side of || of a let of param is evaluated at the call when the left side is false" {
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [7; 2]
+  var st = param_right_side.init(8.0)
+  param_right_side.process(inout st, param_right_side.Params { p: 1, d: 0 }, xs, inout out)
+  assert out[0] == 1 && out[1] == 2
+  param_right_side.process(inout st, param_right_side.Params { p: 0, d: 100 }, xs, inout out)
+  assert out[0] == -1 && out[1] == -2
+  param_right_side.process(inout st, param_right_side.Params { p: 0, d: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a let in the right side of || of a let of param is evaluated at the call when the left side is false"
+  assert out[0] == -1
+}
+
+test "a let in a guard of param is evaluated at the call when the guard is reached" {
+  // p = 1: the first guard holds. p = -1, d = 100: q = 1 > -1, 1000. p = -1, d = 0: the second guard is reached.
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [7; 2]
+  var st = param_guard.init(8.0)
+  param_guard.process(inout st, param_guard.Params { p: 1, d: 0 }, xs, inout out)
+  assert out[0] == 2 && out[1] == 3
+  param_guard.process(inout st, param_guard.Params { p: -1, d: 100 }, xs, inout out)
+  assert out[0] == 1001 && out[1] == 1002
+  param_guard.process(inout st, param_guard.Params { p: -1, d: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a let in a guard of param is evaluated at the call when the guard is reached"
+  assert out[0] == 1001
+}
