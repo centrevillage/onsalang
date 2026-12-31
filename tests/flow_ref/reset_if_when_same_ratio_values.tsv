@@ -1,0 +1,98 @@
+# flow_ref 1 source=tests/spec/flow_semantics/reset_if_when_same_ratio_values.onsa tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
+@ with no reset, a part in an always true when~ is the part
+init 0 reset_if_when_same_ratio_values.plain4 sr=0x41000000
+process 0 params r=false frames=4
+out=[1 1 1 1]
+process 0 params r=false frames=4
+out=[2 2 2 2]
+process 0 params r=false frames=4
+out=[3 3 3 3]
+init 1 reset_if_when_same_ratio_values.literal4 sr=0x41000000
+process 1 params r=false frames=4
+out=[1 1 1 1]
+process 1 params r=false frames=4
+out=[2 2 2 2]
+process 1 params r=false frames=4
+out=[3 3 3 3]
+init 2 reset_if_when_same_ratio_values.param4 sr=0x41000000
+process 2 params r=false c=true frames=4
+out=[1 1 1 1]
+process 2 params r=false c=true frames=4
+out=[2 2 2 2]
+process 2 params r=false c=true frames=4
+out=[3 3 3 3]
+init 3 reset_if_when_same_ratio_values.wrapped4 sr=0x41000000
+process 3 params r=false frames=4
+out=[1 1 1 1]
+process 3 params r=false frames=4
+out=[2 2 2 2]
+process 3 params r=false frames=4
+out=[3 3 3 3]
+@ a tick of the ratio of the condition computes from the state put back, with no when~
+init 0 reset_if_when_same_ratio_values.plain4 sr=0x41000000
+process 0 params r=false frames=4
+out=[1 1 1 1]
+process 0 params r=true frames=4
+out=[1 1 1 1]
+process 0 params r=false frames=4
+out=[2 2 2 2]
+@ a tick of the ratio of the condition computes from the state put back, inside a when~
+init 0 reset_if_when_same_ratio_values.literal4 sr=0x41000000
+process 0 params r=false frames=4
+out=[1 1 1 1]
+process 0 params r=true frames=4
+out=[1 1 1 1]
+process 0 params r=false frames=4
+out=[2 2 2 2]
+init 1 reset_if_when_same_ratio_values.param4 sr=0x41000000
+process 1 params r=false c=true frames=4
+out=[1 1 1 1]
+process 1 params r=true c=true frames=4
+out=[1 1 1 1]
+process 1 params r=false c=true frames=4
+out=[2 2 2 2]
+@ the same for a named flow in a when~
+init 0 reset_if_when_same_ratio_values.wrapped4 sr=0x41000000
+process 0 params r=false frames=4
+out=[1 1 1 1]
+process 0 params r=true frames=4
+out=[1 1 1 1]
+process 0 params r=false frames=4
+out=[2 2 2 2]
+@ the same for the copies of a par in when~
+init 0 reset_if_when_same_ratio_values.copies4 sr=0x41000000
+process 0 params r=false frames=4
+out=[111 111 111 111]
+process 0 params r=true frames=4
+out=[111 111 111 111]
+process 0 params r=false frames=4
+out=[212 212 212 212]
+@ a slower tick writes first, with no when~ and inside a when~
+init 0 reset_if_when_same_ratio_values.plain8 sr=0x41000000
+process 0 params r=false frames=8
+out=[1 1 1 1 1 1 1 1]
+process 0 params r=false frames=4
+out=[2 2 2 2]
+process 0 params r=false frames=8
+out=[2 2 2 2 3 3 3 3]
+init 1 reset_if_when_same_ratio_values.literal8 sr=0x41000000
+process 1 params r=false frames=8
+out=[1 1 1 1 1 1 1 1]
+process 1 params r=false frames=4
+out=[2 2 2 2]
+process 1 params r=false frames=8
+out=[2 2 2 2 3 3 3 3]
+init 2 reset_if_when_same_ratio_values.plain8 sr=0x41000000
+process 2 params r=false frames=8
+out=[1 1 1 1 1 1 1 1]
+process 2 params r=true frames=4
+out=[2 2 2 2]
+process 2 params r=false frames=8
+out=[2 2 2 2 1 1 1 1]
+init 3 reset_if_when_same_ratio_values.literal8 sr=0x41000000
+process 3 params r=false frames=8
+out=[1 1 1 1 1 1 1 1]
+process 3 params r=true frames=4
+out=[2 2 2 2]
+process 3 params r=false frames=8
+out=[2 2 2 2 1 1 1 1]

@@ -570,8 +570,8 @@ fn enter_end(f: &mut Frame, inst: &mut Inst, decl: &FlowDef, at: Stage, whole: S
         // The parts that read a `^name` and that this stage makes are made at its end (S-1244).
         Stage::Param => f.commit(whole),
         _ => {
-            if at == Stage::Sample {
-                f.save_gathers(whole)?;
+            if let Stage::Tick(r) = at {
+                f.save_gathers(whole, r)?;
             }
             f.commit(whole)
         }

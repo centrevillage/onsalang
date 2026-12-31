@@ -10,10 +10,14 @@
 //!   diagnostics of the syntax stage keep `fmt` from writing);
 //! - `default` is on the line of the name, the annotation or the clock (spec §2.2), and a line ends a
 //!   statement after it (spec §2.5): such a file is an error of the syntax stage, and is not rewritten.
+//! - a `default` written before the clock takes its expression only, not the clock (the syntax stage of
+//!   `onsa diff --ast` shows it: `fmt` writes the two readings the same way).
 
 use crate::test_support;
 
 use crate::test_support::{Dir, code, onsa};
+use onsa_diag::SourceMap;
+use onsa_driver::AstDiff;
 
 /// The lines joined, with one line break at the end of the file.
 fn src(lines: &[&str]) -> String {
@@ -243,5 +247,40 @@ fn a_default_on_another_line_is_no_mark() {
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(text.contains("E0002"), "{what}: expected E0002 in the output, got:\n{text}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), input, "{what}: the file must stay");
+    }
+}
+
+/// The exit code of `onsa diff --ast`: 0 for no difference, 1 for a difference, 2 for an error of the syntax stage.
+fn diff_code(old: &str, new: &str) -> i32 {
+    let mut sources = SourceMap::default();
+    let (a, b) = (sources.add("old.onsa", old), sources.add("new.onsa", new));
+    match onsa_diag::stack::run(|| onsa_driver::diff_ast(&sources, a, b)) {
+        Ok(AstDiff::Items(d)) => i32::from(!d.is_empty()),
+        Ok(AstDiff::Syntax(_)) => 2,
+        Err(_) => 101,
+    }
+}
+
+/// `e: U32 default 3 at event` is a `default` before the clock (spec §11.11 "クロックより前に書いた物
+/// （`e: U32 default 3 at event`）はクロックの後ろ": E0810), so the expression of that `default` ends before `at`. What
+/// shows it: with `+ 1` after the clock, nothing reads the `+` (an error of the syntax stage). A `default` that took
+/// the `at` would read `(3 at event) + 1` and leave the input with no clock. The writing back of `fmt` is the same for
+/// the two readings.
+#[test]
+fn a_default_before_the_clock_does_not_take_the_clock() {
+    let input = |i: &str| format!("pub flow f(e: {i}) -> U32 at sample {{ e }}\n");
+    let output = |o: &str| format!("pub flow f(m: U32 at event) -> {o} {{ m }}\n");
+    let cases = [
+        ("an input", input("U32 default 3 at event"), input("U32 default 3 at event + 1")),
+        ("the output", output("U32 default 3 at sample"), output("U32 default 3 at sample + 1")),
+    ];
+    for (what, before, more) in &cases {
+        // the control: the form before the clock is read
+        assert_eq!(
+            diff_code(before, before),
+            0,
+            "{what}: a `default` before the clock is no error of the syntax stage"
+        );
+        assert_eq!(diff_code(more, more), 2, "{what}: the clock ends the declaration, so `+ 1` is not read");
     }
 }

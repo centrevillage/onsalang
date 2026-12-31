@@ -254,6 +254,7 @@ file reset_if_slow_condition_delay_values.tsv rows=46 tests=6 evaluated=6 unavai
 file reset_if_slow_values.tsv rows=133 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file reset_if_tick_fields_values.tsv rows=20 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file reset_if_values.tsv rows=108 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
+file reset_if_when_same_ratio_values.tsv rows=98 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file reset_replay.tsv rows=58 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file reset_ring_order_s1226.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file sample_tick_at_a_slower_tick_values.tsv rows=59 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
@@ -320,4 +321,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=321 rows=12755 tests=2307 evaluated=2216 unavailable=3 skipped=88 waiting=0
+total files=322 rows=12853 tests=2313 evaluated=2222 unavailable=3 skipped=88 waiting=0

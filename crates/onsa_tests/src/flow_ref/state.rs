@@ -21,7 +21,7 @@ use super::delay_mods::DelayMods;
 use super::expr::{Eval, Frame, LOW_STACK, Stop, evaluates};
 use super::flow::{Clock, Ctx, Inst, Known, Plans, enter};
 use super::hoist::{Late, caret, gather_args};
-use super::rate::{Bound, Level, args_of, chain_of, child_time, counted, levels, n_of, on_tick, port_exprs};
+use super::rate::{Bound, Level, args_of, chain_of, child_time, counted, levels, n_of, port_exprs};
 use super::reread::Stages;
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Called, Stage, input_stage_in};
@@ -1023,15 +1023,14 @@ impl<'a> Frame<'a> {
         kept.map(|()| value)
     }
 
-    /// The argument that an input of `sample * N` of the last `.down~` boundary of a chain gathers is stored at the end of each `sample` frame of this one, the `2^q` elements of its stream at the clock `q = k + r` (§11.9: the frame
-    /// after a tick reads it, the position's own value is not in); a stream slower than `sample` gives one element at each tick of its own, `sample / 2^-q`. The rings of the boundaries inside are written by the frames of the chain (`run_level`).
+    /// The argument that an input of `sample * N` of the last `.down~` boundary of a chain gathers is stored at the end of the stage `tick` of this frame: the `2^q` elements of its stream at the clock `q = k + r` at the end of `sample` for `q >= 0` (§11.9: the frame
+    /// after a tick reads it, the position's own value is not in); a stream slower than `sample` gives one element at the end of each tick of its own, `sample / 2^-q`. So a `reset_if~` of a faster tick at the same position comes after the write, and the array the next tick gathers is `T.default()` there
+    /// (§11.9: 遅い刻み、`sample` の刻みの順; §11.10), as on a boundary inside, which the frames of the chain write (`run_level`).
     /// The value is what the second phase (`commit`) evaluates the argument to, which for a part that is kept is the value that its stage made (the delays in it are read before they are saved, at their own clocks).
-    pub(super) fn save_gathers(&mut self, whole: Span) -> Result<(), Stop> {
-        let run = self.run.as_ref().ok_or(Stop { fault: Internal("a sample stage with no run"), at: whole })?;
-        let (ctx, calls): (_, Vec<_>) = (
-            run.ctx,
-            run.state.children.iter().map(|(k, c)| (k.clone(), c.def, c.levels.clone(), c.scope.clone())).collect(),
-        );
+    pub(super) fn save_gathers(&mut self, whole: Span, tick: i32) -> Result<(), Stop> {
+        let run = self.run.as_ref().ok_or(Stop { fault: Internal("a tick stage with no run"), at: whole })?;
+        let calls: Vec<_> =
+            run.state.children.iter().map(|(k, c)| (k.clone(), c.def, c.levels.clone(), c.scope.clone())).collect();
         for (key, def, parts, scope) in calls {
             let here = |fault| Stop { fault, at: self.body.ast.expr(key.call).span };
             let decl = self.body.view.flow(def).map_err(here)?;
@@ -1039,7 +1038,7 @@ impl<'a> Frame<'a> {
             let top = &parts[parts.len() - 1];
             for &n in &top.gathers {
                 let q = top.ins[n].ok_or(here(Internal("a gather of an input of no clock")))?;
-                if q < 0 && !on_tick(ctx, q) {
+                if q.min(0) != tick {
                     continue;
                 }
                 let run = self.run.as_mut().ok_or(here(Internal("no run")))?;

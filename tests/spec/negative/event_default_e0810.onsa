@@ -68,3 +68,22 @@ pub flow on_a_struct_pattern(m: Pair at event) -> U32 at sample {
   let Pair { a: x, b: y } default Pair { a: 0, b: 0 } = m //~ E0810
   x + y
 }
+
+// ---- the default of an output that ends in the name of a constant ----
+
+// The `{` after the expression opens the body of the flow; it does not make `K {` a struct literal (which would leave the flow without a
+// body, an error of the syntax stage).
+
+pub const K: U32 = 5
+
+pub flow on_an_output_that_ends_in_a_constant(m: U32 at event) -> U32 at sample default K { //~ E0810
+  m
+}
+
+pub flow on_an_output_that_ends_in_an_operator_and_a_constant(m: U32 at event) -> U32 at sample default 1 + K { //~ E0810
+  m
+}
+
+pub flow on_an_event_output_that_ends_in_a_constant(m: U32 at event) -> U32 at event default K { //~ E0810
+  Some(m)
+}

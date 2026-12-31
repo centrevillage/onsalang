@@ -1,0 +1,159 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.10", "§11.9", "§11.3"]
+
+// S-1632 (M11-03), worked out by hand. §11.10: "`when~` の内（左）の `reset_if~` は、条件の刻みより遅い中の刻みを、先に書いた後に戻す。" An inner tick of the
+// ratio of the condition is not slower than it: the state is put back first, and that tick computes from it, as with no `when~`. A field of
+// `sample / N` is not touched by a reset (§11.10), and the slower ratio runs first at one position (§11.9: "比の違う遅い刻みどうしは遅い方（N の大きい方）
+// から並び"). The `when~` of these flows is always true, so the part runs on every frame.
+
+flow count4() -> U32 at sample {
+  let p = prev~(^p) + (1 at (sample / 4))
+  p at sample
+}
+
+flow count8() -> U32 at sample {
+  let p = prev~(^p) + (1 at (sample / 8))
+  p at sample
+}
+
+flow inner4(r: Bool at param) -> U32 at sample {
+  count4~().reset_if~(r at (sample / 4))
+}
+
+pub flow plain4(r: Bool at param) -> U32 at sample {
+  count4~().reset_if~(r at (sample / 4))
+}
+
+pub flow literal4(r: Bool at param) -> U32 at sample {
+  count4~().reset_if~(r at (sample / 4)).when~(true)
+}
+
+pub flow param4(r: Bool at param, c: Bool at param) -> U32 at sample {
+  count4~().reset_if~(r at (sample / 4)).when~(c)
+}
+
+pub flow wrapped4(r: Bool at param) -> U32 at sample {
+  inner4~(r).when~(true)
+}
+
+pub flow copies4(r: Bool at param) -> U32 at sample {
+  let xs = par i in 0 ..< 2 { count4~().reset_if~(r at (sample / 4)).when~(true) + i * 10 }
+  xs[0] * 100 + xs[1]
+}
+
+pub flow plain8(r: Bool at param) -> U32 at sample {
+  count8~().reset_if~(r at (sample / 4))
+}
+
+pub flow literal8(r: Bool at param) -> U32 at sample {
+  count8~().reset_if~(r at (sample / 4)).when~(true)
+}
+
+// Each test calls the three blocks of 4 frames in turn; `r` is true in the second one only, so the condition is read at the frame 4.
+
+const NO_RESET: [U32; 12] = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]
+// the tick of the frame 4 computes from the state put back
+const SAME_RATIO: [U32; 12] = [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2]
+
+test "with no reset, a part in an always true when~ is the part" {
+  var st_plain = plain4.init(8.0)
+  var plain: [U32; 12] = [9; 12]
+  plain4.process(inout st_plain, plain4.Params { r: false }, inout plain.slice(0, 4))
+  plain4.process(inout st_plain, plain4.Params { r: false }, inout plain.slice(4, 8))
+  plain4.process(inout st_plain, plain4.Params { r: false }, inout plain.slice(8, 12))
+  var st_literal = literal4.init(8.0)
+  var literal: [U32; 12] = [9; 12]
+  literal4.process(inout st_literal, literal4.Params { r: false }, inout literal.slice(0, 4))
+  literal4.process(inout st_literal, literal4.Params { r: false }, inout literal.slice(4, 8))
+  literal4.process(inout st_literal, literal4.Params { r: false }, inout literal.slice(8, 12))
+  var st_held = param4.init(8.0)
+  var held: [U32; 12] = [9; 12]
+  param4.process(inout st_held, param4.Params { r: false, c: true }, inout held.slice(0, 4))
+  param4.process(inout st_held, param4.Params { r: false, c: true }, inout held.slice(4, 8))
+  param4.process(inout st_held, param4.Params { r: false, c: true }, inout held.slice(8, 12))
+  var st_wrapped = wrapped4.init(8.0)
+  var wrapped: [U32; 12] = [9; 12]
+  wrapped4.process(inout st_wrapped, wrapped4.Params { r: false }, inout wrapped.slice(0, 4))
+  wrapped4.process(inout st_wrapped, wrapped4.Params { r: false }, inout wrapped.slice(4, 8))
+  wrapped4.process(inout st_wrapped, wrapped4.Params { r: false }, inout wrapped.slice(8, 12))
+  assert plain == NO_RESET
+  assert literal == NO_RESET
+  assert held == NO_RESET
+  assert wrapped == NO_RESET
+}
+
+test "a tick of the ratio of the condition computes from the state put back, with no when~" {
+  var st_plain = plain4.init(8.0)
+  var plain: [U32; 12] = [9; 12]
+  plain4.process(inout st_plain, plain4.Params { r: false }, inout plain.slice(0, 4))
+  plain4.process(inout st_plain, plain4.Params { r: true }, inout plain.slice(4, 8))
+  plain4.process(inout st_plain, plain4.Params { r: false }, inout plain.slice(8, 12))
+  assert plain == SAME_RATIO
+}
+
+test "a tick of the ratio of the condition computes from the state put back, inside a when~" {
+  var st_literal = literal4.init(8.0)
+  var literal: [U32; 12] = [9; 12]
+  literal4.process(inout st_literal, literal4.Params { r: false }, inout literal.slice(0, 4))
+  literal4.process(inout st_literal, literal4.Params { r: true }, inout literal.slice(4, 8))
+  literal4.process(inout st_literal, literal4.Params { r: false }, inout literal.slice(8, 12))
+  var st_held = param4.init(8.0)
+  var held: [U32; 12] = [9; 12]
+  param4.process(inout st_held, param4.Params { r: false, c: true }, inout held.slice(0, 4))
+  param4.process(inout st_held, param4.Params { r: true, c: true }, inout held.slice(4, 8))
+  param4.process(inout st_held, param4.Params { r: false, c: true }, inout held.slice(8, 12))
+  assert literal == SAME_RATIO
+  assert held == SAME_RATIO
+}
+
+test "the same for a named flow in a when~" {
+  var st_wrapped = wrapped4.init(8.0)
+  var wrapped: [U32; 12] = [9; 12]
+  wrapped4.process(inout st_wrapped, wrapped4.Params { r: false }, inout wrapped.slice(0, 4))
+  wrapped4.process(inout st_wrapped, wrapped4.Params { r: true }, inout wrapped.slice(4, 8))
+  wrapped4.process(inout st_wrapped, wrapped4.Params { r: false }, inout wrapped.slice(8, 12))
+  assert wrapped == SAME_RATIO
+}
+
+test "the same for the copies of a par in when~" {
+  var st_copies = copies4.init(8.0)
+  var copies: [U32; 12] = [9; 12]
+  copies4.process(inout st_copies, copies4.Params { r: false }, inout copies.slice(0, 4))
+  copies4.process(inout st_copies, copies4.Params { r: true }, inout copies.slice(4, 8))
+  copies4.process(inout st_copies, copies4.Params { r: false }, inout copies.slice(8, 12))
+  assert copies == [111, 111, 111, 111, 111, 111, 111, 111, 212, 212, 212, 212]
+}
+
+// The part of `sample / 8` in blocks of 8, 4 and 8 frames; `r` is true in the second one, so the condition (`sample / 4`) is read at the frame 8,
+// where the part ticks too. That tick writes 2 before the reset, and the field keeps it to the tick of the frame 16.
+const SLOWER_NO_RESET: [U32; 20] = [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3]
+const SLOWER: [U32; 20] = [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1]
+
+test "a slower tick writes first, with no when~ and inside a when~" {
+  var st_plain_off = plain8.init(8.0)
+  var plain_off: [U32; 20] = [9; 20]
+  plain8.process(inout st_plain_off, plain8.Params { r: false }, inout plain_off.slice(0, 8))
+  plain8.process(inout st_plain_off, plain8.Params { r: false }, inout plain_off.slice(8, 12))
+  plain8.process(inout st_plain_off, plain8.Params { r: false }, inout plain_off.slice(12, 20))
+  var st_literal_off = literal8.init(8.0)
+  var literal_off: [U32; 20] = [9; 20]
+  literal8.process(inout st_literal_off, literal8.Params { r: false }, inout literal_off.slice(0, 8))
+  literal8.process(inout st_literal_off, literal8.Params { r: false }, inout literal_off.slice(8, 12))
+  literal8.process(inout st_literal_off, literal8.Params { r: false }, inout literal_off.slice(12, 20))
+  var st_plain = plain8.init(8.0)
+  var plain: [U32; 20] = [9; 20]
+  plain8.process(inout st_plain, plain8.Params { r: false }, inout plain.slice(0, 8))
+  plain8.process(inout st_plain, plain8.Params { r: true }, inout plain.slice(8, 12))
+  plain8.process(inout st_plain, plain8.Params { r: false }, inout plain.slice(12, 20))
+  var st_literal = literal8.init(8.0)
+  var literal: [U32; 20] = [9; 20]
+  literal8.process(inout st_literal, literal8.Params { r: false }, inout literal.slice(0, 8))
+  literal8.process(inout st_literal, literal8.Params { r: true }, inout literal.slice(8, 12))
+  literal8.process(inout st_literal, literal8.Params { r: false }, inout literal.slice(12, 20))
+  assert plain_off == SLOWER_NO_RESET
+  assert literal_off == SLOWER_NO_RESET
+  assert plain == SLOWER
+  assert literal == SLOWER
+}

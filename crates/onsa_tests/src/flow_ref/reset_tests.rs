@@ -303,3 +303,16 @@ flow top(c: Bool at sample, r: Bool at sample) -> F32 at sample {{ d4w~(c).reset
         [("c", &[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]), ("r", &[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])];
     same(&outs(&src, "top", None, &cols), &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
 }
+
+#[test]
+fn a_reset_outside_a_named_flow_puts_back_the_gathered_condition_as_on_the_chain_written_there() {
+    // §11.9, §11.10 (S-1567, S-1228): P = `sample / 2` for the `when~`, so the condition is gathered by the `.down~(4)`: the frame 0 reads `T.default()` twice. A reset outside the boundary makes the positions before it
+    // `T.default()` in the array the next tick gathers: at the positions 0 1 2 (the values of 0 and 2), 4 5 6 (of 4 and 6); the frames 0 4 8 12 read false twice (the frame 8 gathers 4 and 6, the frame 12 the two false
+    // values of 8 and 10). The part never runs: 0 in every position, in both forms.
+    let src = "flow gp(k: Bool at (sample / 2)) -> F32 at sample { cnt~().up~(2).when~(k).up~(2).down~(4) }
+flow named(c: Bool at sample) -> F32 at sample { gp~(sample_tick() % 3 == 0).reset_if~(c) }
+flow direct(c: Bool at sample) -> F32 at sample { cnt~().up~(2).when~(sample_tick() % 3 == 0).up~(2).down~(4).reset_if~(c) }";
+    let cols: [(&str, &[u8]); 1] = [("c", &[1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1])];
+    same(&outs(src, "direct", None, &cols), &[0.0; 16]);
+    same(&outs(src, "named", None, &cols), &[0.0; 16]);
+}
