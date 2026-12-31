@@ -198,7 +198,7 @@ impl<'a> Walker<'a> {
                     r.cur.stop();
                 }
             }
-            _ => ast.sub_exprs(e).into_iter().for_each(|x| self.expr(r, x, Pos::Read)),
+            _ => ast.work_exprs(e).into_iter().for_each(|x| self.expr(r, x, Pos::Read)),
         }
         // A value made where nothing consumes it is dropped there (R-32), or waits for its call or index (D3).
         if !pos.row().consumes && !pos.row().waits && pos != Pos::Unknown && self.made(e, false) {

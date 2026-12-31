@@ -129,7 +129,7 @@ pub fn positions(ast: &Ast, e: ExprId) -> Positions<'_> {
         | ExprKind::Index { .. }
         | ExprKind::Try(_)
         | ExprKind::Move(_)
-        | ExprKind::Range(_) => ps.always = ast.sub_exprs(e).into_iter(),
+        | ExprKind::Range(_) => ps.always = ast.work_exprs(e).into_iter(),
     }
     ps
 }
@@ -194,7 +194,7 @@ pub(super) fn steps(ast: &Ast, e: ExprId) -> impl Iterator<Item = Step> + '_ {
 }
 
 /// The iterator of [`positions`], which makes no list but of the parts of
-/// the kinds with no conditional position ([`Ast::sub_exprs`]).
+/// the kinds with no conditional position ([`Ast::work_exprs`]).
 #[derive(Debug, Clone)]
 pub struct Positions<'a> {
     ast: &'a Ast,

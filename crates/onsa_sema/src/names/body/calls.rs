@@ -252,7 +252,7 @@ impl Walker<'_> {
                 return Ok(());
             }
             ExprKind::Tuple(_) | ExprKind::Array(_) => {
-                ast.sub_exprs(i).into_iter().try_for_each(|x| self.type_or_value(x, false))?
+                ast.work_exprs(i).into_iter().try_for_each(|x| self.type_or_value(x, false))?
             }
             ExprKind::Repeat { elem, len } => {
                 self.type_or_value(*elem, false)?;

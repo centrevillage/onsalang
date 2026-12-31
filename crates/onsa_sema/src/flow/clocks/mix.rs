@@ -61,10 +61,8 @@ pub(super) fn check(w: &mut Walk) {
     let span = |m: &Mixed| w.ast.expr(m.root).span;
     // These checks run after the walk, outside the current statement.
     for m in &mixed {
-        let at = span(m).start;
-        let k = w.cx.pending.partition_point(|p| p.span.end <= at);
-        if let Some(p) = w.cx.pending.get(k) {
-            w.bad_clocks.insert(p.init);
+        if let Some(k) = w.cx.scopes.innermost_let(m.root) {
+            w.bad_clocks.insert(w.cx.pending[k].init);
         }
     }
     let first =
@@ -85,10 +83,9 @@ impl<'w, 'a> Mix<'w, 'a> {
                 });
             }
         }
-        let mut s = Mix { w, made, lets: Vec::new(), arms, chosen: HashMap::default() };
-        for p in &w.cx.pending {
-            let first = s.first(p.init);
-            s.lets.push(first);
+        let mut s = Mix { w, made, lets: vec![None; w.value_order.len()], arms, chosen: HashMap::default() };
+        for &k in &w.value_order {
+            s.lets[k] = s.first(w.cx.pending[k].init);
         }
         s
     }
@@ -145,7 +142,7 @@ impl<'w, 'a> Mix<'w, 'a> {
                     todo.extend(positions(w.ast, x).filter_map(|(y, p)| (p != Pos::Link).then_some(y)));
                     todo[start..].reverse();
                 }
-                _ => todo.extend(w.ast.sub_exprs(x).into_iter().rev()),
+                _ => todo.extend(w.ast.value_exprs(x).into_iter().rev()),
             }
         }
         out
@@ -160,7 +157,7 @@ impl<'w, 'a> Mix<'w, 'a> {
     /// which its clock is the join of (S-1131).
     fn of_name(&mut self, l: LocalId) -> Option<ExprId> {
         if let Some(&k) = self.w.cx.let_of_local.get(&l) {
-            return self.lets.get(k).copied().flatten();
+            return self.lets[k];
         }
         let &(e, arm) = self.arms.get(&l)?;
         if let Some(&made) = self.chosen.get(&(e, arm)) {
@@ -314,7 +311,7 @@ fn under_branching(ast: &Ast, root: ExprId, e: ExprId) -> bool {
             ExprKind::Binary { op, .. } => matches!(op, BinOp::And | BinOp::Or),
             _ => false,
         };
-        todo.extend(ast.sub_exprs(x).into_iter().map(|y| (y, under || branching)));
+        todo.extend(ast.work_exprs(x).into_iter().map(|y| (y, under || branching)));
     }
     true
 }
@@ -326,7 +323,7 @@ fn reads_back(ast: &Ast, e: ExprId) -> bool {
         if matches!(ast.expr(x).kind, ExprKind::Feedback(_)) {
             return true;
         }
-        todo.extend(ast.sub_exprs(x));
+        todo.extend(ast.work_exprs(x));
     }
     false
 }

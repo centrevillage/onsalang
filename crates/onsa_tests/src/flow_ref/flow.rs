@@ -274,7 +274,7 @@ fn clock_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
                     .ok_or(Fault::Internal("clocks that do not join"))
             })
         }
-        _ => body.ast.sub_exprs(e).into_iter().try_fold(Clock::Const, |c, x| {
+        _ => body.ast.value_exprs(e).into_iter().try_fold(Clock::Const, |c, x| {
             join(c, clock_in(asked, body, known, root, x)?).ok_or(Fault::Internal("clocks that do not join"))
         }),
     }

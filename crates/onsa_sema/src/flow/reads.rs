@@ -82,7 +82,7 @@ pub(super) fn locals(body: &BodyInfo, ast: &Ast, roots: impl Iterator<Item = Exp
         if let Some(&Target::Local(l)) = body.targets.get(&x) {
             reads.insert(l);
         }
-        todo.extend(ast.sub_exprs(x));
+        todo.extend(ast.work_exprs(x));
     }
     reads
 }
@@ -641,7 +641,7 @@ impl Marker<'_> {
             if local || matches!(self.ast.expr(x).kind, ExprKind::Feedback(_)) {
                 return true;
             }
-            todo.extend(self.ast.sub_exprs(x).into_iter().filter(|y| !self.firsts.contains(y)));
+            todo.extend(self.ast.value_exprs(x).into_iter().filter(|y| !self.firsts.contains(y)));
         }
         false
     }
@@ -827,7 +827,7 @@ impl Marker<'_> {
             if at || self.choose.nodes.contains_key(&x) || self.choose.sample_tick.contains(&x) {
                 return false;
             }
-            todo.extend(self.ast.sub_exprs(x));
+            todo.extend(self.ast.value_exprs(x));
         }
         name
     }

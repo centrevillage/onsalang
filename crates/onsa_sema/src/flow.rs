@@ -231,10 +231,14 @@ impl Cond {
     }
 }
 
-/// A top-level `let` of a flow body.
+/// A `let` of a flow body (§11.2).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct FlowLet {
+    pub block: ExprId,
+    pub stmt: StmtId,
+    /// Closest enclosing `let`, if any. A binding inside the output can also have none.
+    pub parent: Option<usize>,
     pub pat: PatId,
     /// Locals bound by the pattern (one for `let y = ...`).
     pub locals: Vec<LocalId>,
@@ -494,6 +498,8 @@ pub struct FlowInfo {
 /// can name a later `let`, §11.2).
 #[derive(Debug, Clone)]
 struct PendingLet {
+    block: ExprId,
+    parent: Option<usize>,
     stmt: StmtId,
     pat: PatId,
     init: ExprId,
@@ -546,6 +552,7 @@ pub(crate) struct FlowCx {
     pub(crate) depth: u32,
     inputs: Vec<LocalId>,
     pending: Vec<PendingLet>,
+    scopes: lets::Scopes,
     let_of_stmt: HashMap<StmtId, usize>,
     let_of_local: HashMap<LocalId, usize>,
     calls: Vec<NodeCall>,
@@ -603,15 +610,6 @@ pub(crate) struct ChainModifier {
 }
 
 impl FlowCx {
-    fn register_let(&mut self, p: PendingLet) {
-        let k = self.pending.len();
-        self.let_of_stmt.insert(p.stmt, k);
-        for &v in &p.locals {
-            self.let_of_local.insert(v, k);
-        }
-        self.pending.push(p);
-    }
-
     /// The unannotated `let` that binds a matching local after `at` or
     /// around it: a `^` reads it above the `let` or in its own value, before
     /// the value gives it a type (§4.7, S-395).

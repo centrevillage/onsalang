@@ -35,7 +35,7 @@ pub(super) struct Recorded {
 /// knows no clock.
 ///
 /// The walk of the clocks calls it at stage 2 in the order of the source:
-/// - [`NodeBuilder::start_root`] before each top-level `let` and the output;
+/// - [`NodeBuilder::start_root`] and [`NodeBuilder::end_root`] around each `let` and the output;
 /// - [`NodeBuilder::node`] at a delay or an instance call, before the walk
 ///   of its arguments, and [`NodeBuilder::leave_node`] after it;
 /// - at `par`, [`NodeBuilder::enter_par`] before the body and
@@ -86,8 +86,14 @@ impl NodeBuilder {
             Owner::Output => Vertex::Output,
             Owner::Par(_) => onsa_diag::internal::bug(None, "a `par` as the owner of a `let`"),
         };
-        self.owners = vec![owner];
-        self.readers = vec![(reader, false)];
+        self.owners.push(owner);
+        let lookback = self.readers.last().is_some_and(|r| r.1);
+        self.readers.push((reader, lookback));
+    }
+
+    pub(super) fn end_root(&mut self) {
+        self.readers.pop();
+        self.owners.pop();
     }
 
     /// `from` is read by the innermost reader around, once.
@@ -234,7 +240,7 @@ pub(in crate::flow) fn holds_state(ast: &Ast, e: ExprId) -> bool {
     while let Some(x) = todo.pop() {
         match ast.expr(x).kind {
             ExprKind::Call { kind: CallKind::Flow, .. } => return true,
-            _ => todo.extend(ast.sub_exprs(x)),
+            _ => todo.extend(ast.work_exprs(x)),
         }
     }
     false

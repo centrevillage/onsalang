@@ -203,7 +203,7 @@ impl<'a> Settle<'a> {
                 }
             }
             _ => {
-                for x in ast.sub_exprs(e) {
+                for x in ast.work_exprs(e) {
                     self.expr(x);
                 }
                 if let Some(class) = self.class(e) {

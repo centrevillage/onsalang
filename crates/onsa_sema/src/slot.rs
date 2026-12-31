@@ -103,7 +103,7 @@ pub(crate) fn inside(ast: &Ast, root: ExprId, e: ExprId) -> Option<Spot> {
 }
 
 /// The place of `e` under `root`, found from the root down with
-/// [`Ast::sub_exprs`] (each expression once; linear in the body, which the
+/// [`Ast::work_exprs`] (each expression once; linear in the body, which the
 /// error stops, so once a body); `None` when `e` is not under `root`.
 pub(crate) fn slot_of(ast: &Ast, root: ExprId, e: ExprId) -> Option<Place> {
     let mut todo = vec![(root, Slot::Free, (Slot::Free, None))];
@@ -126,7 +126,7 @@ pub(crate) fn slot_of(ast: &Ast, root: ExprId, e: ExprId) -> Option<Place> {
             ExprKind::Range(r) | ExprKind::Par { range: r, .. } => [Some(r.lo), Some(r.hi)],
             _ => [None, None],
         };
-        for c in ast.sub_exprs(x) {
+        for c in ast.work_exprs(x) {
             let place = operands.iter().flatten().find(|(o, _)| *o == c);
             let s = match place {
                 Some(&(_, p)) => Slot::Operand(p),

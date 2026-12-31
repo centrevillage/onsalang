@@ -40,7 +40,7 @@ fn atom(body: &Body, e: ExprId) -> bool {
 
 pub(super) fn feedback(body: &Body, e: ExprId) -> bool {
     matches!(body.ast.expr(e).kind, ExprKind::Feedback(_))
-        || body.ast.sub_exprs(e).into_iter().any(|x| feedback(body, x))
+        || body.ast.value_exprs(e).into_iter().any(|x| feedback(body, x))
 }
 
 /// `panic("…")`: its value is of any type, so it is kept whatever the table says of it.
@@ -59,7 +59,7 @@ fn reads_loop(body: &Body, known: &Known, e: ExprId) -> Result<bool, Fault> {
     let delay = matches!(body.ast.expr(head).kind, ExprKind::Call { .. })
         && matches!(body.called(head), Ok(Called::Builtin(FlowBuiltin::Delay(_))));
     let first = args_of(body, head).into_iter().nth(Delay::SAVED).filter(|_| delay);
-    for x in body.ast.sub_exprs(e) {
+    for x in body.ast.value_exprs(e) {
         if Some(x) == first {
             if feedback(body, x) && loops_other_than(body, known, x, stage_of(body, known, e, head)?)? {
                 return Ok(true);
@@ -76,7 +76,7 @@ fn loops_other_than(body: &Body, known: &Known, e: ExprId, mine: Clock) -> Resul
     if matches!(body.ast.expr(e).kind, ExprKind::Feedback(_)) {
         return Ok(stage_of(body, known, e, e)? != mine);
     }
-    for x in body.ast.sub_exprs(e) {
+    for x in body.ast.value_exprs(e) {
         if loops_other_than(body, known, x, mine)? {
             return Ok(true);
         }
@@ -91,7 +91,7 @@ fn reads_unknown(body: &Body, known: &Known, part: ExprId, x: ExprId) -> bool {
         ExprKind::Path(_) | ExprKind::Field { .. } if body.names(x) => {
             matches!(body.target(x), Ok(Target::Local(l)) if !known.contains_key(l) && !body.bound_within(*l, part))
         }
-        _ => body.ast.sub_exprs(x).into_iter().any(|y| reads_unknown(body, known, part, y)),
+        _ => body.ast.work_exprs(x).into_iter().any(|y| reads_unknown(body, known, part, y)),
     }
 }
 
@@ -144,7 +144,7 @@ fn stage_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
         },
         _ => {
             let mut stage = Clock::Const;
-            for x in body.ast.sub_exprs(e) {
+            for x in body.ast.value_exprs(e) {
                 stage = join(stage, stage_in(asked, body, known, root, x)?).unwrap_or(stage);
             }
             for c in conditions(body, e) {
@@ -281,7 +281,7 @@ pub(super) fn in_branch(body: &Body, call: ExprId) -> Result<bool, Fault> {
             }
             ExprKind::Match { scrutinee, arms, .. } => go(*scrutinee, inside)
                 .or_else(|| arms.iter().find_map(|a| a.guard.and_then(|g| go(g, inside)).or_else(|| go(a.body, true)))),
-            _ => body.ast.sub_exprs(e).into_iter().find_map(|x| go(x, inside)),
+            _ => body.ast.work_exprs(e).into_iter().find_map(|x| go(x, inside)),
         }
     }
     let root = body.view.flow(body.def)?.body;
@@ -428,7 +428,7 @@ pub(super) fn early_ok(
 /// Does `e` hold a call of an instance or a delay (what has state, §11.5)?
 pub(super) fn has_state(body: &Body, e: ExprId) -> bool {
     matches!(body.ast.expr(e).kind, ExprKind::Call { kind: CallKind::Flow, .. })
-        || body.ast.sub_exprs(e).into_iter().any(|x| has_state(body, x))
+        || body.ast.work_exprs(e).into_iter().any(|x| has_state(body, x))
 }
 
 /// What a name that stands for `e` is (a `let` of it, an arm binding of it as an object): the stage its value is made in (S-1196) and the clock

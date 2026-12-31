@@ -85,7 +85,7 @@ pub(super) fn saved(info: &FlowInfo, ast: &Ast, of: ExprId, part: bool) -> Vec<E
             (Some(&receiver), _) => todo.push(receiver),
             (None, Some(&PlanKind::Vdelay { d, .. })) => todo.push(d),
             (None, Some(PlanKind::Prev { .. } | PlanKind::Delay { .. } | PlanKind::Instance { .. })) => {}
-            (None, Some(PlanKind::Par { .. }) | None) => todo.extend(ast.sub_exprs(e).into_iter().rev()),
+            (None, Some(PlanKind::Par { .. }) | None) => todo.extend(ast.work_exprs(e).into_iter().rev()),
         }
     }
     saved

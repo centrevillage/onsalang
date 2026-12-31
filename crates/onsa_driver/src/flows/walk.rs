@@ -236,7 +236,7 @@ impl<'a> Builder<'a> {
                 }
                 _ => {}
             }
-            todo.extend(self.ast.sub_exprs(e).into_iter().rev().map(|x| (x, back)));
+            todo.extend(self.ast.work_exprs(e).into_iter().rev().map(|x| (x, back)));
         }
         reads
     }

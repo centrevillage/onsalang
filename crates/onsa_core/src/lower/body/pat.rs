@@ -876,7 +876,7 @@ fn guard_reads(cx: &FnCx, g: ExprId) -> std::collections::HashSet<u32> {
         if let Some(Target::Local(l)) = cx.info.targets.get(&e) {
             read.insert(l.0);
         }
-        work.extend(cx.ast.sub_exprs(e));
+        work.extend(cx.ast.work_exprs(e));
     }
     read
 }

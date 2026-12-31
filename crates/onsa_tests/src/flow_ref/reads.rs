@@ -41,7 +41,7 @@ impl Walk<'_, '_> {
 
     fn reads(&self, body: Body, e: ExprId) -> bool {
         let local = matches!(body.target(e), Ok(onsa_sema::Target::Local(l)) if self.rendered.contains_key(l));
-        local || body.ast.sub_exprs(e).into_iter().any(|x| self.reads(body, x))
+        local || body.ast.work_exprs(e).into_iter().any(|x| self.reads(body, x))
     }
 
     /// A path into the outputs (`.out` or a field, then the channel and the frame), or a primitive on one.

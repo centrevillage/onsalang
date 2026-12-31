@@ -141,7 +141,7 @@ impl Walker<'_> {
     /// condition (`true`) or the first argument of a delay (`false`).
     fn parts(&self, e: ExprId) -> Vec<(ExprId, Option<bool>)> {
         let ExprKind::Call { callee, kind: CallKind::Flow, args } = &self.ast.expr(e).kind else {
-            return self.ast.sub_exprs(e).into_iter().map(|x| (x, None)).collect();
+            return self.ast.work_exprs(e).into_iter().map(|x| (x, None)).collect();
         };
         let delay = matches!(instance_form(self.ast, *callee), Outside::Past);
         let args = args.iter().enumerate().map(|(k, a)| match delay {

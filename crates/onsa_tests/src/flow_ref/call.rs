@@ -118,7 +118,7 @@ pub(super) fn parts(body: &Body, e: ExprId) -> Vec<ExprId> {
             receiver.into_iter().chain(args.iter().map(|a| a.expr)).collect()
         }
         (ExprKind::Field { .. }, _) if body.names(e) => vec![],
-        _ => ast.sub_exprs(e),
+        _ => ast.work_exprs(e),
     }
 }
 

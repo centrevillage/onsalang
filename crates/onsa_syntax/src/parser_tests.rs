@@ -1237,7 +1237,7 @@ fn a_derived_clock_holds_its_base_operator_n_and_parenthesis() {
     let ratio = output.ratio.as_ref().expect("a ratio");
     assert_eq!((ratio.op, text(p.ast.expr(ratio.n).span), text(output.span)), (RatioOp::Mul, "K", "at (sample * K)"));
     let body = p.ast.expr(f.body);
-    let at = p.ast.sub_exprs(f.body).into_iter().chain([f.body]).find_map(|e| match &p.ast.expr(e).kind {
+    let at = p.ast.work_exprs(f.body).into_iter().chain([f.body]).find_map(|e| match &p.ast.expr(e).kind {
         ExprKind::At { clock, .. } => Some(clock.clone()),
         _ => None,
     });

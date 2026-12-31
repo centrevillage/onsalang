@@ -113,7 +113,7 @@ fn object_of(body: &Body, l: LocalId, e: ExprId) -> Result<Option<ExprId>, Fault
             }
         }
     }
-    for x in body.ast.sub_exprs(e) {
+    for x in body.ast.work_exprs(e) {
         if let Some(object) = object_of(body, l, x)? {
             return Ok(Some(object));
         }

@@ -169,7 +169,7 @@ impl<'a> Walker<'a> {
                 }
                 ExprKind::Index { .. } if matches!(place, Place::DotCallee(_)) => self.index(e, Square::DotCalled),
                 // A field of a value that is no name (`f().x`).
-                ExprKind::Path(_) | ExprKind::Field { .. } => self.exprs(self.ast.sub_exprs(e)),
+                ExprKind::Path(_) | ExprKind::Field { .. } => self.exprs(self.ast.work_exprs(e)),
                 // After a member of such a value (`f().m::[I32]`, S-977).
                 ExprKind::TypeArgs { base, args } => {
                     self.name_at(*base, Place::Value)?;

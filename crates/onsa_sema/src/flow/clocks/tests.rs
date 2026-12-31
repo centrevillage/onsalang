@@ -1099,3 +1099,293 @@ fn an_argument_of_a_part_at_param_is_under_the_conditions_decided_by_then() {
         assert_eq!(got, [want], "{body}");
     }
 }
+
+type Visits = Vec<(super::Mode, onsa_syntax::ast::ExprId)>;
+
+thread_local! {
+    static VISITS: std::cell::RefCell<Option<Visits>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn visit(mode: super::Mode, e: onsa_syntax::ast::ExprId) {
+    VISITS.with_borrow_mut(|v| {
+        if let Some(v) = v {
+            v.push((mode, e));
+        }
+    });
+}
+
+mod nested {
+    use super::super::*;
+    use super::{VISITS, Visits};
+    use crate::names::body::ModifierCall;
+    use crate::tests::{check, own_def};
+    use onsa_syntax::ast::ItemKind;
+
+    const HEAD: &str = "pub flow f(x: U32 at sample, p: U32 at param, m: U32 at event) -> U32 at sample";
+
+    /// Supply the locals of these single-name, no-shadowing trees directly:
+    /// the names stage still stops at a nested statement (E0806).
+    fn nested(text: &str) -> (Walked, FlowInfo, Visits) {
+        let mut a = check(&format!("{HEAD} {{ x +% p +% (m at sample) }}"));
+        assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+        let id = own_def(&a, "f");
+        let plan = a.plan(FlowId::decl(id)).unwrap();
+        let mut body = BodyInfo { locals: plan.body.locals.clone(), ..Default::default() };
+        let mut cx = FlowCx { inputs: plan.inputs.clone(), ..Default::default() };
+        let src = format!("{HEAD} {{\n{text}\n}}");
+        let module = crate::tests::module(&src);
+        let ast = &module.parsed.ast;
+        let ItemKind::Flow(f) = &ast.item(ast.root[0]).kind else { panic!() };
+        let ExprKind::Block(b) = &ast.expr(f.body).kind else { panic!() };
+        let crate::def::DefKind::Flow(decl) = &mut a.defs[id.0 as usize].kind else { panic!() };
+        decl.body = f.body;
+        cx.register_lets(ast, f.body);
+        cx.output = b.tail;
+        let names = a.names.get_mut(&id).unwrap();
+        let ty = body.locals[0].ty;
+        let mut bind = |name: &str, origin: Origin| {
+            let id = LocalId(body.locals.len() as u32);
+            let mut local = body.locals[0].clone();
+            local.name = name.to_owned();
+            body.locals.push(local);
+            let mut binding = names.bindings[0].clone();
+            binding.origin = origin;
+            binding.name = name.to_owned();
+            names.bindings.push(binding);
+            id
+        };
+        for (k, p) in cx.pending.iter_mut().enumerate() {
+            if let Some(name) = &p.name {
+                let l = bind(name, Origin::Let(p.stmt));
+                cx.let_of_local.insert(l, k);
+                body.pat_locals.insert(p.pat, l);
+                p.locals.push(l);
+            }
+        }
+        for (index, expr) in ast.exprs.iter().enumerate() {
+            let e = ExprId(index as u32);
+            body.expr_types.insert(e, ty);
+            match &expr.kind {
+                ExprKind::At { .. } => {
+                    cx.at_clocks.insert(e, Clock::SAMPLE);
+                }
+                ExprKind::Par { var, .. } => {
+                    let l = bind(&var.name, Origin::Par(e));
+                    cx.pars.insert(e, (l, 0, 2, RangeEnd::Excluded));
+                }
+                ExprKind::Match { scrutinee, arms, .. } => {
+                    let pat = arms[0].pat;
+                    let PatKind::Bind(n) = &ast.pat(pat).kind else { panic!() };
+                    let l = bind(&n.name, Origin::Arm { scrutinee: *scrutinee, arm: 0 });
+                    body.pat_locals.insert(pat, l);
+                }
+                ExprKind::Call { callee, args, .. } if matches!(ast.expr(*callee).kind, ExprKind::Field { .. }) => {
+                    let ExprKind::Field { base: head, ref name } = ast.expr(*callee).kind else { unreachable!() };
+                    let modifier = crate::flow_names::Modifier::When;
+                    let name = name.span;
+                    names.modifiers.insert(e, ModifierCall { modifier, receiver: head, head, name });
+                    let plan =
+                        PlanModifier { modifier, ratio: None, cond: Some(args[0].expr), name, reset: None, port: None };
+                    let mods = vec![ChainModifier { call: e, receiver: head, plan }];
+                    cx.chains.insert(head, ModifierChain { ratio: Some(Ratio(0)), size: 0, mods });
+                }
+                ExprKind::Call { args, .. } => {
+                    cx.calls.push(NodeCall {
+                        expr: e,
+                        kind: NodeKind::Delay(Delay::Prev, None),
+                        args: vec![args[0].expr],
+                        init_expr: None,
+                        ty,
+                    });
+                }
+                _ => {}
+            }
+        }
+        for (index, expr) in ast.exprs.iter().enumerate() {
+            if let ExprKind::Path(path) = &expr.kind
+                && path.segments[0].name != Delay::Prev.name()
+            {
+                let l = body.locals.iter().position(|l| l.name == path.segments[0].name).unwrap();
+                body.targets.insert(ExprId(index as u32), Target::Local(LocalId(l as u32)));
+            }
+        }
+        let error = a.types.error();
+        VISITS.set(Some(Vec::new()));
+        let w = walk(&a, &[], (ast, &src), id, &body, &cx, error);
+        let visits = VISITS.take().unwrap();
+        if w.diag.is_none() {
+            w.post_check(&cx, ast);
+        }
+        let mut info = FlowInfo {
+            decl: Arc::new(FlowBody { body, scopes: cx.scopes, ..Default::default() }),
+            clocks: w.info.clone(),
+            ..Default::default()
+        };
+        info.set_lets(cx.pending.iter().zip(&w.checked).map(|(p, &clock)| FlowLet {
+            block: p.block,
+            stmt: p.stmt,
+            parent: p.parent,
+            pat: p.pat,
+            locals: p.locals.clone(),
+            name: p.name.clone(),
+            ty,
+            clock,
+            stage: clock,
+            init: p.init,
+            span: p.span,
+            state: false,
+            mem: None,
+        }));
+        let inputs = special::Inputs {
+            nodes: cx.calls.iter().map(|c| (c.expr, None)).collect(),
+            sample_rate: HashSet::default(),
+            sample_tick: HashSet::default(),
+        };
+        stages::of_walk(&mut info, ast, &inputs);
+        (w, info, visits)
+    }
+
+    #[test]
+    fn children_finish_before_their_parent_and_siblings_in_order() {
+        let (w, info, _) = nested(
+            "let a = {
+  let b = p at sample
+  let c = b
+  let _ = x
+  c
+}
+{
+  let v = a
+  v
+}",
+        );
+        assert!(w.diag.is_none(), "{:?}", w.diag);
+        let order = lets::value_order(info.all_lets().iter().map(|l| l.parent));
+        assert_eq!(order, [1, 2, 3, 0, 4]);
+        assert_eq!(w.lets, [Clock::SAMPLE; 5]);
+        let stages: Vec<_> = info.all_lets().iter().map(|l| l.stage).collect();
+        use Clock::Param;
+        assert_eq!(stages, [Param, Param, Param, Clock::SAMPLE, Param]);
+        let readers: Vec<_> = w.edges.iter().map(|e| e.to).collect();
+        use Vertex::{Let, Output};
+        assert_eq!(readers, [Let(1), Let(2), Let(3), Let(0), Let(4), Output]);
+    }
+
+    #[test]
+    fn an_arm_reads_one_shared_scrutinee_and_the_index_is_constant() {
+        let (w, _, visits) = nested(
+            "let a = match p +% 1 {
+  v => {
+    let b = v +% v
+    let c = v +% b
+    c
+  },
+}
+let d = par i in 0..<2 {
+  let j = i
+  let _ = x
+  j
+}
+a +% d[0]",
+        );
+        assert!(w.diag.is_none(), "{:?}", w.diag);
+        use Clock::{Const, Param};
+        assert_eq!(w.lets, [Param, Param, Param, Const, Const, Clock::SAMPLE]);
+        for mode in [Mode::Deps, Mode::Solve, Mode::Check] {
+            let mut seen = HashSet::default();
+            for &(m, e) in &visits {
+                if m == mode {
+                    assert!(seen.insert(e), "{mode:?} twice at {e:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_does_not_hide_the_source_of_a_nested_arm_binding() {
+        let (w, _, _) = nested(
+            "let a = (match p {
+  u => match u {
+    v => {
+      let b = v
+      b
+    },
+  },
+}) at sample
+a",
+        );
+        assert!(w.diag.is_none(), "{:?}", w.diag);
+        assert_eq!(w.lets, [Clock::SAMPLE, Clock::Param]);
+    }
+
+    #[test]
+    fn a_delay_keeps_lookback_across_statements_and_restores_its_reader() {
+        let (w, _, _) = nested(
+            "let y = prev~({
+  let v = x
+  v
+})
+y",
+        );
+        assert!(w.diag.is_none(), "{:?}", w.diag);
+        let reads: Vec<_> = w.edges.iter().map(|e| (e.to, e.lookback)).collect();
+        assert_eq!(reads, [(Vertex::Let(1), true), (Vertex::Node(NodeId(0)), true), (Vertex::Output, false)]);
+    }
+
+    #[test]
+    fn a_branch_still_forbids_a_delay_and_mix_follows_a_child_through_its_parent() {
+        let (w, _, _) = nested(
+            "if true {
+  let a = prev~(x)
+  a
+} else { x }",
+        );
+        assert_eq!(w.diag.unwrap().code, Code::E0811);
+        let (w, _, _) = nested(
+            "let a = {
+  let b = m +% x
+  b
+}
+prev~(a)",
+        );
+        assert_eq!(w.diag.unwrap().code, Code::E0815);
+    }
+
+    #[test]
+    fn a_modifier_reads_the_completed_siblings_before_the_parent() {
+        let (w, _, _) = nested(
+            "let outer = {
+  let a = p at sample
+  let b = a
+  let y = prev~(x).when~(b != 0)
+  let z = prev~(x).when~(x != 0)
+  y +% z
+}
+outer",
+        );
+        assert!(w.diag.is_none(), "{:?}", w.diag);
+        assert!(w.nodes[0].ports.is_empty());
+        assert_eq!(w.nodes[1].ports, [(0, Ratio(0))]);
+        assert_eq!(w.recorded[0].owner, Owner::Let(3));
+        assert_eq!(w.recorded[1].owner, Owner::Let(4));
+    }
+
+    #[test]
+    fn visits_grow_linearly_with_nested_initializers() {
+        onsa_diag::stack::run(|| {
+            for depth in [1, 8, 32, 64] {
+                let mut value = "p".to_owned();
+                for k in 0..depth {
+                    value = format!("{{\nlet n{k} = {value}\nn{k}\n}}");
+                }
+                let (w, _, visits) = nested(&format!("let y = {value}\ny"));
+                assert!(w.diag.is_none(), "{:?}", w.diag);
+                assert_eq!(w.lets, vec![Clock::Param; depth + 1]);
+                for mode in [Mode::Deps, Mode::Solve, Mode::Check] {
+                    let count = visits.iter().filter(|(m, _)| *m == mode).count();
+                    assert_eq!(count, 2 * depth + 1 + usize::from(mode == Mode::Check), "{mode:?} at {depth}");
+                }
+            }
+        });
+    }
+}

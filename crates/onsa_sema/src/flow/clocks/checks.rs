@@ -448,7 +448,7 @@ impl Walk<'_> {
             if self.calls.get(&x).is_some_and(|&i| matches!(self.cx.calls[i].kind, NodeKind::Delay(..))) {
                 return true;
             }
-            todo.extend(self.ast.sub_exprs(x));
+            todo.extend(self.ast.work_exprs(x));
         }
         false
     }

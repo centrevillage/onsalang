@@ -33,7 +33,7 @@ fn bare_name(body: &Body, e: ExprId) -> bool {
 /// Does `e` read one of the locals `chosen`?
 fn reads_any(body: &Body, e: ExprId, chosen: &[LocalId]) -> bool {
     matches!(body.target(e), Ok(Target::Local(l)) if body.names(e) && chosen.contains(l))
-        || body.ast.sub_exprs(e).into_iter().any(|x| reads_any(body, x, chosen))
+        || body.ast.value_exprs(e).into_iter().any(|x| reads_any(body, x, chosen))
 }
 
 /// Does the end of the stage decide `x` (§11.3, S-1249): it holds a `^name` that counts, or reads a binding that one chooses (`chosen`, from [`chosen_bindings`])? The one judgment of "late": the plan (`Reg::is_late`), the snapshot
@@ -54,7 +54,7 @@ pub(super) fn chosen_bindings(body: &Body, e: ExprId, chosen: &mut Vec<LocalId>)
             }
         }
     }
-    for x in body.ast.sub_exprs(e) {
+    for x in body.ast.work_exprs(e) {
         chosen_bindings(body, x, chosen);
     }
 }
@@ -437,5 +437,5 @@ impl<'a> Frame<'a> {
 fn holds_event_read(body: &Body, known: &Known, e: ExprId) -> bool {
     let event = matches!(body.target(e), Ok(Target::Local(l)) if body.names(e)
         && matches!(known.get(l).and_then(|s| s.read), Some(Clock::Event(_))));
-    event || body.ast.sub_exprs(e).into_iter().any(|x| holds_event_read(body, known, x))
+    event || body.ast.work_exprs(e).into_iter().any(|x| holds_event_read(body, known, x))
 }

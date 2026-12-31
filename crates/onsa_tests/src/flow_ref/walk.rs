@@ -712,7 +712,7 @@ fn views(body: Body, e: ExprId) -> bool {
         }
         body.view.flow_ty(t).is_some_and(|(_, f)| f.views()) || matches!(body.view.ty(t), Ty::Builtin(..))
     });
-    of || event_border(body, e) || body.ast.sub_exprs(e).into_iter().any(|x| views(body, x))
+    of || event_border(body, e) || body.ast.work_exprs(e).into_iter().any(|x| views(body, x))
 }
 
 /// Whether `e` calls `process` or `render` of a flow that gives events: they are written to a `Span` of the caller, which this unit does not take.

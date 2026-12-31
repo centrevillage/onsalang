@@ -56,7 +56,7 @@ fn joined_to_output(ast: &Ast, names: &BodyNames, body: ExprId, p: BindingId) ->
             ExprKind::Tuple(_) | ExprKind::Array(_) | ExprKind::Struct { .. } => true,
             _ => false,
         };
-        todo.extend(ast.sub_exprs(x).into_iter().map(|y| (y, joined && part(y))));
+        todo.extend(ast.work_exprs(x).into_iter().map(|y| (y, joined && part(y))));
     }
     true
 }

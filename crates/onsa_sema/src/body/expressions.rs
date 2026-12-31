@@ -67,7 +67,7 @@ impl<'a> Checker<'a> {
         // A block passes on its tail's type, independent of its statements.
         let t = if self.a.failed.contains_key(&self.def)
             && !matches!(self.expr(e).kind, ExprKind::Block(_))
-            && self.ast.sub_exprs(e).into_iter().any(|x| self.body_type(x).is_some_and(|t| self.mentions_error(t)))
+            && self.ast.value_exprs(e).into_iter().any(|x| self.body_type(x).is_some_and(|t| self.mentions_error(t)))
         {
             self.a.types.error()
         } else {

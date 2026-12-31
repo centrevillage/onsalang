@@ -587,7 +587,7 @@ fn the_evaluator_evaluates_the_forms_of_the_list_and_hands_the_others_to_the_hos
             while let Some(e) = todo.pop() {
                 let kind = format!("{:?}", body.ast.expr(e).kind);
                 seen.insert(kind.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("").to_string());
-                todo.extend(body.ast.sub_exprs(e));
+                todo.extend(body.ast.work_exprs(e));
             }
         }
         seen

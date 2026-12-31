@@ -36,7 +36,7 @@ use super::plan::bounds::Ports;
 use super::plan::{Edge, Owner};
 use super::*;
 use crate::clock::{self, ClockFrame, EventSrc, Ratio, delay_out, grounded, loop_clock, rebase, rooted};
-use crate::names::body::BodyNames;
+use crate::names::body::{BodyNames, Origin};
 
 mod branches;
 mod checks;
@@ -119,6 +119,9 @@ pub(crate) fn finish_flow(
     let ty = |p: &PendingLet| body.expr_types.get(&p.init).copied().unwrap_or(error);
     let lets = fcx.pending.iter().zip(&w.checked);
     let lets = lets.map(|(p, &clock)| FlowLet {
+        block: p.block,
+        stmt: p.stmt,
+        parent: p.parent,
         pat: p.pat,
         locals: p.locals.clone(),
         name: p.name.clone(),
@@ -133,7 +136,11 @@ pub(crate) fn finish_flow(
     info.set_lets(lets);
     #[cfg(test)]
     let checked = w.clone();
-    info.decl = Arc::new(FlowBody { body, let_of_local: std::mem::take(&mut fcx.let_of_local).into() });
+    info.decl = Arc::new(FlowBody {
+        body,
+        scopes: std::mem::take(&mut fcx.scopes),
+        let_of_local: std::mem::take(&mut fcx.let_of_local).into(),
+    });
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
     info.complete = w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() && !fcx.unread;
@@ -268,6 +275,10 @@ pub(super) struct Walk<'a> {
     bottom: bool,
     /// `Deps`: the `let`s read.
     deps: Vec<usize>,
+    /// Scrutinees available across initializer boundaries. They share a dependency
+    /// vertex after the let numbers, but never a let's grounding or loop clock.
+    sources: HashMap<ExprId, usize>,
+    source_clocks: HashMap<ExprId, (Option<Clock>, bool)>,
     /// The clocks of the bindings of a `match` arm and of a `par` index.
     scoped: HashMap<LocalId, Option<Clock>>,
     checked: Vec<Option<Clock>>,
@@ -305,8 +316,10 @@ pub(super) struct Walk<'a> {
     failing: Vec<bool>,
     /// The component of the `let` walked, none of the output.
     reader: Option<usize>,
-    /// The stages of the `let`s checked, in their order ([`stages::of_params`]).
-    let_stages: Vec<Clock>,
+    /// The order initializers finish in, and the prefix staged by [`stages::of_params`].
+    value_order: Vec<usize>,
+    staged: usize,
+    let_stages: Vec<Option<Clock>>,
     /// [`Walked::output`].
     output: Clock,
     /// The arguments and conditions of parts around the expression walked
@@ -384,6 +397,8 @@ pub(super) fn walk(
         lets: vec![None; n],
         bottom: false,
         deps: Vec::new(),
+        sources: HashMap::default(),
+        source_clocks: HashMap::default(),
         scoped: HashMap::default(),
         checked: vec![None; n],
         bad_clocks: HashSet::default(),
@@ -404,6 +419,8 @@ pub(super) fn walk(
         component: vec![0; n],
         failing: vec![false; n],
         reader: None,
+        value_order: lets::value_order(cx.pending.iter().map(|p| p.parent)),
+        staged: 0,
         let_stages: Vec::new(),
         output: Clock::SAMPLE,
         parts: 0,
@@ -418,21 +435,15 @@ pub(super) fn walk(
         Arc::make_mut(&mut w.out.locals).insert(*l, input.body_clock());
     }
     w.solve();
-    // S-1139 (a): of the clocks of stage 1 (a ratio or an event), before the nodes are named.
-    for (p, c) in cx.pending.iter().zip(&w.lets) {
-        if c.is_some_and(|c| c.of_ratio() || matches!(c, Clock::Event(_))) {
-            w.recorder.apart(super::plan::names::value_call(names, p.init));
-        }
-    }
     w.check();
-    w.stmt = None;
-    mix::check(&mut w);
     let solved = |c: Option<Clock>| c.unwrap_or_else(|| onsa_diag::internal::bug(span, "a `let` left unsolved"));
+    // A rejected node may have stopped before the statements in its arguments.
+    let checked = |c: Option<Clock>| if w.diag.is_some() { c.unwrap_or(Clock::Error) } else { solved(c) };
     let (recorded, edges) = w.recorder.finish();
     Walked {
         lets: w.lets.into_iter().map(solved).collect(),
         bad_clocks: w.bad_clocks,
-        checked: w.checked.into_iter().map(solved).collect(),
+        checked: w.checked.into_iter().map(checked).collect(),
         output: w.output,
         info: w.out,
         diag: w.diag,
@@ -449,15 +460,34 @@ pub(super) fn walk(
 impl Walk<'_> {
     /// Stage 1: the reads of each `let`, then its component.
     fn solve(&mut self) {
-        let deps = self.clock_deps();
-        self.solve_components(&deps);
+        let mut sources = Vec::new();
+        let cx = self.cx;
+        if cx.pending.iter().any(|p| !cx.scopes.direct(p.block)) {
+            // A scrutinee can itself read the binding of an enclosing arm.
+            for binding in &self.names.bindings {
+                if let Origin::Arm { scrutinee, .. } = binding.origin {
+                    self.sources.entry(scrutinee).or_insert_with(|| {
+                        sources.push(scrutinee);
+                        cx.pending.len() + sources.len() - 1
+                    });
+                }
+            }
+        }
+        let deps = self.clock_deps(&sources);
+        self.solve_components(&deps, &sources);
+        // S-1139 (a): of the clocks of stage 1 (a ratio or an event), before the nodes are named.
+        for (p, c) in cx.pending.iter().zip(&self.lets) {
+            if c.is_some_and(|c| c.of_ratio() || matches!(c, Clock::Event(_))) {
+                self.recorder.apart(super::plan::names::value_call(self.names, p.init));
+            }
+        }
     }
 
     /// Reads in Mode::Deps stop at clock cuts, unlike the reads of the plan.
-    fn clock_deps(&mut self) -> Vec<Vec<usize>> {
-        let mut deps = Vec::with_capacity(self.cx.pending.len());
-        for p in &self.cx.pending {
-            self.expr(p.init);
+    fn clock_deps(&mut self, sources: &[ExprId]) -> Vec<Vec<usize>> {
+        let mut deps = Vec::with_capacity(self.cx.pending.len() + sources.len());
+        for root in self.cx.pending.iter().map(|p| p.init).chain(sources.iter().copied()) {
+            self.expr(root);
             let mut d = std::mem::take(&mut self.deps);
             d.sort_unstable();
             d.dedup();
@@ -466,9 +496,22 @@ impl Walk<'_> {
         deps
     }
 
-    fn solve_components(&mut self, deps: &[Vec<usize>]) {
+    fn solve_components(&mut self, deps: &[Vec<usize>], sources: &[ExprId]) {
         self.mode = Mode::Solve;
-        for (n, scc) in loops::components(deps).into_iter().enumerate() {
+        for (n, mut scc) in loops::components(deps).into_iter().enumerate() {
+            // Tarjan returns vertices in number order. Only lets contribute
+            // operands to the loop. Shared scrutinees are evaluated on demand.
+            let count =
+                if sources.is_empty() { scc.lets.len() } else { scc.lets.partition_point(|&k| k < self.lets.len()) };
+            if count == 0 {
+                continue;
+            }
+            let shared = scc.lets.split_off(count);
+            let forget = |w: &mut Self| {
+                for &k in &shared {
+                    w.source_clocks.remove(&sources[k - w.lets.len()]);
+                }
+            };
             self.reader = Some(n);
             scc.lets.iter().for_each(|&k| self.component[k] = n);
             // The first clash in a loop, in the order of its `let`s, then of
@@ -493,6 +536,8 @@ impl Walk<'_> {
             for &k in &scc.lets {
                 self.lets[k] = Some(c);
             }
+            // The second pass reads the loop clock instead of bottom.
+            forget(self);
             if scc.looped && c != Clock::Error {
                 for &k in &scc.lets {
                     self.failing[k] = self.expr(self.cx.pending[k].init) == Some(Clock::Error);
@@ -500,33 +545,22 @@ impl Walk<'_> {
                 self.clash = None;
             }
             if scc.looped {
+                forget(self);
                 self.loops.push(scc.lets);
             }
         }
     }
 
-    /// Stage 2: the `let`s in their order, each checked after its
-    /// initializer, then the output.
+    /// Only the top level starts a walk. Nested statements are checked in
+    /// place, with the same sites, bindings and delay as the block's tail.
     fn check(&mut self) {
         self.mode = Mode::Check;
-        let cx = self.cx;
-        for (k, p) in cx.pending.iter().enumerate() {
-            self.recorder.start_root(Owner::Let(k as u32));
-            self.reader = Some(self.component[k]);
-            self.stmt = Some(Stmt { root: p.init, start: p.span.start });
-            let c = grounded(self.expr(p.init).unwrap_or(Clock::Const));
-            self.report_slow_choices();
-            self.settle(p.init, c);
-            self.checked[k] = Some(c);
-            for &l in &p.locals {
-                Arc::make_mut(&mut self.out.locals).insert(l, c);
-            }
-            if let Some(x) = self.loop_clash[k] {
-                self.report_clash(p.init, x, true);
-            }
-            self.check_let(p);
-        }
         self.reader = None;
+        for (k, p) in self.cx.pending.iter().enumerate() {
+            if self.cx.scopes.direct(p.block) {
+                self.statement(k);
+            }
+        }
         if let Some(out) = self.cx.output {
             self.recorder.start_root(Owner::Output);
             self.stmt = Some(Stmt { root: out, start: self.ast.expr(out).span.start });
@@ -538,7 +572,33 @@ impl Walk<'_> {
                 self.settle(out, c);
                 self.check_out(out, c, at);
             }
+            self.recorder.end_root();
         }
+        self.stmt = None;
+        mix::check(self);
+    }
+
+    fn statement(&mut self, k: usize) {
+        let p = &self.cx.pending[k];
+        let outer = (self.reader, self.stmt, self.returning.take());
+        self.recorder.start_root(Owner::Let(k as u32));
+        self.reader = Some(self.component[k]);
+        self.stmt = Some(Stmt { root: p.init, start: p.span.start });
+        let c = grounded(self.expr(p.init).unwrap_or(Clock::Const));
+        if self.cx.scopes.direct(p.block) {
+            self.report_slow_choices();
+        }
+        self.settle(p.init, c);
+        self.checked[k] = Some(c);
+        for &l in &p.locals {
+            Arc::make_mut(&mut self.out.locals).insert(l, c);
+        }
+        if let Some(x) = self.loop_clash[k] {
+            self.report_clash(p.init, x, true);
+        }
+        self.check_let(p);
+        self.recorder.end_root();
+        (self.reader, self.stmt, self.returning) = outer;
     }
 
     /// At `Check`, `e`, used at the clock `at`, and its parts: each recorded
@@ -563,7 +623,7 @@ impl Walk<'_> {
                 let ArgRead { expr, at, .. } = self.node_clocks[k].args[i];
                 self.settle(expr, at);
             }),
-            None => self.ast.sub_exprs(e).into_iter().for_each(|x| self.settle(x, at)),
+            None => self.ast.value_exprs(e).into_iter().for_each(|x| self.settle(x, at)),
         }
     }
 
@@ -587,6 +647,8 @@ impl Walk<'_> {
     /// fault of its value that the rule of its clock rests on (E0805, not
     /// E0810: S-1133, [`Walk::fault`]).
     fn expr(&mut self, e: ExprId) -> Option<Clock> {
+        #[cfg(test)]
+        tests::visit(self.mode, e);
         let mut call_args = None;
         let outer = self.returning;
         let fallen = &self.a.inputs.fallen;
@@ -726,11 +788,20 @@ impl Walk<'_> {
             }
             ExprKind::Tuple(es) | ExprKind::Array(es) => self.join_of(e, es.iter().copied()),
             ExprKind::Struct { fields, .. } => self.join_of(e, fields.iter().map(|(_, x)| *x)),
-            ExprKind::Block(b) => match b.tail {
-                Some(t) => self.expr(t),
-                None if ast.error_tail(b) => Some(Clock::Error),
-                None => Some(Clock::Const),
-            },
+            ExprKind::Block(b) => {
+                if self.checking() {
+                    for stmt in &b.stmts {
+                        if let Some(&k) = self.cx.let_of_stmt.get(stmt) {
+                            self.statement(k);
+                        }
+                    }
+                }
+                match b.tail {
+                    Some(t) => self.expr(t),
+                    None if ast.error_tail(b) => Some(Clock::Error),
+                    None => Some(Clock::Const),
+                }
+            }
             ExprKind::If { .. } => self.if_chain(e),
             ExprKind::Match { scrutinee, arms, .. } => self.match_arms(e, *scrutinee, arms),
             ExprKind::Binary { .. } => {
@@ -778,6 +849,15 @@ impl Walk<'_> {
                     self.lets[k]
                 }
             };
+        }
+        if !self.checking() {
+            match self.names.bindings[id.0 as usize].origin {
+                Origin::Par(_) => return Some(Clock::Const),
+                Origin::Arm { scrutinee, .. } if self.sources.contains_key(&scrutinee) => {
+                    return self.scrutinee(scrutinee);
+                }
+                _ => {}
+            }
         }
         if let Some(&c) = self.scoped.get(&id) {
             return match self.fast.get(&id) {
@@ -836,11 +916,32 @@ impl Walk<'_> {
         }
     }
 
+    /// A shared scrutinee is still an expression. Keep its partial result
+    /// (including a read of bottom) for every use in this pass.
+    fn scrutinee(&mut self, x: ExprId) -> Option<Clock> {
+        if !self.checking()
+            && let Some(&k) = self.sources.get(&x)
+        {
+            if self.mode == Mode::Deps {
+                self.deps.push(k);
+                return None;
+            }
+            if let Some(&(c, partial)) = self.source_clocks.get(&x) {
+                self.bottom |= partial;
+                return c;
+            }
+            let result = self.bottoms(|w| w.expr(x));
+            self.source_clocks.insert(x, result);
+            return result.0;
+        }
+        self.expr(x)
+    }
+
     /// A pattern binds at the scrutinee clock. Parts read it at the clock of the choice (§11.5).
     fn match_arms(&mut self, e: ExprId, scrutinee: ExprId, arms: &[MatchArm]) -> Option<Clock> {
         // The scrutinee, then of each arm its guard and its body.
         let mut parts = super::positions(self.ast, e);
-        let s = parts.next().and_then(|(x, p)| self.placed(x, p));
+        let s = parts.next().and_then(|(x, _)| self.scrutinee(x));
         let mut ops = vec![(Some(scrutinee), s)];
         // What chooses an arm of a `match`: the scrutinee and the guards to it,
         // joined with no report (§11.5, R-679).
@@ -1140,7 +1241,7 @@ impl Walk<'_> {
             match (self.calls.get(&x).map(|&i| &self.cx.calls[i].kind), self.names.modifier(x)) {
                 (Some(NodeKind::Instance(_)), _) => {}
                 (_, Some(m)) => todo.push(m.receiver),
-                _ => todo.extend(self.ast.sub_exprs(x)),
+                _ => todo.extend(self.ast.value_exprs(x)),
             }
         }
         false

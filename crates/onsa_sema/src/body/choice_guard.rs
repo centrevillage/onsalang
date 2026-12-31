@@ -278,7 +278,7 @@ impl Checker<'_> {
                     }
                 }
             }
-            work.extend(self.ast.sub_exprs(e).into_iter().rev());
+            work.extend(self.ast.work_exprs(e).into_iter().rev());
         }
         out
     }

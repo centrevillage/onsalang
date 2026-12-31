@@ -409,7 +409,7 @@ impl<'a> Frame<'a> {
             // What chooses, then the calls of the branch it takes where the delay is written (§11.5); a choice that reads a `^name` has no state in its branches (E0811).
             ExprKind::If { cond: choice, .. } | ExprKind::Match { scrutinee: choice, .. } => {
                 self.early_calls(*choice)?;
-                let in_branches = body.ast.sub_exprs(e).into_iter().any(|x| x != *choice && has_state(&body, x));
+                let in_branches = body.ast.work_exprs(e).into_iter().any(|x| x != *choice && has_state(&body, x));
                 return if in_branches { self.chosen_branch(e, |f, x| f.early_calls(x)) } else { Ok(()) };
             }
             ExprKind::Par { body: inner, .. } => {
@@ -441,7 +441,7 @@ impl<'a> Frame<'a> {
             }
             _ => {}
         }
-        body.ast.sub_exprs(e).into_iter().try_for_each(|x| self.early_calls(x))
+        body.ast.work_exprs(e).into_iter().try_for_each(|x| self.early_calls(x))
     }
 
     /// The second phase of a tick: what the delays saved (and the delays inside them), then every one stored.
@@ -1097,5 +1097,5 @@ impl<'a> Frame<'a> {
 
 /// Does `root` hold the expression `target`?
 fn contains(body: &super::sema_view::Body, root: ExprId, target: ExprId) -> bool {
-    root == target || body.ast.sub_exprs(root).into_iter().any(|x| contains(body, x, target))
+    root == target || body.ast.work_exprs(root).into_iter().any(|x| contains(body, x, target))
 }

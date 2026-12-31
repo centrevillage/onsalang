@@ -48,7 +48,7 @@ pub(super) fn caret(body: &Body, e: ExprId) -> bool {
         (true, Ok(Called::Builtin(FlowBuiltin::Delay(_)))) => args_of(body, head).into_iter().nth(Delay::SAVED),
         _ => None,
     };
-    body.ast.sub_exprs(e).into_iter().any(|x| Some(x) != first && caret(body, x))
+    body.ast.value_exprs(e).into_iter().any(|x| Some(x) != first && caret(body, x))
 }
 
 /// The clock of the part of `root` (a `let` of the body; `known` as in [`pre`]) that holds `at` and that the stage of its clock
@@ -146,7 +146,7 @@ fn free(f: &mut Frame, known: &Known, (root, top): (ExprId, ExprId), e: ExprId, 
 
 /// Does `e` hold a field read of a name?
 fn reads_field(body: &Body, e: ExprId) -> bool {
-    field_of(body, e).is_some() || body.ast.sub_exprs(e).into_iter().any(|x| reads_field(body, x))
+    field_of(body, e).is_some() || body.ast.work_exprs(e).into_iter().any(|x| reads_field(body, x))
 }
 
 /// The clock of the events the call `e` gives when `e` is a call (of an instance, with its chain of modifiers) of a flow that gives events, else `None`: the clock of a step that is that call.
@@ -235,7 +235,7 @@ pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
         _ => {}
     }
     let called = matches!(body.ast.expr(e).kind, ExprKind::Call { .. });
-    let kids = if called { operands(&body, e) } else { body.ast.sub_exprs(e) };
+    let kids = if called { operands(&body, e) } else { body.ast.work_exprs(e) };
     kids.into_iter().try_for_each(|x| hoisted_calls(f, x))?;
     match f.run.as_ref().map(|r| r.stage) {
         Some(Stage::Tick(r)) => {
@@ -253,7 +253,7 @@ pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
 /// Does `x` read a name that is bound inside `within`?
 fn reads_bound_within(body: &Body, x: ExprId, within: ExprId) -> bool {
     matches!(body.target(x), Ok(Target::Local(l)) if body.names(x) && body.bound_within(*l, within))
-        || body.ast.sub_exprs(x).into_iter().any(|y| reads_bound_within(body, y, within))
+        || body.ast.work_exprs(x).into_iter().any(|y| reads_bound_within(body, y, within))
 }
 
 /// The parts of the arguments that the chain at `key` gathers that `here` makes, once in a stage (`Run::gathered`): where the call is written, before its work in the stage (S-1233), and `read_call` does it for a call that an expression reads.

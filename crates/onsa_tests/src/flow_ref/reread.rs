@@ -42,5 +42,5 @@ pub(super) fn stages_of(
 pub(super) fn reads_rewritten(body: &Body, known: &Known, e: ExprId) -> bool {
     let read =
         matches!(body.target(e), Ok(Target::Local(l)) if body.names(e) && known.get(l).is_some_and(|s| s.rewritten));
-    read || body.ast.sub_exprs(e).into_iter().any(|x| reads_rewritten(body, known, x))
+    read || body.ast.value_exprs(e).into_iter().any(|x| reads_rewritten(body, known, x))
 }

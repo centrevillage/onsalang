@@ -33,7 +33,7 @@ struct Stages<'a> {
     /// The stages of the `let`s made, in their order: a name reads an
     /// earlier one, `^y` a later one, with no recursion through the chain of
     /// the `let`s (one not made yet, read only in error, E0801, is of its clock).
-    lets: Vec<Clock>,
+    lets: Vec<Option<Clock>>,
 }
 
 /// The stages of the expressions and the locals the walk recorded,
@@ -50,11 +50,11 @@ pub(in crate::flow) fn of_walk(info: &mut FlowInfo, ast: &Ast, inputs: &super::s
         let_of_local: info.decl.let_of_local(&info.lets),
         fixed: &fixed,
         memo: HashMap::default(),
-        lets: Vec::with_capacity(info.all_lets().len()),
+        lets: vec![None; info.all_lets().len()],
     };
-    for l in info.lets.all_mut() {
-        l.stage = s.of_let(l.init, l.clock);
-        s.lets.push(l.stage);
+    for k in lets::value_order(info.all_lets().iter().map(|l| l.parent)) {
+        let l = &mut info.lets.all_mut()[k];
+        l.stage = s.of_let(k, l.init, l.clock);
     }
     for &e in info.clocks.exprs.keys() {
         s.of(e);
@@ -84,9 +84,11 @@ pub(super) fn of_params(w: &mut Walk, e: ExprId) -> bool {
         memo: HashMap::default(),
         lets,
     };
-    while let Some(&Some(own)) = w.checked.get(s.lets.len()) {
-        let c = s.of_let(w.cx.pending[s.lets.len()].init, own);
-        s.lets.push(c);
+    s.lets.resize(w.checked.len(), None);
+    for &k in &w.value_order[w.staged..] {
+        let Some(own) = w.checked[k] else { break };
+        s.of_let(k, w.cx.pending[k].init, own);
+        w.staged += 1;
     }
     let of = s.of(e).and_then(param).is_some();
     w.let_stages = s.lets;
@@ -107,8 +109,10 @@ impl Stages<'_> {
 
     /// The stage of the `let`: of its initializer, of its clock when that
     /// reads a tick.
-    fn of_let(&mut self, init: ExprId, own: Clock) -> Clock {
-        self.of(init).filter(|&s| param(s).is_some()).unwrap_or(own)
+    fn of_let(&mut self, k: usize, init: ExprId, own: Clock) -> Clock {
+        let c = self.of(init).filter(|&s| param(s).is_some()).unwrap_or(own);
+        self.lets[k] = Some(c);
+        c
     }
 
     /// The stage of `e` of the clock `c` (§11.3): of its parts, its
@@ -136,7 +140,7 @@ impl Stages<'_> {
                 }
             }
             ExprKind::Par { body, .. } => parts.push(*body),
-            _ => parts = ast.sub_exprs(e),
+            _ => parts = ast.value_exprs(e),
         }
         let out = self.out;
         let conds = conds.into_iter().filter_map(|x| out.exprs.get(&x).copied());
@@ -165,7 +169,7 @@ impl Stages<'_> {
     fn name(&mut self, e: ExprId, c: Clock) -> Clock {
         let Some(Target::Local(id)) = self.body.targets.get(&e) else { return c };
         match self.let_of_local.get(id) {
-            Some(&k) => self.lets.get(k).copied().filter(|&s| param(s).is_some()).unwrap_or(c),
+            Some(&k) => self.lets[k].filter(|&s| param(s).is_some()).unwrap_or(c),
             None => self.out.local_stages.get(id).copied().unwrap_or(c),
         }
     }

@@ -156,7 +156,7 @@ fn a_call_in_a_branch_of_a_plain_if_or_match_is_in_a_branch() {
             let mut all = vec![decl.body];
             for i in 0.. {
                 let Some(e) = all.get(i).copied() else { break };
-                all.extend(b.ast.sub_exprs(e));
+                all.extend(b.ast.work_exprs(e));
             }
             let calls: Vec<ExprId> = all
                 .into_iter()

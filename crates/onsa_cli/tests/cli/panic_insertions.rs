@@ -82,7 +82,7 @@ fn is_path_named(ast: &Ast, e: ExprId, name: &str) -> bool {
 /// Whether a `break` of the loop of `body` is in it (one of an inner loop is of that loop).
 fn has_break(ast: &Ast, e: ExprId) -> bool {
     let ExprKind::Block(b) = &ast.expr(e).kind else {
-        return ast.sub_exprs(e).into_iter().any(|x| has_break(ast, x));
+        return ast.work_exprs(e).into_iter().any(|x| has_break(ast, x));
     };
     for &s in &b.stmts {
         match &ast.stmt(s).kind {
@@ -172,7 +172,7 @@ fn collect_blocks(ast: &Ast, text: &str, e: ExprId, out: &mut Places) {
             }
         }
     }
-    for x in ast.sub_exprs(e) {
+    for x in ast.work_exprs(e) {
         collect_blocks(ast, text, x, out);
     }
 }

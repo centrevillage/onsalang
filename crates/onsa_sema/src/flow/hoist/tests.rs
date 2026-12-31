@@ -479,7 +479,7 @@ fn writes_walked(f: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, s: ClockS
     let here = guarded.map(|h| h.stage).or(f.check_of(e));
     (here == Some(s) && f.late.contains(&e) == late)
         || (!late && f.part_at(ast, e, s))
-        || ast.sub_exprs(e).into_iter().any(|x| writes_walked(f, ast, x, s, late))
+        || ast.work_exprs(e).into_iter().any(|x| writes_walked(f, ast, x, s, late))
 }
 
 /// That `FlowInfo::writes_under` answers as [`writes_walked`] of every
@@ -505,7 +505,7 @@ fn writes_agree(name: &str, text: &str) -> (usize, usize) {
                 assert_eq!(f.writes_under(ast, e, s, late), want, "{name} at {:?}", ast.expr(e).span);
                 yes += usize::from(want);
             }
-            todo.extend(ast.sub_exprs(e));
+            todo.extend(ast.work_exprs(e));
         }
     }
     (flows, yes)

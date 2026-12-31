@@ -501,7 +501,7 @@ pub(super) fn components(body: &Body, lets: &[(PatId, ExprId)]) -> Result<Vec<(V
                 .flatten()
                 .collect()
         });
-        body.ast.sub_exprs(e).into_iter().filter(|x| !apart.contains(x)).for_each(|x| reads(body, owner, x, out));
+        body.ast.value_exprs(e).into_iter().filter(|x| !apart.contains(x)).for_each(|x| reads(body, owner, x, out));
     }
     let edges: Vec<Vec<usize>> = lets
         .iter()
@@ -609,7 +609,7 @@ fn entering(body: &Body, known: &Known, root: ExprId, e: ExprId, inside: &[Local
             }
             _ => clock_of(body, known, root, e),
         },
-        _ => body.ast.sub_exprs(e).into_iter().try_fold(Clock::Const, |c, x| {
+        _ => body.ast.value_exprs(e).into_iter().try_fold(Clock::Const, |c, x| {
             join(c, entering(body, known, root, x, inside)?).ok_or(Fault::Internal("clocks that do not join"))
         }),
     }
@@ -618,7 +618,7 @@ fn entering(body: &Body, known: &Known, root: ExprId, e: ExprId, inside: &[Local
 /// Does `e` read a name of the `inside` of a ring?
 fn reads_inside(body: &Body, e: ExprId, inside: &[LocalId]) -> bool {
     matches!(body.target(e), Ok(Target::Local(l)) if body.names(e) && inside.contains(l))
-        || body.ast.sub_exprs(e).into_iter().any(|x| reads_inside(body, x, inside))
+        || body.ast.value_exprs(e).into_iter().any(|x| reads_inside(body, x, inside))
 }
 
 /// The slower ticks of `e` and of its parts into `out`.

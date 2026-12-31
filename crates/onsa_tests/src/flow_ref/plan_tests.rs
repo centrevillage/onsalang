@@ -18,7 +18,7 @@ use super::stage::{Way, operands};
 /// The clocks of the events that the calls in `e` give.
 fn sources(body: &Body, e: ExprId, into: &mut BTreeSet<Clock>) {
     into.extend(source_clock(body, e));
-    body.ast.sub_exprs(e).into_iter().for_each(|x| sources(body, x, into));
+    body.ast.work_exprs(e).into_iter().for_each(|x| sources(body, x, into));
 }
 
 /// The stages that walk the steps of `plan`: those of a flow, and the events that its calls and names give.
@@ -42,7 +42,7 @@ fn conditional(p: &StagePlan, path: Option<usize>) -> bool {
 /// Does `e` hold a call of an instance of a flow (not a delay)?
 fn instance_in(body: &Body, e: ExprId) -> bool {
     matches!(body.ast.expr(e).kind, ExprKind::Call { .. }) && matches!(body.called(e), Ok(Called::Flow(_)))
-        || body.ast.sub_exprs(e).into_iter().any(|x| instance_in(body, x))
+        || body.ast.work_exprs(e).into_iter().any(|x| instance_in(body, x))
 }
 
 /// I1 and I2 of the items, and their parts into `parts`.
@@ -308,7 +308,7 @@ flow f(y: F32 at sample) -> F32 at sample {
         let s = &plan.steps[0];
         // The sum is the argument: the first binary expression whose second operand is a call.
         fn sum_of_call(body: &super::sema_view::Body, e: ExprId) -> Option<ExprId> {
-            let kids = body.ast.sub_exprs(e);
+            let kids = body.ast.work_exprs(e);
             let is_call = |x: ExprId| matches!(body.ast.expr(x).kind, ExprKind::Call { .. });
             if matches!(body.ast.expr(e).kind, ExprKind::Binary { .. }) && kids.len() == 2 && is_call(kids[1]) {
                 return Some(e);

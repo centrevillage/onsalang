@@ -32,7 +32,7 @@ struct Row {
 
 fn all_exprs(ast: &Ast, e: ExprId, out: &mut Vec<ExprId>) {
     out.push(e);
-    for c in ast.sub_exprs(e) {
+    for c in ast.work_exprs(e) {
         all_exprs(ast, c, out);
     }
 }

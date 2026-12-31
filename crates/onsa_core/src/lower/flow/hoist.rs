@@ -172,7 +172,7 @@ fn work_of(
     let span = ast.expr(e).span;
     match &ast.expr(e).kind {
         k if guards == Some(false) && !matches!(k, AK::Par { .. }) => {
-            ast.sub_exprs(e).into_iter().try_for_each(|x| work(lw, cx, info, x, s, state, out))?;
+            ast.work_exprs(e).into_iter().try_for_each(|x| work(lw, cx, info, x, s, state, out))?;
             return if matches!(k, AK::Match { .. }) { arm_writes(lw, cx, info, e, at, out) } else { Ok(()) };
         }
         // A condition and the positions it chooses: of an `if`, its branches
@@ -257,7 +257,7 @@ fn work_of(
             })?;
         }
         _ => {
-            for x in ast.sub_exprs(e) {
+            for x in ast.work_exprs(e) {
                 work(lw, cx, info, x, s, state, out)?;
             }
         }

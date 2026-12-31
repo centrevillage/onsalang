@@ -27,6 +27,7 @@ impl FlowId {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct FlowBody {
     pub body: BodyInfo,
+    pub(super) scopes: lets::Scopes,
     /// The checker's index, shared across all stages of this declaration.
     #[serde(skip)]
     pub(super) let_of_local: std::sync::OnceLock<HashMap<LocalId, usize>>,

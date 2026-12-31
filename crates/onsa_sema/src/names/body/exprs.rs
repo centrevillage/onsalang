@@ -42,7 +42,7 @@ impl Walker<'_> {
 
     /// The arms that bind, open a scope or make a record are here; every
     /// other expression walks its children in the order of
-    /// [`onsa_syntax::ast::Ast::sub_exprs`] (R-91 (1)).
+    /// [`onsa_syntax::ast::Ast::work_exprs`] (R-91 (1)).
     fn expr_inner(&mut self, e: ExprId) -> W {
         let ast = self.ast;
         // What a flow body cannot contain (§11.2, `flow_forms.rs`), before its names.
@@ -87,7 +87,7 @@ impl Walker<'_> {
             }
             ExprKind::Struct { path, rest, type_args, .. } => {
                 self.struct_lit(e, path, type_args, rest.is_some())?;
-                self.exprs(ast.sub_exprs(e))
+                self.exprs(ast.work_exprs(e))
             }
             ExprKind::Block(b) => self.block(b),
             ExprKind::Match { scrutinee, arms, .. } => self.match_arms(e, *scrutinee, arms),
@@ -126,7 +126,7 @@ impl Walker<'_> {
                 self.branch(*then)?;
                 else_.iter().try_for_each(|&x| self.branch(x))
             }
-            _ => self.exprs(ast.sub_exprs(e)),
+            _ => self.exprs(ast.work_exprs(e)),
         }
     }
 

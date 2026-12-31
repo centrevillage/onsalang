@@ -92,6 +92,8 @@ impl<'a> Checker<'a> {
         let stmts = b.stmts.clone();
         let tail = b.tail;
         let ast = self.ast;
+        self.fcx().register_lets(ast, body);
+        // Names still stops at a nested statement (E0806). Only predeclare this block.
         for s in stmts {
             let stmt = ast.stmt(s);
             if let StmtKind::Let { pat, init, ty, .. } = stmt.kind {
@@ -117,11 +119,11 @@ impl<'a> Checker<'a> {
                     // ([`FlowCx::unannotated_let_below`]).
                     None => None,
                 };
-                let name = match &ast.pat(pat).kind {
-                    PatKind::Bind(id) => Some(id.name.clone()),
-                    _ => None,
-                };
-                self.fcx().register_let(PendingLet { stmt: s, pat, init, locals, name, annotation, span: stmt.span });
+                let cx = self.fcx();
+                let k = cx.let_of_stmt[&s];
+                cx.let_of_local.extend(locals.iter().map(|&v| (v, k)));
+                cx.pending[k].locals = locals;
+                cx.pending[k].annotation = annotation;
             }
         }
         match tail {

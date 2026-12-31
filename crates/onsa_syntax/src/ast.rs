@@ -234,6 +234,16 @@ impl Ast {
         }
     }
 
+    /// Operands of the value of `e` (§11.3). In a block only the tail
+    /// supplies its value. Walk each binding separately for its own value.
+    pub fn value_exprs(&self, e: ExprId) -> Vec<ExprId> {
+        match &self.expr(e).kind {
+            ExprKind::Block(b) => b.tail.into_iter().collect(),
+            _ => self.work_exprs(e),
+        }
+    }
+
+    /// All work at this position, including statement defaults and initializers.
     /// The direct sub-expressions of `e` in source order: every one, the
     /// expressions of the statements of a block, a callee, the base of a
     /// field, the length of `[x; N]`, the bounds of a `par` and the body of a
@@ -243,7 +253,7 @@ impl Ast {
     /// state marking of a flow, `onsa graph`). `^y` has none (it reads the
     /// local `y`), nor has `Error`: whether meeting one is a bug is the
     /// caller's to decide.
-    pub fn sub_exprs(&self, e: ExprId) -> Vec<ExprId> {
+    pub fn work_exprs(&self, e: ExprId) -> Vec<ExprId> {
         let mut out = Vec::new();
         match &self.expr(e).kind {
             ExprKind::Error | ExprKind::Lit(_) | ExprKind::Path(_) | ExprKind::Hole | ExprKind::Feedback(_) => {}

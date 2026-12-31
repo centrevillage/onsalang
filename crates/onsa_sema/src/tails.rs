@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// What diverges in a body (§7): the table the walk of the names stage
 /// fills, child before parent, and the later stages read (D-15).
 ///
-/// `Ast::sub_exprs` and that walk go in one order (R-91), and the types stage
+/// `Ast::work_exprs` and that walk go in one order (R-91), and the types stage
 /// reads the children in it too. So in a body where the walk stopped with no
 /// report (S-692), every child the types stage reads is recorded: it stops at
 /// the same place. A candidate is read with the table of its form
@@ -185,7 +185,7 @@ impl Diverging {
     }
 
     fn read_again(&mut self, ast: &Ast, e: ExprId, patch: &Patch) {
-        for x in ast.sub_exprs(e) {
+        for x in ast.work_exprs(e) {
             self.read_again(ast, x, patch);
         }
         let kind = &ast.expr(e).kind;
@@ -314,7 +314,7 @@ pub fn leaves_loop(ast: &Ast, e: ExprId, patch: Option<&Patch>) -> bool {
             leaves(*scrutinee) || arms.any(|a| a.guard.is_some_and(leaves) || leaves(a.body))
         }
         // The left operand a form gives `-x` is out of the block (`a - x`).
-        _ => ast.sub_exprs(e).into_iter().chain(Patch::left(patch, e)).any(leaves),
+        _ => ast.work_exprs(e).into_iter().chain(Patch::left(patch, e)).any(leaves),
     }
 }
 

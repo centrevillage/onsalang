@@ -30,7 +30,7 @@ pub(super) fn arm_rooted(body: &Body, root: ExprId, l: LocalId) -> bool {
             return true;
         }
     }
-    body.ast.sub_exprs(root).into_iter().any(|x| arm_rooted(body, x, l))
+    body.ast.work_exprs(root).into_iter().any(|x| arm_rooted(body, x, l))
 }
 
 /// The `match` `m` that `free` meets: when its object is a name (or a field of one) that the tick `here` made, its arms are read from the value of the object.
@@ -109,7 +109,7 @@ fn scan(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, roots: &[LocalId]
         let inside = with_index(&body, known, var.span).map_err(stop)?;
         return f.replicate(e, |_: &()| 0, |f| scan(f, &inside, root, *inner, roots, here)).map(drop);
     }
-    for x in body.ast.sub_exprs(e) {
+    for x in body.ast.work_exprs(e) {
         scan(f, known, root, x, roots, here)?;
     }
     if let ExprKind::Match { scrutinee, .. } = &body.ast.expr(e).kind {

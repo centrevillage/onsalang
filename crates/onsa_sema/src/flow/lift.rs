@@ -77,7 +77,7 @@ fn around(ast: &Ast, root: ExprId, thing: ExprId) -> Vec<ExprId> {
             return path;
         }
         path.push(x);
-        todo.extend(ast.sub_exprs(x).into_iter().map(|y| (y, depth + 1)));
+        todo.extend(ast.work_exprs(x).into_iter().map(|y| (y, depth + 1)));
     }
     onsa_diag::internal::bug(Some(ast.expr(thing).span), "a thing with state outside its statement")
 }
@@ -109,7 +109,7 @@ pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId) -> bool {
             }
             _ => None,
         };
-        todo.extend(b.ast.sub_exprs(x).into_iter().map(|y| (y, fed || Some(y) == first)));
+        todo.extend(b.ast.work_exprs(x).into_iter().map(|y| (y, fed || Some(y) == first)));
     }
     true
 }

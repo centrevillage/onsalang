@@ -172,7 +172,7 @@ impl Sites {
                     }
                     push(receiver);
                 } else {
-                    for child in src.ast.sub_exprs(e).into_iter().rev() {
+                    for child in src.ast.work_exprs(e).into_iter().rev() {
                         push(child);
                     }
                 }

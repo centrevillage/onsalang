@@ -307,5 +307,5 @@ fn heads_in(ast: &Ast, e: ExprId, out: &mut Vec<(Head, PatId, (u32, u32), bool)>
             })),
         _ => {}
     }
-    ast.sub_exprs(e).into_iter().for_each(|x| heads_in(ast, x, out));
+    ast.work_exprs(e).into_iter().for_each(|x| heads_in(ast, x, out));
 }

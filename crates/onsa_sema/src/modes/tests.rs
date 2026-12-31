@@ -466,7 +466,7 @@ fn nested_loops_visit_each_expression_at_most_twice() {
             let (mut nodes, mut todo) = (0, vec![root]);
             while let Some(e) = todo.pop() {
                 nodes += 1;
-                todo.extend(ast.sub_exprs(e));
+                todo.extend(ast.work_exprs(e));
             }
             (w.m.visits, nodes, w.m.loops.len())
         })
@@ -4202,7 +4202,7 @@ pub fn two(move s: Str, n: U32) -> U32 uses {{Alloc}} {{ n }}
         w.expr(&mut run, root, Pos::Return);
         let mut todo = vec![root];
         while let Some(e) = todo.pop() {
-            todo.extend(ast.sub_exprs(e));
+            todo.extend(ast.work_exprs(e));
             let ExprKind::Call { callee, args, .. } = &ast.expr(e).kind else { continue };
             let s = ast.expr(*callee).span;
             let x = args[0].expr;
