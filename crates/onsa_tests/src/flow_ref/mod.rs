@@ -110,6 +110,8 @@ mod gather_arg_tests;
 #[cfg(test)]
 mod hoist_tests;
 #[cfg(test)]
+mod inner_let_tests;
+#[cfg(test)]
 mod instance_tests;
 #[cfg(test)]
 mod kids_tests;

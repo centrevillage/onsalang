@@ -24,8 +24,8 @@ use super::reread::stages_of;
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, input_clock};
 use super::stage::{
-    Way, after, arm_clocks, cond_clock_in, const_part, early_ok, has_state, kept, kids_in, made_at, operands,
-    seen_of_in, stage_in, with_index,
+    Way, after, arm_clocks, atom, cond_clock_in, const_part, early_ok, has_state, kept, kids_in, made_at, operands,
+    reads_block_let, seen_of_in, stage_in, with_index,
 };
 
 /// A path: the last node of the steps on the way to an item, or none (nothing chooses it).
@@ -303,6 +303,10 @@ impl Reg<'_> {
             return Ok(());
         }
         let made = made_at(&self.body, e, (clock, guard));
+        // A part that this stage makes and that reads a let of a block around it would need the let made here (a later unit).
+        if made == self.here && !atom(&self.body, e) && reads_block_let(&self.body, known, e, e) {
+            return Err(Fault::Unavailable("a let of a block of a later unit"));
+        }
         if made < self.here {
             if matches!(self.here, Clock::Event(_)) && has_state(&self.body, e) {
                 self.source(known, e, path, out)?;
@@ -387,6 +391,15 @@ impl Reg<'_> {
         out.extend(under);
     }
 
+    /// Does the condition `c` read a let of a block around it (bound where the block is evaluated, not in this stage)? The stage cannot decide it: with nothing to make under it there is nothing to decide, else the form is of a later unit.
+    fn reads_let_of_block(&self, known: &Known, c: ExprId, under: &[Item]) -> Result<bool, Fault> {
+        let reads = reads_block_let(&self.body, known, c, c);
+        if reads && acts(under) {
+            return Err(Fault::Unavailable("a let of a block of a later unit"));
+        }
+        Ok(reads)
+    }
+
     /// Does the stage run the parts whose choice it does not read (§11.5)? A tick does not: the slower ticks of a part in a branch are run in the `sample` of the part (`rate::branch_level`).
     fn runs_later_sides(&self) -> bool {
         matches!(self.here, Clock::Init | Clock::Param | Clock::Event(_))
@@ -441,7 +454,9 @@ impl Reg<'_> {
                     self.mark(p, Never::If { cond: side.clone(), want });
                     self.walk(known, x, g, p, &mut under)?;
                 }
-                self.decide((Site::Cond(*cond), path, late), (cc, g), under, out);
+                if !self.reads_let_of_block(known, *cond, &under)? {
+                    self.decide((Site::Cond(*cond), path, late), (cc, g), under, out);
+                }
             }
             K::Binary { op: op @ (BinOp::And | BinOp::Or), lhs, rhs, .. } => {
                 self.walk(known, *lhs, guard, path, out)?;
@@ -449,7 +464,9 @@ impl Reg<'_> {
                 let (g, late, mut under) = (after(guard, cc), self.is_late(*lhs), Vec::new());
                 let p = self.step(path, Way::Short { lhs: *lhs, want: *op == BinOp::And }, late, (cc, g));
                 self.walk(known, *rhs, g, p, &mut under)?;
-                self.decide((Site::Cond(*lhs), path, late), (cc, g), under, out);
+                if !self.reads_let_of_block(known, *lhs, &under)? {
+                    self.decide((Site::Cond(*lhs), path, late), (cc, g), under, out);
+                }
             }
             K::Match { scrutinee, arms, .. } => self.match_arms(known, (e, scrutinee, arms), guard, path, out)?,
             K::Par { var, body: inner, .. } => {
@@ -549,6 +566,16 @@ impl Reg<'_> {
             acc = at_body;
         }
         let g = after(guard, cc);
+        let choosers = std::iter::once(*scrutinee).chain(arms.iter().filter_map(|a| a.guard));
+        for c in choosers {
+            if self.reads_let_of_block(known, c, &under)? {
+                // Its object is read at each event where it has field reads (`arm_reads`).
+                if matches!(self.here, Clock::Event(_)) && sc.stage == self.here {
+                    return Err(Fault::Unavailable("a let of a block of a later unit"));
+                }
+                return Ok(());
+            }
+        }
         let used = cc != Clock::Const || has_part(&under) || has_call(&under);
         if used && g <= self.here {
             if !object && !self.late(path) {
@@ -561,6 +588,15 @@ impl Reg<'_> {
         }
         Ok(())
     }
+}
+
+/// Is there anything but decisions in `items`, in a `par` body too?
+fn acts(items: &[Item]) -> bool {
+    items.iter().any(|i| match i {
+        Item::Decide { .. } => false,
+        Item::Par { body, .. } => acts(body),
+        _ => true,
+    })
 }
 
 /// Is there the work of a call in `items`, in a `par` body too?

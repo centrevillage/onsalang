@@ -31,7 +31,7 @@ use super::rate::{Conds, Level, chain_of, components, derived, levels, on_tick, 
 use super::reread::Stages;
 use super::scalar::{Fault, PanicKind};
 use super::sema_view::{Body, Called, Stage, View, clock_stage, input_clock, inputs_at, inputs_in, output_stage};
-use super::stage::{has_state, kids_in, seen_of, stage_of, with_index};
+use super::stage::{block_lets, has_state, holds_lets, kids_in, seen_of, stage_of, with_index};
 use super::state::{InstState, Run};
 use super::value::Value;
 
@@ -70,12 +70,14 @@ pub(super) struct Seen {
     pub read: Option<Clock>,
     /// An input that its call reads at a slower stage than it is declared at (S-1286, `reread::stages_of`).
     pub rewritten: bool,
+    /// The name of a let of a nested block (`stage::block_lets`): it has a value where its block is evaluated, not in the stages before.
+    pub in_block: bool,
 }
 
 impl Seen {
     /// A name whose stage and clock are the same.
     pub(super) fn both(c: Clock) -> Seen {
-        Seen { stage: c, read: Some(c), rewritten: false }
+        Seen { stage: c, read: Some(c), rewritten: false, in_block: false }
     }
 
     /// The clock the name is read at; a derived clock is one the evaluator has not.
@@ -667,11 +669,19 @@ impl Inst {
             let stage = stages.get(n).copied().flatten();
             inputs.insert(
                 body.input(&i.name).ok_or(wrong(decl.body, "an input with no local"))?,
-                Seen { stage: stage.unwrap_or(read), read: Some(read), rewritten: stage.is_some() },
+                Seen { stage: stage.unwrap_or(read), read: Some(read), rewritten: stage.is_some(), in_block: false },
             );
         }
         let (mut known, mut seen) = (inputs.clone(), vec![None; lets.len()]);
         for (members, looped) in components(body, &lets).map_err(at(decl.body))? {
+            // S-1513: the names of the lets of the blocks of a right side are clocked before it. A loop with such lets is of a later unit (`^`).
+            for &i in &members {
+                let init = lets[i].1;
+                if looped && holds_lets(body, init) {
+                    return Err(at(init)(Fault::Unavailable("a let of a block of a later unit")));
+                }
+                block_lets(body, &mut known, init, init).map_err(at(init))?;
+            }
             let ring = if looped {
                 ring_clock(body, &mut known, &lets, &members).map_err(at(lets[members[0]].1))?
             } else {
@@ -704,6 +714,10 @@ impl Inst {
                 calls: has_state(body, *init),
                 emits: false,
             });
+        }
+        // The names of the lets of the blocks, with the clocks of all the lets of the body.
+        for root in lets.iter().map(|l| l.1).chain([tail]) {
+            block_lets(body, &mut known, root, root).map_err(at(root))?;
         }
         let out = seen_of(body, &known, tail, tail).map_err(at(tail))?;
         let ambient = stage_of(body, &known, tail, tail).map_err(at(tail))? == Clock::AMBIENT;

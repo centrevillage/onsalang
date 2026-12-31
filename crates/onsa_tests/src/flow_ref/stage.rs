@@ -2,8 +2,8 @@
 //! The stage of an expression ([`stage_of`]), the guard under a condition ([`cond_clock_in`], [`after`], [`made_at`]), the children of an expression with the way each is chosen ([`kids`], [`Way`]), and whether a part is kept ([`kept`]).
 
 use onsa_diag::Span;
-use onsa_sema::Target;
 use onsa_sema::flow_names::{Delay, FlowBuiltin};
+use onsa_sema::{LocalId, Target};
 use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, StmtKind};
 
 use super::flow::{Asked, Clock, Known, Seen, clock_in, join, seen_local};
@@ -25,7 +25,7 @@ fn tick_alone(body: &Body, e: ExprId) -> bool {
 /// What has a place of its own or none, so it is not hoisted: a literal, a name, `sample_rate()` and `sample_tick()`, and a parenthesis
 /// or an `at` over one. `sample_tick()` alone with the `at` of a derived clock (`sample_tick() at (sample / 4)`) is a computed part of that
 /// tick, as `(sample_tick() + 0) at (sample / 4)` is (S-1210, §11.3): it is hoisted, and keeps the time of its tick where a faster stage reads it.
-fn atom(body: &Body, e: ExprId) -> bool {
+pub(super) fn atom(body: &Body, e: ExprId) -> bool {
     let ast = body.ast;
     match &ast.expr(e).kind {
         ExprKind::Lit(_) | ExprKind::Path(_) => true,
@@ -87,11 +87,22 @@ fn loops_other_than(body: &Body, known: &Known, e: ExprId, mine: Clock) -> Resul
 /// Does `x` (in the part `part`) read a local that has no clock in `known` and that `part` does not bind (a name of a block expression
 /// that the walk has not made)? Such a part cannot be made before its own stage.
 fn reads_unknown(body: &Body, known: &Known, part: ExprId, x: ExprId) -> bool {
+    // A name of a let of a block has a value only where its block is evaluated, so it is not made for the parts before.
+    reads_outer(body, x, &|l| known.get(&l).is_none_or(|s| s.in_block) && !body.bound_within(l, part))
+}
+
+/// Does `x` (in the part `part`) read a name of a let of a block that `part` does not hold? Its value is made where the block is evaluated, so a stage before has none.
+pub(super) fn reads_block_let(body: &Body, known: &Known, part: ExprId, x: ExprId) -> bool {
+    reads_outer(body, x, &|l| known.get(&l).is_some_and(|s| s.in_block) && !body.bound_within(l, part))
+}
+
+/// Does `x` read a local that `which` picks?
+fn reads_outer(body: &Body, x: ExprId, which: &dyn Fn(LocalId) -> bool) -> bool {
     match &body.ast.expr(x).kind {
         ExprKind::Path(_) | ExprKind::Field { .. } if body.names(x) => {
-            matches!(body.target(x), Ok(Target::Local(l)) if !known.contains_key(l) && !body.bound_within(*l, part))
+            matches!(body.target(x), Ok(Target::Local(l)) if which(*l))
         }
-        _ => body.ast.work_exprs(x).into_iter().any(|y| reads_unknown(body, known, part, y)),
+        _ => body.ast.work_exprs(x).into_iter().any(|y| reads_outer(body, y, which)),
     }
 }
 
@@ -348,6 +359,64 @@ pub(super) struct Kid {
     pub(super) way: Option<Way>,
 }
 
+/// Puts in `known` the clocks of the names of the lets of the blocks in `e` (a part of `root`). §11.3: "ブロックの式のクロックと段の数え方は、最後の値の式で決まる", so what reads such a name asks its right side. The evaluator
+/// has the lets that are a local binding where their block is evaluated (M11-06 A, S-1513). The others are `Unavailable`, not a guess: a block with lets that holds a part, a `^name` in a let, `default` and `@mem` on one, and
+/// a let of a faster stage than the value of its block (a part of another stage that reads a let is refused by the plan, [`reads_block_let`]).
+pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId) -> Result<(), Fault> {
+    // Nothing is asked of an expression with no such let (the object of a `match` may read a `^name` of a loop).
+    if !holds_lets(body, e) {
+        return Ok(());
+    }
+    let later = Fault::Unavailable("a let of a block of a later unit");
+    let merge = |known: &mut Known, inner: Known| known.extend(inner.into_iter().filter(|(_, s)| s.in_block));
+    match &body.ast.expr(e).kind {
+        ExprKind::Block(b) => {
+            let mut fastest = Clock::Const;
+            for s in &b.stmts {
+                let StmtKind::Let { attrs, pat, default, init, .. } = &body.ast.stmt(*s).kind else {
+                    return Err(later);
+                };
+                if !attrs.is_empty() || default.is_some() || feedback(body, *init) {
+                    return Err(later);
+                }
+                block_lets(body, known, root, *init)?;
+                let seen = Seen { in_block: true, ..seen_of(body, known, root, *init)? };
+                fastest = fastest.max(seen.stage);
+                known.extend(body.pat_locals(*pat)?.into_iter().map(|l| (l, seen)));
+            }
+            if let Some(t) = b.tail {
+                block_lets(body, known, root, t)?;
+            }
+            if !b.stmts.is_empty() && (has_state(body, e) || fastest > stage_of(body, known, root, e)?) {
+                return Err(later);
+            }
+        }
+        ExprKind::Match { scrutinee, arms, .. } => {
+            block_lets(body, known, root, *scrutinee)?;
+            let object = seen_of(body, known, root, *scrutinee)?;
+            for arm in arms {
+                let mut inner = known.clone();
+                inner.extend(body.pat_locals(arm.pat)?.into_iter().map(|l| (l, object)));
+                arm.guard.into_iter().chain([arm.body]).try_for_each(|x| block_lets(body, &mut inner, root, x))?;
+                merge(known, inner);
+            }
+        }
+        ExprKind::Par { var, body: each, .. } => {
+            let mut inner = with_index(body, known, var.span)?;
+            block_lets(body, &mut inner, root, *each)?;
+            merge(known, inner);
+        }
+        _ => body.ast.work_exprs(e).into_iter().try_for_each(|x| block_lets(body, known, root, x))?,
+    }
+    Ok(())
+}
+
+/// Is there a let in a block in `e` (or `e` itself)?
+pub(super) fn holds_lets(body: &Body, e: ExprId) -> bool {
+    matches!(&body.ast.expr(e).kind, ExprKind::Block(b) if !b.stmts.is_empty())
+        || body.ast.work_exprs(e).into_iter().any(|x| holds_lets(body, x))
+}
+
 /// The children of `e` with the guard on the way to each and the clocks of the names that are in scope there (an arm binding has the
 /// clock of the object): the operands, and for a conditional form its branches, arms and right side under the conditions up to them.
 /// This is the walk of the plan without the values, for the stage a place is in.
@@ -451,5 +520,5 @@ pub(super) fn seen_of_in(
         Err(Fault::Unavailable(_)) => None,
         Err(fault) => return Err(fault),
     };
-    Ok(Seen { stage, read, rewritten: false })
+    Ok(Seen { stage, read, rewritten: false, in_block: false })
 }

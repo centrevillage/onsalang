@@ -501,7 +501,7 @@ pub(super) fn components(body: &Body, lets: &[(PatId, ExprId)]) -> Result<Vec<(V
                 .flatten()
                 .collect()
         });
-        body.ast.value_exprs(e).into_iter().filter(|x| !apart.contains(x)).for_each(|x| reads(body, owner, x, out));
+        body.ast.work_exprs(e).into_iter().filter(|x| !apart.contains(x)).for_each(|x| reads(body, owner, x, out));
     }
     let edges: Vec<Vec<usize>> = lets
         .iter()
