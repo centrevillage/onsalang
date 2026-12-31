@@ -372,7 +372,7 @@ fn expand(pkg: &Package, a: &Analysis, roots: &[FlowId]) -> Result<Expanded, Box
         }
         let module = crate::module_of_def(pkg, a, id.flow).expect("flow module");
         if let Some(diag) = build(a, id.flow, module, &mut info, None, Some(requests)) {
-            if diag.code == Code::E0423 {
+            if diag.code == Code::E0423 || onsa_diag::unsupported::is_unsupported(&diag) {
                 return Err(Box::new(diag));
             }
             onsa_diag::internal::bug(Some(diag.span), format!("diagnostic replanning a flow: {diag:?}"));
@@ -504,6 +504,12 @@ pub(super) fn build(
         info.all_lets().iter().map(|l| l.locals.iter().any(|&v| info.stored(Kept::Local(v)))).collect();
     info.lets.all_mut().iter_mut().zip(state).for_each(|(l, s)| l.state = s);
     if info.complete {
+        // M11-06: keep nested statements out of the plan until lowering
+        // can evaluate them at the enclosing expression's position.
+        if let Some(&FlowLet { span, .. }) = info.all_lets().iter().find(|l| !info.decl.scopes.direct(l.block)) {
+            info.complete = false;
+            return Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[]));
+        }
         info.mark_gone(id, &a.inputs.never);
         plan::build(info, ast, m.hoisted);
         (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);

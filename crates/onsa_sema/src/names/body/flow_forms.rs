@@ -1,8 +1,8 @@
 //! What a flow body cannot contain (§11.2, S-125): the E0806 of the names
 //! stage (§18.1, S-267), the one place that decides it (D-15). The walk
 //! reports it at the form, in the order of the text (R-286), and does not
-//! read the names in it: a statement other than a `let` of the top level, a
-//! block with statements, an anonymous function, `?`, `move`, `handle`,
+//! read the names in it: a statement other than a `let`, a
+//! block with no value, an anonymous function, `?`, `move`, `handle`,
 //! `unsafe`, an `inout` or `move` argument of any call (R-342), and a
 //! function value (a variant with elements included, S-195), and a body
 //! with no output. `!(` and `.(` are decided with the other marks of a
@@ -21,9 +21,6 @@ use super::{BindingKind, Fail, PathRes, Stop, W, Walker};
 /// stage's stop at it (`Checker::check_flow_expr`, D-15).
 #[derive(Clone, Copy)]
 pub(crate) enum NoFlowForm {
-    /// A block with statements, at the first of them: a nested block
-    /// holds one expression (the body's are its `let`s).
-    Stmts(StmtId),
     Closure,
     Handle,
     Unsafe,
@@ -36,13 +33,13 @@ pub(crate) enum NoFlowForm {
 /// (`flow.rs`, [`Walker::flow_arg`], [`Walker::function_value`]).
 pub(crate) fn no_flow_form(ast: &Ast, e: ExprId) -> Option<NoFlowForm> {
     Some(match &ast.expr(e).kind {
-        ExprKind::Block(b) => return b.stmts.iter().copied().find(|&s| !ast.error_stmt(s)).map(NoFlowForm::Stmts),
         ExprKind::Closure { .. } => NoFlowForm::Closure,
         ExprKind::Handle { .. } => NoFlowForm::Handle,
         ExprKind::Unsafe(_) => NoFlowForm::Unsafe,
         ExprKind::Try(_) => NoFlowForm::Try,
         ExprKind::Move(_) => NoFlowForm::Move,
-        ExprKind::Lit(_)
+        ExprKind::Block(_)
+        | ExprKind::Lit(_)
         | ExprKind::Path(_)
         | ExprKind::Hole
         | ExprKind::Error
@@ -65,6 +62,22 @@ pub(crate) fn no_flow_form(ast: &Ast, e: ExprId) -> Option<NoFlowForm> {
         | ExprKind::Index { .. }
         | ExprKind::Range(_) => return None,
     })
+}
+
+/// Look through `e` on an error, including blocks the walk has not reached yet.
+pub(super) fn binding_block(ast: &Ast, e: ExprId, name: &str) -> Option<Span> {
+    if let ExprKind::Block(b) = &ast.expr(e).kind {
+        for &s in &b.stmts {
+            if let StmtKind::Let { pat, .. } = ast.stmt(s).kind {
+                let mut found = false;
+                crate::pat::each_bind(ast, pat, true, &mut |_, n| found |= n.name == name);
+                if found {
+                    return Some(ast.expr(e).span);
+                }
+            }
+        }
+    }
+    ast.work_exprs(e).into_iter().find_map(|child| binding_block(ast, child, name))
 }
 
 const FUNCTION_VALUES: &str = "function values; call the function directly";
@@ -92,20 +105,12 @@ impl Walker<'_> {
         Diagnostic::new(Stage::Names, Code::E0806, span, msg).with_found(self.src(span))
     }
 
-    /// E0806 at the statement `s` of a flow body that is no `let` of its top
-    /// level (`walk_flow` walks those): any statement, a `let` of a nested
-    /// block (`nested`) too.
-    pub(super) fn flow_stmt(&mut self, s: StmtId, nested: bool) -> Stop {
+    /// E0806 at a statement other than a `let` (§11.2).
+    pub(super) fn flow_stmt(&mut self, s: StmtId, block: ExprId, output: bool) -> Stop {
         let what = match &self.ast.stmt(s).kind {
-            StmtKind::Let { .. } if nested => {
-                let msg =
-                    "`let` is written at the top level of a flow body only; nested blocks hold one expression (§11.2)";
-                return self.e0806(self.ast.stmt(s).span, msg.into());
-            }
-            StmtKind::Let { .. } => onsa_diag::internal::bug(Some(self.ast.stmt(s).span), "a `let` of the top level"),
+            StmtKind::Let { .. } => onsa_diag::internal::bug(Some(self.ast.stmt(s).span), "a flow `let`"),
             StmtKind::Var { .. } => "`var`; a flow has no mutable variables, state lives in `prev~` / `delay~`",
-            StmtKind::Assign { target, value } if !nested => return self.flow_assign(s, *target, *value),
-            StmtKind::Assign { .. } => ASSIGNMENT,
+            StmtKind::Assign { target, value } => return self.flow_assign(s, *target, *value, block, output),
             StmtKind::For { .. } => "`for`; a flow body has no loops (use `par` to replicate structure)",
             StmtKind::While { .. } => "`while`; a flow body has no loops",
             StmtKind::Break | StmtKind::Continue => "loop control; a flow body has no loops",
@@ -116,7 +121,7 @@ impl Walker<'_> {
         self.forbidden(self.ast.stmt(s).span, what)
     }
 
-    /// E0806 at the assignment `s` of `value` to `target` at the top level
+    /// E0806 at the assignment `s` of `value` to `target` in a block
     /// of a flow body (§11.2, §18.1, R-59). To a name not defined yet, the
     /// candidate writes `let` before it, only when it leaves no error of the
     /// names stage (§18.1): `let` binds the name as written (no E0002, no
@@ -129,11 +134,10 @@ impl Walker<'_> {
     // S-1102: a tuple or a field as the target has no candidate.
     // S-1105: to an input, an item, a type or a builtin name, no note: `let
     // x = prev~(^x) + x` would be an E0304 or an E0320.
-    fn flow_assign(&mut self, s: StmtId, target: ExprId, value: ExprId) -> Stop {
+    fn flow_assign(&mut self, s: StmtId, target: ExprId, value: ExprId, block: ExprId, output: bool) -> Stop {
         let d = self.e0806_at(self.ast.stmt(s).span, format!("a flow body cannot contain {ASSIGNMENT} (§11.2)"));
         let ExprKind::Path(p) = &self.ast.expr(target).kind else { return self.fail(Fail::Report(d)) };
         let [name] = &p.segments[..] else { return self.fail(Fail::Report(d)) };
-        let output = matches!(&self.ast.expr(self.root).kind, ExprKind::Block(b) if b.tail.is_some());
         let head = self.head(&[name], &[target], Place::Value);
         // The target is no read (§5.1), as of an assignment of the fn world.
         self.unread(&name.name);
@@ -144,7 +148,13 @@ impl Walker<'_> {
             _ => false,
         };
         let d = match head {
-            Head::NotFound if output && binds_as_written(&name.name) && self.walks_clean_as_let(name, s, value) => {
+            // SPEC-GAP(S-1633): the new `let` is visible in this block and its nested blocks.
+            Head::NotFound
+                if output
+                    && binds_as_written(&name.name)
+                    && binding_block(self.ast, block, &name.name).is_none()
+                    && self.walks_clean_as_let(name, s, value) =>
+            {
                 let at = d.span;
                 d.with_fix(Fix::insert("define it with `let`", at.file, at.start, "let "))
             }
@@ -174,7 +184,12 @@ impl Walker<'_> {
     // S-1101: a body with no output is E0806 at its `}`.
     pub(super) fn no_output(&mut self, body: ExprId) -> Stop {
         let span = self.ast.expr(body).span;
-        let msg = "a flow body ends with its output expression (§11.2)";
+        // SPEC-GAP(S-1633): use the closing brace for inner blocks too.
+        let msg = if body == self.root {
+            "a flow body ends with its output expression (§11.2)"
+        } else {
+            "a block in a flow ends with a value expression (§11.2)"
+        };
         self.e0806(Span { start: span.end.saturating_sub(1), ..span }, msg.into())
     }
 
@@ -183,7 +198,6 @@ impl Walker<'_> {
     pub(super) fn flow_expr(&mut self, e: ExprId) -> W {
         let what = match no_flow_form(self.ast, e) {
             None => return Ok(()),
-            Some(NoFlowForm::Stmts(s)) => return Err(self.flow_stmt(s, true)),
             Some(NoFlowForm::Closure) => "an anonymous function; flows call named `rt` functions only",
             Some(NoFlowForm::Handle) => "`handle`; flows have no effects",
             Some(NoFlowForm::Unsafe) => "`unsafe`",

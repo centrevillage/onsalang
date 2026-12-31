@@ -9,7 +9,7 @@ use onsa_diag::{Edit, Fix};
 use onsa_syntax::ast::{Ast, CallKind, ExprId, ExprKind, Ident};
 
 use crate::flow_names::FlowBuiltin;
-use crate::names::body::{BindingKind, BodyNames, PathRes};
+use crate::names::body::{BodyNames, PathRes};
 use crate::{Analysis, DefId};
 
 /// What the candidate reads of the flow `def`: its module's AST and text,
@@ -82,7 +82,7 @@ fn around(ast: &Ast, root: ExprId, thing: ExprId) -> Vec<ExprId> {
     onsa_diag::internal::bug(Some(ast.expr(thing).span), "a thing with state outside its statement")
 }
 
-/// Whether every binding `thing` reads is an input or a `let` of the body,
+/// Whether every binding `thing` reads is an input or a top-level `let`,
 /// or is bound in `thing` (the index of a `par` it is), and every `^name`
 /// in it is in the first argument of a delay in it: out of the delay around
 /// it, one would be the E0801 of §11.2.
@@ -97,7 +97,7 @@ pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId) -> bool {
         if let Some(PathRes::Local(id)) = b.names.paths.get(&x) {
             let binding = &b.names.bindings[id.0 as usize];
             let inside = span.start <= binding.span.start && binding.span.end <= span.end;
-            if !inside && !matches!(binding.kind, BindingKind::FlowInput | BindingKind::FlowLet) {
+            if !inside && b.names.scopes[binding.scope.0 as usize].parent.is_some() {
                 return false;
             }
         }

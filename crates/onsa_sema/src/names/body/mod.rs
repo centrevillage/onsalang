@@ -33,7 +33,7 @@ pub(crate) use calls::unwrapped;
 pub(crate) use consts::{ConstScope, const_names, const_path_names};
 pub(crate) use exprs::heads;
 pub(crate) use flow::{clock_after, misplaced_default, par_head};
-pub(crate) use flow_forms::{FLOW_ARG, NoFlowForm, no_flow_form};
+pub(crate) use flow_forms::{FLOW_ARG, no_flow_form};
 pub(crate) use kinds::METHOD_IS_CALLED;
 pub(crate) use modifiers::ModifierCall;
 pub(crate) use paths::{is_value, not_a_struct};
@@ -538,7 +538,14 @@ pub(crate) fn walk_bodies(pkg: &Package, a: &mut Analysis) {
         out.complete = done.is_ok();
         let fail = lower_types(a, id, (ast, &module.text), (&generics, self_ty), sites, &mut out).or(fail);
         match fail {
-            Some(Fail::Report(d)) => {
+            Some(Fail::Report(mut d)) => {
+                if flow
+                    && d.code == onsa_diag::Code::E0302
+                    && let Some(block) = flow_forms::binding_block(ast, body, d.span.text_in(&module.text))
+                    && !(block.start <= d.span.start && d.span.end <= block.end)
+                {
+                    d = d.with_note(block, "this `let` is visible only inside this block (§11.2)");
+                }
                 out.complete = false;
                 out.reported = true;
                 a.diagnostics.push(d);
@@ -777,31 +784,36 @@ impl<'a> Walker<'a> {
             let name = Ident { name: input.name.clone(), span: input.name_span };
             self.declare(&name, BindingKind::FlowInput, Origin::FlowInput(k as u32), None)?;
         }
+        let ExprKind::Block(b) = &self.ast.expr(body).kind else { return self.expr(body) };
+        self.flow_block(body, b)
+    }
+
+    fn flow_block(&mut self, body: ExprId, b: &onsa_syntax::ast::Block) -> W {
         let ast = self.ast;
-        let ExprKind::Block(b) = &ast.expr(body).kind else { return self.expr(body) };
         let (mut typed, mut declared) = (Vec::new(), Ok(()));
-        self.declared_let(None);
+
         for &s in &b.stmts {
             if let StmtKind::Let { pat, ty, .. } = ast.stmt(s).kind {
                 self.prescan = Some(s);
                 typed.extend(ty.map(|t| (s, t)));
                 declared = self.pattern(pat, BindingKind::FlowLet, Origin::Let(s));
-                self.declared_let(Some(s));
                 if declared.is_err() {
                     break;
                 }
             }
         }
         // The types see every `let`: the order of §11.2 is of the values.
-        for (s, t) in typed {
+        for (s, t) in typed.into_iter().rev() {
             let site = self.site(Typed::Type(t, Pos::Bind));
-            self.flow_types.push_back((s, site));
+            self.flow_types.push_front((s, site));
         }
         declared?;
         self.prescan = None;
+        // Keep the stop local to this block while walking nested blocks.
+        let mut stop = self.flow_stop.take();
         self.open_scope();
         for &s in &b.stmts {
-            if let Some((_, why)) = self.flow_stop.take_if(|(at, _)| *at == s) {
+            if let Some((_, why)) = stop.take_if(|(at, _)| *at == s) {
                 return Err(self.fail(why));
             }
             match &ast.stmt(s).kind {
@@ -816,9 +828,10 @@ impl<'a> Walker<'a> {
                         return Err(self.fail(Fail::Report(misplaced_default(d.mark, note))));
                     }
                     self.expr(*init)?;
-                    self.defined_let(s);
+                    self.order.defined.insert(s);
                 }
-                _ => self.stmt(s)?,
+                _ if ast.error_stmt(s) => {}
+                _ => return Err(self.flow_stmt(s, body, b.tail.is_some())),
             }
         }
         match b.tail {

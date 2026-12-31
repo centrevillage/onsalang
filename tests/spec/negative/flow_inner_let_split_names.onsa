@@ -1,0 +1,261 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.3", "§11.5", "§11.10", "§18.1"]
+
+// M11-06 A/t3, S-1513, S-1634, S-1635 (tasks/inner_let/spec_approved.diff). The forms with a `let` in a nested block; each has its direct form, under the same name, in flow_inner_let_split_names_now.onsa. One error per flow (§18.1).
+// - S-1634: a destructuring `let` whose value reads `^名前` counts every name it binds as `^名前` (§11.2: "中の `let` の名前も、その値が `^名前` か `^名前` と同じに数える名前を読むなら、`^名前` と同じに数える"; the value is the whole right hand side).
+// - S-1635: an `at` to a clock other than W in a `let` of the block of a `when~` condition is written in the condition: E0815 (§11.10: "W より速い条件…と、W 以外のクロックへの `at` は E0815"). The `when~(` and the `at` are on the same line.
+// - §11.5: "条件の位置に直に書けない計算…ほかの所でも読むか、どこからも読まなければ E0815 で、位置はその読む所（無ければ `let` の値）である", and "直に書いて E0815 の形は同じ E0815".
+
+pub struct Pair {
+  l: F32,
+  r: F32,
+}
+
+pub fn slow(x: F32) -> F32 {
+  x
+}
+
+pub fn keep[T](v: T) -> T {
+  v
+}
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+pub flow offset(c: F32 at init, x: F32 at sample) -> F32 at sample {
+  x + c
+}
+
+pub flow osc() -> F32 at sample {
+  let n: F32 = prev~(^n) + 1.0
+  n
+}
+
+// ---------------------------------------------------------------- S-1634: an argument of a user flow (E0801)
+
+pub flow tuple_argument(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let (a, b) = (^y, x)
+    lp~(b) + a                                      //~ E0801
+  })
+  y
+}
+
+pub flow tuple_argument_through_a_let(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let t = (^y, x)
+    let (a, b) = t
+    lp~(b) + a                                      //~ E0801
+  })
+  y
+}
+
+pub flow struct_argument(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let Pair { l: a, r: b } = Pair { l: ^y, r: x }
+    lp~(b) + a                                      //~ E0801
+  })
+  y
+}
+
+pub flow tuple_argument_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys: [F32; 2] = prev~(par i in 0 ..< 2 {
+    let (a, b) = (^ys, x)
+    lp~(b) + a[i]                                   //~ E0801
+  })
+  ys[0] + x
+}
+
+// ---------------------------------------------------------------- S-1634: a modifier condition (E0801)
+
+pub flow tuple_when(x: F32 at sample) -> F32 at sample {
+  let y = prev~({
+    let (_, on) = (^c, x > 0.0)
+    lp~(x).when~(on)                                //~ E0801
+  })
+  let c = y > 0.0
+  if c { y } else { x }
+}
+
+pub flow struct_reset_if_of_a_delay(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let Pair { l: p, r: q } = Pair { l: ^y, r: x }
+    prev~(x).reset_if~(q > 0.0) + p                 //~ E0801
+  })
+  y
+}
+
+// ---------------------------------------------------------------- S-1634: state in a branch chosen by it (E0811)
+
+pub flow tuple_condition(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let (a, b) = (^y, x)
+    if b > 0.0 { lp~(x) } else { a }                //~ E0811
+  })
+  y
+}
+
+pub flow struct_subject(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let Pair { l: a, r: b } = Pair { l: ^y, r: x }
+    match b { v if v > 0.0 => lp~(v), _ => a }      //~ E0811
+  })
+  y
+}
+
+// ---------------------------------------------------------------- S-1635: an `at` in a `let` of a `when~` condition (E0815)
+
+pub flow when_inner_at(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  lp~(x).when~({ let a = p at (sample / 4)          //~ E0815
+    a > 0.0 })
+}
+
+pub flow when_inner_at_in_a_block_of_the_block(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  lp~(x).when~({ let b = { let a = p at (sample / 4) //~ E0815
+      a }
+    b > 0.0 })
+}
+
+pub flow when_inner_at_in_an_if_arm(x: F32 at sample, p: F32 at param, k: F32 at param) -> F32 at sample {
+  lp~(x).when~(if k > 0.0 { let a = p at (sample / 4) //~ E0815
+    a > 0.0 } else { true })
+}
+
+pub flow when_inner_at_in_a_replica_body(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    lp~(x).when~({ let a = p at (sample / 4)        //~ E0815
+      a > 0.0 })
+  }
+  ys[0]
+}
+
+pub flow when_inner_at_to_a_rate_that_is_not_w(p: F32 at param) -> F32 at sample {
+  let y = osc~().down~(4).when~({ let a = p at (sample / 8) //~ E0815
+    a > 0.0 })
+  y at sample
+}
+
+// ---------------------------------------------------------------- §11.5: a computation that the conditional position cannot hold, read elsewhere (E0815)
+
+pub flow non_rt_read_by_the_value(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 {
+    let g = slow(n)
+    g + x                                           //~ E0815
+  } else {
+    x
+  }
+}
+
+pub flow non_rt_read_by_nothing(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 {
+    let g = slow(n)                                 //~ E0815
+    x
+  } else {
+    x
+  }
+}
+
+pub flow non_rt_bound_to_underscore_in_a_match_arm(x: F32 at sample, k: I32 at sample, n: F32 at init) -> F32 at sample {
+  match k {
+    0 => {
+      let _ = slow(n)                               //~ E0815
+      x
+    },
+    _ => x,
+  }
+}
+
+pub flow non_rt_read_by_an_inner_condition(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 {
+    let g = slow(n)
+    if g > 0.0 { x } else { 0.0 }                   //~ E0815
+  } else {
+    x
+  }
+}
+
+pub flow non_rt_in_a_right_operand(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  let b = x > 0.0 && ({
+    let t = slow(n)
+    t > 0.0                                         //~ E0815
+  })
+  if b { x } else { 0.0 }
+}
+
+pub flow non_rt_in_a_replica_body_of_an_arm(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  let zs = if x > 0.0 {
+    par i in 0 ..< 2 {
+      let g = slow(n)
+      g + F32.from(i)                               //~ E0815
+    }
+  } else {
+    [x, x]
+  }
+  zs[0]
+}
+
+pub flow generic_non_rt_read_by_the_value(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 {
+    let g = keep(n)
+    g + x                                           //~ E0815
+  } else {
+    x
+  }
+}
+
+pub flow non_rt_read_by_a_part_and_by_the_value(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 {
+    let g = slow(n)
+    let v = offset~(g, x)
+    v + g                                           //~ E0815
+  } else {
+    x
+  }
+}
+
+pub flow non_rt_read_by_a_when_condition(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 {
+    let g = slow(n)
+    lp~(x).when~(g > 0.0)                           //~ E0815
+  } else {
+    x
+  }
+}
+
+pub flow event_computation_read_by_the_value(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  if x > 0.0 {
+    let v = e * 2.0
+    v + x                                           //~ E0815
+  } else {
+    x
+  }
+}
+
+pub flow event_computation_read_by_nothing(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  if x > 0.0 {
+    let v = e * 2.0                                 //~ E0815
+    x
+  } else {
+    x
+  }
+}
+
+// ---------------------------------------------------------------- §11.5: a form that is E0815 as written directly is E0815 through a `let`
+
+pub flow non_rt_of_a_sample_value(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    slow(a)                                         //~ E0815
+  }
+  y
+}
+
+pub flow at_to_a_slower_clock(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    a at (sample / 4)                               //~ E0815
+  }
+  y at sample
+}

@@ -1,0 +1,116 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.10"]
+
+// M11-06 A/t3, S-1635, S-1513: conditions with a `let` in a block that are accepted, with their values. The values are derived by hand from §11.3 ("ブロックの式のクロックと段の数え方は、最後の値の式で決まる")
+// and §11.10. `cnt` is 1, 2, 3, ... (`prev~` starts at 0, §11.4).
+// - The tick of a `reset_if~` condition is its clock, with the clock of an `at` in it (§11.10: "条件の刻みは、条件の式のクロック（`at` で付けたクロックを含む、§11.3）で決まり"): `sample / 4` resets at frames 0 and 4 only, so 1 2 3 4 1 2 3 4.
+//   The same value as the `at` written in the condition and as a `let` of the body. Without an `at` the condition of a `param` ticks at W (`sample`), so every frame resets: 1 1 1 ...
+// - In a `when~` condition an `at` to W itself is not "W 以外のクロック" (§11.10): accepted, and the receiver moves at each tick of W while the value is true. Never true: `T.default()`, 0.
+// - A computation that the conditional position could not hold is writable when the conditions that choose the position are all `init` (§11.3, §11.5), so the split form is accepted.
+
+pub fn slow(x: F32) -> F32 {
+  x
+}
+
+pub flow cnt() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  n
+}
+
+pub flow split_reset_if(p: F32 at param) -> I32 at sample {
+  cnt~().reset_if~({
+    let a = p at (sample / 4)
+    a > 0.0
+  })
+}
+
+pub flow direct_reset_if(p: F32 at param) -> I32 at sample {
+  cnt~().reset_if~((p at (sample / 4)) > 0.0)
+}
+
+pub flow let_of_the_body_reset_if(p: F32 at param) -> I32 at sample {
+  let a = p at (sample / 4)
+  cnt~().reset_if~(a > 0.0)
+}
+
+pub flow no_at_reset_if(p: F32 at param) -> I32 at sample {
+  cnt~().reset_if~(p > 0.0)
+}
+
+test "a reset_if condition with an at in a let of its block ticks at that rate" {
+  let s = split_reset_if.render(split_reset_if.Params { p: 1.0 }, 8, 8.0)
+  let d = direct_reset_if.render(direct_reset_if.Params { p: 1.0 }, 8, 8.0)
+  let b = let_of_the_body_reset_if.render(let_of_the_body_reset_if.Params { p: 1.0 }, 8, 8.0)
+  let w = no_at_reset_if.render(no_at_reset_if.Params { p: 1.0 }, 8, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 2 && s.out[2] == 3 && s.out[3] == 4
+  assert s.out[4] == 1 && s.out[5] == 2 && s.out[6] == 3 && s.out[7] == 4
+  assert d.out[0] == 1 && d.out[3] == 4 && d.out[4] == 1 && d.out[7] == 4
+  assert b.out[0] == 1 && b.out[3] == 4 && b.out[4] == 1 && b.out[7] == 4
+  assert w.out[0] == 1 && w.out[1] == 1 && w.out[4] == 1 && w.out[7] == 1
+}
+
+test "a reset_if condition that is false resets nothing" {
+  let s = split_reset_if.render(split_reset_if.Params { p: -1.0 }, 8, 8.0)
+  assert s.out[0] == 1 && s.out[3] == 4 && s.out[4] == 5 && s.out[7] == 8
+}
+
+pub flow split_when_at_w(p: F32 at param) -> I32 at sample {
+  cnt~().when~({
+    let a = p at sample
+    a > 0.0
+  })
+}
+
+pub flow split_when_at_w_of_a_down(p: F32 at param) -> I32 at sample {
+  let y = cnt~().down~(4).when~({
+    let a = p at (sample / 4)
+    a > 0.0
+  })
+  y at sample
+}
+
+test "an at to W in a let of a when condition is accepted" {
+  let t = split_when_at_w.render(split_when_at_w.Params { p: 1.0 }, 8, 8.0)
+  let f = split_when_at_w.render(split_when_at_w.Params { p: -1.0 }, 8, 8.0)
+  assert t.out[0] == 1 && t.out[3] == 4 && t.out[7] == 8
+  assert f.out[0] == 0 && f.out[3] == 0 && f.out[7] == 0
+  let d = split_when_at_w_of_a_down.render(split_when_at_w_of_a_down.Params { p: 1.0 }, 8, 8.0)
+  assert d.out[0] == 1 && d.out[3] == 1 && d.out[4] == 2 && d.out[7] == 2
+}
+
+pub flow split_non_rt_under_an_init_condition(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if n > 0.0 {
+    let g = slow(n)
+    g + x
+  } else {
+    x
+  }
+}
+
+pub flow split_event_computation_under_an_init_condition(x: F32 at sample, e: F32 at event, n: F32 at init) -> F32 at sample {
+  if n > 0.0 {
+    let v = e * 2.0
+    v + x
+  } else {
+    x
+  }
+}
+
+pub flow split_event_name_under_a_sample_condition(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  if x > 0.0 {
+    let v = e
+    v + x
+  } else {
+    x
+  }
+}
+
+test "a computation under conditions of init in a let is accepted" {
+  let xs: [F32; 3] = [1.0, -2.0, 4.0]
+  let t = split_non_rt_under_an_init_condition.render(split_non_rt_under_an_init_condition.Config { n: 8.0 }, xs, 8.0)
+  let f = split_non_rt_under_an_init_condition.render(split_non_rt_under_an_init_condition.Config { n: -8.0 }, xs, 8.0)
+  assert t.out[0] == 9.0 && t.out[1] == 6.0 && t.out[2] == 12.0
+  assert f.out[0] == 1.0 && f.out[1] == -2.0 && f.out[2] == 4.0
+}

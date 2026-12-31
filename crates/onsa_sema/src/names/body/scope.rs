@@ -66,9 +66,17 @@ impl Walker<'_> {
         site: Option<PatId>,
     ) -> Result<BindingId, Stop> {
         let id = BindingId(self.out.bindings.len() as u32);
-        if let Some(d) = self.hidden(name, kind) {
+        if let Some(mut d) = self.hidden(name, kind) {
             // A use above it reads the name it hides (`flow_order.rs`).
             let hidden = self.scopes.visible.get(&name.name).copied();
+            if kind == BindingKind::FlowLet
+                && let Some(b) = hidden.map(|h| &self.out.bindings[h.0 as usize])
+                && let Origin::Let(s) = b.origin
+                && b.scope != self.scopes.open.last().unwrap().0
+                && !self.order.defined.contains(&s)
+            {
+                d = d.with_rule("a flow `let` is visible throughout its block, even above its declaration (§5.1)");
+            }
             self.out.clashes.insert(id, hidden);
             self.fail_at_let(Fail::Report(d))?;
         }

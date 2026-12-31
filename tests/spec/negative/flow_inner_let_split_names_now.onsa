@@ -1,0 +1,160 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.3", "§11.5", "§11.10", "§18.1"]
+
+// M11-06 A/t3, S-1634, S-1635, S-1513: the forms written directly, each the pair of the flow of the same name in flow_inner_let_split_names.onsa (§11.2, §11.3: "値は `let` に分けても分けなくても同じである"). They give their codes
+// before the inner `let` is implemented, so they are in their own file (tests/README.md). A flow that pairs with more than one split form says so. One error per flow (§18.1).
+// The unmarked flow at the end is the other half of S-1635: the `at` in a `let` of the body of the flow, outside the condition, is accepted (§11.10: a slower value is held by `when~`).
+
+pub struct Pair {
+  l: F32,
+  r: F32,
+}
+
+pub fn slow(x: F32) -> F32 {
+  x
+}
+
+pub fn keep[T](v: T) -> T {
+  v
+}
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+pub flow offset(c: F32 at init, x: F32 at sample) -> F32 at sample {
+  x + c
+}
+
+pub flow osc() -> F32 at sample {
+  let n: F32 = prev~(^n) + 1.0
+  n
+}
+
+// ---------------------------------------------------------------- S-1634: an argument of a user flow (E0801)
+
+// pairs with tuple_argument and tuple_argument_through_a_let
+pub flow tuple_argument(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~(lp~((^y, x).1) + (^y, x).0)  //~ E0801
+  y
+}
+
+pub flow struct_argument(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~(lp~((Pair { l: ^y, r: x }).r) + (Pair { l: ^y, r: x }).l)  //~ E0801
+  y
+}
+
+pub flow tuple_argument_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys: [F32; 2] = prev~(par i in 0 ..< 2 {
+    lp~((^ys, x).1) + (^ys, x).0[i]                 //~ E0801
+  })
+  ys[0] + x
+}
+
+// ---------------------------------------------------------------- S-1634: a modifier condition (E0801)
+
+pub flow tuple_when(x: F32 at sample) -> F32 at sample {
+  let y = prev~(lp~(x).when~((^c, x > 0.0).1))      //~ E0801
+  let c = y > 0.0
+  if c { y } else { x }
+}
+
+pub flow struct_reset_if_of_a_delay(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~(prev~(x).reset_if~((Pair { l: ^y, r: x }).r > 0.0) + (Pair { l: ^y, r: x }).l)  //~ E0801
+  y
+}
+
+// ---------------------------------------------------------------- S-1634: state in a branch chosen by it (E0811)
+
+pub flow tuple_condition(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~(if (^y, x).1 > 0.0 { lp~(x) } else { (^y, x).0 })  //~ E0811
+  y
+}
+
+pub flow struct_subject(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~(match (Pair { l: ^y, r: x }).r { v if v > 0.0 => lp~(v), _ => (Pair { l: ^y, r: x }).l })  //~ E0811
+  y
+}
+
+// ---------------------------------------------------------------- S-1635: an `at` in a `when~` condition (E0815)
+
+// pairs with when_inner_at and when_inner_at_in_a_block_of_the_block
+pub flow when_inner_at(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  lp~(x).when~((p at (sample / 4)) > 0.0)           //~ E0815
+}
+
+pub flow when_inner_at_in_an_if_arm(x: F32 at sample, p: F32 at param, k: F32 at param) -> F32 at sample {
+  lp~(x).when~(if k > 0.0 { (p at (sample / 4)) > 0.0 } else { true })  //~ E0815
+}
+
+pub flow when_inner_at_in_a_replica_body(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    lp~(x).when~((p at (sample / 4)) > 0.0)         //~ E0815
+  }
+  ys[0]
+}
+
+pub flow when_inner_at_to_a_rate_that_is_not_w(p: F32 at param) -> F32 at sample {
+  let y = osc~().down~(4).when~((p at (sample / 8)) > 0.0)  //~ E0815
+  y at sample
+}
+
+// ---------------------------------------------------------------- §11.5: a computation that the conditional position cannot hold (E0815)
+
+// pairs with non_rt_read_by_the_value and non_rt_read_by_nothing
+pub flow non_rt_read_by_the_value(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 { slow(n) + x } else { x }             //~ E0815
+}
+
+pub flow non_rt_bound_to_underscore_in_a_match_arm(x: F32 at sample, k: I32 at sample, n: F32 at init) -> F32 at sample {
+  match k { 0 => slow(n) + x, _ => x }              //~ E0815
+}
+
+// pairs with non_rt_read_by_an_inner_condition
+pub flow non_rt_read_by_an_inner_condition(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 { if slow(n) > 0.0 { x } else { 0.0 } } else { x }  //~ E0815
+}
+
+pub flow non_rt_in_a_right_operand(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 && slow(n) > 0.0 { x } else { 0.0 }    //~ E0815
+}
+
+pub flow non_rt_in_a_replica_body_of_an_arm(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  let zs = if x > 0.0 { par i in 0 ..< 2 { slow(n) + F32.from(i) } } else { [x, x] }  //~ E0815
+  zs[0]
+}
+
+pub flow generic_non_rt_read_by_the_value(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 { keep(n) + x } else { x }             //~ E0815
+}
+
+// pairs with non_rt_read_by_a_part_and_by_the_value
+pub flow non_rt_read_by_a_part_and_by_the_value(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 { offset~(slow(n), x) + slow(n) } else { x }  //~ E0815
+}
+
+pub flow non_rt_read_by_a_when_condition(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  if x > 0.0 { lp~(x).when~(slow(n) > 0.0) } else { x }  //~ E0815
+}
+
+// pairs with event_computation_read_by_the_value and event_computation_read_by_nothing
+pub flow event_computation_read_by_the_value(x: F32 at sample, e: F32 at event) -> F32 at sample {
+  if x > 0.0 { e * 2.0 + x } else { x }             //~ E0815
+}
+
+pub flow non_rt_of_a_sample_value(x: F32 at sample) -> F32 at sample {
+  slow(x)                                           //~ E0815
+}
+
+pub flow at_to_a_slower_clock(x: F32 at sample) -> F32 at sample {
+  let y = x at (sample / 4)                         //~ E0815
+  y at sample
+}
+
+// ---------------------------------------------------------------- S-1635: the `at` outside the condition is accepted
+
+pub flow when_reads_a_let_of_the_body_at_a_slower_rate(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let a = p at (sample / 4)
+  lp~(x).when~(a > 0.0)
+}

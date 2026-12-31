@@ -7,7 +7,7 @@
 //! types stage reads the records only. The
 //! clock of `e at k` is looked up here too (§11.3, R-472).
 
-use onsa_diag::hash::HashMap;
+use onsa_diag::hash::HashSet;
 use onsa_diag::{Code, Diagnostic, Edit, Fix, Span, Stage};
 use onsa_syntax::ast::{CallKind, Clock, ExprId, ExprKind, Ident, StmtId};
 use onsa_syntax::foreign::{self, RowId};
@@ -32,11 +32,9 @@ pub(super) enum Reach {
 /// The state of the order of a flow body.
 #[derive(Default)]
 pub(super) struct Order {
-    /// The first binding of the `let`s not defined yet: the `let`s are
-    /// declared ahead in the order of the text (`walk_flow`).
-    defined: u32,
-    /// The end of the bindings of each `let`.
-    ends: HashMap<StmtId, u32>,
+    /// A nested block can finish its statements while an enclosing
+    /// statement is still being defined (§11.2).
+    pub(super) defined: HashSet<StmtId>,
     pub(super) reach: Reach,
     pub(super) in_branch: bool,
     /// The callee the walk is in (the head of an indexed one, `b` of
@@ -46,32 +44,17 @@ pub(super) struct Order {
 }
 
 impl Walker<'_> {
-    /// The bindings declared so far are of the `let`s up to `s` (`None`:
-    /// before the first).
-    pub(super) fn declared_let(&mut self, s: Option<StmtId>) {
-        let end = self.out.bindings.len() as u32;
-        match s {
-            Some(s) => _ = self.order.ends.insert(s, end),
-            None => self.order.defined = end,
-        }
-    }
-
-    /// The `let` `s` is defined: the names after it read it.
-    pub(super) fn defined_let(&mut self, s: StmtId) {
-        let Some(&end) = self.order.ends.get(&s) else {
-            onsa_diag::internal::bug(Some(self.ast.stmt(s).span), "a `let` of a flow body not declared ahead")
-        };
-        self.order.defined = end;
-    }
-
     /// The `let` of the flow body defined below that `b` reads: `b`, or the
     /// one it hides (E0304), which a use above it reads (§5.1).
     fn below(&self, b: BindingId) -> Option<BindingId> {
         if let Some(&hidden) = self.out.clashes.get(&b) {
             return hidden.and_then(|h| self.below(h));
         }
-        let kind = self.out.bindings[b.0 as usize].kind;
-        (self.flow && b.0 >= self.order.defined && kind == BindingKind::FlowLet).then_some(b)
+        let binding = &self.out.bindings[b.0 as usize];
+        match binding.origin {
+            Origin::Let(s) if self.flow && !self.order.defined.contains(&s) => Some(b),
+            _ => None,
+        }
     }
 
     /// [`Self::below`] of the local of the record `r`.

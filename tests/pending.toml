@@ -207,13 +207,6 @@ note = "M11-06 A/t1 (313): a let of a nested block is written (spec_approved.dif
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/negative/flow_inner_let_blocks.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A/t1 (313): a let of a nested block is written (spec_approved.diff of tasks/inner_let); the slice A of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/negative/flow_inner_let_unused.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
@@ -281,3 +274,17 @@ target = "tests/spec/flow/flow_inner_let_order_c.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
 note = "M11-06 A/t2 (313): the values of a let of a nested block of the slice A; the direct forms paired in the same file wait with it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/flow_inner_let_split_names.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 A/t3 (313): S-1634, S-1635 and the E0815 through a let of a nested block"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_condition_at.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 A/t3 (313): S-1634, S-1635 and the E0815 through a let of a nested block"

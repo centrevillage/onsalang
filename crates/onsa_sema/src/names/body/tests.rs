@@ -476,21 +476,27 @@ fn a_flow_body_binds_its_inputs_then_its_lets_and_walks_no_assignment() {
 
 #[test]
 fn the_walk_stops_at_what_a_flow_body_cannot_contain_and_not_in_a_function_body() {
-    // A statement but a `let` at the top of a flow body, `fn`, `?` and `move`:
+    // A statement other than a `let` in any block, `fn`, `?` and `move`:
     // the names stage reports E0806 (§11.2, S-267).
     let forms = [
         "var v = x",
         "while false {\n  }",
-        "let n = { let m = x\n  m }",
+        "let n = { var m = x\n  m }",
         "let c = fn() -> I32 { 1 }",
         "let t = x?",
         "let u = move x",
     ];
-    for form in forms {
+    let both = |form: &str| {
         let body = |head: &str| format!("pub {head}(x: F32) -> F32 {{\n  {form}\n  x\n}}\n");
-        let (a, _) = analysis(&(body("flow f") + &body("fn g")));
+        analysis(&(body("flow f") + &body("fn g"))).0
+    };
+    for form in forms {
+        let a = both(form);
         assert_eq!((names(&a, "f").complete, names(&a, "g").complete), (false, true), "{form}");
     }
+    let a = both("let n = { let m = x\n  m }");
+    assert!(names(&a, "f").complete && names(&a, "g").complete);
+    assert_eq!(binding_names(names(&a, "f")), ["x", "n", "m"]);
 }
 
 #[test]
@@ -806,6 +812,8 @@ fn an_assignment_of_a_flow_body_has_the_let_and_the_note_by_what_its_target_name
     let pre = "pub const K: F32 = 1.0\npub struct Pt {\n  x: F32,\n}\npub rt fn g(x: F32) -> F32 {\n  x\n}\n";
     let rows = [
         ("y = x", 1, false),
+        ("let _ = { y = x\n  let z = { let y = x\n  y }\n  z }", 0, false),
+        ("let _ = if true { y = x\n  y } else { let y = x\n  y }", 1, false),
         ("outGain = x * 0.5", 0, false),
         ("_y = x", 0, false),
         ("self = x", 0, false),

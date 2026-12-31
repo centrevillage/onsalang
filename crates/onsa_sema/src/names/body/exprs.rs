@@ -89,6 +89,10 @@ impl Walker<'_> {
                 self.struct_lit(e, path, type_args, rest.is_some())?;
                 self.exprs(ast.work_exprs(e))
             }
+            ExprKind::Block(b) if self.flow => {
+                self.open_scope();
+                self.flow_block(e, b)
+            }
             ExprKind::Block(b) => self.block(b),
             ExprKind::Match { scrutinee, arms, .. } => self.match_arms(e, *scrutinee, arms),
             ExprKind::Closure { params, ret, ret_clock, body, effects } => {
@@ -242,11 +246,6 @@ impl Walker<'_> {
     pub(super) fn stmt(&mut self, s: StmtId) -> W {
         if self.ast.error_stmt(s) {
             return Ok(());
-        }
-        // A flow body holds `let`s at its top level only, which `walk_flow`
-        // walks itself; any other statement is its E0806 (§11.2).
-        if self.flow {
-            return Err(self.flow_stmt(s, false));
         }
         let ast = self.ast;
         match &ast.stmt(s).kind {

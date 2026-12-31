@@ -548,8 +548,6 @@ impl NodeCall {
 /// Flow-mode state of the [`Checker`].
 #[derive(Debug, Default)]
 pub(crate) struct FlowCx {
-    /// Block nesting: `let` is allowed at depth 1 only.
-    pub(crate) depth: u32,
     inputs: Vec<LocalId>,
     pending: Vec<PendingLet>,
     scopes: lets::Scopes,

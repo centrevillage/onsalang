@@ -10,7 +10,7 @@ use crate::clock::{Base, ClockName, ClockRef, Ratio};
 use crate::def::Bound;
 use crate::deferred::DeferredKind;
 use crate::flow_names::FlowBuiltin;
-use crate::names::body::{ModifierCall, NoFlowForm, Origin, PathRes, no_flow_form};
+use crate::names::body::{ModifierCall, Origin, PathRes, no_flow_form};
 use crate::requirement::Required;
 use crate::resolve::{Callee, NameKind};
 use crate::ty::TyId;
@@ -41,7 +41,10 @@ impl<'a> Checker<'a> {
         self.frames.push(Frame { ret: out, fn_: true, loop_depth: 0, par: false, exits: false });
         let r = (|| -> R<()> {
             self.declare_flow_inputs()?;
-            self.prescan_lets(body)?;
+            let ast = self.ast;
+            self.fcx().register_lets(ast, body);
+            let ExprKind::Block(b) = &ast.expr(body).kind else { return Err(self.flow_syntax(ast.expr(body).span)) };
+            self.fcx().output = b.tail;
             self.check_expr(body, Some(out))?;
             Ok(())
         })();
@@ -82,19 +85,10 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// §11.2: the body is `let`s followed by the output expression. Every
-    /// `let` binding is declared up front so that the first
-    /// argument of `prev` / `delay` / `vdelay` can refer to a later one.
-    fn prescan_lets(&mut self, body: ExprId) -> R<()> {
-        let span = self.expr(body).span;
-        // A body with no output is the names stage's E0806 (`names/body/flow_forms.rs`).
-        let ExprKind::Block(b) = &self.expr(body).kind else { return Err(self.flow_syntax(span)) };
-        let stmts = b.stmts.clone();
-        let tail = b.tail;
+    /// All the annotations of this block are visible from its start (§11.2).
+    pub(crate) fn prescan_lets(&mut self, stmts: &[StmtId]) -> R<()> {
         let ast = self.ast;
-        self.fcx().register_lets(ast, body);
-        // Names still stops at a nested statement (E0806). Only predeclare this block.
-        for s in stmts {
+        for &s in stmts {
             let stmt = ast.stmt(s);
             if let StmtKind::Let { pat, init, ty, .. } = stmt.kind {
                 let mut locals = Vec::new();
@@ -126,14 +120,7 @@ impl<'a> Checker<'a> {
                 cx.pending[k].annotation = annotation;
             }
         }
-        match tail {
-            Some(t) => {
-                self.fcx().output = Some(t);
-                Ok(())
-            }
-            None if self.a.failed.contains_key(&self.def) => Ok(()),
-            None => Err(self.flow_syntax(span)),
-        }
+        Ok(())
     }
 
     /// Whether every constructor the pattern `pat` names has its record.
@@ -168,12 +155,12 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// Statements in flow mode (§11.2): the `let`s of the top level; the
+    /// Statements in flow mode (§11.2): the `let`s of each block; the
     /// names stage reported any other (its E0806, `names/body/flow_forms.rs`).
     pub(crate) fn check_flow_stmt(&mut self, s: StmtId) -> R<()> {
         let stmt = self.ast.stmt(s);
         match &stmt.kind {
-            StmtKind::Let { pat, init, .. } if self.fcx().depth == 1 => self.check_flow_let(s, *pat, *init),
+            StmtKind::Let { pat, init, .. } => self.check_flow_let(s, *pat, *init),
             _ => Err(self.flow_syntax(stmt.span)),
         }
     }
@@ -246,9 +233,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn check_flow_expr(&mut self, e: ExprId, expected: Option<TyId>) -> R<Option<TyId>> {
         let expr = self.expr(e);
         // The statements of a block are `check_flow_stmt`'s.
-        if let Some(form) = no_flow_form(self.ast, e)
-            && !matches!(form, NoFlowForm::Stmts(_))
-        {
+        if no_flow_form(self.ast, e).is_some() {
             return Err(self.flow_syntax(expr.span));
         }
         match &expr.kind {

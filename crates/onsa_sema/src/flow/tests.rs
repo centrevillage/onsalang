@@ -62,3 +62,37 @@ fn a_held_flow_error_is_reported_when_the_types_stop_with_no_diagnostic() {
     let (ds, _) = held(&src, "f");
     assert!(ds.iter().all(|&(c, _)| c != Code::E0807), "{ds:?}");
 }
+
+#[test]
+fn nested_flow_lets_keep_their_own_order_and_notes() {
+    use onsa_diag::Code::*;
+    for (body, code, note) in [
+        ("let a = { let y = x\n y }\n let y = a\n y", E0304, "above"),
+        ("let a = { let a = x\n a }\n a", E0304, "above"),
+        ("if x > 0.0 { a } else { let a = x\n a }", E0302, "block"),
+        ("let y = { let a = x\n a }\n let z: a = y\n z", E0302, "block"),
+        ("{ let a = prev~(^b.l)\n let b = Pair { l: x }\n a }", E0420, "before"),
+    ] {
+        let src = format!("pub struct Pair {{ l: F32 }}\n{HEAD}  {body}\n}}\n");
+        let a = crate::tests::check(&src);
+        assert_eq!(a.diagnostics.len(), 1, "{body}: {:?}", a.diagnostics);
+        let d = &a.diagnostics[0];
+        assert_eq!(d.code, code, "{body}: {d:?}");
+        assert!(d.notes.iter().any(|n| n.message.contains(note)), "{body}: {d:?}");
+    }
+}
+
+#[test]
+fn nested_flow_lets_stop_before_planning_after_the_flow_checks() {
+    use onsa_diag::{Code, Stage};
+    for (body, code, stage) in [
+        ("{ let (a, b): (F32, F32) = (x, x)\n a + b }", Code::E0200, Stage::Flow),
+        ("{ let a = prev~(^b.l)\n let b: Pair = Pair { l: x }\n a }", Code::E0200, Stage::Flow),
+        ("{ let a: Bool = x\n x }", Code::E0401, Stage::Types),
+        ("{ let a = prev~(p)\n a + x }", Code::E0813, Stage::Flow),
+        ("{ let a = { let b = x\n b }\n let b: Bool = a\n a }", Code::E0304, Stage::Names),
+    ] {
+        let src = format!("pub struct Pair {{ l: F32 }}\n{HEAD}  {body}\n}}\n");
+        assert_eq!(held(&src, "f"), (vec![(code, stage)], false), "{body}");
+    }
+}

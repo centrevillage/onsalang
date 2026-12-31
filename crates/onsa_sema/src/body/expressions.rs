@@ -591,8 +591,11 @@ impl<'a> Checker<'a> {
     }
 
     fn check_block(&mut self, id: ExprId, b: &'a Block, expected: Option<TyId>) -> R<TyId> {
-        if let Some(f) = &mut self.flow {
-            f.depth += 1;
+        if self.flow.is_some() {
+            self.prescan_lets(&b.stmts)?;
+            if b.tail.is_none() && !self.a.failed.contains_key(&self.def) {
+                return Err(self.flow_syntax(self.ast.expr(id).span));
+            }
         }
         self.blocks.push((id, b, 0));
         let r = (|| -> R<TyId> {
@@ -608,9 +611,7 @@ impl<'a> Checker<'a> {
                 Some(t) => self.check_tail(t, expected, self.joining),
                 // A lost final expression supplies no type, even when
                 // recovery stopped before the output of a flow.
-                None if self.ast.error_tail(b)
-                    || self.flow.is_some() && id == self.root && self.a.failed.contains_key(&self.def) =>
-                {
+                None if self.ast.error_tail(b) || self.flow.is_some() && self.a.failed.contains_key(&self.def) => {
                     Ok(self.a.types.error())
                 }
                 // A block that ends in a diverging statement takes any type
@@ -628,9 +629,6 @@ impl<'a> Checker<'a> {
             }
         })();
         self.blocks.pop();
-        if let Some(f) = &mut self.flow {
-            f.depth -= 1;
-        }
         r
     }
 

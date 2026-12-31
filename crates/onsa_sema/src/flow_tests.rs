@@ -376,13 +376,17 @@ fn e0806_forms() {
         "assert true\n  x",
         "let g = fn(v: F32) -> F32 { v }\n  x",
         "let a = move x\n  a",
-        "let a = if true { let b = x\n b } else { x }\n  a",
+        "let a = if true { let b = x\n } else { x }\n  a",
         "x\n  x",
     ] {
         let src = format!("pub flow f(x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n");
         assert_eq!(codes(&src), vec![Code::E0806], "{body}");
     }
     assert_eq!(codes("pub flow f(x: F32 at sample) -> F32 at sample {\n  let a = x\n}\n"), vec![Code::E0806]);
+    // With a value after the inner let, the block reaches the planning boundary.
+    let src =
+        "pub flow f(x: F32 at sample) -> F32 at sample {\n  let a = if true { let b = x\n b } else { x }\n  a\n}\n";
+    assert_eq!(codes(src), vec![Code::E0200]);
 }
 
 #[test]

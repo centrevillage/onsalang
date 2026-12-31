@@ -1124,7 +1124,7 @@ mod nested {
     const HEAD: &str = "pub flow f(x: U32 at sample, p: U32 at param, m: U32 at event) -> U32 at sample";
 
     /// Supply the locals of these single-name, no-shadowing trees directly:
-    /// the names stage still stops at a nested statement (E0806).
+    /// exercise the clock walk independently of name and type checking.
     fn nested(text: &str) -> (Walked, FlowInfo, Visits) {
         nested_at(HEAD, text)
     }

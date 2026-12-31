@@ -604,7 +604,11 @@ impl Walk<'_> {
         let parts = std::mem::take(&mut self.parts);
         self.recorder.start_root(Owner::Let(k as u32));
         self.reader = Some(self.component[k]);
-        self.stmt = Some(Stmt { root: p.init, start: p.span.start });
+        // A nested `let` keeps the statement of the body around it: a candidate
+        // that moves a thing out goes before that one, out of every branch (§11.5).
+        if self.cx.scopes.direct(p.block) {
+            self.stmt = Some(Stmt { root: p.init, start: p.span.start });
+        }
         let c = grounded(self.expr(p.init).unwrap_or(Clock::Const));
         if self.cx.scopes.direct(p.block) {
             self.report_slow_choices();
