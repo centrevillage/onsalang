@@ -5,7 +5,7 @@
 //! A flow with a tuned C is compared with the generated C of the same program. A flow without one is compared
 //! with the interpreter, if its result does not depend on the C library.
 
-use super::inputs::{Point, params_at, span};
+use super::inputs::span;
 use super::random_seed;
 use crate::backends::wire;
 use crate::build::{build_comparison, c_hash, resolve_target};
@@ -375,8 +375,7 @@ impl Run<'_> {
                     tested: tested as u32,
                     names: [name, &names[tested]],
                     outputs: self.outputs(flow),
-                    defaults: (!flow.params.is_empty())
-                        .then(|| params_at(self.interp, flow, Point::Default, &mut Rng(0))),
+                    defaults: (!flow.params.is_empty()).then(|| super::default_params(self.interp, flow)),
                     ticks: [u32::MAX; 2],
                     frames: 0,
                     step: 0,

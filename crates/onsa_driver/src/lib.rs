@@ -45,6 +45,7 @@ pub use manifest::{Manifest, ManifestExport, ManifestMemory, ManifestPackage, Ma
 pub use platform::{FpArch, Platform, host_triple, platform};
 pub use statemap::{StateCopy, StateMap, state_map};
 pub use testing::against::{self, AgainstOptions, AgainstReport, AgainstRun, run_against};
+pub use testing::default_params;
 pub use testing::{FlowOutcome, TestFailure, TestOptions, TestOutcome, TestReport, TestRun, TestStatus, run_tests};
 pub use verify::{CoreStage, LowerError, VerifyFailure, verify_core};
 

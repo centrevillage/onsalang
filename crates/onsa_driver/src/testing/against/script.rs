@@ -1,6 +1,6 @@
 //! The sequences of calls one comparison makes, and how a failing one is made small.
 
-use super::super::inputs::{Point, params_at, span, std_events, unit};
+use super::super::inputs::{Point, params_at, show_params, span, std_events, unit};
 use crate::backends::wire;
 use onsa_core::{CTy, FloatKind, FlowMeta, Lit, TyKind, Types, export::event_inputs};
 use onsa_interp::{ArrayData, Interp, Value, random::Rng, show};
@@ -161,7 +161,7 @@ impl Maker<'_, '_> {
             flags |= SHARED_INPUTS;
         }
         let params = (!self.flow.params.is_empty() && params.unwrap_or_else(|| self.one_in(3))).then(|| {
-            let point = [Point::Default, Point::Low, Point::High, Point::Random(0), Point::Random(0), Point::Random(0)]
+            let point = [Point::Default, Point::Low, Point::High, Point::Random(1), Point::Random(2), Point::Random(3)]
                 [self.pick(6) as usize];
             params_at(self.interp, self.flow, point, &mut self.rng)
         });
@@ -364,8 +364,7 @@ pub(super) fn describe(interp: &Interp, flow: &FlowMeta, step: &Step) -> String 
         s.push_str(&format!(" of {}", format!("{:?}", b.signal).to_lowercase()));
     }
     if let Some(Value::Struct(xs)) = &b.params {
-        let fields = flow.params.iter().zip(xs).map(|((name, ty, _), x)| format!("{name}: {}", show(m, *ty, x)));
-        s.push_str(&format!(", params {{ {} }}", fields.collect::<Vec<_>>().join(", ")));
+        s.push_str(&format!(", params {{ {} }}", show_params(m, flow, xs)));
     } else if !flow.params.is_empty() {
         s.push_str(", params NULL");
     }

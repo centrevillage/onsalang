@@ -75,16 +75,16 @@ impl Scalar {
         }
     }
 
-    /// The value of a `param` input: its `@param` default, a value of its
-    /// type (§11.7), else zero.
-    fn param_value(self, default: Option<onsa_core::ParamNumber>) -> Value {
+    fn param_value(self, default: onsa_core::params::KnobDefault) -> Value {
         use onsa_core::ParamNumber as N;
+        use onsa_core::params::KnobDefault::*;
         match (self, default) {
-            (Scalar::F32, Some(N::Float(d))) => Value::F32(d as f32),
-            (Scalar::F64, Some(N::Float(d))) => Value::F64(d),
-            (Scalar::Int(k), Some(N::Int(d))) => int_value(k, d),
-            (Scalar::Bool, Some(N::Bool(b))) => Value::Bool(b),
-            (s, _) => s.zero(),
+            (Self::F32, Scalar(N::Float(d))) => Value::F32(d as f32),
+            (Self::F64, Scalar(N::Float(d))) => Value::F64(d),
+            (Self::Int(k), Scalar(N::Int(d))) => int_value(k, d),
+            (Self::Int(k), Variant(id)) => int_value(k, id.into()),
+            (Self::Bool, Scalar(N::Bool(b))) => Value::Bool(b),
+            _ => unreachable!(),
         }
     }
 }
@@ -147,9 +147,6 @@ pub(super) fn signal(m: &Module, name: &str, ty: CTy, planar: Option<u32>, what:
 impl Shape {
     /// The shape of a flow, or why the harness cannot drive it.
     pub(super) fn of(m: &Module, meta: &FlowMeta) -> Result<Shape, String> {
-        if let Some(d) = onsa_core::export::unsupported_knobs(m, meta, "flow tests") {
-            return Err(format!("{}: {}", d.code.as_str(), d.message));
-        }
         let config = meta
             .fns
             .config
@@ -162,24 +159,23 @@ impl Shape {
         if pfields.len() != meta.params.len() {
             return Err(format!("{} `param` inputs but {} fields in its params", meta.params.len(), pfields.len()));
         }
-        let params = pfields
-            .iter()
-            .zip(&meta.params)
-            .enumerate()
-            .map(|(i, ((n, t), (_, _, pm)))| {
-                let s = scalar_of(m, *t, &format!("the `param` input `{n}`"))?;
-                use onsa_core::params::ParamInputMeta;
-                let default = match pm {
-                    Some(ParamInputMeta::Param(_)) => {
-                        let leaves = m.knobs[&meta.fns.flow.flow].leaves(i).ok_or("unevaluated knobs")?;
-                        leaves[0].number(onsa_core::ParamKey::Default)
-                    }
-                    Some(ParamInputMeta::Host(k)) => Some(k.default()),
-                    None => None,
-                };
-                Ok((n.clone(), s, s.param_value(default)))
-            })
-            .collect::<Result<_, String>>()?;
+        use onsa_core::params::ParamInputMeta;
+        let mut params = Vec::new();
+        let mut push = |name: String, ty, field: ParamInputMeta<&onsa_core::Knob>| -> Result<(), String> {
+            let s = scalar_of(m, ty, &format!("the `param` input `{name}`"))?;
+            let default = field.default_value(m).ok_or_else(|| format!("missing default for `{name}`"))?;
+            params.push((name, s, s.param_value(default)));
+            Ok(())
+        };
+        for (i, ((n, t), (_, _, pm))) in pfields.iter().zip(&meta.params).enumerate() {
+            if let Some(ParamInputMeta::Host(k)) = pm {
+                push(n.clone(), *t, ParamInputMeta::Host(*k))?;
+            } else {
+                for p in m.knobs[&meta.fns.flow.flow].leaves(i).ok_or("unevaluated knobs")? {
+                    push(p.code_path(), p.public_layout(m, *t).1, ParamInputMeta::Param(p))?;
+                }
+            }
+        }
         let inputs = meta
             .sig_inputs
             .iter()

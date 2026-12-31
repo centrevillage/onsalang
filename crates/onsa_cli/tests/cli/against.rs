@@ -609,7 +609,6 @@ int tnd_bad_process(gen_bad* s, const gen_bad_params* p, const double* x, double
 /// §18.2: the harness is built for knobs in groups and enum knobs, the generated C agrees with the interpreter through it, and
 /// the knobs that the harness gives to a tuned C are the fields of the public `<p>_params`.
 #[test]
-#[ignore = "M11-05 U4b-1"]
 fn the_harness_runs_knobs_in_groups_and_enum_knobs() {
     let d = package("against_knobs", KNOBS);
     d.write("tnd_bad.h", KNOBS_TUNED_H);

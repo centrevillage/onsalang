@@ -164,7 +164,7 @@ fn interp_run(
         Err(onsa_interp::Failure::Unsupported(u)) => reached(&u),
         Err(onsa_interp::Failure::Upstream(at)) => return Err(format!("failed constant reached a flow at {at:?}")),
     };
-    let params = fns.params.map(|_| Value::Struct(shape.params.iter().map(|(_, _, v)| v.clone()).collect()));
+    let params = fns.params.map(|_| onsa_driver::default_params(&interp, meta));
     let mut inputs = stimuli.into_iter();
     let ins: Vec<Vec<onsa_interp::Slot>> = shape
         .inputs

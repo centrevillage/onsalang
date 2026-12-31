@@ -165,13 +165,6 @@ impl FlowArg {
     }
 }
 
-/// Stop unsupported consumers before they read a single value per input.
-pub fn unsupported_knobs(m: &Module, flow: &crate::FlowMeta, usage: &str) -> Option<Diagnostic> {
-    let table = &m.knobs[&flow.fns.flow.flow];
-    let p = table.rows.as_ref()?.iter().find(|p| !p.is_flat())?;
-    Some(onsa_diag::unsupported::Feature::GroupedKnobs.diagnostic(Stage::Build, p.name_span, &[usage]))
-}
-
 impl FlowExport {
     /// Rows of the public parameter table for one input. Private renders can also
     /// have plain inputs without parameter metadata.

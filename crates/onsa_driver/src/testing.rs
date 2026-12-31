@@ -25,6 +25,11 @@ mod flows;
 pub use flows::FlowOutcome;
 mod inputs;
 
+/// The default point of an exported flow, shared with the conformance tests.
+pub fn default_params(interp: &onsa_interp::Interp, flow: &onsa_core::FlowMeta) -> onsa_interp::Value {
+    inputs::params_at(interp, flow, inputs::Point::Default, &mut onsa_interp::random::Rng(0))
+}
+
 /// Options of `onsa test`.
 #[derive(Debug, Default, Clone)]
 pub struct TestOptions {

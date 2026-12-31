@@ -203,24 +203,7 @@ pub(crate) fn prepare(
             return Err(diagnostics(LowerError::reported(ds)));
         }
     }
-    use crate::manifest::table::{SOURCE, STATICLIB};
-    if !matches!(settings.kind.as_str(), SOURCE | STATICLIB | CLAP | WASM) {
-        check_knobs(loaded, &module, &settings.kind)?;
-    }
     Ok((module, plan, prefix.map(str::to_owned)))
-}
-
-fn check_knobs(loaded: &Loaded, module: &Module, usage: &str) -> Result<(), BuildError> {
-    let ds: Vec<_> = module
-        .exports
-        .flows
-        .iter()
-        .filter_map(|&(_, i)| onsa_core::export::unsupported_knobs(module, &module.flows[i], usage))
-        .collect();
-    if !ds.is_empty() {
-        return Err(build_error(loaded, LowerError::reported(ds)));
-    }
-    Ok(())
 }
 
 fn build_stages(
@@ -231,9 +214,6 @@ fn build_stages(
     harness: Option<&Harness>,
 ) -> Result<BuildOutput, BuildError> {
     let (module, plan, prefix) = prepare(loaded, analyzed, settings, roots)?;
-    if harness.is_some() {
-        check_knobs(loaded, &module, "--harness")?;
-    }
     let diagnostics = |e| build_error(loaded, e);
     let emit_opts = EmitOptions {
         package: loaded.name.clone(),

@@ -210,11 +210,18 @@ fn decode_params(
     let ty = e.name(Params);
     let _ = writeln!(h, "static const uint8_t* {sym}_params(void* to, const uint8_t* p) {{\n  {ty}* x = to;");
     let mut total = 0;
-    for (field, t, _) in &e.params {
-        let n = size(m, *t);
+    e.param_fields(m, |name, ty, _, meta| {
+        let n = size(m, ty);
+        // wire::write sends a little-endian u32 tag. Copy only the public field's low bytes.
+        let (field, bytes) = match meta {
+            Some(onsa_core::params::ParamInputMeta::Param(p)) => {
+                (crate::param_field(p).c_name, if p.enumeration.is_some() { 4 } else { n })
+            }
+            _ => (name.to_owned(), n),
+        };
         let _ = writeln!(h, "  memcpy(&x->{field}, p + {total}, {n});");
-        total += n;
-    }
+        total += bytes;
+    });
     let _ = writeln!(h, "  return p + {total};\n}}");
     types.push(ty.into());
     *max = total.max(*max);
