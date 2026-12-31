@@ -211,12 +211,3 @@ target = "§11.7 b516a5ef: pub struct GateKnobs {"
 reasons = ["S-1515", "S-1516"]
 until = "M11-05"
 note = "M11-05 の字の第 2 版の例。まとめたつまみと enum のつまみが U1c で通るまで、tests/spec に写しを置かない"
-
-# --- M11-05 U2b/t: まとめたつまみと enum の C の公開の `Params` のホストの事例（U2b-2 で C の build を開くまで E0200。2026-12-31）
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/knob_params_c.onsa"
-reasons = ["S-1515", "S-1516"]
-until = "M11-05"
-note = "U2b-2 で C の build を開くまで、まとめたつまみと enum の flow は E0200"

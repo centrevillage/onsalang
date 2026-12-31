@@ -70,7 +70,7 @@ pub fn param_call(
 }
 
 pub fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Knob)> {
-    e.knobs.rows.iter().flatten().filter(|p| p.is_flat_with_param_attr()).map(|p| (p.name.as_str(), p))
+    e.knobs.rows.iter().flatten().filter(|p| !p.is_flat() || p.is_flat_with_param_attr()).map(|p| (p.name.as_str(), p))
 }
 
 /// Numbers assigned by lowering, in Analysis.exports order within each kind.
@@ -112,7 +112,7 @@ pub struct FlowExport {
     names: FlowNames,
     pub init: Vec<(String, CTy)>,
     pub params: Vec<(String, CTy, Option<crate::HostKind>)>,
-    knobs: std::sync::Arc<crate::params::KnobTable>,
+    pub knobs: std::sync::Arc<crate::params::KnobTable>,
     pub input: Option<ProcessArg>,
     pub output: Option<ProcessArg>,
     /// The element type of the event input span and its struct definition.
@@ -173,6 +173,10 @@ pub fn unsupported_knobs(m: &Module, flow: &crate::FlowMeta, usage: &str) -> Opt
 }
 
 impl FlowExport {
+    pub fn grouped(&self) -> bool {
+        self.knobs.rows.iter().flatten().any(|p| !p.is_flat())
+    }
+
     pub fn param_inputs(&self) -> impl Iterator<Item = (&String, &CTy, Option<ParamInputMeta<&Knob>>)> {
         self.params.iter().enumerate().map(|(i, (name, ty, host))| {
             let p = host.map(ParamInputMeta::Host).or_else(|| {

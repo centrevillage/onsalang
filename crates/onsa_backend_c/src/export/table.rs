@@ -8,6 +8,21 @@ use onsa_core::{HostKind, IntKind, Knob, ParamKey, ParamKey::*, ParamKind, Param
 
 pub(crate) use onsa_core::export::parameters;
 
+pub(super) fn enum_values(cx: &mut Cx) -> String {
+    let mut s = String::new();
+    let mut seen = std::collections::HashSet::new();
+    for v in cx.plan.flows.iter().flat_map(parameters).filter_map(|(_, p)| p.enumeration.as_ref()) {
+        if seen.insert(v.def) {
+            let _ = writeln!(s, "static const onsa_enum_value onsa__values_{}[] = {{", v.def.0);
+            for x in &v.variants {
+                let _ = writeln!(s, "  {{ {}, UINT32_C({}) }},", cx.string(&x.label), x.id);
+            }
+            s.push_str("  { NULL, 0 }\n};\n");
+        }
+    }
+    s
+}
+
 /// The rows of the table of hosts, in the order of the fields of `Params` (§14.2).
 fn hosts(e: &FlowExport) -> impl Iterator<Item = (&str, HostKind)> {
     e.params.iter().filter_map(|(name, _, host)| Some((name.as_str(), (*host)?)))
@@ -89,12 +104,14 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
         return;
     }
     let _ = writeln!(s, "const onsa_param_info {table}[{count}] = {{");
-    for (name, p) in parameters(e) {
-        let (kind, value) = value(p);
+    for (_, p) in parameters(e) {
+        let field = super::params::field(p);
+        let name = field.c_name;
+        let (kind, value) = value(cx, p);
         let _ = writeln!(
             s,
             "  {{ {}, {}, UINT32_C({}), (uint32_t)offsetof({}, {name}), {}, {}, {}, ONSA_PARAM_{kind}, {{ {value} }} }},",
-            cx.string(name),
+            cx.string(&field.name),
             cx.string(&p.id),
             p.number,
             e.name(Params),
@@ -110,7 +127,13 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
     s.push_str("    default: return -1;\n  }\n}\n\n");
 }
 
-fn value(p: &Knob) -> (&'static str, String) {
+fn value(cx: &Cx, p: &Knob) -> (&'static str, String) {
+    if let Some(v) = &p.enumeration {
+        let Some(onsa_core::params::KnobDefault::Variant(def)) = p.default_value(cx.m) else { unreachable!() };
+        let k = onsa_core::layout::tag_kind(v.variants.len());
+        let (min, max, id) = (v.min, v.max, v.def.0);
+        return (k.name(), format!(".i = {{ {min}, {max}, {def}, 1, ONSA_PARAM_LINEAR, onsa__values_{id} }}"));
+    }
     let scale = if export_text(p, Scale) == ParamKey::LOG_SCALE { "ONSA_PARAM_LOG" } else { "ONSA_PARAM_LINEAR" };
     let def = p.number(Default).expect("required parameter default");
     match p.kind {

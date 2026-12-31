@@ -203,7 +203,7 @@ pub struct FlowApi {
     pub header: String,
     /// The fields of `<symbol>_config`, in order, when present.
     pub config_fields: Option<Vec<ApiField>>,
-    /// The fields of `<symbol>_params`, in order, when present.
+    /// Scalar leaves of `<symbol>_params` (including hosts), in declaration order.
     pub params_fields: Option<Vec<ApiField>>,
     /// The sample arguments between the optional parameters and `frames`.
     pub process_args: ProcessArgs,
@@ -241,9 +241,9 @@ impl IoShape {
 /// A scalar value of the API: a field of a struct or an argument.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiField {
-    /// The Onsa name (an input of the flow, a parameter of the function).
+    /// The Onsa name or code path (e.g. `eq.0.gain`).
     pub name: String,
-    /// Its C identifier.
+    /// Its C identifier or member designator (e.g. `eq[0].gain`).
     pub c_name: String,
     /// Its C type (`float`, `int32_t`).
     pub c_type: String,

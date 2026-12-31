@@ -204,8 +204,8 @@ pub struct Arg {
 /// The type of each `init` input, `param` input, `sample` input and output of a flow.
 struct FlowTypes {
     bulk_size: u32,
-    config: Vec<(String, Scalar)>,
-    params: Vec<(String, Scalar)>,
+    config: Vec<(String, CTy)>,
+    params: Vec<(String, CTy)>,
     inputs: Vec<(String, Scalar, Option<u32>)>,
     outputs: Vec<(String, Scalar, Option<u32>)>,
     events: Vec<(String, Option<Scalar>)>,
@@ -231,11 +231,9 @@ fn scalar_of(m: &Module, ty: CTy, what: &str) -> Result<Scalar, String> {
 }
 
 fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
-    let named = |fields: &[(String, CTy)], what: &str| -> Result<Vec<(String, Scalar)>, String> {
-        fields.iter().map(|&(ref n, t)| Ok((n.clone(), scalar_of(m, t, &format!("the {what} `{n}`"))?))).collect()
-    };
-    let config = named(meta.fns.config.map(|id| struct_fields(m, id)).unwrap_or_default(), "`init` input")?;
-    let params = named(meta.fns.params.map(|id| struct_fields(m, id)).unwrap_or_default(), "`param` input")?;
+    let fields = |ty: Option<TypeId>| ty.map(|id| struct_fields(m, id)).unwrap_or_default().to_vec();
+    let config = fields(meta.fns.config);
+    let params = fields(meta.fns.params);
     let inputs = meta
         .sig_inputs
         .iter()
@@ -281,7 +279,7 @@ pub fn plan(s: &Seq, m: &Module) -> Result<SeqPlan, PlanError> {
                 .find(|x| &x.name == f)
                 .ok_or_else(|| missing("flow", f))?;
             let types = flow_types(m, meta).map_err(head)?;
-            (Callee::Flow(f.clone()), plan_steps(s, |st| flow_step(st, &types))?)
+            (Callee::Flow(f.clone()), plan_steps(s, |st| flow_step(m, st, &types))?)
         }
         (_, Some(f)) => {
             let def = m
@@ -319,8 +317,7 @@ fn status(st: &Step) -> Result<i32, PlanError> {
     Ok(i32::try_from(v).map_err(|_| format!("`status = {v}` is not a status"))?)
 }
 
-/// The values of a table that must name exactly `fields`, in declaration order.
-fn table_values(t: &toml::Table, what: &str, fields: &[(String, Scalar)]) -> Result<Vec<Val>, PlanError> {
+fn check_fields(t: &toml::Table, what: &str, fields: &[(String, CTy)]) -> Result<(), PlanError> {
     for k in t.keys() {
         if !fields.iter().any(|(n, _)| n == k) {
             let names: Vec<String> = fields.iter().map(|(n, _)| format!("`{n}`")).collect();
@@ -336,22 +333,52 @@ fn table_values(t: &toml::Table, what: &str, fields: &[(String, Scalar)]) -> Res
             return Err(format!("`{what}` has no `{n}` (write every field)").into());
         }
     }
-    fields
-        .iter()
-        .map(|(name, s)| {
-            let value = scalar_value(&t[name], *s).map_err(|e| format!("`{what}.{name}`: {e}"))?;
-            Ok(Val { name: name.clone(), scalar: *s, value })
-        })
-        .collect()
+    Ok(())
 }
 
-fn flow_step(st: &Step, t: &FlowTypes) -> Result<Op, PlanError> {
+/// Drive each scalar leaf by its code path, preserving declaration order on the wire.
+fn table_values(m: &Module, t: &toml::Table, what: &str, fields: &[(String, CTy)]) -> Result<Vec<Val>, PlanError> {
+    check_fields(t, what, fields)?;
+    let mut stack: Vec<_> = fields.iter().rev().map(|(n, ty)| (n.clone(), *ty, &t[n])).collect();
+    let mut values = Vec::new();
+    while let Some((name, ty, v)) = stack.pop() {
+        let at = format!("`{what}.{name}`");
+        let scalar = match *m.tys.kind(ty) {
+            TyKind::Struct(id) => {
+                let t = v.as_table().ok_or_else(|| format!("{at} needs a table"))?;
+                let fields = struct_fields(m, id);
+                check_fields(t, &at, fields)?;
+                stack.extend(fields.iter().rev().map(|(n, ty)| (format!("{name}.{n}"), *ty, &t[n])));
+                continue;
+            }
+            TyKind::Array(elem, n) => {
+                let a =
+                    v.as_array().filter(|a| a.len() == n as usize).ok_or_else(|| format!("{at} needs {n} elements"))?;
+                stack.extend(a.iter().enumerate().rev().map(|(i, x)| (format!("{name}.{i}"), elem, x)));
+                continue;
+            }
+            TyKind::Enum(id) => {
+                let TypeDefKind::Enum { variants } = &m.ty(id).kind else { unreachable!() };
+                if !v.as_integer().is_some_and(|i| (0..variants.len() as i64).contains(&i)) {
+                    return Err(format!("{at} needs a variant ID").into());
+                }
+                Scalar::Int(onsa_core::layout::tag_kind(variants.len()))
+            }
+            _ => scalar_of(m, ty, &at)?,
+        };
+        let value = scalar_value(v, scalar).map_err(|e| format!("{at}: {e}"))?;
+        values.push(Val { name, scalar, value });
+    }
+    Ok(values)
+}
+
+fn flow_step(m: &Module, st: &Step, t: &FlowTypes) -> Result<Op, PlanError> {
     Ok(match st.call {
         Call::Init => {
             if st.is_null(NullArg::Bulk) && t.bulk_size != 0 {
                 return Err("NULL `bulk` requires `BULK_SIZE` of zero (spec §14.2)".into());
             }
-            let config = table_values(st.config.as_ref().ok_or("missing config")?, "config", &t.config)?;
+            let config = table_values(m, st.config.as_ref().ok_or("missing config")?, "config", &t.config)?;
             let sr = st.sample_rate.as_ref().ok_or("no `sample_rate`")?;
             let sample_rate = match scalar_value(sr, Scalar::F32).map_err(|e| format!("`sample_rate`: {e}"))? {
                 Value::F32(x) => x,
@@ -366,7 +393,7 @@ fn flow_step(st: &Step, t: &FlowTypes) -> Result<Op, PlanError> {
                 }
                 None
             } else {
-                Some(table_values(st.params.as_ref().ok_or("no `params`")?, "params", &t.params)?)
+                Some(table_values(m, st.params.as_ref().ok_or("no `params`")?, "params", &t.params)?)
             };
             let frames = st.frames.ok_or("no `frames`")?;
             let (in_place, out_place) = placement(st, t)?;

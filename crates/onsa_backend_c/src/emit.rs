@@ -135,11 +135,7 @@ impl<'m> Cx<'m> {
     }
 
     pub fn tag_c(&self, id: TypeId) -> &'static str {
-        match self.variants(id).len() {
-            0..=256 => "uint8_t",
-            257..=65536 => "uint16_t",
-            _ => "uint32_t",
-        }
+        crate::names::int_c(onsa_core::layout::tag_kind(self.variants(id).len()))
     }
 }
 
@@ -198,7 +194,7 @@ pub fn f64_lit(x: f64) -> String {
 
 /// Spell the bits exactly (§13.4). Subnormals have the minimum exponent
 /// and no implicit one. Pad the 23 bits of the F32 fraction on the right.
-fn float_lit(bits: u64, kind: FloatKind, ftz: bool) -> String {
+pub(crate) fn float_lit(bits: u64, kind: FloatKind, ftz: bool) -> String {
     let (frac_bits, exp_bits, suffix) = match kind {
         FloatKind::F32 => (23usize, 8, "f"),
         FloatKind::F64 => (52, 11, ""),

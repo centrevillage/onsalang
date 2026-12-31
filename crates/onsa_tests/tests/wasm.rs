@@ -147,6 +147,10 @@ fn run() {
     }
     assert_eq!((flows, flow_steps), (748, 2712));
     assert!(sequences > flows, "no WASM function steps");
+    // M11-05 U4a: the C host case becomes active before WASM supports its Params.
+    if list.get(onsa_tests::pending::Kind::TestCase, "tests/host/knob_params_c.onsa").is_none() {
+        assert_eq!(skipped.remove(&(true, "grouped knobs")), Some((1, 6)));
+    }
     assert_eq!(
         skipped,
         BTreeMap::from([
@@ -204,12 +208,25 @@ fn run_batch(cases: impl Iterator<Item = case::Case>) -> (usize, usize, usize, u
         let analyzed = analyze_loaded(&mut loaded).unwrap();
         assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
         for target in hosts.iter().map(|s| &s.target).collect::<std::collections::BTreeSet<_>>() {
-            let hosts: Vec<_> = hosts.iter().copied().filter(|s| &s.target == target).collect();
+            let mut hosts: Vec<_> = hosts.iter().copied().filter(|s| &s.target == target).collect();
             let settings = onsa_driver::resolve_target(&loaded, target).unwrap().settings;
             let m = onsa_tests::conformance::lower_wasm(&analyzed, settings).unwrap();
             assert_eq!(m.layouts().target.ptr, 4);
             let mut exports = exports(&m, &loaded, &analyzed);
 
+            // The test emitter bypasses the build diagnostic for unsupported knobs.
+            hosts.retain(|s| {
+                if exports.flows.iter().any(|e| s.flow.as_ref() == Some(&m.flows[e.flow].name) && e.grouped()) {
+                    let (n, steps) = skipped.entry((true, "grouped knobs")).or_insert((0, 0));
+                    *n += 1;
+                    *steps += s.steps.len();
+                    return false;
+                }
+                true
+            });
+            if hosts.is_empty() {
+                continue;
+            }
             exports.flows.retain(|e| hosts.iter().any(|s| s.flow.as_ref() == Some(&m.flows[e.flow].name)));
             exports.fns.retain(|e| hosts.iter().any(|s| s.fn_.as_ref() == Some(&m.fn_(e.fn_).name)));
             let bytes = onsa_driver::guard(|| onsa_backend_wasm::emit_for_test(&m, &exports, &loaded.sources))

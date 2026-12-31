@@ -346,7 +346,6 @@ fn knobs_package(tag: &str) -> Dir {
 /// §14.2 (the fields of `<p>_params`: numbers and `Bool` as §14.1, an enum as the ID in the type of §11.7 with a comment of the IDs and the names of the variants, arrays as C arrays, structs with no type name, nested
 /// the same; `_params_default`), §11.7 (the outermost `default`), S-1515 (5).
 #[test]
-#[ignore = "M11-05 U2b: the C of grouped, array and enum knobs (S-1515, S-1516)"]
 fn the_params_struct_and_the_defaults_of_grouped_knobs() {
     let d = knobs_package("knob_layout");
     let header = read(&d, "src", "pt_knobs.h");
@@ -485,7 +484,6 @@ int main(void) {
 /// §14.2 (`onsa_param_info`, `onsa_enum_value`, one row a knob in the order of the fields of `Params`, `values` of an enum and NULL of an integer, `_param_index`, `onsa_host_info`), §11.7 (the code path, the string ID,
 /// the number, the display text and the group), S-1619, S-1620.
 #[test]
-#[ignore = "M11-05 U2b: the rows of `_param_info` of grouped, array and enum knobs, `group`, `values` (S-1515, S-1516, S-1619, S-1620)"]
 fn the_rows_of_the_tables_of_grouped_array_and_enum_knobs() {
     let d = knobs_package("knob_tables");
     let host = format!("{PRELUDE}#include \"pt_knobs.h\"\n{NUMBER_OF}{ROWS}{TABLES_C}");
@@ -587,7 +585,6 @@ int main(void) {
 
 /// §11.7 ("C の型と種類は、一番大きい ID が 255 までなら `U8`、65535 までなら `U16`"), §14.2 (the field, the comment of the IDs, the table), S-1516: an ID the host writes into the field reaches the output.
 #[test]
-#[ignore = "M11-05 U2b: the C of enum knobs (S-1516)"]
 fn the_c_type_of_an_enum_knob_is_one_byte_for_256_variants_and_two_for_257() {
     let source = wide_source();
     let d = package("knob_wide", &manifest("wide", Some("pt_"), SRC_TARGET), &[("main.onsa", &source)]);
@@ -636,7 +633,6 @@ int main(void) {
 
 /// §15.5 ("`_param_info`（§14.2）の値は評価した値のままで、`_params_default` が書く値は 0 である"), for the leaves of an array of structs.
 #[test]
-#[ignore = "M11-05 U2b: the C of grouped knobs (S-1515)"]
 fn under_strict_ftz_the_default_written_is_zero_and_the_table_keeps_the_value() {
     let targets = format!("{SRC_TARGET}{FTZ_TARGET}");
     let d = package("knob_ftz", &manifest("tiny", Some("pt_"), &targets), &[("main.onsa", TINY)]);
@@ -701,7 +697,6 @@ int main(void) {
 /// S-1515 (the decision of 2026-12-31, case P: `_process` reads the public `<p>_params` through the pointer of the internal type; the values of the host's writes are asked at `-O2` with clang and gcc-15, in one
 /// translation unit and across two with LTO), §14.2 (a NULL `params` is the values given before).
 #[test]
-#[ignore = "M11-05 U2b: the C of grouped and enum knobs (S-1515, S-1516)"]
 fn the_writes_of_the_host_reach_process_in_one_translation_unit_and_with_lto() {
     let d = package("knob_alias", &manifest("j4", Some("pt_"), SRC_TARGET), &[("main.onsa", PAIR)]);
     built(&d, "src");

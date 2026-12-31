@@ -203,6 +203,10 @@ pub(crate) fn prepare(
             return Err(diagnostics(LowerError::reported(ds)));
         }
     }
+    use crate::manifest::table::{SOURCE, STATICLIB};
+    if matches!(settings.kind.as_str(), SOURCE | STATICLIB) {
+        return Ok((module, plan, prefix.map(str::to_owned)));
+    }
     let ds: Vec<_> = module
         .exports
         .flows

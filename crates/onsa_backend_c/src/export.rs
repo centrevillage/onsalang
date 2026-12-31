@@ -11,6 +11,7 @@ use onsa_core::export::{ApiName, ApiName::*, FlowArg, FlowExport, FnCArg, FnExpo
 
 use crate::{IoArg, IoShape, PanicMode, ProcessArgs};
 
+mod params;
 mod table;
 pub(crate) use table::parameters;
 
@@ -40,6 +41,9 @@ pub(crate) fn package_header(
         crate::RUNTIME_HEADER_NAME
     );
     let mut bodies = Vec::new();
+    if cx.plan.flows.iter().any(FlowExport::grouped) {
+        bodies.push(table::enum_values(cx));
+    }
     for e in &cx.plan.flows {
         let (api, body) = flow_header(cx, e, &header, &mut h);
         unit.flows.push(api);
@@ -105,20 +109,21 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         "/* 0: ok, 1: `init` panicked (panic = \"poison\" only).\n * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
     let _ = writeln!(h, "int  {init}({init_args});");
-    let keep = match (fns.params, fns.params_default) {
-        (_, Some(_)) => ", keeping the params given (the defaults after a failure)",
-        (Some(_), None) => ", keeping the params given (none after a failure)",
-        (None, None) => "",
+    let defaults = fns.params_default.is_some() || e.grouped();
+    let keep = match (fns.params, defaults) {
+        (_, true) => ", keeping the params given (the defaults after a failure)",
+        (Some(_), false) => ", keeping the params given (none after a failure)",
+        (None, false) => "",
     };
     let _ = writeln!(
         h,
         "void {reset}({sym}* s);   /* back to the state after _init{keep}; no effect on an uninitialized instance */"
     );
-    if fns.params_default.is_some() {
+    if defaults {
         let params_default = e.name(ParamsDefault);
         let _ = writeln!(h, "void {params_default}({params_ty}* p);");
     }
-    let (duty, note) = if fns.params_default.is_some() {
+    let (duty, note) = if defaults {
         (
             ", supply `params` on changes",
             "\n * `params` may be NULL: the values given before; the defaults when none were given since _init, or since the _reset after a failure.",
@@ -163,7 +168,14 @@ fn input_struct<'a>(
     let ty = e.name(row);
     let _ = write!(h, "typedef struct {ty} {{");
     let mut fields = Vec::new();
-    for (name, t) in inputs {
+    for (i, (name, t)) in inputs.enumerate() {
+        if row == Params
+            && let Some(rows) = e.knobs.leaves(i)
+            && rows.first().is_some_and(|p| !p.is_flat())
+        {
+            params::declare(h, &mut fields, rows);
+            continue;
+        }
         let tn = scalar_c(cx, t, e.at, name);
         let _ = write!(h, " {tn} {name};");
         fields.push(crate::ApiField { name: name.clone(), c_name: name.clone(), c_type: tn });
@@ -481,7 +493,9 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, init_args: &str, new_args: &str, io: &P
     let _ = writeln!(s, "}}\n");
 
     // params_default
-    if let Some(pd) = fns.params_default {
+    if e.grouped() {
+        params::definitions(cx, e, &mut s);
+    } else if let Some(pd) = fns.params_default {
         let params_default = e.name(ParamsDefault);
         let _ = writeln!(s, "void {params_default}({params_ty}* p) {{ {}(p); }}\n", cx.fn_name(pd));
     }
@@ -520,19 +534,24 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, init_args: &str, new_args: &str, io: &P
     Ok(s)
 }
 
+fn host_default(k: onsa_core::HostKind) -> String {
+    use onsa_core::ParamNumber::*;
+    match k.default() {
+        Float(x) => crate::emit::f64_lit(x),
+        Int(x) => x.to_string(),
+        Bool(x) => x.to_string(),
+    }
+}
+
 /// Use the same evaluated constants and FTZ spelling as the body of `_params_default` (§15.5).
 fn defaults_init(cx: &Cx, e: &FlowExport) -> String {
-    use onsa_core::{ParamNumber, params::ParamInputMeta};
+    use onsa_core::params::ParamInputMeta;
     e.param_inputs()
         .map(|(_, _, meta)| match meta.expect("defaulted input") {
             ParamInputMeta::Param(p) => {
                 crate::emit::inline_literal(cx, p.default.expect("parameter default")).expect("scalar default")
             }
-            ParamInputMeta::Host(k) => match k.default() {
-                ParamNumber::Float(x) => crate::emit::f64_lit(x),
-                ParamNumber::Int(x) => x.to_string(),
-                ParamNumber::Bool(x) => x.to_string(),
-            },
+            ParamInputMeta::Host(k) => host_default(k),
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -545,17 +564,25 @@ fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, marks: (&str, &s
     let state_fence = fence(false);
     let _ = writeln!(s, "int {process_name}({}) {{", io.decls);
     let _ = writeln!(s, "  {state_fence}");
+    // S-1515: expose the host pointer to the compiler before the aliased read.
+    if e.grouped() {
+        s.push_str("  ONSA__FENCE(params);\n");
+    }
     // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
     let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
     if fns.params.is_some() {
         let _ = writeln!(s, "    if (s->{initialized} && s->{poisoned} == {PARAM_DUE}) {{");
         // SPEC-GAP(S-1509): without defaults the caller supplies the first params.
-        if fns.params_default.is_some() {
-            let init = defaults_init(cx, e);
+        if e.grouped() || fns.params_default.is_some() {
             let _ = writeln!(s, "      if (params == NULL) {{");
-            let _ = writeln!(s, "        static const {} onsa__defaults = {{ {init} }};", e.name(Params));
-            let _ = writeln!(s, "        params = &onsa__defaults;");
+            if e.grouped() {
+                let _ = writeln!(s, "        params = &onsa__defaults_{};", e.flow);
+            } else {
+                let init = defaults_init(cx, e);
+                let _ = writeln!(s, "        static const {} onsa__defaults = {{ {init} }};", e.name(Params));
+                let _ = writeln!(s, "        params = &onsa__defaults;");
+            }
             // GCC -Wclobbered: keep the reassigned pointer in memory across setjmp.
             // Clang can keep it in a register on the normal path.
             if cx.plan.panic == PanicMode::Poison {
@@ -568,10 +595,10 @@ fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, marks: (&str, &s
     }
     let _ = writeln!(s, "{zero}    {state_fence}\n    return 1;\n  }}");
     let mut args = vec!["s".to_string()];
-    if fns.params.is_some() {
+    if let Some(params) = fns.params {
         s.push_str("onsa__ready:;\n");
         // S-1393: pass the host's params directly. Bounds are metadata (§11.7).
-        args.push("params".to_string());
+        args.push(if e.grouped() { format!("(const {}*)params", cx.names.def(params)) } else { "params".to_string() });
     }
     s.push_str(FP_ENTER);
     if cx.plan.panic == PanicMode::Poison {

@@ -148,7 +148,9 @@ impl<'m> Names<'m> {
             tags.insert(f.state, e.name(State).to_owned());
             let event = e.event_ty.map(|(_, id)| id);
             let out = e.event_out.map(|o| o.element);
-            for (id, row) in [(f.config, Config), (f.params, Params), (event, Event), (out, OutEvent)] {
+            for (id, row) in
+                [(f.config, Config), (f.params.filter(|_| !e.grouped()), Params), (event, Event), (out, OutEvent)]
+            {
                 if let Some(id) = id {
                     header_types.insert(id, e.name(row).to_owned());
                 }
