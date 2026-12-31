@@ -41,6 +41,43 @@ fn usage(d: &Dir, signal: &str, set: &str) {
     assert!(!out.stdout.contains("error["), "--set {set:?}: {}", out.stdout);
 }
 
+/// §6: only the knob IDs and init names can be given with --set.
+#[test]
+fn set_ignores_names_of_sample_event_host_and_renamed_param_inputs() {
+    let d = Dir::pkg("knob_set_names");
+    d.write(
+        "m.onsa",
+        r#"pub struct Controls { x: F32, e: F32, bpm: F32, gain: F32 }
+flow f(x: F32 at sample, e: Bool at event, @host(tempo) bpm: F64 at param,
+  @param(id: "g", min: 0.0, max: 9.0, default: 5.0) gain: F32 at param,
+  @param(id: "") c: Controls at param,
+) -> F32 at sample {
+  let y = x + c.x + 10.0 * c.e + 100.0 * c.bpm + 1000.0 * c.gain + 10000.0 * gain
+  y
+}
+"#,
+    );
+    constant(&d, "f.y", &["x=1", "e=2", "bpm=3", "gain=4"], "54321.0");
+}
+
+#[test]
+fn set_supplies_only_the_missing_leaf_of_one_group() {
+    let d = Dir::pkg("knob_set_partial");
+    d.write(
+        "m.onsa",
+        r#"pub struct Pair { @param(default: true) on: Bool, gain: F32 }
+flow f(p: Pair at param) -> F32 at sample {
+  let y = (if p.on { p.gain } else { 0.0 }) at sample
+  y
+}
+"#,
+    );
+    let out = probe(&d, "f.y", &[]);
+    assert_eq!(out.code, 2, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.contains("p.gain") && !out.stderr.contains("p.on"), "{}", out.stderr);
+    constant(&d, "f.y", &["p.gain=3"], "3.0");
+}
+
 const KNOB_TYPES: &str = r#"pub enum Mode: Ordinal {
   Low,
   @param(label: "Band pass")

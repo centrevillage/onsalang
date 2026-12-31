@@ -20,6 +20,7 @@
 //! - `build` requires `target`, accepts boolean `html`
 //!   and returns `files` (names to copied Uint8Arrays, excluding onsa_build.json).
 //! - `audition` requires `flow` and returns one .wasm in `files` (§14.4) and a `plan`.
+//!   The module exports `_params_default` only when all `param` inputs have defaults.
 //!   Optional boolean `probes` defaults to false. True retains signals (not all, see below) and returns `probes` below.
 //!   It may also return `copies` below, with the lines `build` gives them in `note`.
 //! - `map` takes `old` and `new`, the two opaque `plan` values from `audition` passed back unchanged.

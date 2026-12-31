@@ -134,14 +134,23 @@ function point(k, {inc, base, scale}) {
 
 function descriptor({ty, param}) {
   const value = x => ty === "F32" ? f32(x) : Number(x);
-  return { name: param.id, automationRate: "a-rate", defaultValue: value(param.default),
-    minValue: ty === "Bool" ? 0 : value(param.min), maxValue: ty === "Bool" ? 1 : value(param.max) };
+  const range = { name: param.id, automationRate: "a-rate", defaultValue: value(param.default) };
+  if (!param.values) {
+    range.minValue = ty === "Bool" ? 0 : value(param.min);
+    range.maxValue = ty === "Bool" ? 1 : value(param.max);
+  }
+  return range;
 }
 
-function snap(p, x) {
-  const {minValue: min, maxValue: max} = p.range;
+function snap({range, param}, x) {
+  if (param.values) {
+    // §11.7: IDs are consecutive from zero. Round before testing membership.
+    const id = Math.round(x);
+    return id >= param.min && id <= param.max ? id : range.defaultValue;
+  }
+  const {minValue: min, maxValue: max} = range;
   x = x >= min ? Math.min(x, max) : min;
-  const g = p.grid;
+  const g = param.grid;
   if (g.inc) {
     const q = (x * g.scale - g.base) / g.inc;
     const lower = Math.floor(q);
@@ -368,7 +377,7 @@ if (globalThis.AudioWorkletProcessor) {
           return;
         }
         if (params) api[f.name + "_params_default"](params);
-        this.knobs = fields.map((c, i) => ({ range: ranges[i], grid: c.param.grid,
+        this.knobs = fields.map((c, i) => ({ range: ranges[i], param: c.param,
           cell: field(params, c), value: NaN, next: 0 }));
         this.run = api[f.name + "_process"];
         this.reset = api[f.name + "_reset"];

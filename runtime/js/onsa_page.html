@@ -100,7 +100,7 @@ function scalar(parent, {name, ty}) {
 
 function knob(field) {
   const p = field.param, range = descriptor(field), bool = field.ty === "Bool";
-  const label = add($("controls"), "label", p.label || p.id);
+  const label = add($("controls"), "label", (p.group ? p.group + "/" : "") + (p.label || p.id));
   const input = add(label, "input"), display = add(label, "span");
   const log = p.scale === "log";
   const position = x => log ? Math.log(x) : x;
@@ -123,7 +123,7 @@ function knob(field) {
   }
   // The slider rounds its value to its steps: an untouched knob keeps the default of the wrapper.
   function show(raw) {
-    const value = snap({range, grid: p.grid}, Math.fround(raw));
+    const value = snap({range, param: p}, Math.fround(raw));
     const text = bool ? (value ? "On" : "Off") : field.ty === "F32" ? Number(value.toPrecision(8)) : value;
     display.textContent = (text + " " + p.unit).trim();
     if (!bool) input.setAttribute("aria-valuetext", display.textContent);

@@ -1,6 +1,6 @@
 //! The shape of a flow and the stimuli shared by the interpreter and C.
 use crate::scalar::Scalar;
-use onsa_core::{CTy, FlowMeta, FnId, Module, TyKind, TypeDefKind, TypeId, Types};
+use onsa_core::{CTy, FnId, Module, TyKind, TypeDefKind, TypeId, Types};
 use onsa_interp::Value;
 use onsa_interp::value::int_value;
 
@@ -146,7 +146,8 @@ pub(super) fn signal(m: &Module, name: &str, ty: CTy, planar: Option<u32>, what:
 
 impl Shape {
     /// The shape of a flow, or why the harness cannot drive it.
-    pub(super) fn of(m: &Module, meta: &FlowMeta) -> Result<Shape, String> {
+    pub(super) fn of(m: &Module, index: usize) -> Result<Shape, String> {
+        let meta = &m.flows[index];
         let config = meta
             .fns
             .config
@@ -159,21 +160,17 @@ impl Shape {
         if pfields.len() != meta.params.len() {
             return Err(format!("{} `param` inputs but {} fields in its params", meta.params.len(), pfields.len()));
         }
-        use onsa_core::params::ParamInputMeta;
         let mut params = Vec::new();
-        let mut push = |name: String, ty, field: ParamInputMeta<&onsa_core::Knob>| -> Result<(), String> {
-            let s = scalar_of(m, ty, &format!("the `param` input `{name}`"))?;
-            let default = field.default_value(m).ok_or_else(|| format!("missing default for `{name}`"))?;
-            params.push((name, s, s.param_value(default)));
-            Ok(())
-        };
-        for (i, ((n, t), (_, _, pm))) in pfields.iter().zip(&meta.params).enumerate() {
-            if let Some(ParamInputMeta::Host(k)) = pm {
-                push(n.clone(), *t, ParamInputMeta::Host(*k))?;
-            } else {
-                for p in m.knobs[&meta.fns.flow.flow].leaves(i).ok_or("unevaluated knobs")? {
-                    push(p.code_path(), p.public_layout(m, *t).1, ParamInputMeta::Param(p))?;
-                }
+        if !pfields.is_empty() {
+            let plan = onsa_core::export::test_plan(m, &[index]);
+            let mut fields = Vec::new();
+            plan.flows[0].param_fields(m, |name, ty, _, field| fields.push((name, ty, field)));
+            for (input, ty, field) in fields {
+                let field = field.ok_or("unevaluated knobs")?;
+                let name = field.default_with(|p| p.code_path(), |_| input.to_owned());
+                let s = scalar_of(m, ty, &format!("the `param` input `{name}`"))?;
+                let default = field.default_value(m).ok_or_else(|| format!("missing default for `{name}`"))?;
+                params.push((name, s, s.param_value(default)));
             }
         }
         let inputs = meta

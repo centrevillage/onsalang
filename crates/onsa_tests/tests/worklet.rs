@@ -5,12 +5,23 @@ use std::{fs, path::Path, process::Command};
 
 #[test]
 fn worklet() {
+    run("worklet");
+}
+
+/// S-1516, §14.4: the enum knobs (no bounds on the `AudioParam`, the nearest integer, else the default).
+#[test]
+fn worklet_enum_knobs() {
+    run("worklet_enum");
+}
+
+/// Builds each package of `tests/data/<name>` and runs its `page.js`.
+fn run(name: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let data = root.join("tests/data/worklet");
+    let data = root.join("tests/data").join(name);
     let mut cases: Vec<_> = fs::read_dir(data).unwrap().map(|e| e.unwrap().path()).collect();
     cases.sort();
     assert!(!cases.is_empty());
-    let dir = c::scratch_dir("onsa_test", "worklet");
+    let dir = c::scratch_dir("onsa_test", name);
     let mut node = Command::new("node");
     node.arg(root.join("src/worklet.js"));
     for case in cases {

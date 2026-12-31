@@ -311,7 +311,7 @@ pub(super) fn json(m: &Module, plan: &ExportPlan, ported: bool) -> String {
 }
 
 // S-1488 (7). Keep the first reason in declaration order.
-fn wasm_only(m: &Module, e: &FlowExport) -> Option<String> {
+fn wasm_only(m: &Module, e: &FlowExport, params: Option<&Record>) -> Option<String> {
     for (side, arg) in [("the input", &e.input), ("the output", &e.output)] {
         for s in arg.iter().flat_map(|a| &a.signals) {
             let name = &s.name;
@@ -324,8 +324,16 @@ fn wasm_only(m: &Module, e: &FlowExport) -> Option<String> {
             }
         }
     }
-    export::parameters(e).find_map(|(_, p)| {
-        (p.kind == ParamKind::Float(FloatKind::F64)).then(|| format!("the parameter `{}` is `F64`", p.code_path()))
+    let fields = params.iter().flat_map(|r| &r.fields).filter_map(|field| field.param.as_ref());
+    fields.zip(export::parameters(e)).find_map(|(field, (_, p))| {
+        if p.kind == ParamKind::Float(FloatKind::F64) {
+            return Some(format!("the parameter `{}` is `F64`", p.code_path()));
+        }
+        // §14.4: AudioParam is single precision. The bounds include enum IDs.
+        use ParamNumberIface::Int;
+        let Bounds { min: Int(min), max: Int(max) } = field.bounds.as_ref()? else { return None };
+        (min.abs().max(max.abs()) > 1 << 24)
+            .then(|| format!("the parameter `{}` has a min or max whose absolute value exceeds 2^24", p.code_path()))
     })
 }
 
@@ -335,7 +343,7 @@ pub fn worklet(m: &Module, plan: &ExportPlan) -> (String, Vec<String>) {
     let mut notes = Vec::new();
     let mut excluded = Vec::new();
     for (f, e) in table.flows.iter_mut().zip(&plan.flows) {
-        if let Some(reason) = wasm_only(m, e) {
+        if let Some(reason) = wasm_only(m, e, f.params.as_ref()) {
             notes.push(format!("`{}` is in the .wasm only, not in the wrapper: {reason}", f.flow));
             excluded.push((f.name, reason));
         } else if let Some(record) = &mut f.params {

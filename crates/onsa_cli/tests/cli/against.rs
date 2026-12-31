@@ -565,9 +565,12 @@ pub flow flat(x: F32 at sample, @param(default: Mode.Low) m: Mode at param) -> F
   }
 }
 
+pub enum Wide: Ordinal { V0, V1, V2, V3, V4, V5, V6, V7 }
+
 @export
 pub flow bad(
   x: F64 at sample,
+  @param(default: Wide.V0) wide: Wide at param,
   @param(default: [Band { gain: 4.0, mode: Mode.High }; 2])
   eq: [Band; 2] at param,
   @param(min: 0.0, max: 9.0, default: [[1.0, 2.0], [3.0, 4.0]])
@@ -590,6 +593,7 @@ int tnd_bad_process(gen_bad* s, const gen_bad_params* p, const double* x, double
 "#;
 
 /// `WRONG` 0 passes the knobs on; 1 loses the enum of the second element of `eq`, 2 one element of `grid`.
+/// 3 and 4 only change a value for a pair of distinct variants or a variant beyond the first five.
 const KNOBS_TUNED_C: &str = r#"#include "tnd_bad.h"
 #undef gen_bad_process
 #include <stdlib.h>
@@ -600,6 +604,8 @@ int tnd_bad_process(gen_bad* s, const gen_bad_params* p, const double* x, double
     q = *p;
     if (atoi(getenv("WRONG")) == 1) q.eq[1].mode = 2;
     if (atoi(getenv("WRONG")) == 2) q.grid[1][0] = 3.0f;
+    if (atoi(getenv("WRONG")) == 3 && q.eq[0].mode == 0 && q.eq[1].mode == 2) q.eq[0].mode = 1;
+    if (atoi(getenv("WRONG")) == 4 && q.wide == 6) q.grid[1][0] = 9.0f;
     p = &q;
   }
   return gen_bad_process(s, p, x, out, frames);
@@ -621,7 +627,7 @@ fn the_harness_runs_knobs_in_groups_and_enum_knobs() {
         assert!(r.stdout.contains(&format!("flow dsp.{flow} ok")), "{}", r.stdout);
     }
     assert!(r.stdout.lines().last().unwrap().starts_with("3 passed, 0 failed"), "{}", r.stdout);
-    for command in ["WRONG=1 ./h", "WRONG=2 ./h"] {
+    for command in ["WRONG=1 ./h", "WRONG=2 ./h", "WRONG=3 ./h", "WRONG=4 ./h"] {
         let r = run(d.root(), &["test", "--target", "c", "--against", command, "--filter", "bad"]);
         assert_eq!(r.code, 1, "{command}: {}{}", r.stdout, r.stderr);
     }

@@ -1,6 +1,6 @@
 //! The sequences of calls one comparison makes, and how a failing one is made small.
 
-use super::super::inputs::{Point, params_at, show_params, span, std_events, unit};
+use super::super::inputs::{Point, params_with_variants, show_params, span, std_events, unit};
 use crate::backends::wire;
 use onsa_core::{CTy, FloatKind, FlowMeta, Lit, TyKind, Types, export::event_inputs};
 use onsa_interp::{ArrayData, Interp, Value, random::Rng, show};
@@ -163,7 +163,7 @@ impl Maker<'_, '_> {
         let params = (!self.flow.params.is_empty() && params.unwrap_or_else(|| self.one_in(3))).then(|| {
             let point = [Point::Default, Point::Low, Point::High, Point::Random(1), Point::Random(2), Point::Random(3)]
                 [self.pick(6) as usize];
-            params_at(self.interp, self.flow, point, &mut self.rng)
+            params_with_variants(self.interp, self.flow, point, &mut self.rng, |rng, _, n| rng.u32_in(0, n - 1))
         });
         let events = self.events(frames);
         let types = input_channels(self.interp, self.flow);

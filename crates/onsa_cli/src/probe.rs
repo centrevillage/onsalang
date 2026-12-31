@@ -382,12 +382,11 @@ fn spectrum(mut data: Vec<(f64, f64)>) -> String {
 // In Config then Params order (§14.2), including the defaults supplied by the host.
 fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>, String> {
     let flow = &a.plan.flows[0];
-    let inputs = &a.module.flows[flow.flow].inputs;
     let mut given = sources::assignments(set, "--set", |k| {
-        let name = &flow.knobs.rows.as_ref()?.iter().find(|p| p.id == k && k != p.name)?.name;
-        inputs
+        let name = &flow.knobs.rows.as_ref()?.iter().find(|p| p.id == k)?.name;
+        flow.init
             .iter()
-            .any(|(_, n, _)| n == k)
+            .any(|(n, _)| n == k)
             .then(|| format!("ambiguous --set `{k}`: input `{k}` and the knob id of input `{name}`"))
     })?;
     let mut missing = a.missing_sets(set);

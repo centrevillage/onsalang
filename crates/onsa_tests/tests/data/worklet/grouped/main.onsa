@@ -1,0 +1,98 @@
+// M11-05 U4b-2/t: grouped and array knobs in the AudioWorklet wrapper (spec 14.4 "パラメータ", 11.7; S-1515). Each knob is read
+// into its own field of the output.
+use types.{Band, GateKnobs, ToneKnobs, Strip, GATE}
+use types.Edge
+
+pub struct Read {
+  eq0_freq: F32,
+  eq0_gain: F32,
+  eq1_freq: F32,
+  eq1_gain: F32,
+  gate_threshold: F32,
+  cut: F32,
+  taps: F32,
+  hard: F32,
+  len0: F32,
+  len1: F32,
+  step00: F32,
+  step01: F32,
+  step10: F32,
+  step11: F32,
+  st_threshold: F32,
+  pan0: F32,
+  pan1: F32,
+}
+
+rt fn flag(b: Bool) -> F32 {
+  if b { 1.0 } else { 0.0 }
+}
+
+@export
+pub flow read(
+  @param(label: "EQ", default: [Band { freq: 200.0, gain: 3.0 }, Band { freq: 400.0, gain: -3.0 }])
+  eq: [Band; 2] at param,
+  @param(id: "gate", default: GATE)
+  gate_k: GateKnobs at param,
+  @param(id: "")
+  tone: ToneKnobs at param,
+  @param(min: 1, max: 16, default: [5, 6])
+  len: [U32; 2] at param,
+  @param(default: [[false, true], [false, false]])
+  steps: [[Bool; 2]; 2] at param,
+  st: Strip at param,
+) -> Read at sample {
+  Read {
+    eq0_freq: eq[0].freq,
+    eq0_gain: eq[0].gain,
+    eq1_freq: eq[1].freq,
+    eq1_gain: eq[1].gain,
+    gate_threshold: gate_k.threshold,
+    cut: tone.cutoff,
+    taps: F32.from(tone.taps),
+    hard: flag(tone.hard),
+    len0: F32.from(len[0]),
+    len1: F32.from(len[1]),
+    step00: flag(steps[0][0]),
+    step01: flag(steps[0][1]),
+    step10: flag(steps[1][0]),
+    step11: flag(steps[1][1]),
+    st_threshold: st.gate.threshold,
+    pan0: st.pan[0],
+    pan1: st.pan[1],
+  }
+}
+
+rt fn weigh(b: Band) -> F32 {
+  b.freq + 1000.0 * b.gain
+}
+
+// A leaf read through a `par` and a struct passed whole to a function.
+@export
+pub flow whole(@param(label: "EQ") eq: [Band; 3] at param) -> F32 at sample {
+  let w = par i in 0 ..< 3 { weigh(eq[i]) * F32.from(i + 1) }
+  w[0] + w[1] + w[2]
+}
+
+pub struct Ends {
+  n: F32,
+  u: F32,
+  r0: F32,
+  r1: F32,
+}
+
+// Integer knobs at the limit of what an `AudioParam` carries (spec 14.4): 2^24 on each side is still in the wrapper.
+@export
+pub flow ends(
+  @param(min: -16777216, max: 16777216, default: 16777215)
+  n: I32 at param,
+  @param(min: 0, max: 16777216, default: 0)
+  u: U32 at param,
+  r: [Edge; 2] at param,
+) -> Ends at sample {
+  Ends {
+    n: F32.from(n),
+    u: F32.from(u),
+    r0: F32.from(r[0].bits),
+    r1: F32.from(r[1].bits),
+  }
+}

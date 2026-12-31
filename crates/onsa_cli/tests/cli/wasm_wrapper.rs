@@ -208,3 +208,107 @@ fn a_package_without_export_items_writes_no_js() {
     let files = listed(&d);
     assert!(!files.iter().any(|f| f == "vc_voice.js"), "{files:?}");
 }
+
+/// Integer knobs on both sides of 2^24 (S-1500, R-710): `AudioParam` is a 32-bit float.
+const LIMITS: &str = "pub struct Reg {
+  @param(min: 0, max: 16777217, default: 0)
+  bits: U32,
+}
+
+@export
+pub flow u32_whole(@param(min: 0, max: 4294967295, default: 0) n: U32 at param) -> F32 at sample { F32.from(n) }
+
+@export
+pub flow i32_below(@param(min: -16777217, max: 0, default: 0) n: I32 at param) -> F32 at sample { F32.from(n) }
+
+@export
+pub flow i32_above(@param(min: 0, max: 16777217, default: 0) n: I32 at param) -> F32 at sample { F32.from(n) }
+
+@export
+pub flow u32_both(@param(min: 16777217, max: 16777218, default: 16777217) n: U32 at param) -> F32 at sample {
+  F32.from(n)
+}
+
+@export
+pub flow i32_both(@param(min: -33554432, max: -16777217, default: -16777217) n: I32 at param) -> F32 at sample {
+  F32.from(n)
+}
+
+@export
+pub flow stepped(@param(min: 0, max: 33554432, step: 1048576, default: 0) n: I32 at param) -> F32 at sample {
+  F32.from(n)
+}
+
+@export
+pub flow in_array(@param(min: 0, max: 16777217, default: [0, 0]) n: [I32; 2] at param) -> F32 at sample {
+  F32.from(n[1])
+}
+
+@export
+pub flow in_struct(r: [Reg; 2] at param) -> F32 at sample { F32.from(r[1].bits) }
+
+@export
+pub flow second(
+  @param(min: 0, max: 8, default: 1) a: U32 at param,
+  @param(min: 0, max: 16777217, default: 0) b: U32 at param,
+) -> F32 at sample {
+  F32.from(a) + F32.from(b)
+}
+
+@export
+pub flow at_limit(@param(min: -16777216, max: 16777216, default: 0) n: I32 at param) -> F32 at sample { F32.from(n) }
+";
+
+const OVER: [&str; 9] =
+    ["u32_whole", "i32_below", "i32_above", "u32_both", "i32_both", "stepped", "in_array", "in_struct", "second"];
+
+/// The page of `LIMITS`; `__OVER__` is the C name and the reason that the build told, of each flow of `OVER`.
+const LIMITS_PAGE: &str = r#"
+module.exports = async ({ createNode, context, render, errors, assert }) => {
+  for (const [name, why] of Object.entries(__OVER__)) {
+    await assert.rejects(createNode(context, name), (e) => {
+      assert.ok(e.message.includes(why), `${name}: no "${why}" in: ${e.message}`);
+      return true;
+    });
+  }
+  const node = await createNode(context, "vc_at_limit");
+  const out = await render(node, { frames: 128, params: { n: -16777216 } });
+  assert.deepEqual(out[0][0], Array(128).fill(-16777216));
+  assert.equal(errors.length, 0, String(errors));
+};
+"#;
+
+/// §14.4 "載る flow": an integer knob with a `min` or a `max` beyond 2^24 keeps its flow out of the wrapper; the build tells the
+/// flow and a reason (the words are not fixed) and succeeds, the flow is in the `.wasm`, and `createNode` fails with that reason.
+#[test]
+fn integer_knobs_beyond_2_24_keep_a_flow_out_of_the_wrapper() {
+    let d = voice("wrapper_limits", &[("fx.onsa", LIMITS)]);
+    let out = run(d.root(), &["build", "--target", "web", "--html", &d.arg()]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let lines = notes(&out);
+    assert_eq!(lines.len(), OVER.len(), "{lines:?}");
+    let module = product(&d, "vc_voice.wasm").expect("vc_voice.wasm");
+    let mut reasons = serde_json::Map::new();
+    for flow in OVER {
+        let head = format!("note: `fx.{flow}` is in the .wasm only, not in the wrapper: ");
+        let why: Vec<&str> = lines.iter().filter_map(|l| l.strip_prefix(&head)).collect();
+        assert!(why.len() == 1 && !why[0].is_empty(), "{flow}: {lines:?}");
+        reasons.insert(format!("vc_{flow}"), Value::from(why[0]));
+        let name = format!("vc_{flow}_process");
+        assert!(module.windows(name.len()).any(|w| w == name.as_bytes()), "no {name} in the module");
+    }
+    let page = d.path("page.js");
+    std::fs::write(&page, LIMITS_PAGE.replace("__OVER__", &Value::Object(reasons).to_string())).expect("write page.js");
+    let node = std::process::Command::new("node")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../onsa_tests/src/worklet.js"))
+        .arg(&page)
+        .arg(d.path("target/web/vc_voice.js"))
+        .output()
+        .expect("node");
+    assert!(
+        node.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&node.stdout),
+        String::from_utf8_lossy(&node.stderr)
+    );
+}

@@ -105,6 +105,17 @@ fn points(interp: &Interp, flow: &FlowMeta, rng: &mut Rng) -> Vec<(Point, Option
 }
 
 pub(super) fn params_at(interp: &Interp, flow: &FlowMeta, point: Point, rng: &mut Rng) -> Value {
+    // SPEC-GAP(S-1621): after the all-default point, cycle each enum independently.
+    params_with_variants(interp, flow, point, rng, |_, k, n| (k + 1) % n)
+}
+
+pub(super) fn params_with_variants(
+    interp: &Interp,
+    flow: &FlowMeta,
+    point: Point,
+    rng: &mut Rng,
+    random_variant: impl Fn(&mut Rng, u32, u32) -> u32,
+) -> Value {
     let knobs = &interp.m.knobs[&flow.fns.flow.flow];
     let scalar = |ty, n| {
         let lit = match n {
@@ -127,13 +138,12 @@ pub(super) fn params_at(interp: &Interp, flow: &FlowMeta, point: Point, rng: &mu
                     scalar(p.public_layout(interp.m, *ty).1, parameter(p, default, point, rng))
                 }
                 KnobDefault::Variant(default) => {
-                    // SPEC-GAP(S-1621): after the all-default point, cycle each enum independently.
                     let n = p.enumeration.as_ref().unwrap().variants.len() as u32;
                     let tag = match point {
                         Point::Default => default,
                         Point::Low => 0,
                         Point::High => 1,
-                        Point::Random(k) => (k + 1) % n,
+                        Point::Random(k) => random_variant(rng, k, n),
                     };
                     Value::Enum { tag, fields: vec![] }
                 }

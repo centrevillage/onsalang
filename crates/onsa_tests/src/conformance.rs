@@ -288,8 +288,9 @@ pub(crate) fn interp_audio(
     inputs: &[Vec<f32>],
 ) -> Vec<Vec<f32>> {
     let m = &out.module;
-    let meta = m.flows.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no flow {name}"));
-    let shape = Shape::of(m, meta).unwrap();
+    let i = m.flows.iter().position(|f| f.name == name).unwrap_or_else(|| panic!("no flow {name}"));
+    let meta = &m.flows[i];
+    let shape = Shape::of(m, i).unwrap();
     let stimuli = inputs.iter().map(|ch| ch.iter().copied().map(Value::F32).collect()).collect();
     let fp = out.settings.fp_mode().unwrap();
     match interp_run(m, meta, &shape, stimuli, rate, (frames, frames), fp).unwrap() {
@@ -357,7 +358,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path, wasm: Option<&[u8]
             outcome.problems.push(format!("exported flow `{}` is not in the module", api.flow));
             continue;
         };
-        let shape = match Shape::of(module, meta) {
+        let shape = match Shape::of(module, i) {
             Ok(s) => s,
             Err(reason) => {
                 outcome.report.push(format!("{}: skipped ({reason})", meta.name));
@@ -670,10 +671,22 @@ mod tests {
     }
 
     #[test]
+    fn shape_keeps_enum_defaults_and_host_in_public_field_order() {
+        let src = "pub enum Mode: Ordinal { A, B, C }
+pub flow f(@param(default: [Mode.C, Mode.B]) modes: [Mode; 2] at param,
+  @host(tempo) bpm: F64 at param) -> F32 at sample { 0.0 }";
+        let out = build(src, &["f"]);
+        let shape = Shape::of(&out.module, 0).unwrap();
+        let [(a, _, Value::U8(2)), (b, _, Value::U8(1)), (host, _, Value::F64(120.0))] = &shape.params[..] else {
+            panic!("{:?}", shape.params);
+        };
+        assert_eq!([a, b, host].map(String::as_str), ["modes.0", "modes.1", "bpm"]);
+    }
+
+    #[test]
     fn shapes_and_the_flows_that_are_skipped() {
         let mut out = build(FLOWS, &["f"]);
-        let meta = out.module.flows[0].clone();
-        let shape = Shape::of(&out.module, &meta).unwrap();
+        let shape = Shape::of(&out.module, 0).unwrap();
         assert_eq!(
             shape.config.iter().map(|(n, s)| (n.as_str(), *s)).collect::<Vec<_>>(),
             [("n", Scalar::Int(IntKind::I32))]
@@ -683,13 +696,14 @@ mod tests {
         let driver = c_driver(&out.unit.flows[0], &shape, PanicMode::Trap);
         assert!(!driver.contains("&p,") && !driver.contains("t_f_params"));
         // A type the harness cannot feed: the flow is skipped with the reason, never dropped.
-        let mut odd = meta.clone();
-        odd.sig_inputs[0].1 = out.module.tys.intern(TyKind::Tuple(Box::new([])));
-        let why = Shape::of(&out.module, &odd).unwrap_err();
+        let original = out.module.flows[0].sig_inputs[0].1;
+        out.module.flows[0].sig_inputs[0].1 = out.module.tys.intern(TyKind::Tuple(Box::new([])));
+        let why = Shape::of(&out.module, 0).unwrap_err();
         assert!(why.contains("the `sample` input `x`") && why.contains("is not a scalar"), "{why}");
-        let mut odd = meta.clone();
-        odd.params.push(("k".into(), Types::float(FloatKind::F32), None));
-        assert!(Shape::of(&out.module, &odd).unwrap_err().contains("1 `param` inputs but 0 fields"));
+        out.module.flows[0].sig_inputs[0].1 = original;
+        out.module.flows[0].params.push(("k".into(), Types::float(FloatKind::F32), None));
+        assert!(Shape::of(&out.module, 0).unwrap_err().contains("1 `param` inputs but 0 fields"));
+        out.module.flows[0].params.clear();
         // Through `run`: counted in `skipped`, nothing compiled.
         out.module.flows[0].outputs[0].1 = Types::UNIT;
         let t = Toolchain {
