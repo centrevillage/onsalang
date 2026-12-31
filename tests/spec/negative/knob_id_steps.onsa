@@ -1,0 +1,28 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1"]
+// fixes = 0
+
+// Field IDs are checked at the declaration even without numeric keys or uses.
+pub struct Flag {
+  on: Bool,
+}
+
+pub struct Controls {
+  @param(id: "x.y z") //~ E0809
+  first: Flag,
+  @param(id: "") //~ E0809
+  pair: [Flag; 2],
+  @param(id: "") //~ E0809
+  last: Bool,
+}
+
+// The limit prevents expansion, but the spelling of an input ID is independent.
+@export
+pub flow too_many(
+  x: F32 at sample,
+  @param(default: [false; 1024]) a: [Bool; 1024] at param, //~ E0809
+  @param(default: false, id: "") z: Bool at param, //~ E0809
+) -> F32 at sample {
+  x
+}

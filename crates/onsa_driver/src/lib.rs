@@ -913,6 +913,19 @@ pub struct Outer {
     }
 
     #[test]
+    fn knob_overlap_reports_first_leaf() {
+        let src = r#"flow f(
+  @param(default: [false; 2], id: "s") a: [Bool; 2] at param,
+  @param(default: [true; 2], id: "s") b: [Bool; 2] at param,
+) -> F32 at sample { 0.0 }"#;
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        assert_eq!(ds.len(), 1, "{ds:?}");
+        assert_eq!(ds[0].code, onsa_diag::Code::E0809);
+        assert!(ds[0].message.contains(r#""s.0""#), "{ds:?}");
+    }
+
+    #[test]
     fn knob_duplicate_id_unit() {
         let src = include_str!("../../../tests/spec/negative/knob_decl_id_labels.onsa");
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();

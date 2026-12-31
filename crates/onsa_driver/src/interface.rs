@@ -754,7 +754,7 @@ impl Builder<'_> {
 
     fn const_text(&self, d: DefId) -> Option<String> {
         let m = self.values?;
-        let v = m.const_value(*m.const_ids.get(&d)?)?;
+        let v = *m.const_ids.get(&d)?;
         use onsa_core::Lit;
         use onsa_syntax::{FloatWidth, show_float};
         let name = |d| self.a.modules.lang.of(d).is_none().then(|| self.display_name(d));

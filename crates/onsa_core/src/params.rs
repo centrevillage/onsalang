@@ -378,6 +378,7 @@ pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec
         .iter()
         .filter(|c| matches!(c.kind, crate::ConstKind::Param | crate::ConstKind::Latency))
         .map(|c| defs[c.decl.0 as usize].owner.expect("attribute owner"))
+        .chain(defs.param_structs())
         .chain(m.knobs.keys().copied())
         .chain(shapes.values().filter_map(|s| match s.as_ref().ok()?.kind {
             KnobKind::Enum(d) => Some(d),
@@ -443,6 +444,7 @@ pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec
         let Some(table) = m.knobs.get(&owner) else { continue };
         let def = &defs[owner.0 as usize];
         let flow = def.as_flow().unwrap();
+        let rows = flow_rows(m, defs, shapes, flow, table, &enums, diagnostics);
         if let Some(at) = table.excess {
             diagnostics.push(
                 Diagnostic::new(Stage::Build, Code::E0809, at, "a flow has at most 1024 knobs (§11.7)")
@@ -450,7 +452,6 @@ pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec
             );
             continue;
         }
-        let rows = flow_rows(m, defs, shapes, flow, table, &enums, diagnostics);
         if def.export.is_some() {
             for range in &table.ranges {
                 if let Some((p, (a, b))) =
@@ -481,15 +482,16 @@ fn flow_rows(
     let mut ids = Ids::default();
     let mut rows = Vec::new();
     let inputs = flow.inputs.iter().enumerate().filter(|(_, i)| i.caller_clock() == onsa_sema::Clock::Param);
-    for ((i, input), range) in inputs.zip(&table.ranges) {
-        if range.is_empty() {
-            continue;
-        }
+    for (j, (i, input)) in inputs.enumerate() {
         let meta = match &input.meta {
             Some(InputMeta::Param(p)) => Some(p),
             _ => None,
         };
         let valid = meta.is_none_or(|p| Ids::check_step(defs, shapes, input.ty, p, diagnostics));
+        // Above the limit the ranges are absent. Check the written step but never expand.
+        if table.excess.is_some() || table.ranges[j].is_empty() {
+            continue;
+        }
         let mut first = None;
         let start = rows.len();
         expand(defs, shapes, m, (i, input), meta, enums, &mut rows);

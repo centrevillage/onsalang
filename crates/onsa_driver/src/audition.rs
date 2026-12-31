@@ -53,6 +53,20 @@ impl Audition {
     pub fn root(&self) -> usize {
         root(&self.plan)
     }
+
+    pub fn missing_sets(&self, set: &[(String, String)]) -> Vec<&str> {
+        missing_sets(&self.module, self.root(), set)
+    }
+}
+
+/// §18.2: Config then Params. A supplied ID counts even before grouped values can be used.
+fn missing_sets<'a>(m: &'a Module, i: usize, set: &[(String, String)]) -> Vec<&'a str> {
+    let flow = &m.flows[i];
+    let rows = m.knobs[&flow.fns.flow.flow].rows.as_ref().unwrap();
+    let given: std::collections::HashSet<_> = set.iter().map(|(name, _)| name.as_str()).collect();
+    let init = flow.init.iter().map(|(name, _)| name.as_str());
+    let knobs = rows.iter().filter(|p| p.default.is_none()).map(|p| p.id.as_str());
+    init.chain(knobs).filter(|name| !given.contains(name)).collect()
 }
 
 fn root(plan: &ExportPlan) -> usize {
@@ -120,14 +134,8 @@ fn prepare(
         let module = checked.into_core().map_err(|ds| error(LowerError::Diagnostics(ds)))?;
         for &(_, i) in &module.exports.flows {
             if let Some(d) = export::unsupported_knobs(&module, &module.flows[i], "audition") {
-                // §18.2: before the temporary E0200, ask for every undecided knob.
-                // Only flat inputs can be supplied by --set until U4b.
                 if let Some(set) = probe_set {
-                    let rows = module.knobs[&id].rows.as_ref().unwrap();
-                    let missing: Vec<_> = rows.iter()
-                        .filter(|p| p.default.is_none() && !(p.is_flat() && set.iter().any(|(k, _)| *k == p.id)))
-                        .map(|p| p.id.as_str())
-                        .collect();
+                    let missing = missing_sets(&module, i, set);
                     if !missing.is_empty() {
                         return Err(BuildError::Usage(format!("missing --set for {}", missing.join(", "))));
                     }

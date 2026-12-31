@@ -60,26 +60,28 @@ pub fn kind_name(m: &Module, k: &TyKind) -> String {
     d.out
 }
 
-/// The most elements of an array that `onsa interface` prints (S-1356).
+/// The array limit for constants and field defaults in `onsa interface` (S-1356).
 const INTERFACE_ELEMS: u32 = 16;
 
 struct Interface<'a> {
+    param: bool,
     name: &'a dyn Fn(DefId) -> Option<String>,
     text: &'a dyn Fn(DefId) -> Option<LangFixedStr>,
     scalar: fn(Lit) -> String,
 }
 
 /// §18.2. The name is absent for the unqualified variants of Option and Result; `text` is the row of `FixedStr`, which is written as a literal.
-/// A function or an array of more than [`INTERFACE_ELEMS`] elements anywhere in the value leaves just the declaration in the interface (S-1356).
+/// The array limit does not apply to written `@param` keys.
 pub fn interface_value(
     m: &Module,
-    root: ValueId,
+    id: ConstId,
     name: &dyn Fn(DefId) -> Option<String>,
     text: &dyn Fn(DefId) -> Option<LangFixedStr>,
     scalar: fn(Lit) -> String,
 ) -> Option<String> {
     let mut d = Dumper::new(m);
-    d.value(root, Some(Interface { name, text, scalar }))?;
+    let param = m.const_(id).kind == ConstKind::Param;
+    d.value(m.const_value(id)?, Some(Interface { param, name, text, scalar }))?;
     Some(d.out)
 }
 
@@ -359,7 +361,9 @@ impl<'a> Dumper<'a> {
         let mut stack = vec![(root, 0)];
         while let Some((v, i)) = stack.pop() {
             let ty = m.values.ty(v);
-            if interface.is_some() && matches!(*m.tys.kind(ty), TyKind::Array(_, n) if n > INTERFACE_ELEMS) {
+            if interface.as_ref().is_some_and(|fmt| !fmt.param)
+                && matches!(*m.tys.kind(ty), TyKind::Array(_, n) if n > INTERFACE_ELEMS)
+            {
                 return None;
             }
             match *m.values.node(v) {
@@ -374,7 +378,7 @@ impl<'a> Dumper<'a> {
                         self.out.push('[');
                         stack.push((v, self.out.len()));
                         stack.push((x, 0));
-                    } else if interface.is_some() {
+                    } else if interface.is_some() && n <= INTERFACE_ELEMS {
                         // Every element, reusing the first (S-1356).
                         let element = self.out[i..].to_owned();
                         for _ in 1..n {

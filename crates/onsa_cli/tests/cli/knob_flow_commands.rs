@@ -169,6 +169,23 @@ fn the_json_has_the_items_of_each_knob() {
     assert!(!out.stdout.contains("zzz."), "not an exported flow: {}", out.stdout);
 }
 
+/// §18.2: the length limit on constants does not remove a written attribute key.
+#[test]
+fn interface_keeps_a_long_input_default() {
+    let d = single(
+        "knob_long_default",
+        "flow f(@param(default: [true; 17]) a: [Bool; 17] at param) -> F32 at sample { 0.0 }",
+    );
+    let text = run(d.root(), &["interface", "m.onsa"]);
+    let json = run(d.root(), &["interface", "--json", "m.onsa"]);
+    assert_eq!(text.code, 0, "{}", text.stdout);
+    assert_eq!(json.code, 0, "{}", json.stdout);
+    let doc: Value = serde_json::from_str(&json.stdout).unwrap();
+    let input = &doc["modules"][0]["items"][0]["inputs"][0];
+    assert_eq!(input["param"]["default"], "[true; 17]", "{input}");
+    assert!(text.stdout.contains("@param(default: [true; 17])"), "{}", text.stdout);
+}
+
 /// §11.7: an outer field supplies the whole array, unless the input itself does.
 #[test]
 fn the_outermost_default_supplies_each_element() {
@@ -322,6 +339,23 @@ fn a_struct_of_knob_types_passes_and_asks_for_its_values() {
             assert!(out.stderr.contains(id), "{signal}: {}", out.stderr);
         }
     }
+}
+
+#[test]
+fn supplied_leaf_ids_reach_the_grouped_knob_diagnostic() {
+    let d = single("knob_probe_leaf_ids", "flow q(x: F32 at sample, a: [Bool; 2] at param) -> F32 at sample { x }");
+    let out = probe(&d, "q.x", &["--set", "a.0=true", "--set", "a.1=true"]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(out.stdout.contains("error[E0200]"), "{}", out.stdout);
+}
+
+#[test]
+fn missing_init_precedes_the_grouped_knob_diagnostic() {
+    let src = "flow r(x: F32 at sample, c: F32 at init, @param(default: [true; 2]) a: [Bool; 2] at param) -> F32 at sample { x * c }";
+    let d = single("knob_probe_init", src);
+    let out = probe(&d, "r.x", &[]);
+    assert_eq!(out.code, 2, "{}", out.stdout);
+    assert!(out.stderr.contains("missing --set for c"), "{}", out.stderr);
 }
 
 #[test]

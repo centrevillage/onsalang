@@ -391,7 +391,7 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
             .any(|(_, n, _)| n == k)
             .then(|| format!("ambiguous --set `{k}`: input `{k}` and the knob id of input `{name}`"))
     })?;
-    let mut missing = vec![];
+    let mut missing = a.missing_sets(set);
     let mut unavailable = vec![];
     let mut out = vec![];
     let init = flow.init.iter().map(|(n, t)| (n, t, None));
@@ -412,6 +412,8 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
             if supplied.is_some() {
                 return Err(error);
             }
+            // Report the more specific Char error only.
+            missing.retain(|&n| n != key);
             unavailable.push(error);
             continue;
         }
@@ -420,7 +422,6 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
         } else if let Some(p) = knob {
             p.number(ParamKey::Default).unwrap()
         } else {
-            missing.push(name.as_str());
             continue;
         };
         if let Some(p) = knob {

@@ -96,6 +96,17 @@ impl Defs {
         (0..self.len()).map(|i| &self[i])
     }
 
+    /// Field attributes belong to the declaration, even if no flow uses it.
+    pub fn param_structs(&self) -> impl Iterator<Item = DefId> + '_ {
+        (0..self.len()).filter_map(|i| {
+            if matches!(self.std.slots.get(i), Some(Slot::Flow { .. })) {
+                return None;
+            }
+            let Fields::Named(fields) = &self[i].as_struct()?.fields else { return None };
+            fields.iter().any(|f| f.param.is_some()).then_some(DefId(i as u32))
+        })
+    }
+
     pub(crate) fn member_attr(&self, i: usize) -> bool {
         let d = &self[i];
         matches!(&d.kind, DefKind::Const(c) if c.of_attr.is_some())
