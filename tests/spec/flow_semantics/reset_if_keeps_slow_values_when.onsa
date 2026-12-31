@@ -4,7 +4,7 @@
 // spec = ["§11.10", "§11.9", "§11.3"]
 
 // S-1567 (M11-03) with `when~`, worked out by hand. §11.10: "ただし、`when~` で止まる部品では W より遅い中の刻みも W の段で動く…ので、その `when~` の外（右）の `reset_if~` はその前に戻し、中の遅い刻みが動く位置では、戻した状態から計算した値が読まれる（名前の flow の
-// 本体の `when~` も同じ。…）。`when~` の内（左）の `reset_if~` は、先に書いた後に戻す。" A field of `sample / N` is not touched ("…には触れない"). `x.when~(c).reset_if~(r)` also resets on the stopped frames and puts the kept output back (S-1222).
+// 本体の `when~` も同じ。…）。`when~` の内（左）の `reset_if~` は、条件の刻みより遅い中の刻みを、先に書いた後に戻す。" A field of `sample / N` is not touched ("…には触れない"). `x.when~(c).reset_if~(r)` also resets on the stopped frames and puts the kept output back (S-1222).
 // The grid of sample / 4 inside a stopped part counts the frames that run (§11.9). C is false at the frames 5 and 6, so the runs m = 0 .. 13 are at the frames 0 1 2 3 4 7 .. 15, and the ticks of the part (m = 0 4 8 12) at the frames 0 4 10 14.
 
 flow count4() -> U32 at sample {
