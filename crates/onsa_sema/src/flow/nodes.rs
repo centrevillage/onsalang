@@ -35,7 +35,7 @@ pub(super) struct Recorded {
 /// knows no clock.
 ///
 /// The walk of the clocks calls it at stage 2 in the order of the source:
-/// - [`NodeBuilder::owner`] before each `let` and the output;
+/// - [`NodeBuilder::start_root`] before each top-level `let` and the output;
 /// - [`NodeBuilder::node`] at a delay or an instance call, before the walk
 ///   of its arguments, and [`NodeBuilder::leave_node`] after it;
 /// - at `par`, [`NodeBuilder::enter_par`] before the body and
@@ -80,7 +80,7 @@ impl NodeBuilder {
 
     /// The nodes recorded next are of `owner`, a `let` or the output, which
     /// reads what is walked next.
-    pub(super) fn owner(&mut self, owner: Owner) {
+    pub(super) fn start_root(&mut self, owner: Owner) {
         let reader = match owner {
             Owner::Let(k) => Vertex::Let(k),
             Owner::Output => Vertex::Output,

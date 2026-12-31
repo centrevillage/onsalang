@@ -89,14 +89,14 @@ pub(super) fn folds(info: &FlowInfo, ast: &Ast) -> Folds {
         PlanKind::Par { var, .. } => Some(var),
         _ => None,
     });
-    let names = bindings.flat_map(|i| info.lets[i].locals.iter().copied()).chain(indices).collect();
+    let names = bindings.flat_map(|i| info.let_at(i).locals.iter().copied()).chain(indices).collect();
     let konsts = info.konsts.iter().enumerate().filter(|(_, k)| k.binding.is_none());
     let konsts = konsts.map(|(i, k)| (k.expr, i));
     let (konsts, path, lets) = (konsts.collect(), Vec::new(), Vec::new());
     let (matches, bound) = (HashMap::default(), HashMap::default());
     let mut b = Build { info, ast, konsts, names, lets, path, matches, bound, out: Folds::default() };
     if info.nodes.iter().any(|n| matches!(n.kind, PlanKind::Instance { .. })) {
-        info.lets.iter().map(|l| l.init).chain(info.output).for_each(|e| b.walk(e, false));
+        info.direct_lets().map(|(_, l)| l.init).chain(info.output).for_each(|e| b.walk(e, false));
     }
     b.out
 }
@@ -333,9 +333,13 @@ impl Build<'_> {
         if let Some(&o) = self.bound.get(&id) {
             return Some(o);
         }
-        let k = self.info.lets.iter().position(|l| l.name.is_some() && l.locals == [id])?;
+        let &k = self.info.let_of_local().get(&id)?;
+        let l = self.info.let_at(k);
+        if l.name.is_none() || l.locals != [id] {
+            return None;
+        }
         while self.lets.len() <= k {
-            let f = self.cond(self.info.lets[self.lets.len()].init);
+            let f = self.cond(self.info.let_at(self.lets.len()).init);
             self.lets.push(f);
         }
         self.lets[k].map(|r| self.push(Never::Fold(r)))

@@ -29,7 +29,7 @@ fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
         }
         let module = crate::module_of_def(&pkg, &a, id.flow).unwrap();
         let mut f = original.for_plan();
-        for l in &mut f.lets {
+        for l in f.lets.all_mut() {
             l.stage = Clock::Error;
             l.state = false;
         }
@@ -462,8 +462,8 @@ flow twin8(arg: Bool at param) -> F32 at sample {
         let t = plan(&format!("twin{i}"));
         let local = *f.inputs.last().unwrap();
         assert_eq!(f.clocks.local_stage(local), Some(Clock::Param));
-        assert_eq!(t.lets[0].stage, Clock::Param);
-        assert_eq!(f.clocks.locals[&local], t.lets[0].clock);
+        assert_eq!(t.let_at(0).stage, Clock::Param);
+        assert_eq!(f.clocks.locals[&local], t.let_at(0).clock);
         assert_eq!(f.stages, t.stages);
         assert_eq!(f.time, t.time);
         assert_eq!(f.out_stage, t.out_stage);
@@ -489,8 +489,8 @@ flow twin8(arg: Bool at param) -> F32 at sample {
             t.fields.iter().map(|x| &x.name).collect::<Vec<_>>(),
             "p{i}"
         );
-        assert_eq!(f.lets.len() + 1, t.lets.len());
-        for (l, r) in f.lets.iter().zip(&t.lets[1..]) {
+        assert_eq!(f.all_lets().len() + 1, t.all_lets().len());
+        for (l, r) in f.all_lets().iter().zip(&t.all_lets()[1..]) {
             assert_eq!((l.clock, l.stage, l.state), (r.clock, r.stage, r.state));
         }
         for (l, r) in f.nodes.iter().zip(&t.nodes) {

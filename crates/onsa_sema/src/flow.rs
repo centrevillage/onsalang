@@ -19,7 +19,7 @@
 //!   declared one, [`FlowInput::body_clock`]; `let`s: the clock of the `let`; `par`
 //!   variables: `Const`; match bindings: the clock of the scrutinee).
 //! - `inputs: Vec<LocalId>` — locals of the inputs, in signature order.
-//! - `lets: Vec<FlowLet>` — the top-level `let`s in source order. `state`
+//! - [`FlowInfo::all_lets`] — the `let`s in source order. `state`
 //!   is set when a local of the `let` is read at a stage that is not its own
 //!   (an `Init` `let` read at `Param` / `sample`, a `Param` `let` read at
 //!   `sample`; S-05, [`FlowInfo::stored`]): those become state fields.
@@ -124,6 +124,7 @@ mod check;
 mod clocks;
 mod consts;
 mod hoist;
+mod lets;
 mod lift;
 mod loops;
 mod never;
@@ -212,7 +213,7 @@ pub struct FlowConst {
     /// steps needed by the initializer.
     pub cond: Cond,
     pub path: Vec<FlowStep>,
-    /// Index in `FlowInfo::lets` for an initializer.
+    /// Index in `FlowInfo::all_lets` for an initializer.
     pub binding: Option<usize>,
 }
 
@@ -369,7 +370,7 @@ pub struct FlowInfo {
     /// Nonconstant calls of non-`rt` functions at `init` (E0815).
     pub(crate) non_rt: HashSet<ExprId>,
     pub inputs: Vec<LocalId>,
-    pub lets: Vec<FlowLet>,
+    lets: lets::Lets,
     pub nodes: Vec<PlanNode>,
     pub node_of: HashMap<ExprId, NodeId>,
     /// The calls of the modifiers of a chain whose head is a node, each with
@@ -438,7 +439,7 @@ pub struct FlowInfo {
     /// The stages the marking evaluates a `sample_tick()` at (§11.4): those
     /// whose functions read the time ([`FlowInfo::time`]).
     pub time_at: BTreeSet<ClockStage>,
-    /// The `let`s (by index, the output by `lets.len()`) that hold a hoisted
+    /// The `let`s (by index, the output by [`FlowInfo::output_index`]) that hold a hoisted
     /// field or a check of a stage, or a node with work of it (`plan`'s
     /// `entries`), with that stage ([`FlowInfo::work_in`]).
     pub(crate) work: HashSet<(u32, ClockStage)>,
@@ -545,6 +546,7 @@ pub(crate) struct FlowCx {
     pub(crate) depth: u32,
     inputs: Vec<LocalId>,
     pending: Vec<PendingLet>,
+    let_of_stmt: HashMap<StmtId, usize>,
     let_of_local: HashMap<LocalId, usize>,
     calls: Vec<NodeCall>,
     /// `par` expression → (variable, its first value, the number of the
@@ -601,6 +603,15 @@ pub(crate) struct ChainModifier {
 }
 
 impl FlowCx {
+    fn register_let(&mut self, p: PendingLet) {
+        let k = self.pending.len();
+        self.let_of_stmt.insert(p.stmt, k);
+        for &v in &p.locals {
+            self.let_of_local.insert(v, k);
+        }
+        self.pending.push(p);
+    }
+
     /// The unannotated `let` that binds a matching local after `at` or
     /// around it: a `^` reads it above the `let` or in its own value, before
     /// the value gives it a type (§4.7, S-395).

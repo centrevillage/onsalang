@@ -121,11 +121,7 @@ impl<'a> Checker<'a> {
                     PatKind::Bind(id) => Some(id.name.clone()),
                     _ => None,
                 };
-                let k = self.fcx().pending.len();
-                for &l in &locals {
-                    self.fcx().let_of_local.insert(l, k);
-                }
-                self.fcx().pending.push(PendingLet { stmt: s, pat, init, locals, name, annotation, span: stmt.span });
+                self.fcx().register_let(PendingLet { stmt: s, pat, init, locals, name, annotation, span: stmt.span });
             }
         }
         match tail {
@@ -182,7 +178,7 @@ impl<'a> Checker<'a> {
 
     fn check_flow_let(&mut self, s: StmtId, pat: PatId, init: ExprId) -> R<()> {
         let span = self.ast.stmt(s).span;
-        let Some(k) = self.fcx().pending.iter().position(|p| p.stmt == s) else {
+        let Some(&k) = self.fcx().let_of_stmt.get(&s) else {
             onsa_diag::internal::bug(Some(span), "a `let` of a flow body not declared ahead")
         };
         // The annotation is a value type (§11.2), lowered when the `let` was

@@ -67,7 +67,7 @@ fn the_paths_of_the_nodes() {
     let a = check(SRC);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let f = flow(&a, "top");
-    let lets: Vec<Vec<String>> = (0..f.lets.len() as u32).map(|k| paths(f, Owner::Let(k))).collect();
+    let lets: Vec<Vec<String>> = (0..f.all_lets().len() as u32).map(|k| paths(f, Owner::Let(k))).collect();
     let want: [&[&str]; 8] = [
         &["a.prev_0", "a.lp_0", "a.prev_1"],
         &["b", "b.prev_0"],

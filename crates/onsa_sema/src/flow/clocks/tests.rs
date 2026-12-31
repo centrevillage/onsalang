@@ -43,7 +43,7 @@ impl Found {
 
     /// The clock of the `let` `name`, the same in the two stages.
     fn let_(&self, name: &str) -> Clock {
-        let lets = &self.a.plan(crate::FlowId::decl(self.flow)).unwrap().lets;
+        let lets = self.a.plan(crate::FlowId::decl(self.flow)).unwrap().all_lets();
         let k = lets.iter().position(|l| l.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no let {name}"));
         assert_eq!(self.walked.lets[k], self.walked.checked[k], "the two stages of {name}");
         self.walked.lets[k]

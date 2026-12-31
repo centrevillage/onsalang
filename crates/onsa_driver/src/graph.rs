@@ -128,7 +128,7 @@ impl Graph<'_> {
         let info = self.info;
         self.let_names = info.let_scopes();
         let mut items = Vec::new();
-        for (i, l) in info.lets.iter().enumerate() {
+        for (i, l) in info.all_lets().iter().enumerate() {
             let name = self.let_names[i].clone();
             for &loc in &l.locals {
                 self.local_node.insert(loc, name.clone());

@@ -24,9 +24,19 @@ impl FlowId {
 }
 
 /// A declaration lookup exposes only the typed body, never the plan.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct FlowBody {
     pub body: BodyInfo,
+    /// The checker's index, shared across all stages of this declaration.
+    #[serde(skip)]
+    pub(super) let_of_local: std::sync::OnceLock<HashMap<LocalId, usize>>,
+}
+
+// Show the same declaration before and after the index is populated from a base.
+impl std::fmt::Debug for FlowBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FlowBody").field("body", &self.body).finish()
+    }
 }
 
 impl std::ops::Deref for FlowInfo {
@@ -415,7 +425,6 @@ pub(super) struct Inputs {
     pub nodes: HashMap<ExprId, Option<ExprId>>,
     pub sample_rate: HashSet<ExprId>,
     pub sample_tick: HashSet<ExprId>,
-    pub let_of_local: HashMap<LocalId, usize>,
 }
 
 /// Plan the body from its fixed clocks. No call to the clock walk here.
@@ -439,7 +448,6 @@ pub(super) fn build(
         nodes,
         sample_rate: info.sample_rate_calls.iter().copied().collect(),
         sample_tick: info.sample_tick_calls.iter().copied().collect(),
-        let_of_local: info.lets.iter().enumerate().flat_map(|(k, l)| l.locals.iter().map(move |&v| (v, k))).collect(),
     };
     clocks::stages::of_walk(info, ast, &inputs);
     if let Some(requests) = requests
@@ -491,8 +499,9 @@ pub(super) fn build(
     (info.eval_at, info.time_at, info.work) = (m.eval_at, m.time_at, m.work);
     (info.late, info.back) = (m.late, m.back);
     info.complete &= m.diag.is_none();
-    let state: Vec<bool> = info.lets.iter().map(|l| l.locals.iter().any(|&v| info.stored(Kept::Local(v)))).collect();
-    info.lets.iter_mut().zip(state).for_each(|(l, s)| l.state = s);
+    let state: Vec<bool> =
+        info.all_lets().iter().map(|l| l.locals.iter().any(|&v| info.stored(Kept::Local(v)))).collect();
+    info.lets.all_mut().iter_mut().zip(state).for_each(|(l, s)| l.state = s);
     if info.complete {
         info.mark_gone(id, &a.inputs.never);
         plan::build(info, ast, m.hoisted);

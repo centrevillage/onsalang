@@ -166,7 +166,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
     let a = check(src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let f = flow(&a, "f");
-    let local = |k: usize| Local(f.lets[k].locals[0]);
+    let local = |k: usize| Local(f.let_at(k).locals[0]);
     let (x, la, ly, ls) = (Local(f.inputs[0]), local(0), local(1), local(2));
     let [y, h, s, sh] = ["y", "y.h_0", "s", "s.h_0"].map(|p| Node(named(f, p)));
     let PlanKind::Par { var, .. } = f.node(named(f, "s")).kind else { panic!("not a par") };
@@ -1755,7 +1755,7 @@ pub flow f(c: Bool at sample, k: Bool at param, n: Bool at init) -> U32 at sampl
         let node = &f.nodes[0];
         let r = &node.args[0];
         assert_eq!(r.at, Clock::Tick(Ratio(-2)));
-        assert_eq!(f.read_at[&f.lets[0].locals[0]], [ClockStage::SAMPLE].into());
+        assert_eq!(f.read_at[&f.let_at(0).locals[0]], [ClockStage::SAMPLE].into());
         let mut reads = Vec::new();
         for e in &node.entries {
             Op::walk(&e.ops, &mut |op| {

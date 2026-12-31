@@ -40,7 +40,7 @@ fn a_stage_has_its_lets_and_the_flow_has_its_constants() {
     assert_eq!(names(f.lets_at(ClockStage::Init)), ["u"]);
     assert_eq!(names(f.lets_at(ClockStage::Param)), ["w"]);
     assert_eq!(names(f.lets_at(ClockStage::SAMPLE)), ["y"]);
-    assert_eq!(names(f.konsts.iter().map(|k| &f.lets[k.binding.unwrap()])), ["c", "d"]);
+    assert_eq!(names(f.konsts.iter().map(|k| f.let_at(k.binding.unwrap()))), ["c", "d"]);
 }
 
 /// A stage reads from the state what the state keeps and is of another

@@ -34,7 +34,7 @@ fn top_kind(f: &FlowInfo, i: usize) -> &PlanKind {
 }
 
 fn let_rate(f: &FlowInfo, name: &str) -> (Clock, bool) {
-    let l = f.lets.iter().find(|l| l.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no let {name}"));
+    let l = f.all_lets().iter().find(|l| l.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no let {name}"));
     (l.clock, l.state)
 }
 
@@ -575,10 +575,10 @@ fn let_patterns_destructure() {
         "pub struct P { l: F32, r: F32 }\npub rt fn mk(x: F32) -> P { P { l: x, r: x } }\npub flow f(x: F32 at sample) -> F32 at sample {\n  let P { l: l, r: r } = mk(x)\n  let (a, b) = (l, r)\n  a + b\n}\n",
     );
     let f = flow(&a, "f");
-    assert_eq!(f.lets.len(), 2);
-    assert_eq!(f.lets[0].locals.len(), 2);
-    assert_eq!(f.lets[0].clock, Clock::SAMPLE);
-    assert!(f.lets[0].name.is_none());
+    assert_eq!(f.all_lets().len(), 2);
+    assert_eq!(f.let_at(0).locals.len(), 2);
+    assert_eq!(f.let_at(0).clock, Clock::SAMPLE);
+    assert!(f.let_at(0).name.is_none());
 }
 
 #[test]

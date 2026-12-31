@@ -46,7 +46,7 @@ impl FlowInfo {
     /// In declaration order. A pattern can bind more than one signal.
     pub fn signals(&self, a: &Analysis, fd: &FlowDef) -> impl Iterator<Item = Signal> {
         let inputs = self.inputs.iter().zip(&fd.inputs).map(|(&l, p)| (l, Some((p.ty, p.caller_clock()))));
-        let bindings = self.lets.iter().flat_map(|l| &l.locals).map(|&l| (l, None));
+        let bindings = self.all_lets().iter().flat_map(|l| &l.locals).map(|&l| (l, None));
         inputs.chain(bindings).map(|(local, port)| {
             let v = &self.body.locals[local.0 as usize];
             Signal {
@@ -68,7 +68,7 @@ impl FlowInfo {
 pub struct NodeId(pub u32);
 
 /// The part of the body that holds a node, by the tree of the body: the
-/// initializer of the `let` k of [`FlowInfo::lets`], the output, or the
+/// initializer of the `let` k of [`FlowInfo::all_lets`], the output, or the
 /// body of a `par`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Owner {
@@ -79,7 +79,7 @@ pub enum Owner {
 
 /// A vertex of the edges of the plan ([`FlowInfo::edges`]): a local read (an
 /// input, a local of a `let`, the index of a `par`, a binding of an arm), a
-/// node, the initializer of the `let` k of [`FlowInfo::lets`], or the output.
+/// node, the initializer of the `let` k of [`FlowInfo::all_lets`], or the output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Vertex {
     Local(LocalId),
@@ -585,10 +585,24 @@ impl FlowInfo {
         }
     }
 
-    /// The `let` (the output by `lets.len()`) that holds each node, through
-    /// the `par`s around it.
-    pub fn outer(&self) -> Vec<usize> {
-        let out = self.lets.len();
+    /// The output follows every `let` in the tables of reads and stage work.
+    pub fn output_index(&self) -> usize {
+        self.all_lets().len()
+    }
+
+    /// The nearest enclosing `let` or the output for each node (reads and bulk).
+    pub fn node_owners(&self) -> Vec<usize> {
+        self.outer()
+    }
+
+    /// The top-level initializer or output where each node's stage work starts.
+    fn work_roots(&self) -> Vec<usize> {
+        self.outer()
+    }
+
+    // A `par` precedes its children, so one pass suffices for both lookups.
+    fn outer(&self) -> Vec<usize> {
+        let out = self.output_index();
         let mut outer: Vec<usize> = Vec::with_capacity(self.nodes.len());
         for n in &self.nodes {
             let k = match n.owner {
@@ -614,7 +628,7 @@ impl FlowInfo {
     /// when it binds none. Of its nodes and its hoisted fields, and its
     /// vertex in `onsa graph` (S-1169).
     pub fn let_scopes(&self) -> Vec<String> {
-        names::scopes(self.lets.iter().map(|l| l.locals.as_slice()), &self.body)
+        names::scopes(self.all_lets().iter().map(|l| l.locals.as_slice()), &self.body)
     }
 
     /// The `par`s around what `owner` owns, the outermost
@@ -637,7 +651,7 @@ impl FlowInfo {
 
 /// Fix the shape of the nodes once, before deciding the stages of their reads.
 pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walked) {
-    let mut roots = Roots { lets: vec![Vec::new(); info.lets.len()], output: Vec::new() };
+    let mut roots = Roots { lets: vec![Vec::new(); info.all_lets().len()], output: Vec::new() };
     let mut children = vec![Vec::new(); recorded.len()];
     for (i, r) in recorded.iter().enumerate() {
         let id = NodeId(i as u32);

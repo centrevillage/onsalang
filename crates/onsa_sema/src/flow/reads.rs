@@ -98,8 +98,6 @@ struct Marker<'a> {
     missing: Option<&'a Missing>,
     flow: DefId,
     non_rt: &'a HashSet<ExprId>,
-    /// The number of the `let`s, the `consumer` of the output.
-    lets: usize,
     /// The `let` whose initializer is marked now (its index), or the output.
     consumer: usize,
     /// The conditions on the path to the expression marked now, each with
@@ -178,8 +176,8 @@ pub(super) fn mark_all(
     inputs: &Inputs,
     missing: Option<&Missing>,
 ) -> Marked {
-    let (body, lets) = (&info.body, &info.lets);
-    let Inputs { nodes, sample_rate, sample_tick, .. } = inputs;
+    let body = &info.body;
+    let Inputs { nodes, sample_rate, sample_tick } = inputs;
     let choose = Choose { a, ast, body, clocks: &info.clocks, nodes, sample_rate, sample_tick };
     let par_of = info.nodes.iter().enumerate().filter(|(_, r)| matches!(r.kind, PlanKind::Par { .. }));
     let par_of = par_of.map(|(i, r)| (r.expr, NodeId(i as u32))).collect();
@@ -193,8 +191,7 @@ pub(super) fn mark_all(
         missing,
         flow: id,
         non_rt: &info.non_rt,
-        lets: lets.len(),
-        consumer: lets.len(),
+        consumer: info.output_index(),
         conds: Vec::new(),
         path: Vec::new(),
         cond_read: HashSet::default(),
@@ -237,18 +234,18 @@ pub(super) fn mark_all(
     };
     // The `let`s and the output are evaluated at their stages whether and
     // where they are read (§11.3, S-1093, S-1196): roots under no condition.
-    for (k, l) in lets.iter().enumerate().filter(|(_, l)| l.stage != Clock::Const) {
+    for (k, l) in info.direct_lets().filter(|(_, l)| l.stage != Clock::Const) {
         if let Some(s) = read_stage(l.stage) {
             m.consumer = k;
             m.mark(l.init, s, Cond::None);
         }
     }
     if let Some(e) = info.output {
-        m.consumer = lets.len();
+        m.consumer = info.output_index();
         m.mark(e, info.out_stage.expect("output of the walk"), Cond::None);
     }
     // A constant let is one entry, including an unused or destructured value.
-    for (k, l) in lets.iter().enumerate().filter(|(_, l)| l.stage == Clock::Const) {
+    for (k, l) in info.direct_lets().filter(|(_, l)| l.stage == Clock::Const) {
         m.out.konsts.push(FlowConst {
             selectors: Vec::new(),
             pars: Vec::new(),
@@ -264,11 +261,11 @@ pub(super) fn mark_all(
 
 /// The locals of the `let`s the initializer of each `let` reads (by its
 /// index; the last, the output), `^y` too, of the edges of the plan
-/// ([`FlowInfo::edges`]): a read by a node is of the outermost `let` or the
+/// ([`FlowInfo::edges`]): a read by a node is of the nearest `let` or the
 /// output that holds it. One pass of the nodes (a `par` comes before the
 /// nodes of its body) and one of the edges.
 pub(super) fn deps(info: &FlowInfo, let_of_local: &HashMap<LocalId, usize>) -> Vec<HashSet<LocalId>> {
-    let (out, outer) = (info.lets.len(), info.outer());
+    let (out, owners) = (info.output_index(), info.node_owners());
     let mut deps = vec![HashSet::default(); out + 1];
     for e in info.edges.iter() {
         let Vertex::Local(v) = e.from else { continue };
@@ -276,7 +273,7 @@ pub(super) fn deps(info: &FlowInfo, let_of_local: &HashMap<LocalId, usize>) -> V
             _ if !let_of_local.contains_key(&v) => continue,
             Vertex::Let(k) => k as usize,
             Vertex::Output => out,
-            Vertex::Node(id) => outer.get(id.0 as usize).copied().unwrap_or(usize::MAX),
+            Vertex::Node(id) => owners.get(id.0 as usize).copied().unwrap_or(usize::MAX),
             Vertex::Local(_) => usize::MAX,
         };
         let Some(d) = deps.get_mut(k) else {
@@ -292,12 +289,12 @@ pub(super) fn deps(info: &FlowInfo, let_of_local: &HashMap<LocalId, usize>) -> V
 /// each `let` is visited once, so the walk is linear in the `let`s and their
 /// reads, and ends.
 pub(super) fn reached(
-    lets: &[FlowLet],
+    info: &FlowInfo,
     deps: &[HashSet<LocalId>],
     let_of_local: &HashMap<LocalId, usize>,
 ) -> HashSet<LocalId> {
-    let roots = lets.iter().enumerate().filter(|(_, l)| l.binds_none()).map(|(k, _)| k);
-    let mut todo: Vec<usize> = roots.chain([lets.len()]).collect();
+    let roots = info.all_lets().iter().enumerate().filter(|(_, l)| l.binds_none()).map(|(k, _)| k);
+    let mut todo: Vec<usize> = roots.chain([info.output_index()]).collect();
     let mut seen = vec![false; deps.len()];
     todo.iter().for_each(|&k| seen[k] = true);
     let mut out = HashSet::default();
@@ -318,12 +315,13 @@ pub(super) fn reached(
 /// [`reached`], whose notes show the `let`s that read it, and a binding of
 /// an arm by its reads; the first, which the unit reports. Reported of the
 /// last stage (S-726).
-pub(super) fn unused(a: &Analysis, id: DefId, ast: &Ast, info: &FlowInfo, cx: &FlowCx) -> Option<Diagnostic> {
+pub(super) fn unused(a: &Analysis, id: DefId, ast: &Ast, info: &FlowInfo) -> Option<Diagnostic> {
     let names = a.names.get(&id).filter(|n| n.complete)?;
-    let deps = &deps(info, &cx.let_of_local);
-    let reached = reached(&info.lets, deps, &cx.let_of_local);
+    let locals = info.let_of_local();
+    let deps = &deps(info, locals);
+    let reached = reached(info, deps, locals);
     let mut readers: HashMap<LocalId, Vec<Span>> = HashMap::default();
-    for (l, d) in info.lets.iter().zip(deps) {
+    for (l, d) in info.all_lets().iter().zip(deps) {
         d.iter().for_each(|&v| readers.entry(v).or_default().push(ast.pat(l.pat).span));
     }
     let unreached = |b: &Binding| {
@@ -382,7 +380,7 @@ impl Marker<'_> {
                 }
                 let owner = match (self.hoist_par(e, s), self.consumer) {
                     (Some(p), _) => Owner::Par(p),
-                    (None, k) if k < self.lets => Owner::Let(k as u32),
+                    (None, k) if k < self.info.output_index() => Owner::Let(k as u32),
                     (None, _) => Owner::Output,
                 };
                 let guarded = g != Cond::None && matches!(place, Place::Hoist(_));

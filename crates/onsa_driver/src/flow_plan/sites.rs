@@ -178,7 +178,7 @@ impl Sites {
                 }
             }
         };
-        for (i, l) in info.lets.iter().enumerate() {
+        for (i, l) in info.direct_lets() {
             let key = match l.locals.first() {
                 Some(id) => Key::Let(info.signal_names(*id)),
                 None => Key::Unnamed,

@@ -168,7 +168,7 @@ impl Builder<'_> {
     fn bindings(&mut self, block: &Block) -> Vec<Binding> {
         let flow = self.flow;
         let plan = self.types.a.plan(FlowId::decl(flow));
-        let checked: HashMap<_, _> = plan.iter().flat_map(|p| &p.lets).map(|l| (l.init, l)).collect();
+        let checked: HashMap<_, _> = plan.iter().flat_map(|p| p.all_lets()).map(|l| (l.init, l)).collect();
         // Feedback can name a later binding. Collect every outer name first.
         let mut pending = Vec::new();
         for &id in &block.stmts {

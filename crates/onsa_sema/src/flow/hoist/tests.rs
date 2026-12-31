@@ -348,7 +348,7 @@ fn a_computed_part_and_a_node_of_a_slow_tick_have_fields_at_the_tick() {
     let starts: Vec<bool> =
         (0..f.hoists.len()).map(|h| f.starts_default(FieldOf::Hoist(super::HoistId(h as u32)))).collect();
     assert_eq!(starts, [true, true, false, true, false]);
-    let local = |n: &str| f.lets.iter().find(|l| l.name.as_deref() == Some(n)).expect("the let").locals[0];
+    let local = |n: &str| f.all_lets().iter().find(|l| l.name.as_deref() == Some(n)).expect("the let").locals[0];
     assert!(f.starts_default(FieldOf::Let(local("a"))), "read at `sample` from its field");
     assert!(!f.starts_default(FieldOf::Let(local("y"))) && !f.starts_default(FieldOf::Input(f.inputs[1])));
 }
@@ -498,7 +498,7 @@ fn writes_agree(name: &str, text: &str) -> (usize, usize) {
         let fields = f.hoists.iter().map(|h| h.stage).chain(f.checks.values().copied());
         let entries = f.nodes.iter().flat_map(|n| n.entries.iter().map(|x| x.caller));
         let stages: BTreeSet<_> = fields.chain(super::GUARDED).chain(entries).collect();
-        let mut todo: Vec<ExprId> = f.lets.iter().map(|l| l.init).chain(f.output).collect();
+        let mut todo: Vec<ExprId> = f.all_lets().iter().map(|l| l.init).chain(f.output).collect();
         while let Some(e) = todo.pop() {
             for (&s, late) in stages.iter().flat_map(|s| [(s, false), (s, true)]) {
                 let want = writes_walked(f, ast, e, s, late);
@@ -544,7 +544,7 @@ fn a_part_with_a_late_write_and_an_early_one_of_one_stage_has_both() {
     let mine =
         crate::tests::own_plans(&a).find(|(id, f)| f.complete && a.def(id.flow).name_span.file == p.modules[0].file);
     let f = mine.expect("the flow").1;
-    let (ast, q) = (&p.modules[0].parsed.ast, f.lets[0].init);
+    let (ast, q) = (&p.modules[0].parsed.ast, f.let_at(0).init);
     assert!(f.writes_under(ast, q, B, true) && f.writes_under(ast, q, B, false));
 }
 
@@ -724,6 +724,8 @@ pub flow f(x: F32 at sample, d: I32 at param, k: F32 at param, y: I32 at sample,
     // Made of what the base keeps (`decided`, the nodes), not kept itself: a flow of std read back from it has them too.
     let back: FlowInfo = postcard::from_bytes(&postcard::to_stdvec(f).unwrap()).unwrap();
     assert_eq!(back.free_parts(ast), f.free_parts(ast));
+    assert!(!f.let_of_local().is_empty());
+    assert_eq!(back.let_of_local(), f.let_of_local());
 }
 
 /// The steps to the receiver, with the first one guarding its event (§11.5).

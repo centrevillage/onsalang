@@ -221,7 +221,7 @@ pub(super) fn lower<'a>(
         lw.m.consts.push(entry);
         let value = Expr::new(ty, span, ExprKind::Const(id));
         if let Some(i) = k.binding {
-            super::super::body::bind_clock(lw, &mut cx, info.lets[i].pat, value)?;
+            super::super::body::bind_clock(lw, &mut cx, info.let_at(i).pat, value)?;
         }
         lw.clock_consts.insert(key, id);
     }

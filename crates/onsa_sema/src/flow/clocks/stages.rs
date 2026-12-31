@@ -47,12 +47,12 @@ pub(in crate::flow) fn of_walk(info: &mut FlowInfo, ast: &Ast, inputs: &super::s
         ast,
         body: &info.decl.body,
         out: &info.clocks,
-        let_of_local: &inputs.let_of_local,
+        let_of_local: info.decl.let_of_local(&info.lets),
         fixed: &fixed,
         memo: HashMap::default(),
-        lets: Vec::with_capacity(info.lets.len()),
+        lets: Vec::with_capacity(info.all_lets().len()),
     };
-    for l in &mut info.lets {
+    for l in info.lets.all_mut() {
         l.stage = s.of_let(l.init, l.clock);
         s.lets.push(l.stage);
     }
@@ -60,7 +60,7 @@ pub(in crate::flow) fn of_walk(info: &mut FlowInfo, ast: &Ast, inputs: &super::s
         s.of(e);
     }
     s.memo.retain(|e, c| info.clocks.exprs.get(e) != Some(c));
-    let locals = info.lets.iter().flat_map(|l| l.locals.iter().map(move |&v| (v, l.stage)));
+    let locals = info.lets.all().iter().flat_map(|l| l.locals.iter().map(move |&v| (v, l.stage)));
     info.clocks.stages = s.memo;
     info.clocks.local_stages.extend(locals.filter(|(l, c)| info.clocks.locals.get(l) != Some(c)));
 }

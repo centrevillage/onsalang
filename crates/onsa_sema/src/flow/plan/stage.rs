@@ -223,7 +223,7 @@ impl FlowInfo {
         }
     }
 
-    /// Whether the `let` k (the output by `lets.len()`), not of the stage
+    /// Whether the `let` k (the output by [`FlowInfo::output_index`]), not of the stage
     /// `s`, holds work of it (`FlowInfo::work`): the function of `s` walks
     /// it at its place (§11.3, S-1233).
     pub fn work_in(&self, k: usize, s: ClockStage) -> bool {
@@ -232,7 +232,7 @@ impl FlowInfo {
 
     /// The `let`s of the stage `stage`, in their order (§11.4).
     pub fn lets_at(&self, stage: ClockStage) -> impl Iterator<Item = &FlowLet> {
-        self.lets.iter().filter(move |l| l.stage.stage() == Some(stage))
+        self.all_lets().iter().filter(move |l| l.stage.stage() == Some(stage))
     }
 }
 

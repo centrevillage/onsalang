@@ -18,7 +18,7 @@ pub(super) type Decls = HashMap<onsa_sema::LocalId, Span>;
 
 pub(super) fn decls(info: &FlowInfo, inputs: &[Input]) -> Decls {
     let mut out: Decls = inputs.iter().map(|i| (i.local, i.decl.span)).collect();
-    for l in &info.lets {
+    for l in info.all_lets() {
         for &v in &l.locals {
             out.entry(v).or_insert(l.span);
         }

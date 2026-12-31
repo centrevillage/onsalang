@@ -75,7 +75,7 @@ fn the_state_keeps_what_a_later_stage_reads() {
     assert!(kept("k") && kept("w"));
     assert!(!kept("x") && !kept("t") && !kept("u") && !kept("a") && !kept("b") && !kept("c"));
     assert!(f.stored(Kept::SampleRate));
-    let state: Vec<(&str, bool)> = f.lets.iter().map(|l| (l.name.as_deref().unwrap(), l.state)).collect();
+    let state: Vec<(&str, bool)> = f.all_lets().iter().map(|l| (l.name.as_deref().unwrap(), l.state)).collect();
     assert_eq!(state, vec![("c", false), ("w", true), ("a", false), ("b", false)]);
     let g = flow(&a, "g");
     assert!(!g.stored(Kept::SampleRate));

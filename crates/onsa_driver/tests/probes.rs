@@ -122,7 +122,7 @@ fn check_stores(
         let f = &fl.fns;
         let plan = a.analysis.plan(f.flow).unwrap();
         let n = plan.fields.len();
-        let count = plan.inputs.len() + plan.lets.iter().map(|l| l.locals.len()).sum::<usize>();
+        let count = plan.inputs.len() + plan.all_lets().iter().map(|l| l.locals.len()).sum::<usize>();
         if fl.probes.is_empty() {
             assert_ne!(f.flow, onsa_sema::FlowId::decl(id));
             let TypeDefKind::Struct { fields } = &saved.ty(f.state).kind else { panic!() };

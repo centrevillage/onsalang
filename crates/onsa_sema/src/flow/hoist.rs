@@ -538,7 +538,7 @@ fn writes(info: &FlowInfo, ast: &Ast) -> Writes {
     let args = reads.filter_map(|r| Some((r.expr, r.stage.or_else(|| super::reads::read_stage(r.at))?)));
     let args = args.filter(|(_, s)| GUARDED.contains(s)).collect();
     let mut w = Walk { info, ast, args, path: Vec::new(), out: Writes::default() };
-    for e in info.lets.iter().map(|l| l.init).chain(info.output) {
+    for e in info.direct_lets().map(|(_, l)| l.init).chain(info.output) {
         w.under(e, Owner::Output);
     }
     w.out

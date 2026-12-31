@@ -38,7 +38,7 @@ fn compare(analyzed: &Analyzed, flows: Vec<Flow>, drawn: usize) -> Vec<String> {
 
 fn check_flow(f: &Flow, p: &FlowInfo) -> Result<(), String> {
     let local = |id: &onsa_sema::LocalId| p.body.locals[id.0 as usize].name.as_str();
-    if !f.read || f.lets.len() != p.lets.len() || f.output.is_some() != p.output.is_some() {
+    if !f.read || f.lets.len() != p.all_lets().len() || f.output.is_some() != p.output.is_some() {
         return Err("body, let count or output differs from plan".into());
     }
     if f.inputs.iter().map(|i| i.name.as_str()).ne(p.inputs.iter().map(local)) {
@@ -46,7 +46,7 @@ fn check_flow(f: &Flow, p: &FlowInfo) -> Result<(), String> {
     }
     let mut bindings = HashMap::new();
     let mut locals: HashSet<_> = p.inputs.iter().copied().collect();
-    for (k, (binding, l)) in f.lets.iter().zip(&p.lets).enumerate() {
+    for (k, (binding, l)) in f.lets.iter().zip(p.all_lets()).enumerate() {
         if binding.names.iter().map(String::as_str).ne(l.locals.iter().map(local)) {
             return Err(format!("names of let {k} differ from plan"));
         }
@@ -54,7 +54,7 @@ fn check_flow(f: &Flow, p: &FlowInfo) -> Result<(), String> {
         bindings.extend(binding.names.iter().map(|name| (name.as_str(), k)));
     }
 
-    let outer = p.outer();
+    let outer = p.node_owners();
     let mut expected = HashSet::new();
     // The plan enters a node before its children. Only par passes the
     // enclosing delay on to its body. Calls read their own arguments.
@@ -74,7 +74,7 @@ fn check_flow(f: &Flow, p: &FlowInfo) -> Result<(), String> {
         let to = match edge.to {
             Vertex::Node(n) => outer[n.0 as usize],
             Vertex::Let(k) => k as usize,
-            Vertex::Output => p.lets.len(),
+            Vertex::Output => p.output_index(),
             Vertex::Local(_) => return Err("edge to local".into()),
         };
         expected.insert((local(&id), to, back));

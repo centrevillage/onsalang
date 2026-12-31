@@ -206,7 +206,7 @@ pub(super) fn build(a: &mut Analysis, key: FlowId, latency: bool, check: Option<
         top.push(fixed(FieldOf::TickHi));
     }
     top.extend(p.inputs.iter().filter(|&&v| p.stored(Kept::Local(v))).map(|&v| local(FieldOf::Input, v)));
-    for (k, l) in p.lets.iter().enumerate() {
+    for (k, l) in p.direct_lets() {
         if l.state {
             top.extend(l.locals.iter().map(|&v| local(FieldOf::Let, v)));
         }
@@ -226,7 +226,7 @@ pub(super) fn build(a: &mut Analysis, key: FlowId, latency: bool, check: Option<
     top.push(fixed(FieldOf::Initialized));
     let (at, mut pars) = (s.at, s.pars);
     let mut diag = None;
-    if info.lets.iter().any(|l| l.mem.is_some()) {
+    if info.all_lets().iter().any(|l| l.mem.is_some()) {
         let fields = top.iter_mut().chain(pars.iter_mut().flatten());
         let module = check.map(|pkg| crate::module_of_def(pkg, a, key.flow).expect("flow module"));
         diag = bulk(a, info, fields, module);
@@ -263,22 +263,21 @@ fn bulk<'f>(
     fields: impl Iterator<Item = &'f mut Field>,
     module: Option<&Module>,
 ) -> Option<Diagnostic> {
-    let outer = info.outer();
-    let locals: HashMap<_, _> =
-        info.lets.iter().enumerate().flat_map(|(k, l)| l.locals.iter().map(move |&v| (v, k))).collect();
-    let mut kept = vec![KeptFields::default(); info.lets.len()];
+    let owners = info.node_owners();
+    let locals = info.let_of_local();
+    let mut kept = vec![KeptFields::default(); info.all_lets().len()];
     for f in fields {
         let k = match f.of {
             FieldOf::Let(v) => locals[&v],
-            FieldOf::Node(id, _) => outer[id.0 as usize],
+            FieldOf::Node(id, _) => owners[id.0 as usize],
             FieldOf::Hoist(h) => match info.hoist(h).owner {
                 Owner::Let(k) => k as usize,
-                Owner::Par(id) => outer[id.0 as usize],
+                Owner::Par(id) => owners[id.0 as usize],
                 Owner::Output => continue,
             },
             _ => continue,
         };
-        if info.lets.get(k).is_none_or(|l| l.mem.is_none()) {
+        if info.all_lets().get(k).is_none_or(|l| l.mem.is_none()) {
             continue;
         }
         let kept = &mut kept[k];
@@ -295,13 +294,13 @@ fn bulk<'f>(
             }
             Ok(FieldTy::Replicas(..)) => continue,
             Ok(_) => false,
-            Err(e) => onsa_diag::internal::bug(Some(info.lets[k].span), e),
+            Err(e) => onsa_diag::internal::bug(Some(info.let_at(k).span), e),
         };
         kept.moved |= f.bulk;
         kept.scalar |= !f.bulk;
     }
     let module = module?;
-    for (l, kept) in info.lets.iter().zip(kept) {
+    for (l, kept) in info.all_lets().iter().zip(kept) {
         let Some(stmt) = l.mem else { continue };
         let StmtKind::Let { attrs, .. } = &module.parsed.ast.stmt(stmt).kind else { unreachable!() };
         let attr = &attrs[0];

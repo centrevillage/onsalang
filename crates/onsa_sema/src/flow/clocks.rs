@@ -87,7 +87,7 @@ pub(crate) fn finish_flow(
         {
             a.diagnostics.push(d);
         }
-        info.decl = Arc::new(FlowBody { body });
+        info.decl = Arc::new(FlowBody { body, ..Default::default() });
         a.flows.plans.insert(id, info);
         return;
     }
@@ -130,10 +130,10 @@ pub(crate) fn finish_flow(
         state: false,
         mem: matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()).then_some(p.stmt),
     });
-    info.lets = lets.collect();
+    info.set_lets(lets);
     #[cfg(test)]
     let checked = w.clone();
-    info.decl = Arc::new(FlowBody { body });
+    info.decl = Arc::new(FlowBody { body, let_of_local: std::mem::take(&mut fcx.let_of_local).into() });
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
     info.complete = w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() && !fcx.unread;
@@ -149,11 +149,11 @@ pub(crate) fn finish_flow(
     WALKED.with(|x| x.borrow_mut().push((id, checked, info.complete)));
     if info.complete {
         info.edges = Arc::new(w.edges);
-        let unused = super::reads::unused(a, id, ast, &info, &fcx);
+        let unused = super::reads::unused(a, id, ast, &info);
         a.diagnostics.extend(unused);
     } else {
         // Keep the clocks used during checking until the last reader is done.
-        for l in &mut info.lets {
+        for l in info.lets.all_mut() {
             if w.bad_clocks.contains(&l.init) {
                 l.clock = Clock::Error;
             }
@@ -449,6 +449,12 @@ pub(super) fn walk(
 impl Walk<'_> {
     /// Stage 1: the reads of each `let`, then its component.
     fn solve(&mut self) {
+        let deps = self.clock_deps();
+        self.solve_components(&deps);
+    }
+
+    /// Reads in Mode::Deps stop at clock cuts, unlike the reads of the plan.
+    fn clock_deps(&mut self) -> Vec<Vec<usize>> {
         let mut deps = Vec::with_capacity(self.cx.pending.len());
         for p in &self.cx.pending {
             self.expr(p.init);
@@ -457,8 +463,12 @@ impl Walk<'_> {
             d.dedup();
             deps.push(d);
         }
+        deps
+    }
+
+    fn solve_components(&mut self, deps: &[Vec<usize>]) {
         self.mode = Mode::Solve;
-        for (n, scc) in loops::components(&deps).into_iter().enumerate() {
+        for (n, scc) in loops::components(deps).into_iter().enumerate() {
             self.reader = Some(n);
             scc.lets.iter().for_each(|&k| self.component[k] = n);
             // The first clash in a loop, in the order of its `let`s, then of
@@ -501,7 +511,7 @@ impl Walk<'_> {
         self.mode = Mode::Check;
         let cx = self.cx;
         for (k, p) in cx.pending.iter().enumerate() {
-            self.recorder.owner(Owner::Let(k as u32));
+            self.recorder.start_root(Owner::Let(k as u32));
             self.reader = Some(self.component[k]);
             self.stmt = Some(Stmt { root: p.init, start: p.span.start });
             let c = grounded(self.expr(p.init).unwrap_or(Clock::Const));
@@ -518,7 +528,7 @@ impl Walk<'_> {
         }
         self.reader = None;
         if let Some(out) = self.cx.output {
-            self.recorder.owner(Owner::Output);
+            self.recorder.start_root(Owner::Output);
             self.stmt = Some(Stmt { root: out, start: self.ast.expr(out).span.start });
             if let (Some(c), Some(f)) = (self.expr(out), self.a.def(self.def).as_flow()) {
                 self.report_slow_choices();

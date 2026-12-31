@@ -441,7 +441,7 @@ impl<'b> Gen<'b> {
     /// in each that holds some (`FlowInfo::work_in`).
     pub(super) fn stage_lets(&mut self, lw: &mut Lowerer, info: &FlowInfo, state: &Expr) -> R<()> {
         let stage = self.flow().now.stage;
-        for (k, l) in info.lets.iter().enumerate() {
+        for (k, l) in info.direct_lets() {
             let Some(at) = l.stage.stage() else { continue };
             if info.run_stage(at) != stage {
                 if info.work_in(k, stage) {
@@ -457,7 +457,7 @@ impl<'b> Gen<'b> {
                 self.store(lw, info, state, loc, l.span, v)?;
             }
         }
-        if let Some(out) = info.output.filter(|_| info.work_in(info.lets.len(), stage)) {
+        if let Some(out) = info.output.filter(|_| info.work_in(info.output_index(), stage)) {
             super::hoist::work(lw, &mut self.cx, info, out, stage, state, &mut self.stmts)?;
         }
         Ok(())

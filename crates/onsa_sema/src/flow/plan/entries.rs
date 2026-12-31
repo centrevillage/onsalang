@@ -290,9 +290,9 @@ fn unticked(a: &Analysis, info: &FlowInfo, ast: &Ast, ring: &[NodeId], tables: &
 /// the `let` or the output that holds it, which a function of another stage
 /// walks (that of its own stage evaluates it).
 fn node_work(flow: &mut FlowInfo) {
-    let own: Vec<_> = flow.lets.iter().map(|l| l.stage.stage()).chain([flow.out_stage]).collect();
+    let own: Vec<_> = flow.all_lets().iter().map(|l| l.stage.stage()).chain([flow.out_stage]).collect();
     let own: Vec<_> = own.into_iter().map(|s| s.map(|s| flow.run_stage(s))).collect();
-    for (n, k) in flow.nodes.iter().zip(flow.outer()) {
+    for (n, k) in flow.nodes.iter().zip(flow.work_roots()) {
         let made: &[ClockStage] = match n.kind {
             PlanKind::Instance { .. } => &[ClockStage::Init, ClockStage::Param],
             PlanKind::Prev { .. } | PlanKind::Delay { .. } | PlanKind::Vdelay { .. } => &[ClockStage::Init],
