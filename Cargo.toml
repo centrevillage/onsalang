@@ -45,13 +45,14 @@ all = "warn"
 # The dev profile, for fewer writes to the disk (X-16, 2026-10-26). Line tables
 # only: a build from nothing took 1.9 GB of the disk with the full debug
 # information, 1.6 GB without; a panic still names its file and line, and no
-# debugger is used on these builds. No incremental compilation: its cache was
-# most of the rest (a build from nothing is 0.8 GB without it), and a small
-# edit rebuilds 1 to 1.5 s slower with 40 to 60 % fewer writes. Neither
-# changes the generated code.
+# debugger is used on these builds. Incremental compilation again (X-38,
+# 2027-01-01): after an edit of onsa_sema, the build of every test takes 12 s
+# instead of 68 s on the Mac and writes 3.4 GB instead of 2.2 GB; its cache
+# makes target/debug about 8 GB, which `work.py close` removes at a break when
+# it is over the gate's limit. Neither changes the generated code.
 [profile.dev]
 debug = "line-tables-only"
-incremental = false
+incremental = true
 
 [profile.release]
 opt-level = 3
