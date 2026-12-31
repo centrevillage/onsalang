@@ -48,19 +48,19 @@
 // mode = "check"
 // fixes = 0
 
-// Complete knobs pass check. The C target builds them (§14.2). The plugin and worklet targets cannot emit them yet.
+// Complete knobs pass check. The C and plugin targets build them (§14.2, §14.3). The worklet target cannot emit them yet.
 pub struct Gain {
   @param(min: 0.0, max: 1.0, default: 0.5)
   level: F32,
 }
 
 @export
-pub flow gain(x: F32 at sample, p: Gain at param) -> F32 at sample { //~ E0200 [p, w]
+pub flow gain(x: F32 at sample, p: Gain at param) -> F32 at sample { //~ E0200 [w]
   x * p.level
 }
 
 @export
-pub flow pair(x: F32 at sample, @param(min: 0, max: 2, default: [1; 2]) a: [I32; 2] at param) -> F32 at sample { x } //~ E0200 [p, w]
+pub flow pair(x: F32 at sample, @param(min: 0, max: 2, default: [1; 2]) a: [I32; 2] at param) -> F32 at sample { x } //~ E0200 [w]
 
 pub enum Mode: Ordinal {
   A,
@@ -68,4 +68,4 @@ pub enum Mode: Ordinal {
 }
 
 @export
-pub flow mode(x: F32 at sample, @param(default: Mode.A) m: Mode at param) -> F32 at sample { x } //~ E0200 [p, w]
+pub flow mode(x: F32 at sample, @param(default: Mode.A) m: Mode at param) -> F32 at sample { x } //~ E0200 [w]

@@ -1,0 +1,435 @@
+// M11-05 U3/t: the flows that the plugins of tests/pipeline/clap_knobs name (spec 11.7 "組と表示の字" and the ids, 14.3
+// "パラメータ" and "状態と構成"; S-1515, S-1516, S-1621 (2)). `all` has one knob of each shape of a group (the list of the parameters,
+// and every leaf given back as a sample), `modes` has the enum knobs, `long` has a group name at the size of CLAP's `module`.
+
+pub enum Wave: Ordinal {
+  Sine,
+  @param(label: "Saw tooth")
+  Saw,
+  Square,
+  @param(label: "")
+  Tri,
+  Noise,
+}
+
+pub struct Env {
+  @param(min: 0.0, max: 10.0, default: 0.5, label: "Attack")
+  attack: F32 = 9.0,
+  @param(min: 0.0, max: 10.0, default: 1.5)
+  release: F32,
+}
+
+pub struct Voice {
+  @param(min: 0, max: 100, default: 7, id: "lv")
+  level: I32,
+  on: Bool,
+  @param(default: Env { attack: 8.0, release: 8.5 })
+  env: Env,
+  @param(default: Wave.Saw, label: "Shape")
+  wave: Wave,
+  @param(min: 0.0, max: 1.0, default: [0.25, 0.25], label: "Part")
+  part: [F32; 2],
+}
+
+const VOICES: [Voice; 2] = [
+  Voice { level: 11, on: true, env: Env { attack: 2.0, release: 3.0 }, wave: Wave.Square, part: [0.5, 0.75] },
+  Voice { level: 12, on: false, env: Env { attack: 6.0, release: 7.0 }, wave: Wave.Tri, part: [0.125, 1.0] },
+]
+
+pub struct Pair {
+  @param(label: "", default: Env { attack: 4.0, release: 5.0 })
+  env: Env,
+}
+
+pub struct Tone {
+  @param(min: 20.0, max: 20000.0, default: 1000.0, unit: "Hz", scale: "log")
+  cutoff: F32,
+}
+
+pub struct Amp {
+  @param(min: 0.0, max: 2.0, default: 1.0, label: "Gain")
+  amp: F32,
+}
+
+pub struct Inner {
+  @param(min: 0.0, max: 4.0, default: 2.0)
+  amt: F32,
+}
+
+pub struct Cell {
+  @param(id: "")
+  sub: Inner,
+}
+
+pub struct All {
+  o0: [F32; 2],
+  o1: [F32; 2],
+  o2: [F32; 2],
+  o3: [F32; 2],
+  o4: [F32; 2],
+  o5: [F32; 2],
+  o6: [F32; 2],
+  o7: [F32; 2],
+  o8: [F32; 2],
+  o9: [F32; 2],
+  o10: [F32; 2],
+  o11: [F32; 2],
+  o12: [F32; 2],
+  o13: [F32; 2],
+}
+
+rt fn bit(b: Bool) -> F32 {
+  if b { 1.0 } else { 0.0 }
+}
+
+@export
+pub flow all(
+  x: F32 at sample,
+  @param(min: -1.0, max: 1.0, default: -0.5)
+  first: F32 at param,
+  @param(label: "Voice", default: VOICES)
+  v: [Voice; 2] at param,
+  p: Pair at param,
+  @param(id: "")
+  tone: Tone at param,
+  @param(id: "", label: "Main Out")
+  master: Amp at param,
+  @param(default: [[false, true], [false, false]])
+  steps: [[Bool; 2]; 2] at param,
+  @param(id: "g")
+  grid: [[Cell; 2]; 2] at param,
+  @param(default: Wave.Noise)
+  last: Wave at param,
+) -> All at sample {
+  All {
+    o0: [first, F32.from(v[0].level)],
+    o1: [bit(v[0].on), v[0].env.attack],
+    o2: [v[0].env.release, F32.from(v[0].wave.ordinal())],
+    o3: [v[0].part[0], v[0].part[1]],
+    o4: [F32.from(v[1].level), bit(v[1].on)],
+    o5: [v[1].env.attack, v[1].env.release],
+    o6: [F32.from(v[1].wave.ordinal()), v[1].part[0]],
+    o7: [v[1].part[1], p.env.attack],
+    o8: [p.env.release, tone.cutoff],
+    o9: [master.amp, bit(steps[0][0])],
+    o10: [bit(steps[0][1]), bit(steps[1][0])],
+    o11: [bit(steps[1][1]), grid[0][0].sub.amt],
+    o12: [grid[0][1].sub.amt, grid[1][0].sub.amt],
+    o13: [grid[1][1].sub.amt, F32.from(last.ordinal())],
+  }
+}
+
+pub enum Shape: Ordinal {
+  A,
+  @param(label: "12 dB/oct")
+  B,
+  C,
+  @param(label: "1")
+  D,
+  @param(label: "Éclat")
+  E,
+}
+
+pub struct Pick {
+  mode: Shape,
+  @param(label: "Alt")
+  alt: [Shape; 2],
+}
+
+// 257 variants: the largest ID is 256.
+pub enum Big: Ordinal {
+  V0,
+  V1,
+  V2,
+  V3,
+  V4,
+  V5,
+  V6,
+  V7,
+  V8,
+  V9,
+  V10,
+  V11,
+  V12,
+  V13,
+  V14,
+  V15,
+  V16,
+  V17,
+  V18,
+  V19,
+  V20,
+  V21,
+  V22,
+  V23,
+  V24,
+  V25,
+  V26,
+  V27,
+  V28,
+  V29,
+  V30,
+  V31,
+  V32,
+  V33,
+  V34,
+  V35,
+  V36,
+  V37,
+  V38,
+  V39,
+  V40,
+  V41,
+  V42,
+  V43,
+  V44,
+  V45,
+  V46,
+  V47,
+  V48,
+  V49,
+  V50,
+  V51,
+  V52,
+  V53,
+  V54,
+  V55,
+  V56,
+  V57,
+  V58,
+  V59,
+  V60,
+  V61,
+  V62,
+  V63,
+  V64,
+  V65,
+  V66,
+  V67,
+  V68,
+  V69,
+  V70,
+  V71,
+  V72,
+  V73,
+  V74,
+  V75,
+  V76,
+  V77,
+  V78,
+  V79,
+  V80,
+  V81,
+  V82,
+  V83,
+  V84,
+  V85,
+  V86,
+  V87,
+  V88,
+  V89,
+  V90,
+  V91,
+  V92,
+  V93,
+  V94,
+  V95,
+  V96,
+  V97,
+  V98,
+  V99,
+  V100,
+  V101,
+  V102,
+  V103,
+  V104,
+  V105,
+  V106,
+  V107,
+  V108,
+  V109,
+  V110,
+  V111,
+  V112,
+  V113,
+  V114,
+  V115,
+  V116,
+  V117,
+  V118,
+  V119,
+  V120,
+  V121,
+  V122,
+  V123,
+  V124,
+  V125,
+  V126,
+  V127,
+  V128,
+  V129,
+  V130,
+  V131,
+  V132,
+  V133,
+  V134,
+  V135,
+  V136,
+  V137,
+  V138,
+  V139,
+  V140,
+  V141,
+  V142,
+  V143,
+  V144,
+  V145,
+  V146,
+  V147,
+  V148,
+  V149,
+  V150,
+  V151,
+  V152,
+  V153,
+  V154,
+  V155,
+  V156,
+  V157,
+  V158,
+  V159,
+  V160,
+  V161,
+  V162,
+  V163,
+  V164,
+  V165,
+  V166,
+  V167,
+  V168,
+  V169,
+  V170,
+  V171,
+  V172,
+  V173,
+  V174,
+  V175,
+  V176,
+  V177,
+  V178,
+  V179,
+  V180,
+  V181,
+  V182,
+  V183,
+  V184,
+  V185,
+  V186,
+  V187,
+  V188,
+  V189,
+  V190,
+  V191,
+  V192,
+  V193,
+  V194,
+  V195,
+  V196,
+  V197,
+  V198,
+  V199,
+  V200,
+  V201,
+  V202,
+  V203,
+  V204,
+  V205,
+  V206,
+  V207,
+  V208,
+  V209,
+  V210,
+  V211,
+  V212,
+  V213,
+  V214,
+  V215,
+  V216,
+  V217,
+  V218,
+  V219,
+  V220,
+  V221,
+  V222,
+  V223,
+  V224,
+  V225,
+  V226,
+  V227,
+  V228,
+  V229,
+  V230,
+  V231,
+  V232,
+  V233,
+  V234,
+  V235,
+  V236,
+  V237,
+  V238,
+  V239,
+  V240,
+  V241,
+  V242,
+  V243,
+  V244,
+  V245,
+  V246,
+  V247,
+  V248,
+  V249,
+  V250,
+  V251,
+  V252,
+  V253,
+  V254,
+  V255,
+  V256,
+}
+
+pub struct Modes {
+  s: F32,
+  mode: F32,
+  alt: [F32; 2],
+  big: F32,
+}
+
+@export
+pub flow modes(
+  x: F32 at sample,
+  @param(default: Shape.C)
+  s: Shape at param,
+  @param(default: Pick { mode: Shape.E, alt: [Shape.B, Shape.D] })
+  k: Pick at param,
+  @param(default: Big.V200)
+  big: Big at param,
+) -> Modes at sample {
+  Modes {
+    s: F32.from(s.ordinal()),
+    mode: F32.from(k.mode.ordinal()),
+    alt: [F32.from(k.alt[0].ordinal()), F32.from(k.alt[1].ordinal())],
+    big: F32.from(big.ordinal()),
+  }
+}
+
+// The labels are 341 * 3 = 1023 bytes and 1 + 341 * 3 = 1024 bytes.
+@export
+pub flow long(
+  x: F32 at sample,
+  @param(label: "あああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ")
+  fit: Amp at param,
+  @param(label: "aあああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ")
+  cut: Amp at param,
+) -> F32 at sample {
+  x * fit.amp * cut.amp
+}

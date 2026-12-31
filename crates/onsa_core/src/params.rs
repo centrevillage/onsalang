@@ -338,6 +338,9 @@ pub fn grid(p: &Knob) -> Grid {
     if p.kind == ParamKind::Bool {
         return Grid { base: 0.0, inc: 1.0, scale: 1.0, last: 1.0 };
     }
+    if let Some(e) = &p.enumeration {
+        return Grid { base: 0.0, inc: 1.0, scale: 1.0, last: f64::from(e.max) };
+    }
     let lo = p.number(Min).unwrap();
     let hi = p.number(Max).unwrap();
     let (base, inc, top, scale) = match (p.kind, lo, hi, p.number(Step)) {

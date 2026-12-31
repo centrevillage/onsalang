@@ -19,19 +19,27 @@ typedef struct onsa__param {
 typedef struct onsa__range {
   double min, max, def, step;
   bool log;
+  const onsa_enum_value* values;
 } onsa__range;
 
 static onsa__range onsa__bounds(const onsa__param* p) {
   const onsa_param_info* a = p->info;
-  if (a->kind == ONSA_PARAM_BOOL) return (onsa__range){ 0, 1, a->v.b.def, 1, false };
+  if (a->kind == ONSA_PARAM_BOOL) return (onsa__range){ 0, 1, a->v.b.def, 1, false, NULL };
   if (a->kind == ONSA_PARAM_F32 || a->kind == ONSA_PARAM_F64)
-    return (onsa__range){ a->v.f.min, a->v.f.max, a->v.f.def, a->v.f.step, a->v.f.scale == ONSA_PARAM_LOG };
-  return (onsa__range){ a->v.i.min, a->v.i.max, a->v.i.def, a->v.i.step, a->v.i.scale == ONSA_PARAM_LOG };
+    return (onsa__range){ a->v.f.min, a->v.f.max, a->v.f.def, a->v.f.step, a->v.f.scale == ONSA_PARAM_LOG, NULL };
+  return (onsa__range){ a->v.i.min, a->v.i.max, a->v.i.def, a->v.i.step, a->v.i.scale == ONSA_PARAM_LOG, a->v.i.values };
 }
 
 // S-1479: Snap in double, store the snapped value and report the last step for an off-grid max.
 static double onsa__snap(const onsa__param* p, double x) {
   const onsa__range r = onsa__bounds(p);
+  if (r.values) {
+    /* §11.7: IDs are consecutive from zero. Round before testing membership. */
+    if (!isfinite(x)) return r.def;
+    const double lower = floor(x);
+    const double id = lower + (x - lower >= 0.5);
+    return id >= r.min && id <= r.max ? id : r.def;
+  }
   x = x >= r.min ? (x <= r.max ? x : r.max) : r.min;
   if (p->inc != 0) {
     const double scaled = x * p->scale, width = scaled - p->base;
@@ -191,7 +199,10 @@ static bool onsa__format(const onsa__param* p, double host, char* buf, size_t si
   const double x = onsa__from_host(p, host);
   const bool b = p->info->kind == ONSA_PARAM_BOOL;
   char tmp[312];
-  const char* num = b ? (x ? "On" : "Off") : onsa__decimal(x, tmp, sizeof tmp);
+  const onsa_enum_value* values = onsa__bounds(p).values;
+  const char* num;
+  if (values) num = values[(uint32_t)x].label;
+  else num = b ? (x ? "On" : "Off") : onsa__decimal(x, tmp, sizeof tmp);
   const char* unit = b ? "" : p->info->unit;
   size_t n = strlen(num), u = strlen(unit);
   if (size <= u || size - u <= n + (u != 0)) return false;
@@ -227,8 +238,13 @@ static double onsa__number(const char* s, const char* point, const char* end) {
 
 static bool onsa__parse(const onsa__param* p, const char* text, double* host) {
   const char* s = onsa__spaces(text);
+  const onsa_enum_value* v = onsa__bounds(p).values;
   double x;
-  if (p->info->kind == ONSA_PARAM_BOOL) {
+  if (v) {
+    while (v->label && !onsa__same(s, v->label)) v++;
+    if (!v->label) return false;
+    x = v->id;
+  } else if (p->info->kind == ONSA_PARAM_BOOL) {
     x = onsa__same(s, "on") || onsa__same(s, "1");
     if (!x && !onsa__same(s, "off") && !onsa__same(s, "0")) return false;
   } else {
@@ -341,7 +357,7 @@ static bool onsa__state_value(const char* s, uint32_t kind, double* x) {
   return true;
 }
 
-// S-1480: Accept any nonempty version and validate even long unknown lines.
+// S-1480: Accept any nonempty version and validate even long unknown IDs.
 static bool onsa__lines(onsa__input* in, const onsa__flow* f, double* tmp, char* id, size_t cap) {
   for (const char* s = onsa__header; *s; s++) if (onsa__next(in) != *s) return false;
   int c = onsa__next(in);
@@ -361,20 +377,22 @@ static bool onsa__lines(onsa__input* in, const onsa__flow* f, double* tmp, char*
     id[n] = 0;
     if (c == '\n') return !strcmp(id, "end");
     if (!n || onsa__next(in) != '=' || onsa__next(in) != ' ') return false;
+    uint32_t i = 0;
+    while (i < f->param_count && strcmp(id, f->params[i].info->id)) i++;
+    /* S-1552: consume arbitrary bytes through LF. No valid value exceeds 18 bytes. */
     char s[19];
     n = 0;
     while ((c = onsa__next(in)) != '\n') {
-      if (c <= 0 || n == sizeof s - 1) return false;
-      s[n++] = (char)c;
+      if (c < 0) return false;
+      if (i < f->param_count && n < sizeof s) s[n++] = (char)c;
     }
-    s[n] = 0;
-    uint32_t i = 0;
-    while (i < f->param_count && strcmp(id, f->params[i].info->id)) i++;
-    bool known = i < f->param_count;
-    double x = NAN;
-    if (!onsa__state_value(s, known ? f->params[i].info->kind : UINT32_MAX, &x)) return false;
-    if (!known) continue;
+    if (i == f->param_count) continue;
     if (!isnan(tmp[i])) return false;
+    double x = NAN;
+    if (n < sizeof s && !memchr(s, 0, n)) {
+      s[n] = 0;
+      if (!onsa__state_value(s, f->params[i].info->kind, &x)) x = NAN;
+    }
     tmp[i] = isfinite(x) ? x : onsa__bounds(&f->params[i]).def;
   }
 }

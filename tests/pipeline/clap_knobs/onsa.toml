@@ -1,0 +1,35 @@
+[package]
+name = "clap_knobs"
+edition = "2026"
+
+[export]
+prefix = "ck_"
+
+[targets.host]
+kind = "clap"
+platform = "host"
+panic = "poison"
+
+[[plugin]]
+flow = "fx.all"
+id = "ck.all"
+name = "Grouped"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.modes"
+id = "ck.modes"
+name = "Modes"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.long"
+id = "ck.long"
+name = "Long"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"

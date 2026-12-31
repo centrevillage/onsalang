@@ -204,7 +204,7 @@ pub(crate) fn prepare(
         }
     }
     use crate::manifest::table::{SOURCE, STATICLIB};
-    if !matches!(settings.kind.as_str(), SOURCE | STATICLIB) {
+    if !matches!(settings.kind.as_str(), SOURCE | STATICLIB | CLAP) {
         check_knobs(loaded, &module, &settings.kind)?;
     }
     Ok((module, plan, prefix.map(str::to_owned)))

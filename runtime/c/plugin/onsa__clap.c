@@ -107,20 +107,26 @@ static uint32_t onsa__find(const onsa__flow* f, clap_id id) {
   for (uint32_t i = 0; i < f->param_count; i++) if (f->params[i].info->number == id) return i;
   return f->param_count;
 }
+static void onsa__param_name(char* dest, size_t size, const char* name) {
+  size_t n = strlen(name);
+  if (n >= size) {
+    n = size - 1;
+    while ((name[n] & 0xc0) == 0x80) n--;
+  }
+  memcpy(dest, name, n);
+  dest[n] = 0;
+}
 static bool CLAP_ABI onsa__get_info(const clap_plugin_t* p, uint32_t i, clap_param_info_t* info) {
   const onsa__flow* f = onsa__self(p)->flow;
   if (i >= f->param_count) return false;
   const onsa__param* a = &f->params[i];
   const onsa__range r = onsa__bounds(a);
-  const char* name = *a->info->label ? a->info->label : a->info->name;
-  size_t n = strlen(name);
-  if (n >= sizeof info->name) {
-    n = sizeof info->name - 1;
-    while ((name[n] & 0xc0) == 0x80) n--;
-  }
   *info = (clap_param_info_t){ .id = a->info->number, .flags = CLAP_PARAM_IS_AUTOMATABLE | CLAP_PARAM_IS_MODULATABLE };
-  memcpy(info->name, name, n);
-  if (!r.log && r.step != 0 && trunc(r.min) == r.min && trunc(r.max) == r.max && trunc(r.step) == r.step)
+  onsa__param_name(info->name, sizeof info->name, a->info->label);
+  // SPEC-GAP(S-1621): truncate module at a UTF-8 boundary as for name.
+  onsa__param_name(info->module, sizeof info->module, a->info->group);
+  if (r.values) info->flags |= CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM;
+  else if (!r.log && r.step != 0 && trunc(r.min) == r.min && trunc(r.max) == r.max && trunc(r.step) == r.step)
     info->flags |= CLAP_PARAM_IS_STEPPED;
   info->min_value = onsa__to_host(a, onsa__snap(a, r.min));
   info->max_value = onsa__to_host(a, onsa__snap(a, r.max));

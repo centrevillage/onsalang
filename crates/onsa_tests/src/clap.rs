@@ -916,3 +916,9 @@ pub mod events {
             .outevents()
     }
 }
+
+/// The bundle of tests/pipeline/clap_knobs (M11-05 U3): knobs in groups and enum knobs.
+pub fn knobs_bundle() -> &'static Bundle {
+    static BUNDLE: std::sync::OnceLock<Bundle> = std::sync::OnceLock::new();
+    BUNDLE.get_or_init(|| Bundle::build("tests/pipeline/clap_knobs"))
+}

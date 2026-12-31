@@ -15,6 +15,9 @@
 //! 9. the sizes of the reads and writes. 10. `rescan`. 11. a flow with no parameter has no `clap.state`.
 //!
 //! S-1480 supplies provisional expectations at the edges of the text and state formats.
+//!
+//! S-1552: the value of a line is the bytes up to the newline. A line of an id that no parameter has is not read, and a value that is
+//! not of the form of the knob's type gives that knob its default. The knobs in groups and the enum knobs are in ../clap_knobs.rs.
 
 use super::{run, values as gets};
 use onsa_tests::clap::*;
@@ -1067,60 +1070,24 @@ fn refused_inputs() -> Vec<(String, Vec<u8>)> {
     }
     add("CR LF", good.replace('\n', "\r\n"));
     add("CR alone", good.replace('\n', "\r"));
-    // another first line of the body.
-    let long_digits = "1".repeat(20000);
-    let mut lines: Vec<String> = [
+    // another first line of the body: not of the form "id = value" (the id has another character, or " = " is not there).
+    for line in [
         "db=0xc0c00000",
         "db =0xc0c00000",
         "db= 0xc0c00000",
         "db  = 0xc0c00000",
-        "db =  0xc0c00000",
-        "db = 0xc0c00000 ",
         " db = 0xc0c00000",
         "db\t= 0xc0c00000",
         "db : 0xc0c00000",
-        "db = 0xC0C00000",
-        "db = 0Xc0c00000",
-        "db = c0c00000",
-        "db = 0xc0c0000",
-        "db = 0xc0c000000",
-        "db = 0xc0c000000000000",
-        "db = 0xc0c00000000000000",
-        "db = 0x",
-        "db = 0xc0c0000g",
-        "db = ",
         "db",
-        "db = -0xc0c00000",
-        "db = +1",
-        "db = 1.5",
-        "db = -",
-        "db = --1",
-        "db = True",
-        "db = FALSE",
-        "db = nan",
-        "db = 12345678901",
-        "db = -12345678901",
-        "db = 0xc0c00000\r",
-        "db = 0xc0c00000\0",
         "db\0 = 0xc0c00000",
         "d-b = 0xc0c00000",
         "d b = 0xc0c00000",
         " = 1",
         "é = 1",
-        "db = 1 = 2",
-        "db = 0xc0c00000\nzzz = abc",
-        "db = 0xc0c00000\nzzz = 0x3F800000",
-        "db = 0xc0c00000\n",
-    ]
-    .iter()
-    .map(|l| l.to_string())
-    .collect();
-    lines.push(format!("{} = zzz", "x".repeat(6000)));
-    lines.push(format!("db = {long_digits}"));
-    lines.push(format!("db = 0x{long_digits}"));
-    for line in lines {
-        let shown: String = line.chars().take(40).collect();
-        add(&format!("line {shown:?}"), good.replacen("db = 0xc0c00000", &line, 1));
+        "title=\"warm\"",
+    ] {
+        add(&format!("line {line:?}"), good.replacen("db = 0xc0c00000", line, 1));
     }
     add("an empty line before end", format!("{cut}\nend\n"));
     // an id of the flow twice.
@@ -1128,6 +1095,7 @@ fn refused_inputs() -> Vec<(String, Vec<u8>)> {
         add(&format!("twice: {again}"), format!("{cut}{again}\nend\n"));
     }
     add("twice, the other form first", good.replacen("db = ", "db = 1\ndb = ", 1));
+    add("twice, no form", good.replacen("db = ", "db = warm\ndb = warm\ndb = ", 1));
     out
 }
 
@@ -1162,6 +1130,115 @@ fn a_state_of_another_form_fails_and_changes_nothing() {
     }
 }
 
+// ---- 8b. a value of no form, and a line of an unknown id (S-1552) ----------------------------------------------------
+
+/// What is in place of the line of `db` in the state of `H_LINES`, and whether `db` is still read as there.
+fn lines_of_s_1552() -> Vec<(Vec<u8>, bool)> {
+    let long = "1".repeat(20000);
+    // not of the form of an F32: `db` takes its default.
+    let mut out: Vec<(Vec<u8>, bool)> = [
+        "db =  0xc0c00000",
+        "db = 0xc0c00000 ",
+        "db = 0xC0C00000",
+        "db = 0Xc0c00000",
+        "db = c0c00000",
+        "db = 0xc0c0000",
+        "db = 0xc0c000000",
+        "db = 0xc0c000000000000",
+        "db = 0xc0c00000000000000",
+        "db = 0x",
+        "db = 0xc0c0000g",
+        "db = ",
+        "db = -0xc0c00000",
+        "db = +1",
+        "db = 1.5",
+        "db = -",
+        "db = --1",
+        "db = True",
+        "db = FALSE",
+        "db = nan",
+        "db = 12345678901",
+        "db = -12345678901",
+        "db = 0xc0c00000\r",
+        "db = 0xc0c00000\0",
+        "db = 1 = 2",
+        "db = \"warm\"",
+        "db = end",
+        "db = 0xc0c00000 = 0xc0c00000",
+    ]
+    .iter()
+    .map(|l| (l.as_bytes().to_vec(), false))
+    .collect();
+    out.push((format!("db = {long}").into_bytes(), false));
+    out.push((format!("db = 0x{long}").into_bytes(), false));
+    out.push((b"db = \xff\xfe".to_vec(), false));
+    // the line of `db` gone for one of an unknown id.
+    out.push((format!("{} = zzz", "x".repeat(6000)).into_bytes(), false));
+    // lines of unknown ids beside it: thrown away whatever the value.
+    let unknown: [&[u8]; 9] = [
+        b"zzz = abc",
+        b"zzz = 0x3F800000",
+        b"title = \"warm\"",
+        b"later = Saw tooth",
+        b"empty = ",
+        b"e = end",
+        b"t = a = b",
+        b"bytes = \xff\x00\r",
+        b"onsa = onsa-state 2",
+    ];
+    for line in unknown {
+        out.push(([b"db = 0xc0c00000\n".as_slice(), line].concat(), true));
+    }
+    out.push((format!("db = 0xc0c00000\nhuge = {long}{long}").into_bytes(), true));
+    out
+}
+
+#[test]
+fn a_value_of_no_form_is_only_that_default_and_an_unknown_id_is_not_read() {
+    let good = state(&H_LINES);
+    let at = good.find("db = 0xc0c00000").unwrap();
+    let after = at + "db = 0xc0c00000".len();
+    let mut default = H_LINES;
+    default[0] = GRID_DEFAULT[0];
+    let default = state(&default);
+    let h = Grid {
+        db: -6.0,
+        shift: 0.7,
+        fine: 1.0,
+        third: 1.6666667,
+        third64: 1.0,
+        odd: 15.0,
+        half: 1.0,
+        cont: 1.0,
+        flag: false,
+    };
+    let h_default = Grid { db: 0.0, ..h };
+    let cases = lines_of_s_1552();
+    for max in [1, 7, STREAM_MAX] {
+        for part in cases.chunks(8) {
+            let mut s = made("grid").activate(48000.0, MAX_FRAMES);
+            for (line, _) in part {
+                let input = [&good.as_bytes()[..at], line.as_slice(), &good.as_bytes()[after..]].concat();
+                // from `G`, so that a load that did nothing would show.
+                s = s.load(state(&G_LINES).as_bytes()).load_by(max, None, &input).save();
+                s = s.process(Mode::Separate, &[1], &[]);
+            }
+            let r = run(s);
+            assert_eq!(loads(&r), vec![LOADED; 2 * part.len()], "reads of at most {max}");
+            let got = saves(&r);
+            let runs = r.all("process");
+            assert_eq!((got.len(), runs.len()), (part.len(), part.len()));
+            for (k, (line, read)) in part.iter().enumerate() {
+                let shown = String::from_utf8_lossy(&line[..line.len().min(60)]).into_owned();
+                let (text, grid) = if *read { (&good, &h) } else { (&default, &h_default) };
+                assert_eq!(got[k], (true, text.clone()), "{shown:?}, reads of at most {max}");
+                let first: Vec<u32> = runs[k].processed().outs.iter().map(|o| o[0]).collect();
+                assert_eq!(first, grid.outputs(), "{shown:?}, reads of at most {max}");
+            }
+        }
+    }
+}
+
 // ---- 9. the sizes of the reads and writes ----------------------------------------------------------------------------
 
 #[test]
@@ -1179,7 +1256,7 @@ fn the_sizes_of_the_reads_and_writes_change_nothing() {
     let refused: [Vec<u8>; 4] = [
         good.as_bytes()[..good.len() - 1].to_vec(),
         good.replace('\n', "\r\n").into_bytes(),
-        good.replace("0xc0c00000", "0xC0C00000").into_bytes(),
+        good.replacen("db = ", "db= ", 1).into_bytes(),
         good.replacen("end\n", "db = 0xc0c00000\nend\n", 1).into_bytes(),
     ];
     let sizes = [1, 2, 7, STREAM_MAX];
