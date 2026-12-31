@@ -948,11 +948,15 @@ fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<ParamInput>, Vec<
         match stage {
             ClockStage::Param => {
                 let meta = match &i.meta {
-                    Some(InputMeta::Param(p)) => Some(ParamInputMeta::Param(crate::params::bind(p, |d| {
-                        lw.const_id(d, Vec::new(), lw.a.def(d).span)
-                    })?)),
+                    Some(InputMeta::Param(p))
+                        if matches!(lw.a.knobs[&i.ty].as_ref().unwrap().kind, onsa_sema::def::KnobKind::Leaf(_)) =>
+                    {
+                        Some(ParamInputMeta::Param(crate::params::bind(p, |d| {
+                            lw.const_id(d, Vec::new(), lw.a.def(d).span)
+                        })?))
+                    }
                     Some(InputMeta::Host(k)) => Some(ParamInputMeta::Host(*k)),
-                    None => None,
+                    Some(InputMeta::Param(_)) | None => None,
                 };
                 params.push((i.name.clone(), ty, meta));
             }

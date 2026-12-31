@@ -7,8 +7,8 @@
 // (E0302 for a name that is nowhere, E0401 for a value of another type, E0200 for a form that is not done) are not reported beside the
 // E0809 that turns it away. They are the values of a key that is not in the list of eight and of the second `default` (or another key
 // written twice), of a key that a `Bool` input may not have, of a `scale` that is not one of the two texts, and the values of the `@param`
-// of an input whose value type is not one of the nine (E0809) or is not Copy (E0810). One error in each unit (§18.1): the E0809 or
-// the E0810 and nothing else. The value of a right key of the same attribute is read as usual (param_value_name_unresolved.onsa).
+// of an invalid knob type or a non-Copy type. A struct accepts a default, so its name is resolved.
+// A numeric array without endpoints still rejects the attribute before reading its value.
 
 pub struct St {
   a: F32,
@@ -133,8 +133,8 @@ pub flow u64_with_a_float(
 
 pub flow struct_with_a_name(
   x: F32 at sample,
-  @param(default: nope)
-  p: St at param,                                       //~ E0809
+  @param(default: nope)  //~ E0302
+  p: St at param,
 ) -> F32 at sample {
   x
 }
@@ -149,8 +149,8 @@ pub flow char_with_a_hole(
 
 pub flow array_with_a_sum(
   x: F32 at sample,
-  @param(default: 1 + 1)
-  p: [F32; 2] at param,                                 //~ E0809
+  @param(default: 1 + 1)  //~ E0809
+  p: [F32; 2] at param,
 ) -> F32 at sample {
   x
 }

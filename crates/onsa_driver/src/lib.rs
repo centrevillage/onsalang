@@ -549,6 +549,7 @@ fn lower_and_evaluate(
     let mut module = lower_selected(analyzed, opts, partial, Some(&mut diagnostics))?;
     let pkg = &analyzed.pkg;
     let defs = &analyzed.analysis.defs;
+    let shapes = &analyzed.analysis.knobs;
     let at = |def: onsa_sema::DefId, e| {
         let d = &defs[def.0 as usize];
         package_module(pkg, d.span.file).map_or(d.span, |m| m.parsed.ast.expr(e).span)
@@ -573,7 +574,7 @@ fn lower_and_evaluate(
             }
             limits = steps;
             diagnostics.extend(evaluated);
-            onsa_core::params::check(&mut module, defs, &mut diagnostics);
+            onsa_core::params::check(&mut module, defs, shapes, &mut diagnostics);
             if !partial && diagnostics.is_empty() && limits.is_empty() {
                 let never = module.never_parts();
                 if let Some(&(def, e)) = inputs.never.difference(&never).next() {
@@ -590,6 +591,8 @@ fn lower_and_evaluate(
                     other => other.into(),
                 })?;
             }
+        } else {
+            onsa_core::params::check(&mut module, defs, shapes, &mut diagnostics);
         }
         onsa_core::target::lay_out(&mut module, target, defs, pkg, &mut diagnostics);
         if diagnostics.iter().any(|d| d.code == onsa_diag::Code::E0819) {

@@ -493,7 +493,7 @@ fn std_iir_latency_roots_and_coefficients() {
         assert!(saved.iter().all(|d| d.feature == Some(shared) && d.span.file == str_file), "{saved:?}");
         let cycles = m.graph.const_cycles(&m, &a, pkg);
         let (_, mut diagnostics, limits, _) = onsa_interp::consts::evaluate(&mut m, cycles);
-        onsa_core::params::check(&mut m, &a.defs, &mut diagnostics);
+        onsa_core::params::check(&mut m, &a.defs, &a.knobs, &mut diagnostics);
         assert!(diagnostics.is_empty() && limits.is_empty(), "{diagnostics:?} {limits:?}");
 
         let dsp = a.modules.mods.iter().find(|info| info.path == "dsp").unwrap();

@@ -134,6 +134,30 @@ impl Sema<'_> {
         false
     }
 
+    // Visit fields in declaration order, opening each shared shape only once.
+    fn keyword_field(&self, ty: TyId) -> Option<&FieldDef> {
+        let mut seen = HashSet::default();
+        let mut stack = vec![(ty, None::<&FieldDef>)];
+        while let Some((t, field)) = stack.pop() {
+            if field.is_some_and(|f| KEYWORDS.contains(f.name.as_str())) {
+                return field;
+            }
+            if !seen.insert(t) {
+                continue;
+            }
+            let Some(Ok(shape)) = self.a.knobs.get(&t) else { continue };
+            match &shape.kind {
+                KnobKind::Array(elem, _) => stack.push((*elem, None)),
+                KnobKind::Struct(id, ts) => {
+                    let Fields::Named(fs) = &self.a.def(*id).as_struct().unwrap().fields else { unreachable!() };
+                    stack.extend(ts.iter().zip(fs).rev().map(|(&t, f)| (t, Some(f))));
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
     pub(super) fn check_export_fields(&mut self, flow: DefId, out: Option<Span>) {
         let def = self.a.def(flow);
         let Some(f) = def.as_flow() else { return };
@@ -143,6 +167,16 @@ impl Sema<'_> {
             let d = Diagnostic::new(Stage::Names, Code::E0320, i.name_span, message)
                 .with_found(i.name.clone())
                 .with_fix(Fix::replace("rename by the naming rule", i.name_span, format!("{}_", i.name)));
+            self.flow_export_error(flow, d);
+        } else if let Some((i, field)) = f
+            .inputs
+            .iter()
+            .filter(|i| i.clock == Clock::Param)
+            .find_map(|i| self.keyword_field(i.ty).map(|field| (i, field)))
+        {
+            // SPEC-GAP(S-1622): no rename candidate for a field of the input.
+            let d = Diagnostic::new(Stage::Types, Code::E0320, i.name_span, message)
+                .with_note(field.span, format!("rename the field `{}`", field.name));
             self.flow_export_error(flow, d);
         } else if let Some(span) = out
             && f.out_clock == Clock::SAMPLE

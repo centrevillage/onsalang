@@ -16,9 +16,8 @@
 // [test]
 // spec = ["§11.7", "§14.2", "§18.1"]
 
-// W7-13 U4a/t, S-87, R-99 (spec §11.7: a `@param` is on an input whose value type is one of the nine scalars, "それ以外は E0809"; §18.1:
-// the build starts only from a source whose check has no error): an exported flow (`@export`) whose `param` input has a `@param` and a
-// type that is not one of the nine is E0809 at the type, by `onsa check`, and the build of the target has nothing to do. The error is
+// W7-13 U4a/t, S-87, R-99 (spec §11.7, §18.1). An exported flow needs a Pair default for Pair and both endpoints for a numeric array.
+// Mode needs Ordinal. I64 cannot be a knob. The error is
 // in the source (the mark has no target), and the manifest is right. One error in each unit. The function type is the exception: it is
 // E0810 (S-372, R-489, W7-13 U3: a function type is not in the type of an input, and that is read before the attribute).
 
@@ -39,8 +38,8 @@ pub struct Pair {
 @export
 pub flow with_a_struct(
   x: F32 at sample,
-  @param(default: 0.0)
-  p: Pair at param,                                 //~ E0809
+  @param(default: 0.0)  //~ E0401
+  p: Pair at param,
 ) -> F32 at sample {
   x
 }
@@ -57,8 +56,8 @@ pub flow with_an_i64(
 @export
 pub flow with_an_array(
   x: F32 at sample,
-  @param(default: 0.0)
-  p: [F32; 2] at param,                             //~ E0809
+  @param(default: 0.0)  //~ E0809
+  p: [F32; 2] at param,
 ) -> F32 at sample {
   x
 }

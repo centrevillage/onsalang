@@ -1,0 +1,44 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§14.2", "§18.1"]
+// fixes = 0
+
+// M11-05 U1c-4a, S-1622, S-1625. Each flow is one unit. A field name fails
+// at the type stage, before ID checks. Only the first overlap is reported.
+
+pub struct Keyword {
+  @param(default: true)
+  new: Bool,
+}
+
+@export
+pub flow keyword_before_overlap(
+  x: F32 at sample,
+  k: Keyword at param, //~ E0320
+  @param(default: true, id: "a") q: Bool at param,
+  @param(default: true) a: Bool at param,
+) -> F32 at sample {
+  x
+}
+
+pub struct Level {
+  level: Bool,
+}
+
+pub flow three_overlaps(
+  x: F32 at sample,
+  @param(id: "g") a: [Level; 3] at param,
+  @param(id: "g") b: [Level; 3] at param, //~ E0809
+) -> F32 at sample {
+  x
+}
+
+pub flow two_flat_overlaps(
+  x: F32 at sample,
+  @param(default: true, id: "a") p: Bool at param,
+  @param(default: true) a: Bool at param, //~ E0809
+  @param(default: true, id: "b") q: Bool at param,
+  @param(default: true) b: Bool at param,
+) -> F32 at sample {
+  x
+}

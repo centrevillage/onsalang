@@ -546,11 +546,21 @@ flow plain() -> F32 at sample {
 /// A `--set` name that is the `id` of one knob and the name of another input is a mistake of the use.
 #[test]
 fn a_set_name_that_is_two_inputs_is_a_mistake_of_the_use() {
-    let d = single("probe_twice", TWICE);
+    let d = single("probe_twice_init", &TWICE.replace("knob_q: F32 at param", "knob_q: F32 at init"));
     ok(&probe(&d, "plain.y", &["--seconds", SHORT]));
     let out = probe(&d, "twice.y", &["--set", "knob_q=0.25", "--seconds", SHORT]);
     assert_eq!(out.code, 2, "{}", out.stderr);
     assert!(out.stderr.contains("knob_q"), "{}", out.stderr);
+}
+
+/// Both param inputs count as knobs in the named flow, even before resolving `--set`.
+#[test]
+fn a_duplicate_id_in_the_named_flow_precedes_set() {
+    let d = single("probe_twice", TWICE);
+    ok(&probe(&d, "plain.y", &["--seconds", SHORT]));
+    let out = probe(&d, "twice.y", &["--set", "knob_q=0.25", "--seconds", SHORT]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(out.stdout.contains("error[E0809]") && out.stdout.contains("knob_q"), "{}", out.stdout);
 }
 
 const AGG: &str = "\
@@ -669,16 +679,16 @@ flow fold(x: F32 at (sample * 2)) -> F32 at sample {
 }
 ";
 
-/// The checks of the boundary that `check` does not give without `@export`: a struct at `param` (E0809) and a converting flow as
+/// The checks of the boundary that `check` does not give without `@export`: a struct at `param` (E0200) and a converting flow as
 /// the outermost one (E0810). Exit code 1.
 #[test]
 fn a_boundary_that_cannot_be_run_ends_with_1() {
     let d = single("probe_boundary", BOUNDARY);
-    for (signal, code) in [("shaped.y", "error[E0809]"), ("fold.x", "error[E0810]")] {
+    for (signal, code) in [("shaped.y", "error[E0200]"), ("fold.x", "error[E0810]")] {
         let out = probe(&d, signal, &["--seconds", SHORT]);
         assert_eq!(out.code, 1, "{signal}: {}{}", out.stdout, out.stderr);
         assert!(out.stdout.contains(code), "{signal}: {}{}", out.stdout, out.stderr);
-        assert_eq!(out.stdout.matches("svf~(").count(), usize::from(signal == "shaped.y"), "{}", out.stdout);
+        assert!(!out.stdout.contains("svf~("), "{}", out.stdout);
     }
 }
 

@@ -70,7 +70,7 @@ pub fn param_call(
 }
 
 pub fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Knob)> {
-    e.knobs.rows.iter().flatten().map(|p| (p.name.as_str(), p))
+    e.knobs.rows.iter().flatten().filter(|p| p.is_flat_with_param_attr()).map(|p| (p.name.as_str(), p))
 }
 
 /// Numbers assigned by lowering, in Analysis.exports order within each kind.
@@ -165,10 +165,19 @@ impl FlowArg {
     }
 }
 
+/// Stop unsupported consumers before they read a single value per input.
+pub fn unsupported_knobs(m: &Module, flow: &crate::FlowMeta, usage: &str) -> Option<Diagnostic> {
+    let table = &m.knobs[&flow.fns.flow.flow];
+    let p = table.rows.as_ref()?.iter().find(|p| !p.is_flat())?;
+    Some(onsa_diag::unsupported::Feature::GroupedKnobs.diagnostic(Stage::Build, p.name_span, &[usage]))
+}
+
 impl FlowExport {
     pub fn param_inputs(&self) -> impl Iterator<Item = (&String, &CTy, Option<ParamInputMeta<&Knob>>)> {
         self.params.iter().enumerate().map(|(i, (name, ty, host))| {
-            let p = host.map(ParamInputMeta::Host).or_else(|| self.knobs.leaves(i)?.first().map(ParamInputMeta::Param));
+            let p = host.map(ParamInputMeta::Host).or_else(|| {
+                self.knobs.leaves(i)?.first().filter(|p| p.is_flat_with_param_attr()).map(ParamInputMeta::Param)
+            });
             (name, ty, p)
         })
     }

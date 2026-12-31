@@ -408,7 +408,7 @@ pub fn lower_selected(
         }
         (result, _) => result,
     }?;
-    crate::params::prepare(&mut m, a);
+    crate::params::prepare(&mut m, a, opts.entry);
     Ok(m)
 }
 

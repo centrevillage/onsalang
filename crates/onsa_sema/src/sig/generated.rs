@@ -506,7 +506,6 @@ impl<'p> Sema<'p> {
             let latency = Attr::find(&item.attrs, onsa_syntax::attrs::LATENCY)
                 .and_then(|attr| self.lower_latency_attr(h.flow, attr));
             self.fill_event_constructors(h.flow);
-            self.check_export_fields(h.flow, h.out);
             // What the loops do not see: a port whose clock or type is in error.
             let lost = |i: &FlowInput| i.clock == Clock::Error || self.a.types.has_error(i.ty);
             let mut in_error = h.out.is_none() || self.flow_def(h.flow).inputs.iter().any(lost);
@@ -556,6 +555,7 @@ impl<'p> Sema<'p> {
                     fd.inputs[k].meta = meta;
                 }
             }
+            self.check_export_fields(h.flow, h.out);
             if let Some(span) = h.out {
                 let out = self.flow_def(h.flow).out;
                 let f = self.flow_def(h.flow);
@@ -597,8 +597,13 @@ impl<'p> Sema<'p> {
             Err(KnobError::Unread) => return,
             Ok(shape) => {
                 let needs = shape.needs.under(meta);
-                // Until U1c-4a even a complete group is not a flat input.
-                if !needs.range && !needs.default && matches!(shape.kind, KnobKind::Leaf(_)) {
+                if !needs.range && !needs.default {
+                    return;
+                }
+                if !matches!(shape.kind, KnobKind::Leaf(_)) {
+                    let input = &self.flow_def(flow).inputs[k];
+                    let d = self.missing_knob(input, needs.range);
+                    self.report(flow, d);
                     return;
                 }
             }
@@ -613,6 +618,45 @@ impl<'p> Sema<'p> {
         let d = Diagnostic::new(Stage::Flow, Code::E0809, input.span, msg)
             .with_rule("a `param` input of a flow with `@export` takes `@param` or `@host` (§11.7)");
         self.report(flow, d);
+    }
+
+    /// Follow only the first path needing the missing key, even in a large array.
+    fn missing_knob(&self, input: &FlowInput, range: bool) -> Diagnostic {
+        let mut ty = input.ty;
+        let mut path = input.name.clone();
+        let mut field = None;
+        let shape = |t: TyId| self.a.knobs[&t].as_ref().unwrap();
+        loop {
+            match &shape(ty).kind {
+                KnobKind::Array(t, _) => {
+                    path.push_str(".0");
+                    ty = *t;
+                }
+                KnobKind::Struct(d, ts) => {
+                    let Fields::Named(fs) = &self.a.def(*d).as_struct().unwrap().fields else { unreachable!() };
+                    let (f, t) = fs
+                        .iter()
+                        .zip(ts)
+                        .find(|(f, t)| {
+                            let n = shape(**t).needs.under(f.param.as_deref());
+                            if range { n.range } else { n.default }
+                        })
+                        .unwrap();
+                    field = Some(f.span);
+                    path.push('.');
+                    path.push_str(&f.name);
+                    ty = *t;
+                }
+                _ => break,
+            }
+        }
+        let keys = if range { "`min` and `max`" } else { "`default`" };
+        let message = format!("the exported knob `{path}` needs {keys} (§11.7)");
+        let mut d = Diagnostic::new(Stage::Flow, Code::E0809, input.name_span, message);
+        if let Some(at) = field {
+            d = d.with_note(at, "knob field");
+        }
+        d
     }
 
     fn flow_def(&self, flow: DefId) -> &FlowDef {

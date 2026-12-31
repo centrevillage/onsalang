@@ -693,7 +693,15 @@ fn a_param_input_is_of_a_type_param_goes_on() {
         let src = |attr: &str, ty: &str| {
             format!("{TYPES}flow p({attr}s: {ty} at param, x: F32 at sample) -> F32 at sample {{\n  x\n}}\n")
         };
-        for ty in ["[F32; 2]", "(F32, F32)", "Option[F32]", "Coef", "Mode", "()", "I64", "Char"] {
+        for ty in ["[F32; 2]", "Coef"] {
+            let (loaded, a) = clean(single("param_type", &src("", ty)));
+            for form in [AuditionForm::C, AuditionForm::Wasm] {
+                let found = stopped(&loaded, &a, "p", form);
+                assert_eq!(found.len(), 1, "{ty}: {found:?}");
+                assert_eq!(found[0].code, Code::E0200, "{ty}: {found:?}");
+            }
+        }
+        for ty in ["(F32, F32)", "Option[F32]", "Mode", "()", "I64", "Char"] {
             let (_, b) = analyzed(single("param_type", &src(ATTR, ty)));
             assert_eq!(b.diagnostics.len(), 1, "{ty}: {:?}", b.diagnostics);
             let marked = &b.diagnostics[0];

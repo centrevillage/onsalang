@@ -147,6 +147,9 @@ pub(super) fn signal(m: &Module, name: &str, ty: CTy, planar: Option<u32>, what:
 impl Shape {
     /// The shape of a flow, or why the harness cannot drive it.
     pub(super) fn of(m: &Module, meta: &FlowMeta) -> Result<Shape, String> {
+        if let Some(d) = onsa_core::export::unsupported_knobs(m, meta, "flow tests") {
+            return Err(format!("{}: {}", d.code.as_str(), d.message));
+        }
         let config = meta
             .fns
             .config

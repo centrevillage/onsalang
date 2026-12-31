@@ -217,10 +217,9 @@ impl<'p> Sema<'p> {
             return None;
         }
         // S-1121: a value type out of the list is the one E0809 of the attribute.
-        let (kind, _) = self.param_type(cx, ty, ty_span, KnobUse::Input)?;
-        let kind = kind?;
-        let values = self.param_values(cx, attr, Some(ty), Some(kind), true)?;
-        self.check_param_text(&values, ParamPlace::Input);
+        let (kind, group) = self.param_type(cx, ty, ty_span, KnobUse::Input)?;
+        let values = self.param_values(cx, attr, Some(ty), kind, ParamPlace::Input { group })?;
+        self.check_param_text(&values, ParamPlace::Input { group });
         Some(ParamMeta { kind, values, span: attr.span })
     }
 
@@ -230,8 +229,10 @@ impl<'p> Sema<'p> {
         attr: &Attr,
         ty: Option<TyId>,
         kind: Option<ParamKind>,
-        flow: bool,
+        place: ParamPlace,
     ) -> Option<Vec<ParamValue>> {
+        let flow = matches!(place, ParamPlace::Input { .. });
+        let required_default = matches!(place, ParamPlace::Input { group: false });
         let id = cx.def;
         let accepts = |k: &Key| match kind {
             Some(ParamKind::Bool) => k.of_bool,
@@ -244,7 +245,7 @@ impl<'p> Sema<'p> {
         for (k, key, value) in keyed_args(attr, &names, "§11.7", &mut seen, &mut errs) {
             if !accepts(&KEYS[k]) {
                 let of_bool: Vec<&str> = KEYS.iter().filter(|k| accepts(k)).map(|k| k.key.name()).collect();
-                let place = if flow { "a `Bool` input" } else { "this declaration" };
+                let place = if flow && kind.is_some() { "a `Bool` input" } else { "this declaration" };
                 let msg = format!("{place} takes the `@param` keys {} alone (§11.7)", of_bool.join(" "));
                 errs.push(e0809(key.span, msg).with_found(key.name.clone()));
                 continue;
@@ -264,7 +265,9 @@ impl<'p> Sema<'p> {
             let mut missing: Vec<_> = KEYS
                 .iter()
                 .zip(seen)
-                .filter(|(k, s)| k.required && accepts(k) && (flow || k.key != ParamKey::Default) && s.is_none())
+                .filter(|(k, s)| {
+                    k.required && accepts(k) && (required_default || k.key != ParamKey::Default) && s.is_none()
+                })
                 .map(|(k, _)| k.key)
                 .collect();
             missing.sort_by_key(|&key| key != ParamKey::Default);
@@ -415,8 +418,9 @@ fn param(attrs: &[Attr]) -> Option<&Attr> {
     Attr::find(attrs, onsa_syntax::attrs::PARAM)
 }
 
+#[derive(Clone, Copy)]
 enum ParamPlace {
-    Input,
+    Input { group: bool },
     Field { group: bool },
     Variant,
 }
@@ -528,14 +532,13 @@ impl<'p> Sema<'p> {
             (kind, group) = shape;
         }
         // Bad keys or values leave the shape readable at independent uses (§18.1).
-        let values = self.param_values(cx, attr, field.map(|f| f.0), kind, false)?;
         let place = if field.is_some() { ParamPlace::Field { group } } else { ParamPlace::Variant };
+        let values = self.param_values(cx, attr, field.map(|f| f.0), kind, place)?;
         self.check_param_text(&values, place);
         Some(Box::new(ParamMeta { kind, values, span: attr.span }))
     }
 
-    /// The one type test and diagnostic for §11.7. Until U1c-4a a flow
-    /// input must still be a scalar, even after an Ordinal fix.
+    /// The one type test and diagnostic for §11.7.
     pub(super) fn param_type(
         &mut self,
         cx: &Cx<'p>,
@@ -545,20 +548,20 @@ impl<'p> Sema<'p> {
     ) -> Option<(Option<ParamKind>, bool)> {
         self.ensure_knob(ty);
         let mut shape = self.a.knobs[&ty].as_ref();
-        if matches!(place, KnobUse::Field(_)) {
-            while let Ok(KnobShape { kind: KnobKind::Array(t, _), .. }) = shape {
-                shape = self.a.knobs[t].as_ref();
-            }
+        while let Ok(KnobShape { kind: KnobKind::Array(t, _), .. }) = shape {
+            shape = self.a.knobs[t].as_ref();
         }
         match shape {
             Ok(KnobShape { kind: KnobKind::Leaf(k), .. }) => Some((Some(*k), false)),
-            Ok(s) if matches!(place, KnobUse::Field(_)) => Some((None, matches!(s.kind, KnobKind::Struct(..)))),
+            Ok(s) => Some((None, matches!(s.kind, KnobKind::Struct(..)))),
             Err(KnobError::Unread) => None,
             other => {
                 let msg = format!("`{}` cannot be used as a knob here (§11.7)", self.a.display_type(ty));
                 let mut d = e0809(span, msg);
                 if let KnobUse::Field(at) = place {
                     d.unit_start = Some(at.start);
+                }
+                if let KnobUse::Input | KnobUse::Field(_) = place {
                     if let Err(KnobError::MissingOrdinal(owner)) = other {
                         let def = self.a.def(*owner);
                         let module = self.module(def.module)?;
@@ -586,6 +589,8 @@ impl<'p> Sema<'p> {
                             }
                         }
                     }
+                }
+                if matches!(place, KnobUse::Field(_)) {
                     self.report_mod(d);
                 } else if matches!(place, KnobUse::Audition) {
                     self.flow_export_error(cx.def, d);
@@ -602,14 +607,17 @@ impl<'p> Sema<'p> {
             let (Some(text), Some(def)) = (&v.text, v.def) else { continue };
             let rule = match v.key {
                 ParamKey::Unit | ParamKey::Label if text.contains('\0') => {
-                    if matches!(place, ParamPlace::Input) {
+                    if matches!(place, ParamPlace::Input { .. }) {
                         let key = v.key.name();
                         format!("`@param` `{key}` must not contain U+0000, which ends a string of the C API")
                     } else {
                         "a label or unit cannot contain U+0000".into()
                     }
                 }
-                ParamKey::Label if matches!(place, ParamPlace::Field { group: true }) && text.contains('/') => {
+                ParamKey::Label
+                    if matches!(place, ParamPlace::Field { group: true } | ParamPlace::Input { group: true })
+                        && text.contains('/') =>
+                {
                     "a group label cannot contain `/`".into()
                 }
                 ParamKey::Label if matches!(place, ParamPlace::Variant) && text.trim() != text => {

@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.7", "§15.1", "§18.1"]
 
-// The flows of util.onsa whose `@param` is wrong (W7-13 U4a/t, S-87; each is one E0809 in util.onsa). The names are taken with `use`
+// The flows of util.onsa whose `@param` is wrong (W7-13 U4a/t, S-87; each has one diagnostic in util.onsa). The names are taken with `use`
 // and called here with the arguments of their signatures, in a flow, in a flow that is called by another, and as the argument of
 // a function: the caller is a unit of its own and the failure of the callee is not a diagnostic in it (§18.1). What was read is
 // checked here: an error of this module is its own.

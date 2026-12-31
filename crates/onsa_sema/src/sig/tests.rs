@@ -557,7 +557,7 @@ fn a_missing_key_leaves_the_shape_readable_in_an_earlier_input() {
         "pub flow f(@param(default: missing) g: Group at param) -> F32 at sample { 0.0 }\n\
          pub struct Group { @param(min: 0) x: I32 }\n",
     );
-    assert_eq!(codes(&a), [Code::E0809, Code::E0809]);
+    assert_eq!(codes(&a), [Code::E0302, Code::E0809]);
     let ty = a.def(def(&a, "f")).as_flow().unwrap().inputs[0].ty;
     assert!(a.knobs[&ty].is_ok());
 }

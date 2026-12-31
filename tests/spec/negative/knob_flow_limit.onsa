@@ -1,0 +1,98 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§14.2", "§2.3", "§18.1"]
+// fixes = 0
+
+// M11-05 U1c, S-1515, S-1618, S-1622: a flow has at most 1024 knobs (the error is at the input that has the most
+// knobs, the first of them when they are equal), and the name of a field of a struct that is a `param` input of an
+// exported flow is not a keyword of C or C++ (E0320 at the name of the input, with no candidate). The accepted forms
+// (1024 knobs, a table without `@param`) are in flow/knob_flow_ok.onsa.
+
+pub struct Quad {
+  a: Bool,
+  b: Bool,
+  c: Bool,
+  d: Bool,
+}
+
+pub struct New {
+  new: Bool,
+}
+
+pub struct Class {
+  class: Bool,
+}
+
+pub struct HoldsClass {
+  inner: Class,
+}
+
+pub struct Delete {
+  delete: Bool,
+}
+
+// ---- more than 1024 knobs
+
+@export
+pub flow one_array(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: [0.0; 1025]) big: [F32; 1025] at param,           //~ E0809
+) -> F32 at sample {
+  x
+}
+
+@export
+pub flow the_input_with_the_most(
+  x: F32 at sample,
+  @param(default: false) one: Bool at param,
+  @param(default: [false; 1024]) rest: [Bool; 1024] at param,                            //~ E0809
+) -> F32 at sample {
+  x
+}
+
+@export
+pub flow the_second_of_two_is_larger(
+  x: F32 at sample,
+  @param(default: [false; 500]) small: [Bool; 500] at param,
+  @param(min: 0.0, max: 1.0, default: [0.0; 600]) large: [F32; 600] at param,            //~ E0809
+) -> F32 at sample {
+  x
+}
+
+@export
+pub flow equal_inputs(
+  x: F32 at sample,
+  @param(default: [false; 513]) first: [Bool; 513] at param,                             //~ E0809
+  @param(default: [false; 513]) second: [Bool; 513] at param,
+) -> F32 at sample {
+  x
+}
+
+// The knobs of a struct are its leaves: 256 times 4 and one more.
+@export
+pub flow leaves_of_a_struct_array(
+  x: F32 at sample,
+  @param(default: false) one: Bool at param,
+  @param(default: [Quad { a: false, b: false, c: false, d: false }; 256]) pads: [Quad; 256] at param,   //~ E0809
+) -> F32 at sample {
+  x
+}
+
+// A flow that is not exported: the inputs that write `@param` are counted.
+pub flow not_exported_marked(
+  x: F32 at sample,
+  @param(default: [false; 1025]) big: [Bool; 1025] at param,                             //~ E0809
+) -> F32 at sample {
+  x
+}
+
+// ---- the names of C: a field of a struct that is a `param` input of an exported flow
+
+@export
+pub flow keyword_field(x: F32 at sample, @param(default: New { new: true }) k: New at param) -> F32 at sample { x }   //~ E0320 @77
+
+@export
+pub flow keyword_in_a_nested_struct(x: F32 at sample, @param(default: HoldsClass { inner: Class { class: true } }) k: HoldsClass at param) -> F32 at sample { x }   //~ E0320 @116
+
+@export
+pub flow keyword_in_a_struct_array(x: F32 at sample, @param(default: [Delete { delete: false }; 2]) k: [Delete; 2] at param) -> F32 at sample { x }   //~ E0320 @101

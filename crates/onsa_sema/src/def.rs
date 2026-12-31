@@ -591,7 +591,7 @@ pub struct ParamValue {
 
 /// `@param(...)` metadata (§11.7): the keys written, in order, each once.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParamMeta<K = ParamKind> {
+pub struct ParamMeta<K = Option<ParamKind>> {
     pub kind: K,
     pub values: Vec<ParamValue>,
     pub span: Span,

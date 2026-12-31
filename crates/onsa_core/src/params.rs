@@ -2,16 +2,26 @@
 
 use crate::{ConstId, Lit, Module, ParamKey, ParamKind, ParamNumber, values};
 use onsa_diag::{Code, Diagnostic, Span, Stage};
-use onsa_sema::def::{Fields, InputMeta, ParamValue};
-use onsa_sema::{DefId, Defs, def::ParamMeta};
+use onsa_sema::def::{Fields, FlowInput, InputMeta, KnobKind, ParamValue};
+use onsa_sema::{Analysis, DefId, Defs, def::ParamMeta};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub enum KnobStep {
+    Field(usize, String, Span),
+    Index(u32),
+}
 
 /// One evaluated knob of a flow (§11.7).
 #[derive(Debug, Clone)]
 pub struct Knob {
     /// Index in the original heading (or the field list for a field check).
     pub input: usize,
+    pub path: Vec<KnobStep>,
+    input_has_param_attr: bool,
+    /// Enum IDs are U32. The public width is determined separately from the variants.
+    pub enumeration: Option<DefId>,
     pub name: String,
     pub name_span: Span,
     pub span: Span,
@@ -27,6 +37,14 @@ pub struct Knob {
 }
 
 impl Knob {
+    pub fn is_flat(&self) -> bool {
+        self.path.is_empty() && self.enumeration.is_none()
+    }
+
+    pub fn is_flat_with_param_attr(&self) -> bool {
+        self.is_flat() && self.input_has_param_attr
+    }
+
     pub fn number(&self, key: ParamKey) -> Option<ParamNumber> {
         self.numbers.iter().find(|(k, _)| *k == key).map(|(_, n)| *n)
     }
@@ -43,6 +61,7 @@ impl Knob {
 pub struct KnobTable {
     pub ranges: Vec<std::ops::Range<usize>>,
     pub rows: Option<Vec<Knob>>,
+    excess: Option<Span>,
 }
 
 impl KnobTable {
@@ -53,7 +72,7 @@ impl KnobTable {
 }
 
 /// Include independent attribute roots even when lowering omitted their flow.
-pub(crate) fn prepare(m: &mut Module, a: &onsa_sema::Analysis) {
+pub(crate) fn prepare(m: &mut Module, a: &Analysis, entry: Option<DefId>) {
     let flows = m.flows.iter().map(|f| f.fns.flow.flow);
     let owners = m
         .consts
@@ -63,14 +82,29 @@ pub(crate) fn prepare(m: &mut Module, a: &onsa_sema::Analysis) {
     for d in flows.chain(owners) {
         let Some(flow) = a.def(d).as_flow() else { continue };
         m.knobs.entry(d).or_insert_with(|| {
+            // SPEC-GAP(S-1618): only the input's own attribute selects a private knob.
+            let boundary = a.def(d).export.is_some() || entry == Some(d);
             let mut table = KnobTable::default();
-            let mut end = 0;
+            let (mut end, mut most, mut largest) = (0u64, 0, None);
             for i in flow.inputs.iter().filter(|i| i.caller_clock() == onsa_sema::Clock::Param) {
                 let start = end;
-                if matches!(i.meta, Some(InputMeta::Param(_))) {
-                    end += a.knobs[&i.ty].as_ref().expect("scalar knob").leaves as usize;
+                let selected = match i.meta {
+                    Some(InputMeta::Param(_)) => true,
+                    Some(InputMeta::Host(_)) => false,
+                    None => boundary,
+                };
+                if selected && let Some(Ok(shape)) = a.knobs.get(&i.ty) {
+                    end = end.saturating_add(shape.leaves);
+                    if shape.leaves > most {
+                        most = shape.leaves;
+                        largest = Some(i.name_span);
+                    }
                 }
-                table.ranges.push(start..end);
+                table.ranges.push(start as usize..end as usize);
+            }
+            if end > 1024 {
+                table.excess = largest;
+                table.ranges.clear();
             }
             Arc::new(table)
         });
@@ -141,22 +175,20 @@ fn visit(m: &Module, v: values::ValueId, path: &str, check: &mut impl FnMut(&str
     }
 }
 
-fn knob<K>(m: &Module, defs: &Defs, source: (usize, &str, Span), meta: &ParamMeta<K>, kind: ParamKind) -> Knob {
+fn knob(m: &Module, source: (usize, &str, Span), meta: &ParamMeta, kind: ParamKind) -> Knob {
     let (input, name, name_span) = source;
-    let id = meta.values.iter().find(|v| v.key == ParamKey::Id);
-    let id_span = id.and_then(|v| v.def).map(|d| defs[d.0 as usize].span);
-    let id = id.and_then(|v| v.text.as_deref()).unwrap_or(name);
-    // FNV-1a, low 30 bits (§11.7).
-    let hash = id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x01000193));
     let mut p = Knob {
         input,
+        path: Vec::new(),
+        input_has_param_attr: false,
+        enumeration: None,
         name: name.to_owned(),
         name_span,
         span: meta.span,
-        id_span,
+        id_span: None,
         default: None,
-        id: id.to_owned(),
-        number: hash & 0x3fff_ffff,
+        id: String::new(),
+        number: 0,
         kind,
         numbers: Vec::new(),
         texts: Vec::new(),
@@ -278,8 +310,10 @@ pub fn grid(p: &Knob) -> Grid {
     grid
 }
 
+type Shapes = onsa_diag::hash::HashMap<onsa_sema::TyId, Result<onsa_sema::def::KnobShape, onsa_sema::def::KnobError>>;
+
 /// Fill the rows and check only evaluated values, including those of independent units (§18.1).
-pub fn check(m: &mut Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
+pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     // Even a partial lowering may have an attribute root without its
     // flow. Visit each owner once, in declaration order as in a full check.
     let owners = m
@@ -318,8 +352,9 @@ pub fn check(m: &mut Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagn
             let Fields::Named(fields) = &s.fields else { continue };
             for (i, f) in fields.iter().enumerate() {
                 let Some(meta) = &f.param else { continue };
+                Ids::check_step(defs, shapes, f.ty, meta, diagnostics);
                 let Some(kind) = meta.kind else { continue };
-                let mut p = knob(m, defs, (i, &f.name, f.span), meta, kind);
+                let mut p = knob(m, (i, &f.name, f.span), meta, kind);
                 let default = p.default.and_then(|id| m.const_value(id));
                 let start = diagnostics.len();
                 check_values(&p, &meta.values, defs, diagnostics);
@@ -357,58 +392,195 @@ pub fn check(m: &mut Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagn
             }
         }
         let Some(table) = m.knobs.get(&owner) else { continue };
-        let mut ids = Ids::default();
-        let mut rows = Vec::new();
-        let inputs = flow.inputs.iter().enumerate().filter(|(_, i)| i.caller_clock() == onsa_sema::Clock::Param);
-        for ((i, input), range) in inputs.zip(&table.ranges) {
-            if range.is_empty() {
-                continue;
-            }
-            let Some(InputMeta::Param(meta)) = &input.meta else { unreachable!() };
-            let mut p = knob(m, defs, (i, &input.name, input.name_span), meta, meta.kind);
-            if let Some(id) = p.default
-                && m.const_value(id).is_some()
-            {
-                p.numbers.push((ParamKey::Default, number(attr_literal(m, id))));
-            }
-            // A partial module can lack all roots or have a rejected ID expression.
-            if meta.values.iter().any(|v| v.def.is_some_and(|d| m.const_ids.contains_key(&d)))
-                && !meta.values.iter().any(|v| v.key == ParamKey::Id && v.text.is_none())
-            {
-                ids.check(&p, p.id_span.unwrap_or(p.name_span), diagnostics);
-                check_values(&p, &meta.values, defs, diagnostics);
-            }
-            rows.push(p);
+        if let Some(at) = table.excess {
+            diagnostics.push(
+                Diagnostic::new(Stage::Build, Code::E0809, at, "a flow has at most 1024 knobs (§11.7)")
+                    .with_rule("do not use knobs for audio data or tables"),
+            );
+            continue;
         }
+        let rows = flow_rows(m, defs, shapes, flow, table, diagnostics);
         Arc::make_mut(m.knobs.get_mut(&owner).unwrap()).rows = Some(rows);
+    }
+}
+
+fn flow_rows(
+    m: &Module,
+    defs: &Defs,
+    shapes: &Shapes,
+    flow: &onsa_sema::def::FlowDef,
+    table: &KnobTable,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Knob> {
+    let mut ids = Ids::default();
+    let mut ids_valid = true;
+    let mut rows = Vec::new();
+    let inputs = flow.inputs.iter().enumerate().filter(|(_, i)| i.caller_clock() == onsa_sema::Clock::Param);
+    for ((i, input), range) in inputs.zip(&table.ranges) {
+        if range.is_empty() {
+            continue;
+        }
+        let meta = match &input.meta {
+            Some(InputMeta::Param(p)) => Some(p),
+            _ => None,
+        };
+        ids_valid = ids_valid && meta.is_none_or(|p| Ids::check_step(defs, shapes, input.ty, p, diagnostics));
+        let start = rows.len();
+        expand(defs, shapes, m, (i, input), meta, &mut rows);
+        for p in &mut rows[start..] {
+            // FNV-1a, low 30 bits (§11.7).
+            p.number =
+                p.id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x01000193)) & 0x3fff_ffff;
+            if ids_valid {
+                ids_valid = ids.check(p, p.id_span.unwrap_or(p.name_span), diagnostics);
+            }
+            if p.is_flat()
+                && let Some(meta) = meta
+            {
+                if let Some(id) = p.default
+                    && m.const_value(id).is_some()
+                {
+                    p.numbers.push((ParamKey::Default, number(attr_literal(m, id))));
+                }
+                check_values(p, &meta.values, defs, diagnostics);
+            }
+        }
+    }
+    rows
+}
+
+/// Depth-first in declaration order. Each pending child restores the parent prefix.
+fn expand(
+    defs: &Defs,
+    shapes: &Shapes,
+    m: &Module,
+    (i, input): (usize, &FlowInput),
+    meta: Option<&ParamMeta>,
+    rows: &mut Vec<Knob>,
+) {
+    let source = (i, input.name.as_str(), input.name_span);
+    let empty = ParamMeta { kind: None, span: input.name_span, values: vec![] };
+    let root = meta.unwrap_or(&empty);
+    fn id_key(p: &ParamMeta) -> Option<&ParamValue> {
+        p.values.iter().find(|v| v.key == ParamKey::Id)
+    }
+    let key = id_key(root);
+    let mut id = key.and_then(|v| v.text.clone()).unwrap_or_else(|| input.name.clone());
+    let mut path = Vec::new();
+    let mut stack = vec![(input.ty, 0, id.len(), None, None)];
+    while let Some((ty, depth, len, step, rename)) = stack.pop() {
+        path.truncate(depth);
+        id.truncate(len);
+        if let Some(step) = step {
+            let part = match &step {
+                KnobStep::Field(_, name, _) => rename.unwrap_or_else(|| name.clone()),
+                KnobStep::Index(index) => index.to_string(),
+            };
+            if !part.is_empty() {
+                if !id.is_empty() {
+                    id.push('.');
+                }
+                id.push_str(&part);
+            }
+            path.push(step);
+        }
+        let shape = &shapes[&ty].as_ref().unwrap().kind;
+        match shape {
+            KnobKind::Array(t, n) => {
+                for index in (0..*n).rev() {
+                    stack.push((*t, path.len(), id.len(), Some(KnobStep::Index(index)), None));
+                }
+            }
+            KnobKind::Struct(owner, ts) => {
+                let Fields::Named(fs) = &defs[owner.0 as usize].as_struct().unwrap().fields else { unreachable!() };
+                for (k, (f, t)) in fs.iter().zip(ts).enumerate().rev() {
+                    let rename = f.param.as_deref().and_then(id_key).and_then(|v| v.text.clone());
+                    let step = KnobStep::Field(k, f.name.clone(), f.span);
+                    stack.push((*t, path.len(), id.len(), Some(step), rename));
+                }
+            }
+            _ => {
+                let (kind, enumeration) = match shape {
+                    KnobKind::Leaf(k) => (*k, None),
+                    KnobKind::Enum(d) => (ParamKind::Int(onsa_sema::ty::IntKind::U32), Some(*d)),
+                    _ => unreachable!(),
+                };
+                let flat = path.is_empty() && enumeration.is_none();
+                let mut p = knob(m, source, if flat { root } else { &empty }, kind);
+                p.input_has_param_attr = meta.is_some();
+                p.path = path.clone();
+                p.enumeration = enumeration;
+                p.id.clone_from(&id);
+                p.id_span = key.and_then(|v| v.def).map(|d| defs[d.0 as usize].span);
+                rows.push(p);
+            }
+        }
     }
 }
 
 #[derive(Default)]
 struct Ids {
-    strings: HashMap<String, Span>,
-    numbers: HashMap<u32, Span>,
+    strings: HashMap<String, (Span, Option<Span>)>,
+    numbers: HashMap<u32, (Span, Option<Span>)>,
 }
 
 impl Ids {
-    fn check(&mut self, p: &Knob, span: Span, diagnostics: &mut Vec<Diagnostic>) {
+    fn check_step(
+        defs: &Defs,
+        shapes: &Shapes,
+        ty: onsa_sema::TyId,
+        meta: &ParamMeta,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> bool {
+        let Some(v) = meta.values.iter().find(|v| v.key == ParamKey::Id) else { return true };
+        let Some(id) = &v.text else { return false };
+        let group = matches!(shapes.get(&ty), Some(Ok(onsa_sema::def::KnobShape { kind: KnobKind::Struct(..), .. })));
+        if (group || !id.is_empty()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.')) {
+            return true;
+        }
+        let at = defs[v.def.unwrap().0 as usize].span;
+        let required = if group { "" } else { "be nonempty and " };
+        let msg = format!("`@param` `id` must {required}contain only ASCII letters, digits, `_` and `.` (§11.7)");
+        diagnostics.push(Diagnostic::new(Stage::Build, Code::E0809, at, msg));
+        false
+    }
+
+    fn check(&mut self, p: &Knob, span: Span, diagnostics: &mut Vec<Diagnostic>) -> bool {
         let error =
             |message: String| Diagnostic::new(Stage::Build, Code::E0809, span, format!("`@param` {message} (§11.7)"));
-        if p.id.is_empty() || !p.id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.')) {
-            diagnostics.push(error("`id` must be nonempty and contain only ASCII letters, digits, `_` and `.`".into()));
-        } else if let Some(&first) = self.strings.get(&p.id) {
-            diagnostics.push(error(format!("duplicate `id` {:?}", p.id)).with_note(first, "first used here"));
+        // SPEC-GAP(S-1625): the input owns the error, with the affected fields in notes.
+        let field = p.path.iter().rev().find_map(|s| match s {
+            KnobStep::Field(_, _, at) => Some(*at),
+            _ => None,
+        });
+        let notes = |mut d: Diagnostic, previous| {
+            if let Some(at) = previous {
+                d = d.with_note(at, "knob field");
+            }
+            if let Some(at) = field
+                && field != previous
+            {
+                d = d.with_note(at, "knob field");
+            }
+            d
+        };
+        if let Some(&(first, prev)) = self.strings.get(&p.id) {
+            diagnostics
+                .push(notes(error(format!("duplicate `id` {:?}", p.id)).with_note(first, "first used here"), prev));
         } else {
-            self.strings.insert(p.id.clone(), span);
-            if let Some(&first) = self.numbers.get(&p.number) {
-                diagnostics.push(
+            self.strings.insert(p.id.clone(), (span, field));
+            if let Some(&(first, prev)) = self.numbers.get(&p.number) {
+                diagnostics.push(notes(
                     error(format!("numeric ID {} collides with another parameter", p.number))
                         .with_note(first, "change `id` to avoid the collision with this parameter"),
-                );
+                    prev,
+                ));
             } else {
-                self.numbers.insert(p.number, span);
+                self.numbers.insert(p.number, (span, field));
+                return true;
             }
         }
+        false
     }
 }
 

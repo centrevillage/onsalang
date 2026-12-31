@@ -1,0 +1,113 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1"]
+// fixes = 0
+
+// M11-05 U1c, S-1514, S-1515, S-1606, S-1618: the string ID of a knob is its path in the code (`.` between the
+// steps, the numbers of an array from 0), `id` replaces one step and `id: ""` removes the step of a struct that is not
+// an array. The IDs of the knobs of a flow do not overlap, and their numbers (the low 30 bits of FNV-1a over the whole
+// ID) do not collide. In a flow that is not exported, only the inputs that write `@param` are knobs. The heading of
+// each flow is on one line. One error in each flow. The accepted forms are in flow/knob_flow_ok.onsa.
+//
+// Numbers, by hand (FNV-1a 32 bits, then `& 0x3FFFFFFF`): `g.vyercj` is 0x0d7170db and `kpfuht` is 0xcd7170db
+// (number 0x0d7170db); `s.pcahto` is 0xb3afb04d and `s.qbzkfi` is 0xf3afb04d (number 0x33afb04d, the low 31 bits
+// differ); `eq.0.aatvgz` is 0x56388400 and `eq.1.bzklxu` is 0x16388400 (number 0x16388400).
+
+pub struct One {
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  cutoff: F32,
+}
+
+pub struct Level {
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  level: F32,
+}
+
+pub struct Point {
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  freq: F32,
+}
+
+pub struct RenamedToASibling {
+  @param(min: 0.0, max: 1.0, default: 0.5, id: "level")
+  amp: F32,
+  level: Bool,
+}
+
+pub struct DotInAnId {
+  @param(default: false, id: "in.level")
+  flat: Bool,
+  @param(id: "in")
+  inner: Level,
+}
+
+pub struct StepRemoved {
+  @param(id: "")
+  inner: Level,
+  level: Bool,
+}
+
+pub struct Vy {
+  vyercj: Bool,
+}
+
+pub struct SamePair {
+  pcahto: Bool,
+  qbzkfi: Bool,
+}
+
+pub struct ElementPair {
+  aatvgz: Bool,
+  bzklxu: Bool,
+}
+
+// ---- the same string ID
+
+@export
+pub flow input_and_unnamed_group(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) cutoff: F32 at param, @param(id: "") t: One at param) -> F32 at sample { x }   //~ E0809
+
+pub flow two_unnamed_groups(x: F32 at sample, @param(id: "") a: One at param, @param(id: "") b: One at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow an_id_that_is_a_path_of_an_array(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, id: "eq.0.freq") f: F32 at param, eq: [Point; 2] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow two_groups_with_one_id(x: F32 at sample, @param(id: "g") a: Level at param, @param(id: "g") b: Level at param) -> F32 at sample { x }   //~ E0809
+
+pub flow id_of_a_field_is_a_sibling(x: F32 at sample, @param(default: RenamedToASibling { amp: 0.5, level: false }) s: RenamedToASibling at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow id_with_a_dot_is_a_nested_path(x: F32 at sample, @param(default: DotInAnId { flat: false, inner: Level { level: 0.5 } }) s: DotInAnId at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow removed_step_of_a_field(x: F32 at sample, @param(default: StepRemoved { inner: Level { level: 0.5 }, level: false }) s: StepRemoved at param) -> F32 at sample { x }   //~ E0809
+
+pub flow id_that_is_an_element(x: F32 at sample, @param(default: false, id: "a.1") b: Bool at param, @param(default: [false; 2]) a: [Bool; 2] at param) -> F32 at sample { x }   //~ E0809
+
+// An exported flow counts every `param` input, the one without `@param` too.
+
+@export
+pub flow input_without_param_counts(x: F32 at sample, s: Level at param, @param(min: 0.0, max: 1.0, default: 0.5, id: "s.level") y: F32 at param) -> F32 at sample { x }   //~ E0809
+
+// ---- an `id` that is not allowed
+
+pub flow empty_id_on_a_struct_array(x: F32 at sample, @param(id: "") a: [Level; 2] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow empty_id_on_a_number_array(x: F32 at sample, @param(min: 0.0, max: 1.0, default: [0.0; 2], id: "") a: [F32; 2] at param) -> F32 at sample { x }   //~ E0809
+
+pub flow empty_id_on_a_bool_array(x: F32 at sample, @param(default: [false; 2], id: "") a: [Bool; 2] at param) -> F32 at sample { x }   //~ E0809
+
+pub flow id_of_a_group_with_a_hyphen(x: F32 at sample, @param(id: "a-b") s: Level at param) -> F32 at sample { x }   //~ E0809
+
+// ---- the same number (30 bits) from two different IDs
+
+pub flow number_of_a_path_and_an_id(x: F32 at sample, @param(default: false, id: "kpfuht") y: Bool at param, @param(default: Vy { vyercj: false }) g: Vy at param) -> F32 at sample { x }   //~ E0809
+
+pub flow numbers_of_two_fields(x: F32 at sample, @param(default: SamePair { pcahto: false, qbzkfi: false }) s: SamePair at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow numbers_of_two_fields_exported(x: F32 at sample, @param(default: SamePair { pcahto: false, qbzkfi: false }) s: SamePair at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow numbers_of_two_elements(x: F32 at sample, @param(default: [ElementPair { aatvgz: false, bzklxu: false }; 2]) eq: [ElementPair; 2] at param) -> F32 at sample { x }   //~ E0809

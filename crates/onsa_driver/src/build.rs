@@ -196,6 +196,15 @@ pub(crate) fn prepare(
             return Err(diagnostics(LowerError::reported(ds)));
         }
     };
+    let ds: Vec<_> = module
+        .exports
+        .flows
+        .iter()
+        .filter_map(|&(_, i)| onsa_core::export::unsupported_knobs(&module, &module.flows[i], &settings.kind))
+        .collect();
+    if !ds.is_empty() {
+        return Err(diagnostics(LowerError::reported(ds)));
+    }
     let plan = onsa_core::export::plan(&module, settings.panic, names);
     Ok((module, plan, prefix.map(str::to_owned)))
 }

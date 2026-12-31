@@ -36,7 +36,7 @@ pub flow select(x: F32 at sample, p: Mode at param) -> F32 at sample { //~ E0809
   x
 }
 
-pub flow listen(x: F32 at sample, @param(default: 1) p: Inner at param) -> F32 at sample { //~ E0809
+pub flow listen(x: F32 at sample, @param(default: 1) p: Inner at param) -> F32 at sample { //~ E0401
   x * p.x
 }
 

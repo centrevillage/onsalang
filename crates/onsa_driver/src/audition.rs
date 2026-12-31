@@ -117,6 +117,11 @@ fn prepare(
         let mut checked = crate::lower_for_check(analyzed, Purpose::Audition(&settings, id, probes)).map_err(error)?;
         let revised = checked.revised.take();
         let module = checked.into_core().map_err(|ds| error(LowerError::Diagnostics(ds)))?;
+        for &(_, i) in &module.exports.flows {
+            if let Some(d) = export::unsupported_knobs(&module, &module.flows[i], "audition") {
+                return Err(error(LowerError::Diagnostics(vec![d])));
+            }
+        }
         let names = ExportNames::from_core(&module, Some(PREFIX), settings.provides_alloc);
         let plan = export::plan(&module, settings.panic, names);
         Ok((module, plan, settings, revised))

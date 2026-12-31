@@ -1,0 +1,71 @@
+// onsa.toml
+// [package]
+// name = "knob_export_complete"
+// edition = "2026"
+//
+// [export]
+// prefix = "kn_"
+//
+// [targets.c]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.w]
+// kind = "wasm-worklet"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "knob_export_complete.gain"
+// id = "com.example.knob0"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "knob_export_complete.pair"
+// id = "com.example.knob1"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "knob_export_complete.mode"
+// id = "com.example.knob2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§11.7", "§14.2", "§14.3", "§14.4"]
+// mode = "check"
+// fixes = 0
+
+// Complete knobs pass check. The targets cannot emit their public representation yet.
+pub struct Gain {
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  level: F32,
+}
+
+@export
+pub flow gain(x: F32 at sample, p: Gain at param) -> F32 at sample { //~ E0200 [c, p, w]
+  x * p.level
+}
+
+@export
+pub flow pair(x: F32 at sample, @param(min: 0, max: 2, default: [1; 2]) a: [I32; 2] at param) -> F32 at sample { x } //~ E0200 [c, p, w]
+
+pub enum Mode: Ordinal {
+  A,
+  B,
+}
+
+@export
+pub flow mode(x: F32 at sample, @param(default: Mode.A) m: Mode at param) -> F32 at sample { x } //~ E0200 [c, p, w]

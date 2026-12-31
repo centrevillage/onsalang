@@ -126,8 +126,8 @@ pub flow of_u64(
 
 pub flow of_a_struct(
   x: F32 at sample,
-  @param()
-  p: Pair at param,                                 //~ E0809
+  @param()  //~ E0809
+  p: Pair at param,
 ) -> F32 at sample {
   x
 }
