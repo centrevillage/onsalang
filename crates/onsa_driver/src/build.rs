@@ -196,6 +196,13 @@ pub(crate) fn prepare(
             return Err(diagnostics(LowerError::reported(ds)));
         }
     };
+    let plan = onsa_core::export::plan(&module, settings.panic, names);
+    if settings.kind == CLAP {
+        let ds = crate::plugin::check(analyzed, &module, &plan);
+        if !ds.is_empty() {
+            return Err(diagnostics(LowerError::reported(ds)));
+        }
+    }
     let ds: Vec<_> = module
         .exports
         .flows
@@ -205,7 +212,6 @@ pub(crate) fn prepare(
     if !ds.is_empty() {
         return Err(diagnostics(LowerError::reported(ds)));
     }
-    let plan = onsa_core::export::plan(&module, settings.panic, names);
     Ok((module, plan, prefix.map(str::to_owned)))
 }
 
@@ -228,12 +234,6 @@ fn build_stages(
         locate: Some(locator(&loaded.sources)),
         cflags: settings.platform.cflags.clone(),
     };
-    if settings.kind == CLAP {
-        let ds = crate::plugin::check(analyzed, &module, &plan);
-        if !ds.is_empty() {
-            return Err(diagnostics(LowerError::reported(ds)));
-        }
-    }
     let unit = onsa_backend_c::emit(&module, &plan, &emit_opts).map_err(|d| diagnostics(LowerError::reported(d)))?;
     let mut files = unit.files(&emit_opts);
     if settings.kind == CLAP {

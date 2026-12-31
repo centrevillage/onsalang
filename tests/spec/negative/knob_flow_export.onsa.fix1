@@ -1,0 +1,206 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§14.2", "§18.1"]
+// fixes = 1
+
+// M11-05 U1c, S-1515, S-1516, S-1618: what the `param` inputs of a flow hold, leaf by leaf. An exported flow takes
+// knobs, arrays of knobs, groups and `@host` inputs; a number needs `min` and `max`, every knob needs a `default`
+// (the outermost one is taken), and the display texts of an enum knob differ. The range of a `default` and the keys
+// of an input are checked whether or not the flow is exported. The heading of each flow is on one line, so the line
+// of the mark is the line of the input. One error in each flow and in each type. One fix in the file at most: it adds
+// `Ordinal`. The accepted forms are in flow/knob_flow_ok.onsa.
+
+pub struct NoDefault {
+  @param(min: 0.0, max: 1.0)
+  lvl: F32,
+}
+
+pub struct NoRange {
+  raw: F32,
+}
+
+pub struct Switch {
+  on: Bool,
+}
+
+pub enum Mode: Ordinal {
+  Low,
+  High,
+}
+
+pub struct ModeOnly {
+  mode: Mode,
+}
+
+pub struct Nested {
+  inner: NoDefault,
+}
+
+pub struct Hidden {
+  priv secret: Bool,
+  shown: Bool,
+}
+
+pub struct Empty {}
+
+pub struct Wide {
+  n: I64,
+}
+
+pub struct Half {
+  on: Bool,
+  n: I64,
+}
+
+pub struct Flags[T] {
+  on: T,
+}
+
+pub enum Plain: Ordinal {
+  P,
+  Q,
+}
+
+pub struct Gate {
+  @param(min: -80.0, max: 0.0, default: -40.0)
+  threshold: F32,
+}
+
+pub enum NameAndLabel: Ordinal {
+  Aa,
+  @param(label: "AA")
+  Bb,
+}
+
+pub enum TwoLabels: Ordinal {
+  @param(label: "Soft")
+  Gentle,
+  @param(label: "soft")
+  Mellow,
+}
+
+/// An empty `label` is as if it were not written: the text of `Low` is its name.
+pub enum EmptyLabel: Ordinal {
+  @param(label: "")
+  Low,
+  @param(label: "low")
+  Other,
+}
+
+pub struct HoldsNameAndLabel {
+  pick: NameAndLabel,
+}
+
+pub flow source(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
+
+// ---- exported: a knob without a `default`, leaf by leaf
+
+@export
+pub flow numeric_leaf_without_default(x: F32 at sample, n: NoDefault at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow numeric_leaf_without_range(x: F32 at sample, @param(default: NoRange { raw: 0.0 }) r: NoRange at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow bool_leaf_without_default(x: F32 at sample, s: Switch at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow enum_leaf_without_default(x: F32 at sample, m: ModeOnly at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow leaf_of_a_nested_struct(x: F32 at sample, o: [Nested; 2] at param) -> F32 at sample { x }   //~ E0809
+
+// ---- exported: not a knob, not an array of knobs, not a group
+
+@export
+pub flow struct_with_a_priv_field(x: F32 at sample, h: Hidden at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow struct_with_no_field(x: F32 at sample, e: Empty at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow array_of_length_zero(x: F32 at sample, z: [Bool; 0] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow struct_with_i64(x: F32 at sample, w: Wide at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow array_of_structs_with_i64(x: F32 at sample, w: [Half; 2] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow generic_struct_of_i64(x: F32 at sample, f: Flags[I64] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow enum_without_ordinal(x: F32 at sample, p: Plain at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow params_of_a_flow(x: F32 at sample, p: source.Params at param) -> F32 at sample { x }   //~ E0809
+
+// ---- the `default` is in the range, knob by knob (exported or not)
+
+@export
+pub flow default_of_the_input_out_of_the_range(x: F32 at sample, @param(default: Gate { threshold: 5.0 }) g: Gate at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow second_element_of_a_struct_array(x: F32 at sample, @param(default: [Gate { threshold: -10.0 }, Gate { threshold: -90.0 }]) g: [Gate; 2] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow second_element_of_a_number_array(x: F32 at sample, @param(min: 0.0, max: 1.0, default: [0.5, 2.0]) a: [F32; 2] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow element_of_a_nested_array(x: F32 at sample, @param(min: 0, max: 3, default: [[1, 2], [3, 4]]) a: [[U8; 2]; 2] at param) -> F32 at sample { x }   //~ E0809
+
+pub flow default_out_of_the_range_not_exported(x: F32 at sample, @param(default: Gate { threshold: 5.0 }) g: Gate at param) -> F32 at sample { x }   //~ E0809
+
+// The `default` of a field of a group is checked in its declaration, at the value (S-1624, the parent moved the mark); the flow
+// that takes it says nothing more.
+
+pub struct Rig {
+  @param(default: Gate { threshold: 5.0 })                                                            //~ E0809
+  gate: Gate,
+}
+
+@export
+pub flow takes_a_wrong_rig(x: F32 at sample, r: Rig at param) -> F32 at sample { x }
+
+// ---- the keys of an input that is an array or a group
+
+pub flow group_input_with_min(x: F32 at sample, @param(min: -80.0) g: Gate at param) -> F32 at sample { x }   //~ E0809
+
+pub flow group_array_input_with_unit(x: F32 at sample, @param(unit: "dB") g: [Gate; 2] at param) -> F32 at sample { x }   //~ E0809
+
+pub flow group_input_with_no_key(x: F32 at sample, @param() g: Gate at param) -> F32 at sample { x }   //~ E0809
+
+pub flow group_label_with_a_slash(x: F32 at sample, @param(label: "a/b") g: Gate at param) -> F32 at sample { x }   //~ E0809
+
+pub flow bool_array_input_with_min(x: F32 at sample, @param(default: [false; 2], min: false) a: [Bool; 2] at param) -> F32 at sample { x }   //~ E0809
+
+pub flow enum_array_input_with_unit(x: F32 at sample, @param(default: [Mode.Low; 2], unit: "x") a: [Mode; 2] at param) -> F32 at sample { x }   //~ E0809
+
+pub flow number_array_input_without_default(x: F32 at sample, @param(min: 0.0, max: 1.0) a: [F32; 2] at param) -> F32 at sample { x }   //~ E0809
+
+pub flow number_array_input_without_max(x: F32 at sample, @param(min: 0.0, default: [0.0; 2]) a: [F32; 2] at param) -> F32 at sample { x }   //~ E0809
+
+pub flow bool_array_input_without_default(x: F32 at sample, @param(label: "b") a: [Bool; 2] at param) -> F32 at sample { x }   //~ E0809
+
+// ---- a `@param` on an input that is no knob, no array of knobs and no group
+
+pub flow label_on_a_struct_with_i64(x: F32 at sample, @param(label: "w") w: Wide at param) -> F32 at sample { x }   //~ E0809
+
+pub flow label_on_a_struct_with_a_priv_field(x: F32 at sample, @param(label: "h") h: Hidden at param) -> F32 at sample { x }   //~ E0809
+
+pub flow default_on_an_enum_without_ordinal(x: F32 at sample, @param(default: Plain.P) p: Plain at param) -> F32 at sample { x }   //~ E0809
+
+// ---- exported: display texts of an enum knob that differ only in the case of ASCII letters
+
+@export
+pub flow name_and_label(x: F32 at sample, @param(default: NameAndLabel.Aa) d: NameAndLabel at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow two_labels_in_an_array(x: F32 at sample, @param(default: [TwoLabels.Gentle; 2]) d: [TwoLabels; 2] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow overlap_in_a_field(x: F32 at sample, @param(default: [HoldsNameAndLabel { pick: NameAndLabel.Aa }; 2]) h: [HoldsNameAndLabel; 2] at param) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow empty_label_and_a_name(x: F32 at sample, @param(default: EmptyLabel.Low) e: EmptyLabel at param) -> F32 at sample { x }   //~ E0809

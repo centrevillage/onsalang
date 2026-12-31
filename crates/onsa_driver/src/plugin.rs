@@ -52,10 +52,9 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
         if let Some((_, at)) = ins.chain(outs).find(|(s, _)| !bus(s)) {
             ds.push(Feature::PluginBus.diagnostic(Stage::Build, at, &[]));
         }
-        for (_, p) in onsa_core::export::parameters(export) {
-            if let Some(msg) = param_error(p) {
-                ds.push(Diagnostic::new(Stage::Build, Code::E0809, p.span, msg));
-            }
+        let table = &module.knobs[&id];
+        for i in 0..table.ranges.len() {
+            ds.extend(table.leaves(i).unwrap().iter().find_map(param_error));
         }
         let events = event_inputs(module, &module.flows[export.flow].fns);
         for ((k, _, _), input) in flow.event_inputs().zip(events) {
@@ -72,13 +71,27 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
     ds
 }
 
-fn param_error(p: &Knob) -> Option<&'static str> {
+fn param_error(p: &Knob) -> Option<Diagnostic> {
     use ParamNumber::Int;
-    let (min, max) = (p.number(ParamKey::Min), p.number(ParamKey::Max));
+    let (min, max) = match &p.enumeration {
+        Some(e) => (Some(Int(e.min.into())), Some(Int(e.max.into()))),
+        None => (p.number(ParamKey::Min), p.number(ParamKey::Max)),
+    };
     if let (Some(Int(min)), Some(Int(max)), Int(step)) = (min, max, p.number(ParamKey::Step).unwrap_or(Int(1)))
         && max - min > step * (1 << 24)
     {
-        return Some("an integer plugin `@param` requires `(max - min) / step <= 2^24` (§11.7)");
+        let at = if p.is_flat() { p.span } else { p.name_span };
+        let msg = "an integer plugin `@param` requires `(max - min) / step <= 2^24` (§11.7)";
+        let mut d = Diagnostic::new(Stage::Build, Code::E0809, at, msg);
+        if let Some(field) = p.field_span() {
+            d = d.with_note(field, "knob field");
+        }
+        if let Some(e) = &p.enumeration {
+            for id in [e.min, e.max] {
+                d = d.with_note(e.variants[e.tags[&id]].span, format!("variant ID {id}"));
+            }
+        }
+        return Some(d);
     }
     None
 }

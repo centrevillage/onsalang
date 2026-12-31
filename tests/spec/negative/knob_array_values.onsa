@@ -1,0 +1,26 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1"]
+// fixes = 0
+
+// The bounds, step and scale belong to the input, even when the default is an array.
+pub flow reversed(x: F32 at sample,
+  @param(min: 1.0, max: 0.0, default: [0.5; 2]) a: [F32; 2] at param, //~ E0809
+) -> F32 at sample { x }
+
+pub flow zero_step(x: F32 at sample,
+  @param(min: 0.0, max: 1.0, step: 0.0, default: [0.5; 2]) a: [F32; 2] at param, //~ E0809
+) -> F32 at sample { x }
+
+pub flow zero_log(x: F32 at sample,
+  @param(min: 0.0, max: 1.0, scale: "log", default: [0.5; 2]) a: [F32; 2] at param, //~ E0809
+) -> F32 at sample { x }
+
+pub struct Gain {
+  @param(min: 0.0, max: 1.0) level: F32,
+}
+
+pub struct Rack {
+  @param(default: [Gain { level: 0.5 }, Gain { level: 1.5 }]) //~ E0809
+  gains: [Gain; 2],
+}

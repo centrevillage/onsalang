@@ -4,7 +4,7 @@ use crate::{ConstId, Lit, Module, ParamKey, ParamKind, ParamNumber, values};
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::def::{Fields, FlowInput, InputMeta, KnobKind, ParamValue};
 use onsa_sema::{Analysis, DefId, Defs, def::ParamMeta};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -21,7 +21,7 @@ pub struct Knob {
     pub path: Vec<KnobStep>,
     input_has_param_attr: bool,
     /// Enum IDs are U32. The public width is determined separately from the variants.
-    pub enumeration: Option<DefId>,
+    pub enumeration: Option<Arc<EnumValues>>,
     pub name: String,
     pub name_span: Span,
     pub span: Span,
@@ -36,7 +36,36 @@ pub struct Knob {
     pub texts: Vec<(ParamKey, String)>,
 }
 
+#[derive(Debug)]
+pub struct EnumValues {
+    pub def: DefId,
+    /// Declaration order. The index is the internal tag.
+    pub variants: Vec<KnobVariant>,
+    pub min: u32,
+    pub max: u32,
+    pub tags: HashMap<u32, usize>,
+    overlap: Option<(Span, Span)>,
+}
+
+#[derive(Debug)]
+pub struct KnobVariant {
+    pub name: String,
+    pub label: String,
+    /// Absent only when the explicit ID failed to evaluate.
+    pub id: Option<u32>,
+    pub span: Span,
+}
+
+type Enums = HashMap<DefId, Arc<EnumValues>>;
+
 impl Knob {
+    pub fn field_span(&self) -> Option<Span> {
+        self.path.iter().rev().find_map(|s| match s {
+            KnobStep::Field(_, _, at) => Some(*at),
+            _ => None,
+        })
+    }
+
     pub fn is_flat(&self) -> bool {
         self.path.is_empty() && self.enumeration.is_none()
     }
@@ -130,11 +159,13 @@ impl Params {
 }
 
 /// Bind numeric keys for the generated default and verification.
-pub(crate) fn bind<E>(meta: &ParamMeta, mut id: impl FnMut(DefId) -> Result<ConstId, E>) -> Result<Params, E> {
+pub(crate) fn bind<E>(meta: &ParamMeta, mut id: impl FnMut(DefId) -> Result<Option<ConstId>, E>) -> Result<Params, E> {
     let mut numbers = Vec::new();
     for v in &meta.values {
-        if v.key.is_number() {
-            numbers.push((v.key, id(v.def.expect("numeric parameter definition"))?));
+        if v.key.is_number()
+            && let Some(value) = id(v.def.expect("numeric parameter definition"))?
+        {
+            numbers.push((v.key, value));
         }
     }
     Ok(Params { numbers })
@@ -159,22 +190,6 @@ fn number(lit: Lit) -> ParamNumber {
     }
 }
 
-/// Visit the first occurrence of each repeated element, stopping at the first error.
-fn visit(m: &Module, v: values::ValueId, path: &str, check: &mut impl FnMut(&str, Lit) -> bool) -> bool {
-    use values::ValueNode::*;
-    let ty = m.values.ty(v);
-    match m.values.node(v) {
-        Scalar(bits) => check(path, values::literal(ty, *bits)),
-        Scalars(_) => {
-            let crate::TyKind::Array(t, n) = *m.tys.kind(ty) else { unreachable!() };
-            (0..n).all(|i| check(&format!("{path}.{i}"), values::literal(t, m.values.scalar(v, i as usize))))
-        }
-        Repeat(child, _) => visit(m, *child, &format!("{path}.0"), check),
-        Parts(xs) => xs.iter().enumerate().all(|(i, &x)| visit(m, x, &format!("{path}.{i}"), check)),
-        _ => unreachable!(),
-    }
-}
-
 fn knob(m: &Module, source: (usize, &str, Span), meta: &ParamMeta, kind: ParamKind) -> Knob {
     let (input, name, name_span) = source;
     let mut p = Knob {
@@ -193,15 +208,16 @@ fn knob(m: &Module, source: (usize, &str, Span), meta: &ParamMeta, kind: ParamKi
         numbers: Vec::new(),
         texts: Vec::new(),
     };
+    let bound = bind(meta, |d| Ok::<_, std::convert::Infallible>(m.const_ids.get(&d).copied())).unwrap();
+    for (key, id) in bound.numbers {
+        if key == ParamKey::Default {
+            p.default = Some(id);
+        } else if m.const_value(id).is_some() {
+            p.numbers.push((key, number(attr_literal(m, id))));
+        }
+    }
     for v in &meta.values {
-        if v.key.is_number() {
-            let Some(&id) = v.def.and_then(|d| m.const_ids.get(&d)) else { continue };
-            if v.key == ParamKey::Default {
-                p.default = Some(id);
-            } else if m.const_value(id).is_some() {
-                p.numbers.push((v.key, number(attr_literal(m, id))));
-            }
-        } else if v.key != ParamKey::Id
+        if v.key != ParamKey::Id
             && let Some(text) = &v.text
         {
             p.texts.push((v.key, text.clone()));
@@ -316,63 +332,51 @@ type Shapes = onsa_diag::hash::HashMap<onsa_sema::TyId, Result<onsa_sema::def::K
 pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     // Even a partial lowering may have an attribute root without its
     // flow. Visit each owner once, in declaration order as in a full check.
+    let mut enums = Enums::new();
+    let mut ranges = HashMap::new();
+    let mut defaults = Vec::new();
     let owners = m
         .consts
         .iter()
         .filter(|c| matches!(c.kind, crate::ConstKind::Param | crate::ConstKind::Latency))
         .map(|c| defs[c.decl.0 as usize].owner.expect("attribute owner"))
         .chain(m.knobs.keys().copied())
+        .chain(shapes.values().filter_map(|s| match s.as_ref().ok()?.kind {
+            KnobKind::Enum(d) => Some(d),
+            _ => None,
+        }))
         .collect::<std::collections::BTreeSet<_>>();
-    for owner in owners {
+    for &owner in &owners {
         let def = &defs[owner.0 as usize];
-        let evaluated = |v: &ParamValue| {
-            let id = *m.const_ids.get(&v.def?)?;
-            Some((id, m.const_value(id)?))
-        };
-        if let Some(e) = def.as_enum() {
-            let mut ids = HashMap::new();
-            for meta in e.variants.iter().filter_map(|v| v.param.as_ref()) {
-                let Some((id, _)) = meta.values.iter().find(|v| v.key == ParamKey::Id).and_then(evaluated) else {
-                    continue;
-                };
-                let Lit::Int(n) = attr_literal(m, id) else { unreachable!() };
-                let span = m.const_(id).span;
-                if let Some(first) = ids.insert(n, span) {
-                    let mut d =
-                        Diagnostic::new(Stage::Build, Code::E0809, span, format!("duplicate variant ID {n} (§11.7)"))
-                            .with_note(first, "first used here");
-                    d.unit_start = Some(def.name_span.start);
-                    diagnostics.push(d);
-                    break;
-                }
-            }
+        if def.as_enum().is_some() {
+            enums.insert(owner, Arc::new(enum_values(m, owner, defs, diagnostics)));
             continue;
         }
+        let mut attribute = |i, name, span, ty, meta: &ParamMeta, field, diagnostics: &mut Vec<Diagnostic>| {
+            let start = diagnostics.len();
+            if let Some(kind) = meta.kind {
+                let p = knob(m, (i, name, span), meta, kind);
+                ranges.insert(meta.span, check_values(&p, &meta.values, defs, diagnostics));
+            }
+            if let Some(id) =
+                meta.values.iter().find(|v| v.key == ParamKey::Default).and_then(|v| m.const_ids.get(&v.def?))
+                && let Some(value) = m.const_value(*id)
+            {
+                let root = (ty, value, m.const_(*id).span, name, meta.span, field);
+                // Only groups can depend on a later field. Keep default errors before step errors.
+                if meta.kind.is_none() {
+                    defaults.push(root);
+                } else if let Some(d) = check_default(m, defs, shapes, &ranges, root) {
+                    diagnostics.insert(start, d);
+                }
+            }
+        };
         if let Some(s) = def.as_struct() {
             let Fields::Named(fields) = &s.fields else { continue };
             for (i, f) in fields.iter().enumerate() {
                 let Some(meta) = &f.param else { continue };
                 Ids::check_step(defs, shapes, f.ty, meta, diagnostics);
-                let Some(kind) = meta.kind else { continue };
-                let mut p = knob(m, (i, &f.name, f.span), meta, kind);
-                let default = p.default.and_then(|id| m.const_value(id));
-                let start = diagnostics.len();
-                check_values(&p, &meta.values, defs, diagnostics);
-                if diagnostics.len() == start
-                    && let Some(v) = default
-                {
-                    visit(m, v, "", &mut |path, lit| {
-                        p.numbers.push((ParamKey::Default, number(lit)));
-                        check_values(&p, &meta.values, defs, diagnostics);
-                        p.numbers.pop();
-                        if !path.is_empty()
-                            && let Some(d) = diagnostics.get_mut(start)
-                        {
-                            d.message = format!("{}{path}: {}", f.name, d.message);
-                        }
-                        diagnostics.len() == start
-                    });
-                }
+                attribute(i, f.name.as_str(), f.span, f.ty, meta, Some(f.span), diagnostics);
             }
             continue;
         }
@@ -391,7 +395,17 @@ pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec
                 ));
             }
         }
+        for (i, input) in flow.inputs.iter().enumerate() {
+            if let Some(InputMeta::Param(meta)) = &input.meta {
+                attribute(i, &input.name, input.name_span, input.ty, meta, None, diagnostics);
+            }
+        }
+    }
+    diagnostics.extend(defaults.into_iter().filter_map(|root| check_default(m, defs, shapes, &ranges, root)));
+    for owner in owners {
         let Some(table) = m.knobs.get(&owner) else { continue };
+        let def = &defs[owner.0 as usize];
+        let flow = def.as_flow().unwrap();
         if let Some(at) = table.excess {
             diagnostics.push(
                 Diagnostic::new(Stage::Build, Code::E0809, at, "a flow has at most 1024 knobs (§11.7)")
@@ -399,7 +413,21 @@ pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec
             );
             continue;
         }
-        let rows = flow_rows(m, defs, shapes, flow, table, diagnostics);
+        let rows = flow_rows(m, defs, shapes, flow, table, &enums, diagnostics);
+        if def.export.is_some() {
+            for range in &table.ranges {
+                if let Some((p, (a, b))) =
+                    rows[range.clone()].iter().find_map(|p| Some((p, p.enumeration.as_ref()?.overlap?)))
+                {
+                    let msg = "enum knob display texts must differ ignoring ASCII case (§11.7)";
+                    diagnostics.push(
+                        Diagnostic::new(Stage::Build, Code::E0809, p.name_span, msg)
+                            .with_note(a, "first variant")
+                            .with_note(b, "same display text"),
+                    );
+                }
+            }
+        }
         Arc::make_mut(m.knobs.get_mut(&owner).unwrap()).rows = Some(rows);
     }
 }
@@ -410,10 +438,10 @@ fn flow_rows(
     shapes: &Shapes,
     flow: &onsa_sema::def::FlowDef,
     table: &KnobTable,
+    enums: &Enums,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<Knob> {
     let mut ids = Ids::default();
-    let mut ids_valid = true;
     let mut rows = Vec::new();
     let inputs = flow.inputs.iter().enumerate().filter(|(_, i)| i.caller_clock() == onsa_sema::Clock::Param);
     for ((i, input), range) in inputs.zip(&table.ranges) {
@@ -424,27 +452,26 @@ fn flow_rows(
             Some(InputMeta::Param(p)) => Some(p),
             _ => None,
         };
-        ids_valid = ids_valid && meta.is_none_or(|p| Ids::check_step(defs, shapes, input.ty, p, diagnostics));
+        let valid = meta.is_none_or(|p| Ids::check_step(defs, shapes, input.ty, p, diagnostics));
+        let mut first = None;
         let start = rows.len();
-        expand(defs, shapes, m, (i, input), meta, &mut rows);
+        expand(defs, shapes, m, (i, input), meta, enums, &mut rows);
         for p in &mut rows[start..] {
             // FNV-1a, low 30 bits (§11.7).
             p.number =
                 p.id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x01000193)) & 0x3fff_ffff;
-            if ids_valid {
-                ids_valid = ids.check(p, p.id_span.unwrap_or(p.name_span), diagnostics);
+            if valid {
+                // Register every leaf for later inputs, but report only the first conflict here.
+                first = first.or(ids.check(p, p.id_span.unwrap_or(p.name_span)));
             }
             if p.is_flat()
-                && let Some(meta) = meta
+                && let Some(id) = p.default
+                && m.const_value(id).is_some()
             {
-                if let Some(id) = p.default
-                    && m.const_value(id).is_some()
-                {
-                    p.numbers.push((ParamKey::Default, number(attr_literal(m, id))));
-                }
-                check_values(p, &meta.values, defs, diagnostics);
+                p.numbers.push((ParamKey::Default, number(attr_literal(m, id))));
             }
         }
+        diagnostics.extend(first);
     }
     rows
 }
@@ -456,6 +483,7 @@ fn expand(
     m: &Module,
     (i, input): (usize, &FlowInput),
     meta: Option<&ParamMeta>,
+    enums: &Enums,
     rows: &mut Vec<Knob>,
 ) {
     let source = (i, input.name.as_str(), input.name_span);
@@ -467,13 +495,15 @@ fn expand(
     let key = id_key(root);
     let mut id = key.and_then(|v| v.text.clone()).unwrap_or_else(|| input.name.clone());
     let mut path = Vec::new();
-    let mut stack = vec![(input.ty, 0, id.len(), None, None)];
-    while let Some((ty, depth, len, step, rename)) = stack.pop() {
+    let mut stack = vec![(input.ty, 0, id.len(), None, root)];
+    while let Some((ty, depth, len, step, attr)) = stack.pop() {
         path.truncate(depth);
         id.truncate(len);
         if let Some(step) = step {
             let part = match &step {
-                KnobStep::Field(_, name, _) => rename.unwrap_or_else(|| name.clone()),
+                KnobStep::Field(_, name, _) => {
+                    id_key(attr).and_then(|v| v.text.clone()).unwrap_or_else(|| name.clone())
+                }
                 KnobStep::Index(index) => index.to_string(),
             };
             if !part.is_empty() {
@@ -488,25 +518,23 @@ fn expand(
         match shape {
             KnobKind::Array(t, n) => {
                 for index in (0..*n).rev() {
-                    stack.push((*t, path.len(), id.len(), Some(KnobStep::Index(index)), None));
+                    stack.push((*t, path.len(), id.len(), Some(KnobStep::Index(index)), attr));
                 }
             }
             KnobKind::Struct(owner, ts) => {
                 let Fields::Named(fs) = &defs[owner.0 as usize].as_struct().unwrap().fields else { unreachable!() };
                 for (k, (f, t)) in fs.iter().zip(ts).enumerate().rev() {
-                    let rename = f.param.as_deref().and_then(id_key).and_then(|v| v.text.clone());
                     let step = KnobStep::Field(k, f.name.clone(), f.span);
-                    stack.push((*t, path.len(), id.len(), Some(step), rename));
+                    stack.push((*t, path.len(), id.len(), Some(step), f.param.as_deref().unwrap_or(&empty)));
                 }
             }
             _ => {
                 let (kind, enumeration) = match shape {
                     KnobKind::Leaf(k) => (*k, None),
-                    KnobKind::Enum(d) => (ParamKind::Int(onsa_sema::ty::IntKind::U32), Some(*d)),
+                    KnobKind::Enum(d) => (ParamKind::Int(onsa_sema::ty::IntKind::U32), Some(enums[d].clone())),
                     _ => unreachable!(),
                 };
-                let flat = path.is_empty() && enumeration.is_none();
-                let mut p = knob(m, source, if flat { root } else { &empty }, kind);
+                let mut p = knob(m, source, attr, kind);
                 p.input_has_param_attr = meta.is_some();
                 p.path = path.clone();
                 p.enumeration = enumeration;
@@ -545,14 +573,11 @@ impl Ids {
         false
     }
 
-    fn check(&mut self, p: &Knob, span: Span, diagnostics: &mut Vec<Diagnostic>) -> bool {
+    fn check(&mut self, p: &Knob, span: Span) -> Option<Diagnostic> {
         let error =
             |message: String| Diagnostic::new(Stage::Build, Code::E0809, span, format!("`@param` {message} (§11.7)"));
         // SPEC-GAP(S-1625): the input owns the error, with the affected fields in notes.
-        let field = p.path.iter().rev().find_map(|s| match s {
-            KnobStep::Field(_, _, at) => Some(*at),
-            _ => None,
-        });
+        let field = p.field_span();
         let notes = |mut d: Diagnostic, previous| {
             if let Some(at) = previous {
                 d = d.with_note(at, "knob field");
@@ -565,27 +590,25 @@ impl Ids {
             d
         };
         if let Some(&(first, prev)) = self.strings.get(&p.id) {
-            diagnostics
-                .push(notes(error(format!("duplicate `id` {:?}", p.id)).with_note(first, "first used here"), prev));
+            Some(notes(error(format!("duplicate `id` {:?}", p.id)).with_note(first, "first used here"), prev))
         } else {
             self.strings.insert(p.id.clone(), (span, field));
             if let Some(&(first, prev)) = self.numbers.get(&p.number) {
-                diagnostics.push(notes(
+                Some(notes(
                     error(format!("numeric ID {} collides with another parameter", p.number))
                         .with_note(first, "change `id` to avoid the collision with this parameter"),
                     prev,
-                ));
+                ))
             } else {
                 self.numbers.insert(p.number, (span, field));
-                return true;
+                None
             }
         }
-        false
     }
 }
 
 /// Each comparison depends only on its operands (§11.7).
-fn check_values(p: &Knob, values: &[ParamValue], defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
+fn check_values(p: &Knob, values: &[ParamValue], defs: &Defs, diagnostics: &mut Vec<Diagnostic>) -> Bounds {
     use ParamKey::*;
 
     let key = |k| values.iter().find(|v| v.key == k);
@@ -613,16 +636,11 @@ fn check_values(p: &Knob, values: &[ParamValue], defs: &Defs, diagnostics: &mut 
             None
         }
     };
-    let (min, max, default, step) = (finite(Min), finite(Max), finite(Default), finite(Step));
+    let (min, max, step) = (finite(Min), finite(Max), finite(Step));
+    let mut bounds = (min, max);
     if let Some((lo, hi)) = min.zip(max).filter(|(lo, hi)| lo >= hi) {
         error(Min, format!("`min` ({}) must be less than `max` ({})", show(lo), show(hi)));
-    } else if let Some(x) = default {
-        if let Some(lo) = min.filter(|&lo| x < lo) {
-            error(Default, format!("`default` ({}) is below `min` ({})", show(x), show(lo)));
-        }
-        if let Some(hi) = max.filter(|&hi| x > hi) {
-            error(Default, format!("`default` ({}) is above `max` ({})", show(x), show(hi)));
-        }
+        bounds = (None, None);
     }
     if let Some(x) = step.filter(|&x| x <= 0.0) {
         error(Step, format!("`step` must be positive, found {}", show(x)));
@@ -632,4 +650,134 @@ fn check_values(p: &Knob, values: &[ParamValue], defs: &Defs, diagnostics: &mut 
     {
         error(Min, format!("`scale: \"log\"` requires a positive `min`, found {}", show(x)));
     }
+    bounds
+}
+
+type Bounds = (Option<f64>, Option<f64>);
+
+fn check_default(
+    m: &Module,
+    defs: &Defs,
+    shapes: &Shapes,
+    ranges: &HashMap<Span, Bounds>,
+    (ty, value, at, name, span, field): (onsa_sema::TyId, values::ValueId, Span, &str, Span, Option<Span>),
+) -> Option<Diagnostic> {
+    use values::ValueNode::*;
+    // Shared values may occupy equally typed fields with different bounds.
+    let mut seen = HashSet::new();
+    let mut path = name.to_owned();
+    let mut stack = vec![(ty, value, Some(span), field, path.len(), String::new())];
+    while let Some((ty, v, attr, field, depth, step)) = stack.pop() {
+        if !seen.insert((ty, v, attr)) {
+            continue;
+        }
+        path.truncate(depth);
+        path.push_str(&step);
+        let shape = &shapes.get(&ty)?.as_ref().ok()?.kind;
+        let scalar = |lit, index: Option<usize>| {
+            let (min, max) = attr.and_then(|a| ranges.get(&a).copied()).unwrap_or_default();
+            let (x, width) = match lit {
+                Lit::F32(x) => (f64::from(x), Some(onsa_syntax::FloatWidth::F32)),
+                Lit::F64(x) => (x, Some(onsa_syntax::FloatWidth::F64)),
+                Lit::Int(x) => (x as f64, None),
+                Lit::Bool(_) => return None,
+                _ => unreachable!(),
+            };
+            let show = |n: f64| width.map_or_else(|| n.to_string(), |w| onsa_syntax::show_float(n, w));
+            let message = if !x.is_finite() {
+                format!("`default` must be finite, found {}", show(x))
+            } else if let Some(lo) = min.filter(|&lo| x < lo) {
+                format!("`default` ({}) is below `min` ({})", show(x), show(lo))
+            } else if let Some(hi) = max.filter(|&hi| x > hi) {
+                format!("`default` ({}) is above `max` ({})", show(x), show(hi))
+            } else {
+                return None;
+            };
+            let prefix = match index {
+                Some(i) => format!("{path}.{i}: "),
+                None if path != name => format!("{path}: "),
+                _ => String::new(),
+            };
+            let mut d = Diagnostic::new(Stage::Build, Code::E0809, at, format!("{prefix}`@param` {message} (§11.7)"));
+            if let Some(f) = field {
+                d = d.with_note(f, "knob field");
+            }
+            Some(d)
+        };
+        let t = m.values.ty(v);
+        match (shape, m.values.node(v)) {
+            (KnobKind::Enum(_), Variant(..)) => {}
+            (KnobKind::Leaf(_), Scalar(bits)) => {
+                if let Some(d) = scalar(values::literal(t, *bits), None) {
+                    return Some(d);
+                }
+            }
+            (KnobKind::Array(_, n), Scalars(_)) => {
+                let crate::TyKind::Array(elem, _) = *m.tys.kind(t) else { unreachable!() };
+                for i in 0..*n as usize {
+                    if let Some(d) = scalar(values::literal(elem, m.values.scalar(v, i)), Some(i)) {
+                        return Some(d);
+                    }
+                }
+            }
+            (KnobKind::Array(t, _), Repeat(x, _)) => stack.push((*t, *x, attr, field, path.len(), ".0".into())),
+            (KnobKind::Array(t, _), Parts(xs)) => {
+                for (i, &x) in xs.iter().enumerate().rev() {
+                    stack.push((*t, x, attr, field, path.len(), format!(".{i}")));
+                }
+            }
+            (KnobKind::Struct(owner, ts), Parts(xs)) => {
+                let Fields::Named(fs) = &defs[owner.0 as usize].as_struct().unwrap().fields else { unreachable!() };
+                for ((f, &t), &x) in fs.iter().zip(ts).zip(xs).rev() {
+                    let attr = f.param.as_ref().map(|a| a.span);
+                    stack.push((t, x, attr, Some(f.span), path.len(), format!(".{}", f.name)));
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    None
+}
+
+fn enum_values(m: &Module, def: DefId, defs: &Defs, ds: &mut Vec<Diagnostic>) -> EnumValues {
+    let owner = &defs[def.0 as usize];
+    let e = owner.as_enum().unwrap();
+    let mut table = EnumValues { def, variants: vec![], min: u32::MAX, max: 0, tags: HashMap::new(), overlap: None };
+    let mut labels = HashMap::new();
+    let mut ids = HashMap::new();
+    let start = ds.len();
+    for (tag, v) in e.variants.iter().enumerate() {
+        let key = |k| v.param.as_ref()?.values.iter().find(|p| p.key == k);
+        let label = key(ParamKey::Label).and_then(|l| l.text.as_ref()).filter(|s| !s.is_empty()).unwrap_or(&v.name);
+        if table.overlap.is_none()
+            && let Some(first) = labels.insert(label.to_ascii_lowercase(), v.span)
+        {
+            table.overlap = Some((first, v.span));
+        }
+        table.variants.push(KnobVariant { name: v.name.clone(), label: label.clone(), id: None, span: v.span });
+        let id = if let Some(k) = key(ParamKey::Id) {
+            let Some(&c) = k.def.and_then(|d| m.const_ids.get(&d)).filter(|&&c| m.const_value(c).is_some()) else {
+                continue;
+            };
+            let Lit::Int(n) = attr_literal(m, c) else { unreachable!() };
+            let span = m.const_(c).span;
+            if ds.len() == start
+                && let Some(first) = ids.insert(n, span)
+            {
+                let mut d =
+                    Diagnostic::new(Stage::Build, Code::E0809, span, format!("duplicate variant ID {n} (§11.7)"))
+                        .with_note(first, "first used here");
+                d.unit_start = Some(owner.name_span.start);
+                ds.push(d);
+            }
+            n as u32
+        } else {
+            tag as u32
+        };
+        table.min = table.min.min(id);
+        table.max = table.max.max(id);
+        table.tags.insert(id, tag);
+        table.variants[tag].id = Some(id);
+    }
+    table
 }

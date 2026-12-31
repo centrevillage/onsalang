@@ -952,7 +952,7 @@ fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<ParamInput>, Vec<
                         if matches!(lw.a.knobs[&i.ty].as_ref().unwrap().kind, onsa_sema::def::KnobKind::Leaf(_)) =>
                     {
                         Some(ParamInputMeta::Param(crate::params::bind(p, |d| {
-                            lw.const_id(d, Vec::new(), lw.a.def(d).span)
+                            lw.const_id(d, Vec::new(), lw.a.def(d).span).map(Some)
                         })?))
                     }
                     Some(InputMeta::Host(k)) => Some(ParamInputMeta::Host(*k)),

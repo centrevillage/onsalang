@@ -4,7 +4,7 @@
 // fixes = 0
 
 // M11-05 U1c-4a, S-1622, S-1625. Each flow is one unit. A field name fails
-// at the type stage, before ID checks. Only the first overlap is reported.
+// at the type stage, before ID checks. Only the first overlap per input is reported.
 
 pub struct Keyword {
   @param(default: true)
@@ -38,7 +38,7 @@ pub flow two_flat_overlaps(
   @param(default: true, id: "a") p: Bool at param,
   @param(default: true) a: Bool at param, //~ E0809
   @param(default: true, id: "b") q: Bool at param,
-  @param(default: true) b: Bool at param,
+  @param(default: true) b: Bool at param, //~ E0809
 ) -> F32 at sample {
   x
 }

@@ -760,6 +760,86 @@ mod tests {
     }
 
     #[test]
+    fn knob_leaf_keys_and_variant_tables() {
+        use onsa_core::{ParamKey::*, ParamNumber::*};
+        let src = r#"
+pub enum Mode: Ordinal {
+  @param(id: U32.MAX, label: "") High,
+  @param(id: 7, label: "Low pass") Low,
+}
+pub struct Tone {
+  @param(min: 1.0, max: 4.0, scale: "log", step: 0.5, unit: "Hz", default: [1.0; 2]) hz: [F32; 2],
+  @param(default: Mode.Low) mode: Mode,
+}
+@export
+pub flow f(x: F32 at sample, a: [Tone; 2] at param,
+  @param(min: 1, max: 9, step: 2, default: [3; 2]) b: [I32; 2] at param,
+  @param(default: Mode.High) c: Mode at param) -> F32 at sample { x }
+"#;
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let a = analyze_loaded(&mut loaded).unwrap();
+        let m = lower_evaluated(&a, Purpose::Check).unwrap();
+        let table = &m.knobs[&m.flows[0].fns.flow.flow];
+        let tones = table.leaves(0).unwrap();
+        let hz = &tones[4];
+        assert_eq!(hz.id, "a.1.hz.1");
+        assert_eq!(hz.number(Min), Some(Float(1.0)));
+        assert_eq!(hz.number(Max), Some(Float(4.0)));
+        assert_eq!(hz.number(Step), Some(Float(0.5)));
+        assert_eq!(hz.text(Unit), Some("Hz"));
+        assert_eq!(hz.text(Scale), Some("log"));
+        let b = &table.leaves(1).unwrap()[1];
+        assert_eq!(b.number(Min), Some(Int(1)));
+        assert_eq!(b.number(Max), Some(Int(9)));
+        assert_eq!(b.number(Step), Some(Int(2)));
+        let e = tones[2].enumeration.as_ref().unwrap();
+        assert!(std::sync::Arc::ptr_eq(e, table.leaves(2).unwrap()[0].enumeration.as_ref().unwrap()));
+        assert_eq!((e.min, e.max), (7, u32::MAX));
+        assert_eq!((e.tags[&u32::MAX], e.tags[&7]), (0, 1));
+        assert_eq!(e.tags.len(), 2);
+        let rows = e.variants.iter().map(|v| (v.name.as_str(), v.label.as_str(), v.id)).collect::<Vec<_>>();
+        assert_eq!(rows, [("High", "High", Some(u32::MAX)), ("Low", "Low pass", Some(7))]);
+    }
+
+    #[test]
+    fn knob_failed_variant_id_preserves_tags() {
+        let src = "const ZERO: U32 = 0
+pub enum Mode: Ordinal {
+  @param(id: 1 / ZERO) Bad,
+  @param(id: 7) Good,
+}
+pub flow f(x: F32 at sample, @param(default: Mode.Good) m: Mode at param) -> F32 at sample { x }";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let (_, checked) = checked_loaded(&mut loaded, Purpose::Check).unwrap();
+        assert_eq!(checked.diagnostics.len(), 1);
+        assert_eq!(checked.diagnostics[0].code, onsa_diag::Code::E0419);
+        let m = checked.module.unwrap();
+        let table = &m.knobs[&m.flows[0].fns.flow.flow];
+        let e = table.leaves(0).unwrap()[0].enumeration.as_ref().unwrap();
+        assert_eq!(e.variants[0].id, None);
+        assert_eq!((e.min, e.max, e.tags.len()), (7, 7, 1));
+        assert_eq!(e.tags[&7], 1);
+        assert_eq!(e.variants[e.tags[&7]].name, "Good");
+    }
+
+    #[test]
+    fn knob_shared_default_has_distinct_field_bounds() {
+        let src = "pub struct Pair {
+  @param(min: 0, max: 5) a: [I32; 2],
+  @param(min: 0, max: 2) b: [I32; 2],
+}
+const VALUES: [I32; 2] = [1, 4]
+pub struct Outer {
+  @param(default: Pair { a: VALUES, b: VALUES }) pair: Pair,
+}";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        assert_eq!(ds.len(), 1, "{ds:?}");
+        assert!(ds[0].message.contains("pair.b.1"), "{ds:?}");
+        assert_eq!(ds[0].span.text_in(src), "Pair { a: VALUES, b: VALUES }");
+    }
+
+    #[test]
     fn knob_ranges_are_fixed_before_evaluation() {
         let src = "pub flow f(x: F32 at sample, @param(default: true) a: Bool at param,
   @host(tempo) bpm: F64 at param, other: I32 at param,
