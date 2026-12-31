@@ -1,0 +1,39 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7"]
+
+// M11-05: the copy of the first example of §11.7 (an enum knob with a label, a struct of knobs, an array of the struct). It checks
+// with no diagnostic; the knobs that the plugin, the C table and the wrapper show are in the cases of M11-05.
+
+use std.dsp.db_to_amp
+
+pub enum Mode: Ordinal {
+  Low,
+  @param(label: "Band pass")
+  Band,
+  High,
+}
+
+pub struct Band {
+  @param(min: 20.0, max: 20000.0, default: 1000.0, unit: "Hz", scale: "log", label: "Freq")
+  freq: F32,
+  @param(min: -24.0, max: 24.0, default: 0.0, unit: "dB", label: "Gain")
+  gain: F32,
+}
+
+pub flow strip(
+  x: F32 at sample,
+  @param(min: -60.0, max: 12.0, default: 0.0, unit: "dB")
+  level: F32 at param,
+  @param(default: Mode.Low)
+  mode: Mode at param,
+  @param(label: "EQ")
+  eq: [Band; 4] at param, // つまみは eq.0.freq 〜 eq.3.gain の 8 個。eq.0.freq は字が Freq で、組が EQ 1
+) -> F32 at sample {
+  let trim = match mode {
+    Mode.Low => eq[0].gain,
+    Mode.Band => eq[1].gain,
+    Mode.High => eq[3].gain,
+  }
+  x * db_to_amp(level + trim)
+}

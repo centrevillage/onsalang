@@ -1,0 +1,32 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7"]
+
+// M11-05: the copy of the example of the IDs in §11.7 (arrays of numbers and Bools, `id` on an input with a struct, `id: ""`).
+// It checks with no diagnostic; the IDs, texts and groups are in the cases of M11-05.
+
+pub struct GateKnobs {
+  @param(min: -80.0, max: 0.0, default: -40.0, unit: "dB")
+  threshold: F32,
+}
+
+pub struct ToneKnobs {
+  @param(min: 20.0, max: 20000.0, default: 1000.0, unit: "Hz")
+  cutoff: F32,
+}
+
+const GATE: GateKnobs = GateKnobs { threshold: -30.0 }
+
+pub flow seq(
+  x: F32 at sample,
+  @param(min: 1, max: 16, default: [4; 4])
+  len: [U32; 4] at param, // ID は len.0 〜 len.3。字は len 1 〜 len 4 で、組は無い
+  @param(default: [[false; 4]; 2])
+  steps: [[Bool; 4]; 2] at param, // ID は steps.0.0 〜 steps.1.3。字は steps 1 1 〜 steps 2 4
+  @param(id: "gate", default: GATE)
+  gate_k: GateKnobs at param, // ID は gate.threshold。字は threshold で、組は gate_k。既定値は -30.0
+  @param(id: "")
+  tone: ToneKnobs at param, // ID は cutoff。組は無い
+) -> F32 at sample {
+  x
+}

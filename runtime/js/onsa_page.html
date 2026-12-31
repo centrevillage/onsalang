@@ -124,7 +124,8 @@ function knob(field) {
   // The slider rounds its value to its steps: an untouched knob keeps the default of the wrapper.
   function show(raw) {
     const value = snap({range, param: p}, Math.fround(raw));
-    const text = bool ? (value ? "On" : "Off") : field.ty === "F32" ? Number(value.toPrecision(8)) : value;
+    const text = bool ? (value ? "On" : "Off") : p.values ? p.values.find(v => v.id === value).label
+      : field.ty === "F32" ? Number(value.toPrecision(8)) : value;
     display.textContent = (text + " " + p.unit).trim();
     if (!bool) input.setAttribute("aria-valuetext", display.textContent);
     params.set(p.id, value);
