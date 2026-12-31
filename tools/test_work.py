@@ -711,6 +711,28 @@ class Work(unittest.TestCase):
         self.assertEqual(self.clean("done", self.main)[0], 1)  # the main tree is never one
         self.assertTrue(self.main.is_dir())
 
+    def test_close_prunes_the_incremental_caches_over_the_limit(self):
+        inc = self.main / "target" / "debug" / "incremental"
+        (inc / "crate-x").mkdir(parents=True)
+        (inc / "crate-x" / "a.bin").write_bytes(b"x" * 8192)
+        kept = self.main / "target" / "debug" / "deps"
+        kept.mkdir()
+        (kept / "b.rlib").write_bytes(b"y" * 8192)
+        code, lines = self.clean("close")
+        self.assertEqual((code, inc.is_dir()), (0, True))  # under the limit: nothing said, nothing removed
+        self.assertFalse([x for x in lines if "incremental" in x], lines)
+        with mock.patch.object(work.gate_steps, "DEBUG_DIR_LIMIT", 4096):
+            code, lines = self.clean("close", "--dry-run")
+            self.assertEqual((code, lines[-1], inc.is_dir()),
+                             (0, f"close: would remove {inc} (target/debug is over the gate's limit)", True))
+            with mock.patch.object(work.gate_runs, "try_runner", return_value=None):
+                code, lines = self.clean("close")
+            self.assertEqual((lines[-1], inc.is_dir()),
+                             (f"close: {inc} kept: the sweep runs (target/debug is over the gate's limit)", True))
+            code, lines = self.clean("close")
+        self.assertEqual((code, lines[-1]), (0, f"close: removed {inc} (target/debug was over the gate's limit)"))
+        self.assertEqual((inc.exists(), (kept / "b.rlib").is_file()), (False, True))
+
     def test_the_hook_worktree_remove(self):
         def hook(path, session="s1"):
             out, err = io.StringIO(), io.StringIO()

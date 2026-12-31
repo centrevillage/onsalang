@@ -982,7 +982,29 @@ def close(args):
             print(f"  failed: {x}")
             failed += 1
     print(f"close: {went} {'to remove' if args.dry_run else 'removed'}, {kept} kept, {failed} failed")
+    prune_incremental(main, args.dry_run)
     return 1 if failed else 0
+
+
+def prune_incremental(main, dry):
+    """At a break (`close`, X-38): the incremental caches of the main tree's dev builds go when its `target/debug`
+    is over the gate's limit. The dependencies and the binaries stay: the next build makes the workspace's crates
+    again once. Not while the sweep's runner lives, which builds there."""
+    target = Path(main) / "target"
+    if gate_runs.debug_dir_warning(target, gate_steps.DEBUG_DIR_LIMIT) is None:
+        return
+    inc = target / "debug" / "incremental"
+    with gate_runs.request_lock(main):
+        lock = gate_runs.try_runner(main)
+    if lock is None:
+        print(f"close: {inc} kept: the sweep runs (target/debug is over the gate's limit)")
+        return
+    lock.close()
+    if dry:
+        print(f"close: would remove {inc} (target/debug is over the gate's limit)")
+        return
+    shutil.rmtree(inc, ignore_errors=True)
+    print(f"close: removed {inc} (target/debug was over the gate's limit)")
 
 
 # ---------------------------------------------------------------- an agent's sync, the parent's commit (U6)
