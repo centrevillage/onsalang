@@ -256,9 +256,11 @@ pub flow same_as_an_arm_binding(x: F32 at sample, k: I32 at sample) -> F32 at sa
   }
 }
 
+// An upper-case name in a pattern is the module constant `K` (§7), so `let K = x` is a refutable pattern (E0502), as a
+// top-level `let K = x` of a flow body and of a fn is (corrected by the parent, M11-06 A3, 313).
 pub flow same_as_a_module_const(x: F32 at sample) -> F32 at sample {
   let y = {
-    let K = x                                       //~ E0304
+    let K = x                                       //~ E0502
     K
   }
   y
