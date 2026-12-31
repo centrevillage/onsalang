@@ -90,25 +90,6 @@ pub flow str_value_after(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow let_in_a_replica_body_after(x: F32 at sample) -> F32 at sample {
-  let u = x * 2.0
-  let ys = par i in 0 ..< 2 {
-    let t = x //~ E0806
-    t
-  }
-  x
-}
-
-pub flow let_in_a_branch_after(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let u = x * 2.0
-  if c {
-    let t = x //~ E0806
-    t
-  } else {
-    x
-  }
-}
-
 // The all `_` destructuring is a root, and it still checks the shape of the value (S-727): the tuple
 // pattern against a scalar is E0401, as for a `let` that names things, and `let _ = x` is fine.
 pub flow all_underscore_tuple_of_a_scalar(x: F32 at sample) -> F32 at sample {

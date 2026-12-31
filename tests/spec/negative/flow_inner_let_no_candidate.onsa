@@ -1,0 +1,146 @@
+// onsa.toml
+// [test]
+// spec = ["§5.1", "§11.2", "§18.1"]
+// fixes = 0
+
+// M11-06 A/t1, S-1513 (tasks/inner_let/spec_approved.diff). Errors of nested blocks of a flow body that have no candidate (`fixes = 0` counts every candidate of the file).
+// - E0806 of an assignment to a name that is visible (§18.1: "代入先と同じ名前が見えていなければ `let` を付ける修正候補を示す。定義済み…なら、…修正候補は付けず"). The ones with a candidate are in flow_inner_let_candidates.onsa.
+// - E0309 of an unused `let` that is read (a chain or a `^` ring, §5.1): the head is reported, and it has no candidate (S-1145: renaming it would leave the reader a name that is not there).
+// - E0801 (§11.2) with no `^` outside a delay, to a name inside the same delay argument (the `^` would be E0801 too), and in a modifier condition (§11.2: "候補は無く") that reads a `^名前` through an inner `let`.
+// One error per flow (§18.1).
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+// ---------------------------------------------------------------- assignments to a visible name
+
+pub flow assign_an_outer_let_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = 0.0
+  let z = {
+    y = y + x                                       //~ E0806
+    y
+  }
+  z
+}
+
+pub flow assign_an_input_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    x = 0.0                                         //~ E0806
+    x
+  }
+  ys[0]
+}
+
+pub flow assign_a_let_of_the_same_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    a = a + 1.0                                     //~ E0806
+    a
+  }
+  y
+}
+
+pub flow assign_a_later_outer_let(x: F32 at sample) -> F32 at sample {
+  let z = {
+    y = x                                           //~ E0806
+    x
+  }
+  let y = z
+  y
+}
+
+pub flow assign_a_let_of_an_enclosing_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    let b = {
+      a = x * 2.0                                   //~ E0806
+      a
+    }
+    b
+  }
+  y
+}
+
+// ---------------------------------------------------------------- unused `let`s that are read
+
+pub flow chain_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x * 2.0                                 //~ E0309 @9
+    let b = a + 1.0
+    x
+  }
+  y
+}
+
+pub flow ring_through_a_delay_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a: F32 = prev~(^b)                          //~ E0309 @9
+    let b = a + x
+    x
+  }
+  ys[0]
+}
+
+pub flow self_loop_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a: F32 = prev~(^a) + x                      //~ E0309 @9
+    x
+  }
+  y
+}
+
+pub flow outer_let_read_only_by_an_unused_inner_let(x: F32 at sample) -> F32 at sample {
+  let o = x * 2.0                                   //~ E0309 @7
+  let p = {
+    let a = o
+    x
+  }
+  p
+}
+
+// ---------------------------------------------------------------- E0801 with no candidate
+
+pub flow forward_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = b                                       //~ E0801
+    let b = x
+    a
+  }
+  y
+}
+
+pub flow own_name_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a = a + x                                   //~ E0801
+    a
+  }
+  ys[0]
+}
+
+pub flow forward_inside_the_same_delay_argument(x: F32 at sample) -> F32 at sample {
+  let y = prev~({
+    let a = b                                       //~ E0801
+    let b = x
+    a
+  })
+  y
+}
+
+pub flow when_reads_a_caret_through_a_let(x: F32 at sample) -> F32 at sample {
+  let y = prev~({
+    let on = ^c
+    lp~(x).when~(on)                                //~ E0801
+  })
+  let c = y > 0.0
+  if c { y } else { x }
+}
+
+pub flow reset_if_of_a_delay_reads_a_caret_through_a_let(x: F32 at sample) -> F32 at sample {
+  let y = prev~({
+    let r = ^c
+    prev~(x).reset_if~(r)                           //~ E0801
+  })
+  let c = y > 0.0
+  if c { y } else { x }
+}

@@ -49,17 +49,6 @@ pub flow assign_then_closure(x: F32 at sample) -> F32 at sample {
   a
 }
 
-pub flow nested_let_then_var(x: F32 at sample) -> F32 at sample {
-  let y = if x > 0.0 {
-    let q = x                                       //~ E0806
-    q
-  } else {
-    x
-  }
-  var a = y
-  a
-}
-
 pub flow var_then_nested_let(x: F32 at sample) -> F32 at sample {
   var a = x                                         //~ E0806
   let y = if x > 0.0 {

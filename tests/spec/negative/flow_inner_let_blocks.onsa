@@ -1,0 +1,355 @@
+// onsa.toml
+// [test]
+// spec = ["§5.1", "§11.2", "§15.1", "§18.1"]
+
+// M11-06 A/t1, S-1513 (tasks/inner_let/spec_approved.diff). The errors of a nested block of a flow body that are decided by the names: its shape, and the scope of its `let`. One error per flow (§18.1).
+// - Shape (§11.2: "中のブロック（`par` の本体、`if`・`match` の枝、式の位置の `{ … }`）も同じ形で、`let` 文の並びと、ブロックの値になる最後の式である。値の式の無いブロックは、空の `{ }` も E0806。"; "一覧に無いもの（`var`、代入、…`for`、`while`、`return`、`?`、`assert`…）は書けない（E0806）").
+//   A block with no value expression (empty, or `let` only) and a statement that is no `let` are E0806. Each block is written so that the line of the error does not depend on where in the block the implementation puts it.
+// - Scope (§11.2: "中の `let` の名前は、そのブロックの中だけで見える（§5.1、E0302。note で、名前があるブロックを示す）"; `^名前` points at a `let` of the same or an outer block).
+//   §5.1: "flow の本体とその中のブロックの `let` は、書いたブロックの全体（中のブロックを含む）で見え、値の位置の順は §11.2 による。中のブロックの `let` が、外の後ろの `let` かそのブロックを値に持つ `let` と同じ名前なら、E0304 の位置は中の `let`".
+//   §5.1: "束縛は、型の位置（型の中の定数式と効果行を含む）からも、値の位置と同じ範囲で見える" (E0302 outside, E0308 for a value in a type, E0417 in a constant expression in a type).
+// The accepted forms (`{ () }`, the same name in sibling blocks) are in flow/flow_inner_let_accepted.onsa. The notes are not compared.
+
+pub rt fn g(v: F32) -> F32 {
+  v
+}
+
+pub const K: F32 = 0.5
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+// ---------------------------------------------------------------- an empty block
+
+pub flow empty_then_without_else(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let _ = if c { }                                  //~ E0806
+  x
+}
+
+pub flow empty_match_arms(x: F32 at sample, k: I32 at sample) -> F32 at sample {
+  let _ = match k { 0 => { }, _ => { } }            //~ E0806
+  x
+}
+
+pub flow empty_replica_body(x: F32 at sample) -> F32 at sample {
+  let _ = par i in 0 ..< 2 { }                      //~ E0806
+  x
+}
+
+pub flow empty_block_value(x: F32 at sample) -> F32 at sample {
+  let _ = { }                                       //~ E0806
+  x
+}
+
+pub flow empty_else_arm(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = if c { x } else { }                       //~ E0806
+  y
+}
+
+pub flow empty_block_as_the_value_of_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    { }                                             //~ E0806
+  }
+  y
+}
+
+// ---------------------------------------------------------------- only `let`, no value
+
+pub flow only_let_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = { let a = x }                             //~ E0806
+  x
+}
+
+pub flow only_let_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 { let a = x }           //~ E0806
+  x
+}
+
+pub flow only_let_in_an_if_arm(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = if c { let a = x } else { x }             //~ E0806
+  x
+}
+
+pub flow only_let_in_a_match_arm(x: F32 at sample, k: I32 at sample) -> F32 at sample {
+  let y = match k { 0 => { let a = x }, _ => x }    //~ E0806
+  x
+}
+
+// ---------------------------------------------------------------- a statement that is no `let`
+
+pub flow expression_statement_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    lp~(x)                                          //~ E0806
+    x
+  }
+  y
+}
+
+pub flow expression_statement_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    g(x)                                            //~ E0806
+    x
+  }
+  ys[0]
+}
+
+pub flow var_in_an_if_arm(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c {
+    var a = x                                       //~ E0806
+    a
+  } else {
+    x
+  }
+}
+
+pub flow return_in_a_match_arm(x: F32 at sample, k: I32 at sample) -> F32 at sample {
+  match k {
+    0 => {
+      return x                                      //~ E0806
+      x
+    },
+    _ => x,
+  }
+}
+
+pub flow for_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    for i in 0 ..< 2 { }                            //~ E0806
+    x
+  }
+  y
+}
+
+pub flow assert_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    assert x > 0.0                                  //~ E0806
+    x
+  }
+  y
+}
+
+pub flow statement_after_a_let(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    g(a)                                            //~ E0806
+    a
+  }
+  y
+}
+
+// ---------------------------------------------------------------- E0302: an inner name read from outside its block
+
+pub flow read_by_the_output(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = if c {
+    let a = x
+    a
+  } else {
+    x
+  }
+  y + a                                             //~ E0302
+}
+
+pub flow read_by_the_sibling_arm(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c {
+    let a = x
+    a
+  } else {
+    a                                               //~ E0302
+  }
+}
+
+pub flow read_by_a_sibling_match_arm(x: F32 at sample, k: I32 at sample) -> F32 at sample {
+  match k {
+    0 => {
+      let a = x
+      a
+    },
+    _ => a,                                         //~ E0302
+  }
+}
+
+pub flow read_by_another_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a = x
+    a
+  }
+  let zs = par i in 0 ..< 2 {
+    a + ys[i]                                       //~ E0302
+  }
+  zs[0]
+}
+
+pub flow read_by_the_enclosing_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let b = {
+      let a = x
+      a
+    }
+    a + b                                           //~ E0302
+  }
+  y
+}
+
+pub flow caret_from_a_sibling_arm(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = if c {
+    let a = x
+    a
+  } else {
+    prev~(^a)                                       //~ E0302
+  }
+  y
+}
+
+// ---------------------------------------------------------------- E0304: a name that is visible is not bound again
+
+pub flow same_as_a_later_outer_let(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let z = x                                       //~ E0304
+    z
+  }
+  let z = y
+  z
+}
+
+pub flow same_as_the_let_that_holds_the_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let y = x                                       //~ E0304
+    y
+  }
+  y
+}
+
+pub flow same_as_an_earlier_outer_let(x: F32 at sample) -> F32 at sample {
+  let a = x
+  let y = {
+    let a = x                                       //~ E0304
+    a
+  }
+  a + y
+}
+
+pub flow same_as_an_input(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c {
+    let x = 1.0                                     //~ E0304
+    x
+  } else {
+    0.0
+  }
+}
+
+pub flow same_as_the_index_of_a_replica(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let i = x                                       //~ E0304
+    i
+  }
+  ys[0]
+}
+
+pub flow same_as_an_arm_binding(x: F32 at sample, k: I32 at sample) -> F32 at sample {
+  match k {
+    v => {
+      let v = x                                     //~ E0304
+      v
+    },
+  }
+}
+
+pub flow same_as_a_module_const(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let K = x                                       //~ E0304
+    K
+  }
+  y
+}
+
+pub flow same_as_a_module_fn(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let g = x                                       //~ E0304
+    g
+  }
+  y
+}
+
+pub flow same_as_a_builtin_of_flow(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let prev = x                                    //~ E0304
+    prev
+  }
+  y
+}
+
+pub flow twice_in_one_inner_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    let a = x * 2.0                                 //~ E0304
+    a
+  }
+  y
+}
+
+pub flow same_as_the_enclosing_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    let b = {
+      let a = x                                     //~ E0304
+      a
+    }
+    a + b
+  }
+  y
+}
+
+pub flow same_as_a_later_let_of_the_enclosing_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let b = {
+      let a = x                                     //~ E0304
+      a
+    }
+    let a = b
+    a
+  }
+  y
+}
+
+// ---------------------------------------------------------------- the type positions
+
+pub flow annotation_reads_an_inner_name_from_outside(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let q = x
+    q
+  }
+  let z: q = y                                      //~ E0302
+  z
+}
+
+pub flow annotation_reads_a_value_of_the_same_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let q = x
+    let r: q = q                                    //~ E0308
+    r
+  }
+  y
+}
+
+pub flow annotation_reads_a_value_of_an_enclosing_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let q = x
+    let z = {
+      let r: q = q                                  //~ E0308
+      r
+    }
+    z
+  }
+  y
+}
+
+pub flow constant_expression_reads_an_inner_name(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let n = 2
+    let a: [F32; n] = [x, x]                        //~ E0417
+    a[0]
+  }
+  y
+}

@@ -60,17 +60,6 @@ pub flow var_then_type(x: F32 at sample) -> F32 at sample {
   b
 }
 
-pub flow nested_let_then_type(x: F32 at sample) -> F32 at sample {
-  let y = if x > 0.0 {
-    let q = x                                       //~ E0806
-    q
-  } else {
-    x
-  }
-  let a: Bool = x
-  y
-}
-
 pub flow closure_then_type_in_a_call(x: F32 at sample) -> F32 at sample {
   let k = fn(v: F32) -> F32 { v }                   //~ E0806
   let a = g(true)
@@ -172,17 +161,6 @@ pub flow type_then_var(x: F32 at sample) -> F32 at sample {
   let a: Bool = x
   var b = x                                         //~ E0806
   b
-}
-
-pub flow type_then_nested_let(x: F32 at sample) -> F32 at sample {
-  let a: Bool = x
-  let y = if x > 0.0 {
-    let q = x                                       //~ E0806
-    q
-  } else {
-    x
-  }
-  y
 }
 
 pub flow type_in_a_call_then_closure(x: F32 at sample) -> F32 at sample {

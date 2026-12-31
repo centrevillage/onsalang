@@ -1,0 +1,142 @@
+// onsa.toml
+// [test]
+// spec = ["§5.1", "§11.2", "§11.5", "§18.1"]
+
+// M11-06 A/t1, S-1513 (tasks/inner_let/spec_approved.diff). The forms of the blocks of a flow body that are no error, written as the pairs of the errors of negative/flow_inner_let_*.onsa: a block of `{ () }`
+// (a value of `()` is a value expression, unlike `{ }`); the same name in sibling arms, sibling `par` bodies and sibling blocks (§5.1: "兄弟のスコープ … では同じ名前を使える"); a name of an enclosing block read by a
+// deeper one; a `let _` that reads an inner `let`; `^名前` to a later `let` of the same or an enclosing block (§11.2); and the forms that do not count as `^名前` (the output of an inner delay; a branch with no state).
+// Only `check` is read here: the values are not this case.
+
+pub rt fn g(v: F32) -> F32 {
+  v
+}
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+// ---------------------------------------------------------------- a value of `()`
+
+pub flow unit_values(x: F32 at sample, c: Bool at sample, k: I32 at sample) -> F32 at sample {
+  let _ = { () }
+  let _ = if c { () }
+  let _ = match k {
+    0 => { () },
+    _ => { () },
+  }
+  x
+}
+
+// ---------------------------------------------------------------- the same name in sibling blocks
+
+pub flow sibling_arms(x: F32 at sample, c: Bool at sample, k: I32 at sample) -> F32 at sample {
+  let y = if c {
+    let a = x
+    a
+  } else {
+    let a = x * 2.0
+    a
+  }
+  let z = match k {
+    0 => {
+      let a = x
+      a
+    },
+    _ => {
+      let a = y
+      a
+    },
+  }
+  y + z
+}
+
+pub flow sibling_replicas_and_blocks(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a = x * F32.from(i)
+    a
+  }
+  let zs = par i in 0 ..< 2 {
+    let a = ys[i]
+    a
+  }
+  let p = {
+    let b = x
+    b
+  }
+  let q = {
+    let b = p
+    b
+  }
+  zs[0] + q
+}
+
+// ---------------------------------------------------------------- a deeper block reads the enclosing ones
+
+pub flow deeper_reads(x: F32 at sample) -> F32 at sample {
+  let o = x * 2.0
+  let y = {
+    let a = o
+    let b = {
+      let c = a + o
+      c
+    }
+    b
+  }
+  y
+}
+
+pub flow underscore_reads_an_inner_let(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x
+    let _ = a
+    x
+  }
+  y
+}
+
+// ---------------------------------------------------------------- `^名前`
+
+pub flow caret_to_a_later_outer_let(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let a = 0.5 * ^y
+    a + x
+  })
+  y
+}
+
+pub flow caret_to_a_later_let_of_the_same_replica(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a: F32 = prev~(^b)
+    let b = x + a
+    b
+  }
+  ys[0]
+}
+
+pub flow caret_from_a_deeper_block(x: F32 at sample) -> F32 at sample {
+  let y: F32 = {
+    let z = prev~({
+      let a: F32 = ^w
+      a
+    })
+    let w = z + x
+    w
+  }
+  y
+}
+
+pub flow the_output_of_an_inner_delay_is_no_caret(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let a = prev~(^y)
+    lp~(a)
+  })
+  y
+}
+
+pub flow a_caret_read_by_an_operation_of_no_state(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let s = ^y
+    if s > 0.0 { g(s) } else { 0.0 }
+  })
+  y
+}

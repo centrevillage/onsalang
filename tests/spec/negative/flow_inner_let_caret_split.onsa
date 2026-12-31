@@ -1,0 +1,151 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.5", "§18.1"]
+
+// M11-06 A/t1, S-1513 (tasks/inner_let/spec_approved.diff). A `let` of a nested block whose value reads `^名前` counts as `^名前` (§11.2: "中の `let` の名前も、その値が `^名前` か `^名前` と同じに数える名前を読むなら、
+// `^名前` と同じに数える（`let` に分けずに書いた形と、値も誤りも同じ）"). Each unit is the split form of a unit of flow_inner_let_now.onsa: the same code, at the same call. The position of the E0801 of a split
+// form is the read in the argument or condition. Candidates of the E0811 are not said here (§11.5 decides where the `let` is put). One error per flow (§18.1).
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+// ---------------------------------------------------------------- E0801: an argument of a user flow
+
+pub flow split_argument(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let a = ^y
+    lp~(a)                                          //~ E0801
+  })
+  y
+}
+
+pub flow split_argument_through_two_lets(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let a = ^y
+    let b = a + 1.0
+    lp~(b)                                          //~ E0801
+  })
+  y
+}
+
+pub flow split_argument_through_a_block_value(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let a = {
+      let b = ^y
+      b
+    }
+    lp~(a)                                          //~ E0801
+  })
+  y
+}
+
+pub flow split_argument_of_a_match_value(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let m = match ^y { v => v }
+    lp~(m)                                          //~ E0801
+  })
+  y
+}
+
+pub flow split_argument_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys: [F32; 2] = prev~(par i in 0 ..< 2 {
+    let a = ^ys
+    lp~(a[i])                                       //~ E0801
+  })
+  ys[0] + x
+}
+
+pub flow split_argument_in_an_inner_delay_argument(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let a = ^y
+    prev~(lp~(a))                                   //~ E0801
+  })
+  y
+}
+
+// ---------------------------------------------------------------- E0801: a modifier condition
+
+pub flow split_when(x: F32 at sample) -> F32 at sample {
+  let y = prev~({
+    let on = ^c
+    lp~(x).when~(on)                                //~ E0801
+  })
+  let c = y > 0.0
+  if c { y } else { x }
+}
+
+pub flow split_reset_if_of_a_delay(x: F32 at sample) -> F32 at sample {
+  let y = prev~({
+    let r = ^c
+    prev~(x).reset_if~(r)                           //~ E0801
+  })
+  let c = y > 0.0
+  if c { y } else { x }
+}
+
+// ---------------------------------------------------------------- E0811: state in a branch chosen by it
+
+pub flow split_condition(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let s = ^y
+    if s > 0.0 { lp~(x) } else { x }                //~ E0811
+  })
+  y
+}
+
+pub flow split_subject(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let s = ^y
+    match s { v if v > 0.0 => lp~(x), _ => x }      //~ E0811
+  })
+  y
+}
+
+pub flow split_guard(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let s = ^y
+    match x { v if s > 0.0 => lp~(v), _ => x }      //~ E0811
+  })
+  y
+}
+
+pub flow split_binding_of_a_split_subject(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let s = ^y
+    match s { v => lp~(v) }                         //~ E0811
+  })
+  y
+}
+
+pub flow split_binding_read_through_a_let_in_the_arm(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~(match ^y {
+    v => {
+      let w = v
+      lp~(w)                                        //~ E0811
+    },
+  })
+  y
+}
+
+pub flow split_let_inside_the_chosen_branch(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let s = ^y
+    if s > 0.0 {
+      let t = lp~(x)                                //~ E0811
+      t
+    } else {
+      x
+    }
+  })
+  y
+}
+
+pub flow split_replicas_with_state_in_a_chosen_branch(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let s = ^y
+    let zs = if s > 0.0 { par i in 0 ..< 2 { lp~(x) } } else { [x, x] }   //~ E0811
+    zs[0]
+  })
+  y
+}

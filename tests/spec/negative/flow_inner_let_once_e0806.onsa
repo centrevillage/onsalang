@@ -1,0 +1,172 @@
+// onsa.toml
+// [test]
+// spec = ["§5.1", "§11.2", "§11.5", "§18.1"]
+
+// M11-06 A/t1, S-1513 (tasks/inner_let/spec_approved.diff). Units that were written when a `let` in a nested block of a flow body was E0806 (S-151). §11.2 now: "中のブロック（…）も同じ形で、`let` 文の並びと、
+// ブロックの値になる最後の式である". The `let` is no error, so each unit reports what comes after it (§18.1: names stage before types, E0309 last). Moved here, each with its original flow name, from
+// flow_e0806_names_later_name_error.onsa (the E0302 of the names stage), flow_e0806_names_forms.onsa (the E0806 of the `var`), flow_e0806_names_type_error.onsa (the E0401), flow_e0806_names_other_codes.onsa
+// (the E0811 of a call without `~`), flow_unused_order.onsa (the E0309), e0806_before_tilde_errors.onsa (the E0811) and flow_semantics/rules_negative.onsa (accepted: a `par` body and an arm with a flow).
+// One error per flow (§18.1).
+
+use std.math.sum
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// ---------------------------------------------------------------- from flow_e0806_names_later_name_error.onsa
+
+pub flow nested_let_in_an_if_arm_then_name(x: F32 at sample) -> F32 at sample {
+  let y = if x > 0.0 {
+    let q = x
+    q
+  } else {
+    x
+  }
+  let z = nope                                      //~ E0302
+  y + z
+}
+
+pub flow nested_let_in_an_else_arm_with_a_name_error(x: F32 at sample) -> F32 at sample {
+  let y = if x > 0.0 {
+    x
+  } else {
+    let q = nope                                    //~ E0302
+    q
+  }
+  y
+}
+
+pub flow nested_let_in_a_match_arm_then_name(x: F32 at sample) -> F32 at sample {
+  let y = match x > 0.0 {
+    true => {
+      let q = x
+      q
+    },
+    false => x,
+  }
+  let z = nope                                      //~ E0302
+  y + z
+}
+
+pub flow nested_let_in_a_par_body_then_name(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let q = x
+    q
+  }
+  let z = nope                                      //~ E0302
+  ys[0] + z
+}
+
+pub flow nested_let_in_a_par_body_with_a_name_error(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let q = nope                                    //~ E0302
+    q
+  }
+  ys[0]
+}
+
+// ---------------------------------------------------------------- from flow_e0806_names_forms.onsa
+
+pub flow nested_let_then_var(x: F32 at sample) -> F32 at sample {
+  let y = if x > 0.0 {
+    let q = x
+    q
+  } else {
+    x
+  }
+  var a = y                                         //~ E0806
+  a
+}
+
+// ---------------------------------------------------------------- from flow_e0806_names_type_error.onsa
+
+pub flow nested_let_then_type(x: F32 at sample) -> F32 at sample {
+  let y = if x > 0.0 {
+    let q = x
+    q
+  } else {
+    x
+  }
+  let a: Bool = x                                   //~ E0401
+  y
+}
+
+pub flow type_then_nested_let(x: F32 at sample) -> F32 at sample {
+  let a: Bool = x                                   //~ E0401
+  let y = if x > 0.0 {
+    let q = x
+    q
+  } else {
+    x
+  }
+  y
+}
+
+// ---------------------------------------------------------------- from flow_e0806_names_other_codes.onsa
+
+pub flow nested_let_then_call_without_tilde(x: F32 at sample) -> F32 at sample {
+  let y = if x > 0.0 {
+    let q = x
+    q
+  } else {
+    x
+  }
+  let b = lp(y)                                     //~ E0811
+  b
+}
+
+// ---------------------------------------------------------------- from e0806_before_tilde_errors.onsa
+
+pub flow with_nested_let(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 {
+    let q = 1.0
+    q
+  } else {
+    lp(x)                                           //~ E0811
+  }
+}
+
+// ---------------------------------------------------------------- from flow_unused_order.onsa
+
+pub flow let_in_a_replica_body_after(x: F32 at sample) -> F32 at sample {
+  let u = x * 2.0                                   //~ E0309 @7
+  let ys = par i in 0 ..< 2 {
+    let t = x
+    t
+  }
+  x
+}
+
+pub flow let_in_a_branch_after(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let u = x * 2.0                                   //~ E0309 @7
+  if c {
+    let t = x
+    t
+  } else {
+    x
+  }
+}
+
+// ---------------------------------------------------------------- from flow_semantics/rules_negative.onsa (accepted)
+
+pub flow let_in_a_par_body(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0..<2 {
+    let t = x * F32.from(i)
+    t
+  })
+}
+
+pub flow let_in_an_if_arm(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 {
+    let t = acc~(x)
+    t
+  } else {
+    0.0
+  }
+}

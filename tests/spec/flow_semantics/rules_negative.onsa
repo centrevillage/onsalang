@@ -191,7 +191,8 @@ pub flow par_count_from_an_input(x: F32 at sample, n: U32 at init) -> F32 at sam
   sum(par i in 0..<n { x * F32.from(i) })                    //~ E0417
 }
 
-// ---- E0806: state on the right of && / ||, a let in a nested block ----
+// ---- E0806: state on the right of && / || (a `let` in a nested block is written since S-1513, §11.2; the two
+// units of it are in negative/flow_inner_let_once_e0806.onsa) ----
 
 pub flow and_with_state_on_the_right(x: F32 at sample) -> F32 at sample {
   let hit = x > 0.0 && prev~(x) > 0.0                             //~ E0806
@@ -201,22 +202,6 @@ pub flow and_with_state_on_the_right(x: F32 at sample) -> F32 at sample {
 pub flow or_with_state_on_the_right(x: F32 at sample) -> F32 at sample {
   let hit = x > 0.0 || acc~(x) > 1.0                              //~ E0806
   if hit { 1.0 } else { 0.0 }
-}
-
-pub flow let_in_a_par_body(x: F32 at sample) -> F32 at sample {
-  sum(par i in 0..<2 {
-    let t = x * F32.from(i)                                 //~ E0806
-    t
-  })
-}
-
-pub flow let_in_an_if_arm(x: F32 at sample) -> F32 at sample {
-  if x > 0.0 {
-    let t = acc~(x)                                               //~ E0806
-    t
-  } else {
-    0.0
-  }
 }
 
 // ---- E0817: a flow that makes an instance of itself ----

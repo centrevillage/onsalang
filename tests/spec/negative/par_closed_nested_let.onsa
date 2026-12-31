@@ -2,23 +2,20 @@
 // [test]
 // spec = ["§11.2", "§11.5", "§18.1"]
 
-// W7-14 U3/t, S-151: a `let` in a nested block of a flow body is E0806 (§11.2: a `let` is written at the top
-// level of a flow body; a nested block holds one expression), for the body of a closed `par` as for the
-// half-open one (negative/flow_e0806_names_*.onsa and flow_semantics/rules_negative.onsa have the `..<`
-// forms). The error is of the names stage (§18.1), so it is reported whatever the range is. One error per
-// flow, each form a flow of its own. A `par` whose body has no stateful part is accepted (S-1177), with `..=` as
-// with `..<` (flow_semantics/par_closed_forms.onsa, `only_the_middle` and `doubled`).
+// W7-14 U3/t, rewritten by M11-06 A/t1 for S-1513 (tasks/inner_let/spec_approved.diff). A `let` in the body of a closed `par` (§11.2: "中のブロック（`par` の本体、`if`・`match` の枝、式の位置の `{ … }`）も
+// 同じ形で、`let` 文の並びと、ブロックの値になる最後の式である"), for the body of a closed `par` as for the half-open one, was E0806 (S-151) and is now written. One flow for each form that was rejected.
+// A `par` whose body has no stateful part is accepted (S-1177), with `..=` as with `..<` (flow_semantics/par_closed_forms.onsa, `only_the_middle` and `doubled`). Only `check` is read here: the values are not this case.
 
 pub flow let_in_a_body(x: F32 at sample) -> [F32; 2] at sample {
   par i in 0 ..= 1 {
-    let t = x * F32.from(i)                                   //~ E0806
+    let t = x * F32.from(i)
     t
   }
 }
 
 pub flow let_in_a_body_at_the_largest_ends(x: F32 at sample) -> [F32; 2] at sample {
   par i in 4294967294 ..= 4294967295 {
-    let t = x + F32.from(i - 4294967294)                      //~ E0806
+    let t = x + F32.from(i - 4294967294)
     t
   }
 }
@@ -26,7 +23,7 @@ pub flow let_in_a_body_at_the_largest_ends(x: F32 at sample) -> [F32; 2] at samp
 pub flow let_in_a_nested_body(x: F32 at sample) -> [F32; 2] at sample {
   let rows = par i in 0 ..= 1 {
     par j in 0 ..= 1 {
-      let t = x * F32.from(j)                                 //~ E0806
+      let t = x * F32.from(j)
       t
     }
   }
@@ -36,7 +33,7 @@ pub flow let_in_a_nested_body(x: F32 at sample) -> [F32; 2] at sample {
 pub flow let_in_an_arm_of_a_body(x: F32 at sample) -> [F32; 2] at sample {
   par i in 0 ..= 1 {
     if i == 0 {
-      let t = x                                                     //~ E0806
+      let t = x
       t
     } else {
       x
@@ -49,7 +46,7 @@ pub flow let_in_an_else_arm_of_a_body(x: F32 at sample) -> [F32; 2] at sample {
     if i == 0 {
       x
     } else {
-      let t = x * 2.0                                               //~ E0806
+      let t = x * 2.0
       t
     }
   }

@@ -121,17 +121,6 @@ pub flow try_then_call_without_tilde(x: F32 at sample) -> F32 at sample {
   b
 }
 
-pub flow nested_let_then_call_without_tilde(x: F32 at sample) -> F32 at sample {
-  let y = if x > 0.0 {
-    let q = x                                       //~ E0806
-    q
-  } else {
-    x
-  }
-  let b = lp(y)
-  b
-}
-
 pub flow call_without_tilde_in_a_closure_after_the_closure_start(x: F32 at sample) -> F32 at sample {
   let k = fn(v: F32) -> F32 { lp(v) }               //~ E0806
   x

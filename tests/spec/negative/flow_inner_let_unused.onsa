@@ -1,0 +1,114 @@
+// onsa.toml
+// [test]
+// spec = ["§5.1", "§11.2", "§18.1"]
+// fixes = 1
+
+// M11-06 A/t1, S-1513 (tasks/inner_let/spec_approved.diff). An unused `let` of a nested block of a flow body (§5.1: "参照されていても出力と `let _`（中のブロックでは、そのブロックの値の式と `let _`）から
+// 辿れない `let` が使われない束縛である", "修正候補は名前を `_` に変える形である", "E0309 の位置は使われない束縛の名前"). The `let`s here are read by nothing, so each has the candidate `_`;
+// the unused `let`s that are read (chains, `^` rings) have none and are in flow_inner_let_no_candidate.onsa. One error per flow (§18.1).
+
+pub struct Pair {
+  l: F32,
+  r: F32,
+}
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+pub flow in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let t = x * 2.0                                 //~ E0309 @9
+    x + F32.from(i)
+  }
+  ys[0]
+}
+
+pub flow in_an_if_arm(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c {
+    let a = x * 2.0                                 //~ E0309 @9
+    x
+  } else {
+    x
+  }
+}
+
+pub flow in_a_match_arm(x: F32 at sample, k: I32 at sample) -> F32 at sample {
+  match k {
+    0 => {
+      let a = x * 2.0                               //~ E0309 @11
+      x
+    },
+    _ => x,
+  }
+}
+
+pub flow in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a = x * 2.0                                 //~ E0309 @9
+    x
+  }
+  y
+}
+
+pub flow in_a_block_of_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let b = {
+      let a = x * 2.0                               //~ E0309 @11
+      x
+    }
+    b
+  }
+  y
+}
+
+pub flow one_name_of_a_tuple(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let (a, b) = (x, x * 2.0)                       //~ E0309 @13
+    a
+  }
+  y
+}
+
+pub flow one_name_of_a_struct(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let Pair { l: p, r: q } = Pair { l: x, r: x }   //~ E0309 @25
+    p
+  }
+  y
+}
+
+pub flow an_instance_in_a_replica_body(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a = lp~(x)                                  //~ E0309 @9
+    x
+  }
+  ys[0]
+}
+
+pub flow a_delay_in_a_block(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let d = prev~(x)                                //~ E0309 @9
+    x
+  }
+  y
+}
+
+pub flow the_name_of_a_sibling_arm_is_read(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c {
+    let a = x
+    a
+  } else {
+    let a = x                                       //~ E0309 @9
+    x
+  }
+}
+
+pub flow the_outer_name_is_not_the_inner_value(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let _ = x * 3.0
+    let a = x * 2.0                                 //~ E0309 @9
+    x
+  }
+  y
+}
