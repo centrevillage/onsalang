@@ -7,6 +7,9 @@ use super::*;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Scopes {
     body: Option<ExprId>,
+    /// M11-03: numbered, but not typed or walked until event defaults are supported.
+    #[serde(skip)]
+    pub(super) defaults: Vec<std::ops::Range<usize>>,
     inner: HashMap<ExprId, usize>,
 }
 
@@ -70,6 +73,7 @@ impl FlowCx {
                 });
                 if let Some(d) = default {
                     self.visit_lets(ast, d.value, Some(k));
+                    self.scopes.defaults.push(k + 1..self.pending.len());
                 }
                 self.visit_lets(ast, init, Some(k));
             }

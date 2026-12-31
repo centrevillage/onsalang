@@ -65,6 +65,59 @@ pub(super) struct Outside {
 pub(super) type Raised = (ExprId, Clock, LocalId);
 
 impl Walk<'_> {
+    /// §11.5: follow the values read by parts across nested let boundaries.
+    /// Stop at another part, whose own arguments are roots too.
+    pub(super) fn part_reads(&mut self) {
+        let mut reads: HashMap<_, Vec<_>> = HashMap::default();
+        let mut seen = HashSet::default();
+        for call in &self.cx.calls {
+            let mods = self.cx.chains.get(&call.expr).into_iter().flat_map(|c| &c.mods);
+            for root in call.args.iter().copied().chain(mods.filter_map(|m| m.plan.cond)) {
+                let mut todo = vec![root];
+                while let Some(e) = todo.pop() {
+                    if !seen.insert(e) || self.calls.contains_key(&e) {
+                        continue;
+                    }
+                    if let Some(&Target::Local(l)) = self.body.targets.get(&e) {
+                        if let Some(&k) = self.cx.let_of_local.get(&l)
+                            && !self.cx.scopes.direct(self.cx.pending[k].block)
+                        {
+                            todo.push(self.cx.pending[k].init);
+                        } else if let Origin::Arm { scrutinee, arm } = self.names.bindings[l.0 as usize].origin
+                            && !self.ast.expr(root).span.contains(self.ast.expr(scrutinee).span.start)
+                        {
+                            reads.entry((scrutinee, arm)).or_default().push(e);
+                        }
+                    }
+                    todo.extend(self.ast.value_exprs(e));
+                }
+            }
+        }
+        if !reads.is_empty() {
+            self.choices(self.a.def(self.def).as_flow().unwrap().body, &reads, &mut Vec::new());
+        }
+    }
+
+    fn choices(&mut self, e: ExprId, reads: &HashMap<(ExprId, u32), Vec<ExprId>>, path: &mut Vec<ExprId>) {
+        let (start, mut arm) = (path.len(), 0);
+        for (x, pos) in positions(self.ast, e).filter(|&(_, p)| p != Pos::Link) {
+            if matches!(pos, Pos::Branch { .. }) {
+                if let ExprKind::Match { scrutinee, .. } = self.ast.expr(e).kind
+                    && let Some(es) = reads.get(&(scrutinee, arm))
+                {
+                    let selectors: Arc<[ExprId]> = path.as_slice().into();
+                    self.via.extend(es.iter().map(|&r| (r, selectors.clone())));
+                }
+                arm += 1;
+            }
+            self.choices(x, reads, path);
+            if matches!(pos, Pos::Cond | Pos::Choose) {
+                path.push(x);
+            }
+        }
+        path.truncate(start);
+    }
+
     /// At `Check`, keep the head of a part in a branch (§11.5) for
     /// [`Walked::branch_parts`]. A `par` is counted by the parts in it.
     pub(super) fn branch_site(&mut self, e: ExprId) {

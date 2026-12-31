@@ -1126,13 +1126,17 @@ mod nested {
     /// Supply the locals of these single-name, no-shadowing trees directly:
     /// the names stage still stops at a nested statement (E0806).
     fn nested(text: &str) -> (Walked, FlowInfo, Visits) {
-        let mut a = check(&format!("{HEAD} {{ x +% p +% (m at sample) }}"));
+        nested_at(HEAD, text)
+    }
+
+    fn nested_at(head: &str, text: &str) -> (Walked, FlowInfo, Visits) {
+        let mut a = check(&format!("{head} {{ x +% p +% (m at sample) }}"));
         assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
         let id = own_def(&a, "f");
         let plan = a.plan(FlowId::decl(id)).unwrap();
         let mut body = BodyInfo { locals: plan.body.locals.clone(), ..Default::default() };
         let mut cx = FlowCx { inputs: plan.inputs.clone(), ..Default::default() };
-        let src = format!("{HEAD} {{\n{text}\n}}");
+        let src = format!("{head} {{\n{text}\n}}");
         let module = crate::tests::module(&src);
         let ast = &module.parsed.ast;
         let ItemKind::Flow(f) = &ast.item(ast.root[0]).kind else { panic!() };
@@ -1192,8 +1196,8 @@ mod nested {
                 ExprKind::Call { args, .. } => {
                     cx.calls.push(NodeCall {
                         expr: e,
-                        kind: NodeKind::Delay(Delay::Prev, None),
-                        args: vec![args[0].expr],
+                        kind: if args.len() == 3 { NodeKind::Instance(id) } else { NodeKind::Delay(Delay::Prev, None) },
+                        args: args.iter().map(|a| a.expr).collect(),
                         init_expr: None,
                         ty,
                     });
@@ -1202,10 +1206,13 @@ mod nested {
             }
         }
         for (index, expr) in ast.exprs.iter().enumerate() {
-            if let ExprKind::Path(path) = &expr.kind
-                && path.segments[0].name != Delay::Prev.name()
-            {
-                let l = body.locals.iter().position(|l| l.name == path.segments[0].name).unwrap();
+            let name = match &expr.kind {
+                ExprKind::Path(path) => &path.segments[0].name,
+                ExprKind::Feedback(id) => &id.name,
+                _ => continue,
+            };
+            if name != Delay::Prev.name() && name != "g" {
+                let l = body.locals.iter().position(|l| l.name == *name).unwrap();
                 body.targets.insert(ExprId(index as u32), Target::Local(LocalId(l as u32)));
             }
         }
@@ -1299,6 +1306,80 @@ a +% d[0]",
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_default_with_statements_stays_at_the_event_default_diagnostic() {
+        for value in [
+            "{\nlet q = 1.0\nq\n}",
+            "{\nlet q = 1.0 at sample\nq\n}",
+            "if true {\nlet q = 1.0\nq\n} else { 0.0 }",
+            "match true { _ => {\nlet q = 1.0\nq\n}, }",
+        ] {
+            let a =
+                check(&format!("pub flow f(x: F32 at sample) -> F32 at sample {{\nlet y default {value} = x\ny\n}}"));
+            let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+            assert_eq!(d.code, Code::E0200);
+        }
+    }
+
+    #[test]
+    fn a_default_does_not_block_the_stages_of_later_statements() {
+        let (w, _, _) = nested("let a default {\nlet q = 1\nq\n} = p at sample\nprev~(x).when~(a != 0)");
+        assert!(w.diag.is_none(), "{:?}", w.diag);
+        assert!(w.nodes[0].ports.is_empty());
+    }
+
+    fn only_read(info: &FlowInfo, name: &str) -> ExprId {
+        let b = &info.decl.body;
+        let mut reads = b.targets.iter().filter_map(|(&e, t)| match t {
+            Target::Local(l) if b.locals[l.0 as usize].name == name => Some(e),
+            _ => None,
+        });
+        let e = reads.next().unwrap();
+        assert!(reads.next().is_none());
+        e
+    }
+
+    #[test]
+    fn a_part_reads_the_arm_at_the_choice_clock_through_inner_lets() {
+        let head = HEAD.replace("at event", "at param");
+        for (text, clock) in [
+            ("match p { v if x > 0 => g(v, p, m), }", Clock::SAMPLE),
+            ("match p { v if x > 0 => g({\nlet t = v\nt\n}, p, m), }", Clock::SAMPLE),
+            ("match p { v if x > 0 => {\nlet t = v\nlet u = t\ng(u, p, m)\n}, }", Clock::SAMPLE),
+            ("if x > 0 { match p { v => g({\nlet t = v\nt\n}, p, m), } } else { x }", Clock::SAMPLE),
+            // An unused statement is not part of the argument's value.
+            ("match p { v if x > 0 => g({\nlet t = v\np\n}, p, m), }", Clock::Param),
+            // An inner branch does not choose the outer arm.
+            ("match p { v => if x > 0 { g({\nlet t = v\nt\n}, p, m) } else { x }, }", Clock::Param),
+        ] {
+            let (w, info, _) = nested_at(&head, text);
+            assert!(w.diag.is_none(), "{:?}", w.diag);
+            assert_eq!(w.info.exprs[&only_read(&info, "v")], clock, "{text}");
+            assert_eq!(w.lets, vec![clock; info.all_lets().len()], "{text}");
+            assert_eq!(w.lets, w.checked);
+        }
+    }
+
+    #[test]
+    fn the_loop_recomputes_its_shared_scrutinee_once_after_solving() {
+        let (w, info, visits) = nested("let a = prev~(match ^a +% p { v => {\nlet t = v\nt\n}, })\na");
+        assert!(w.diag.is_none(), "{:?}", w.diag);
+        assert_eq!(w.lets, [Clock::SAMPLE; 2]);
+        // Only the scrutinee reads p. It is visited once in each pass.
+        let p = only_read(&info, "p");
+        let modes: Vec<_> = visits.iter().filter_map(|&(m, e)| (e == p).then_some(m)).collect();
+        assert_eq!(modes, [Mode::Deps, Mode::Solve, Mode::Solve, Mode::Check]);
+    }
+
+    #[test]
+    fn the_shared_scrutinee_keeps_the_bottom_read_for_the_delay() {
+        // A delay in the arm is rejected at Check. At Solve its first
+        // argument reads the cached Param plus bottom, so it cannot yet fail.
+        let (w, _, _) = nested("let a = match ^a +% p { v => {\nlet t = prev~(v)\nt\n}, }\na");
+        assert_eq!(w.diag.unwrap().code, Code::E0811);
+        assert_eq!(w.lets, [Clock::SAMPLE; 2]);
     }
 
     #[test]

@@ -85,10 +85,8 @@ pub(super) fn of_params(w: &mut Walk, e: ExprId) -> bool {
         lets,
     };
     s.lets.resize(w.checked.len(), None);
-    for &k in &w.value_order[w.staged..] {
-        let Some(own) = w.checked[k] else { break };
+    for (k, own) in w.completed.drain(..) {
         s.of_let(k, w.cx.pending[k].init, own);
-        w.staged += 1;
     }
     let of = s.of(e).and_then(param).is_some();
     w.let_stages = s.lets;

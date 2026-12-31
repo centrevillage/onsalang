@@ -316,9 +316,12 @@ pub(super) struct Walk<'a> {
     failing: Vec<bool>,
     /// The component of the `let` walked, none of the output.
     reader: Option<usize>,
-    /// The order initializers finish in, and the prefix staged by [`stages::of_params`].
+    /// Registered order per block, and actual completions awaiting [`stages::of_params`].
     value_order: Vec<usize>,
-    staged: usize,
+    blocks: HashMap<ExprId, Vec<usize>>,
+    completed: Vec<(usize, Clock)>,
+    /// Arm reads in part arguments, including through inner lets, and their selectors.
+    via: HashMap<ExprId, Arc<[ExprId]>>,
     let_stages: Vec<Option<Clock>>,
     /// [`Walked::output`].
     output: Clock,
@@ -420,7 +423,9 @@ pub(super) fn walk(
         failing: vec![false; n],
         reader: None,
         value_order: lets::value_order(cx.pending.iter().map(|p| p.parent)),
-        staged: 0,
+        blocks: HashMap::default(),
+        completed: Vec::new(),
+        via: HashMap::default(),
         let_stages: Vec::new(),
         output: Clock::SAMPLE,
         parts: 0,
@@ -433,6 +438,10 @@ pub(super) fn walk(
     };
     for (l, input) in cx.inputs.iter().zip(&decl.inputs) {
         Arc::make_mut(&mut w.out.locals).insert(*l, input.body_clock());
+    }
+    for range in &cx.scopes.defaults {
+        w.lets[range.clone()].fill(Some(Clock::Error));
+        w.checked[range.clone()].fill(Some(Clock::Error));
     }
     w.solve();
     w.check();
@@ -463,9 +472,14 @@ impl Walk<'_> {
         let mut sources = Vec::new();
         let cx = self.cx;
         if cx.pending.iter().any(|p| !cx.scopes.direct(p.block)) {
+            self.part_reads();
             // A scrutinee can itself read the binding of an enclosing arm.
-            for binding in &self.names.bindings {
-                if let Origin::Arm { scrutinee, .. } = binding.origin {
+            let arms = self.names.bindings.iter().filter_map(|b| match &b.origin {
+                Origin::Arm { scrutinee, .. } => Some(std::slice::from_ref(scrutinee)),
+                _ => None,
+            });
+            for selectors in arms.chain(self.via.values().map(AsRef::as_ref)) {
+                for &scrutinee in selectors {
                     self.sources.entry(scrutinee).or_insert_with(|| {
                         sources.push(scrutinee);
                         cx.pending.len() + sources.len() - 1
@@ -487,7 +501,9 @@ impl Walk<'_> {
     fn clock_deps(&mut self, sources: &[ExprId]) -> Vec<Vec<usize>> {
         let mut deps = Vec::with_capacity(self.cx.pending.len() + sources.len());
         for root in self.cx.pending.iter().map(|p| p.init).chain(sources.iter().copied()) {
-            self.expr(root);
+            if self.lets.get(deps.len()).is_none_or(Option::is_none) {
+                self.expr(root);
+            }
             let mut d = std::mem::take(&mut self.deps);
             d.sort_unstable();
             d.dedup();
@@ -503,7 +519,7 @@ impl Walk<'_> {
             // operands to the loop. Shared scrutinees are evaluated on demand.
             let count =
                 if sources.is_empty() { scc.lets.len() } else { scc.lets.partition_point(|&k| k < self.lets.len()) };
-            if count == 0 {
+            if count == 0 || self.lets[scc.lets[0]].is_some() {
                 continue;
             }
             let shared = scc.lets.split_off(count);
@@ -556,9 +572,13 @@ impl Walk<'_> {
     fn check(&mut self) {
         self.mode = Mode::Check;
         self.reader = None;
-        for (k, p) in self.cx.pending.iter().enumerate() {
+        for i in 0..self.value_order.len() {
+            let k = self.value_order[i];
+            let p = &self.cx.pending[k];
             if self.cx.scopes.direct(p.block) {
                 self.statement(k);
+            } else if self.checked[k].is_none() {
+                self.blocks.entry(p.block).or_default().push(k);
             }
         }
         if let Some(out) = self.cx.output {
@@ -581,6 +601,7 @@ impl Walk<'_> {
     fn statement(&mut self, k: usize) {
         let p = &self.cx.pending[k];
         let outer = (self.reader, self.stmt, self.returning.take());
+        let parts = std::mem::take(&mut self.parts);
         self.recorder.start_root(Owner::Let(k as u32));
         self.reader = Some(self.component[k]);
         self.stmt = Some(Stmt { root: p.init, start: p.span.start });
@@ -590,6 +611,7 @@ impl Walk<'_> {
         }
         self.settle(p.init, c);
         self.checked[k] = Some(c);
+        self.completed.push((k, c));
         for &l in &p.locals {
             Arc::make_mut(&mut self.out.locals).insert(l, c);
         }
@@ -598,6 +620,7 @@ impl Walk<'_> {
         }
         self.check_let(p);
         self.recorder.end_root();
+        self.parts = parts;
         (self.reader, self.stmt, self.returning) = outer;
     }
 
@@ -708,13 +731,13 @@ impl Walk<'_> {
     /// ([`super::positions`], §11.5): of a conditional one, in its place.
     fn placed(&mut self, x: ExprId, p: Pos) -> Option<Clock> {
         let site = match p {
-            Pos::Always | Pos::Cond => return self.expr(x),
+            Pos::Always | Pos::Cond => return self.scrutinee(x),
             Pos::Choose => Site::Choose,
             Pos::Right => Site::Right,
             Pos::Link => onsa_diag::internal::bug(self.span(x), "a later `if` of a chain walked as a part"),
             Pos::Branch { .. } => onsa_diag::internal::bug(self.span(x), "a branch walked as a part"),
         };
-        self.at(site, |w| w.expr(x))
+        self.at(site, |w| w.scrutinee(x))
     }
 
     /// The candidate that lifts the thing with state `e` of the kind `kind`
@@ -790,10 +813,8 @@ impl Walk<'_> {
             ExprKind::Struct { fields, .. } => self.join_of(e, fields.iter().map(|(_, x)| *x)),
             ExprKind::Block(b) => {
                 if self.checking() {
-                    for stmt in &b.stmts {
-                        if let Some(&k) = self.cx.let_of_stmt.get(stmt) {
-                            self.statement(k);
-                        }
+                    for k in self.blocks.remove(&e).unwrap_or_default() {
+                        self.statement(k);
                     }
                 }
                 match b.tail {
@@ -854,14 +875,19 @@ impl Walk<'_> {
             match self.names.bindings[id.0 as usize].origin {
                 Origin::Par(_) => return Some(Clock::Const),
                 Origin::Arm { scrutinee, .. } if self.sources.contains_key(&scrutinee) => {
-                    return self.scrutinee(scrutinee);
+                    let c = self.scrutinee(scrutinee);
+                    if let Some(xs) = self.via.get(&e).cloned() {
+                        let sel = xs.iter().fold(Sel::NONE, |s, &x| s.join(x, self.scrutinee(x)));
+                        return self.fast_read(e, id, c, sel);
+                    }
+                    return c;
                 }
                 _ => {}
             }
         }
         if let Some(&c) = self.scoped.get(&id) {
             return match self.fast.get(&id) {
-                Some(&(level, sel)) if self.parts > level => self.fast_read(e, id, c, sel),
+                Some(&(level, sel)) if self.parts > level || self.via.contains_key(&e) => self.fast_read(e, id, c, sel),
                 _ => c,
             };
         }
