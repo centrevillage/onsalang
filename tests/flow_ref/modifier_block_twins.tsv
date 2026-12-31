@@ -58,12 +58,12 @@ out=[0x422c0000 0x42820000 0x42ae0000 0x42da0000]
 process 5 params r=false frames=2
 out=[0x42ca0000 0x42cc0000]
 process 5 params r=true frames=2
-out=[0x3f800000 0x3f800000]
+out=[0x43490000 0x43490000]
 process 5 params r=false frames=4
 out=[0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
 process 6 params r=true frames=8 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000]
 out=[0x00000000 0x00000000 0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]
-@ a reset at the grid of sample / 4, and a reset outside a block that holds a when~ (the rings and the dealt array are put back)
+@ a reset at the grid of sample / 4, and a reset outside a block that holds a when~ (the rings are put back, the dealt array is not)
 init 0 modifier_block_twins.reset_grid sr=0x41000000
 init 1 modifier_block_twins.reset_outside sr=0x41000000
 process 0 params r=false frames=4
@@ -73,4 +73,4 @@ out=[0x3f800000 0x40000000 0x40400000 0x40800000]
 process 0 params r=false frames=4
 out=[0x40a00000 0x40c00000 0x40e00000 0x41000000]
 process 1 frames=12 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000 0x41300000 0x41400000] c=[true true true true true true true true true true true true] r=[false false false false false true false false false false false false]
-out=[0x00000000 0x00000000 0x3f800000 0x40400000 0x40c00000 0x00000000 0x00000000 0x40c00000 0x41500000 0x41a80000 0x41f00000 0x42200000]
+out=[0x00000000 0x00000000 0x3f800000 0x40400000 0x40c00000 0x41200000 0x00000000 0x40c00000 0x41500000 0x41a80000 0x41f00000 0x42200000]

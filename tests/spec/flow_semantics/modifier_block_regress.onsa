@@ -9,7 +9,7 @@
 // (2) A condition that is a value of the kind `param` with an `at` put on it (`p at sample`, `p at (sample / 2)`): "刻まない値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段（定数・`init`・`param`）の式として扱う" and
 //     "`at` は `e` の値も評価の段も変えず、状態も作らない" (§11.3), so the condition is read when it is read without the `at` (at the time of the run, "刻まない値とイベントの値は走りの時点で読む", §11.10) and is not gathered with the inputs of the block (which would make it N samples late).
 //     The tick of a `reset_if~` is the clock the condition has, `at` included (§11.10), so `p at (sample / 2)` is read at the grid of `sample / 2`; it is the same value as a flow of its own that has the `reset_if~` and is run under the block.
-// (3) A `reset_if~` inside a block that puts back the array that its `.down~` deals: a reset at the second of the 2 samples of a dealt burst gives the array of the default for that sample ("配る配列は `T.default()` に戻り", §11.9), and what was dealt before it stays.
+// (3) A `reset_if~` inside a block, outside an inner `.down~` that deals: a reset at the second of the 2 samples of a dealt burst does not touch the array (S-1567, §11.9: "配る配列には、どこに付けた `reset_if~` も触れず、次の遅い刻みまで残りの要素を配る"), and the next tick computes from the part put back.
 // A block `.up~(N).down~(N)` makes a tick at the frames 0, N, 2N ...; the tick t gathers the N samples t - N .. t - 1 of the inputs and of a condition that is faster than the tick (phase 0: the defaults, `false`), the run j reads the entry j, and the N outputs are dealt to the frames t .. t + N - 1.
 // A run that is stopped gives the last output of the part ("止まっている間は最後の出力を保つ", `T.default()` before the first run), a burst read by a stopped run is the last value of the last output, repeated. `cnt` counts the runs that were made.
 
@@ -137,17 +137,17 @@ test "(2) a reset_if~(p at (sample / 2)) under .up~(4).down~(4) is read at the g
   assert all == [1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0]
 }
 
-test "(3) a reset_if~ at the second sample of a dealt burst: that sample reads the default, what was dealt before stays, and the burst after starts from the part put back" {
+test "(3) a reset_if~ at the second sample of a dealt burst: that sample reads what was dealt (S-1567), and the burst after starts from the part put back" {
   // `cnt~().up~(2).up~(2).down~(2)` makes 4 runs of cnt for every tick of its `.down~(2)`, dealt to the 2 samples of the tick as the pairs (4 k + 1, 4 k + 2), (4 k + 3, 4 k + 4); the tick is at the even samples of the part under `.up~(2).down~(2)`, which
   // are the frames (the 2 runs of a tick of the outer block are the frames t, t + 1). The outer tick t gathers r(t - 2), r(t - 1) and the run j puts the part back before it when entry j is true. g2 reads a + 1000 b.
   // r is true at the frames 3 and 5: the reset is before the run of the frame 5 (entry 1 of the tick 4) and of the frame 7 (entry 1 of the tick 6). No reset before: the frames 0 .. 4 are the pairs (1, 2) (3, 4) (5, 6) (7, 8) (9, 10).
-  // At the frame 5 the part is put back before its stage and the `.down~(2)` does not tick at an odd sample, so the sample reads the array dealt, put back: (0, 0): 0. The frame 6 ticks again from cnt put back: (1, 2), then the frame 7 is put back again: 0.
+  // At the frame 5 the part is put back before its stage and the `.down~(2)` does not tick at an odd sample, so the sample reads the array dealt, which is kept: (11, 12). The frame 6 ticks again from cnt put back: (1, 2), and at the frame 7 the part is put back again, the array is kept: (3, 4).
   // The frames 8 .. 11 are from cnt put back at the frame 7: (1, 2) (3, 4) (5, 6) (7, 8).
   let rs: [Bool; 12] = [false, false, false, true, false, true, false, false, false, false, false, false]
   var out: [F32; 12] = [9.0; 12]
   var st = deal_reset.init(8.0)
   deal_reset.process(inout st, rs, inout out)
-  assert out == [2001.0, 4003.0, 6005.0, 8007.0, 10009.0, 0.0, 2001.0, 0.0, 2001.0, 4003.0, 6005.0, 8007.0]
+  assert out == [2001.0, 4003.0, 6005.0, 8007.0, 10009.0, 12011.0, 2001.0, 4003.0, 2001.0, 4003.0, 6005.0, 8007.0]
   var cut: [F32; 12] = [9.0; 12]
   var sc = deal_reset.init(8.0)
   deal_reset.process(inout sc, rs.slice(0, 6), inout cut.slice(0, 6))

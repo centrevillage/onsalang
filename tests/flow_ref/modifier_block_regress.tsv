@@ -59,12 +59,12 @@ out=[0x3f800000 0x40000000 0x3f800000 0x40000000]
 init 2 modifier_block_regress.reset_grid sr=0x41000000
 process 2 params p=true frames=8
 out=[0x3f800000 0x40000000 0x3f800000 0x40000000 0x3f800000 0x40000000 0x3f800000 0x40000000]
-@ (3) a reset_if~ at the second sample of a dealt burst: that sample reads the default, what was dealt before stays, and the burst after starts from the part put back
+@ (3) a reset_if~ at the second sample of a dealt burst: that sample reads what was dealt (S-1567), and the burst after starts from the part put back
 init 0 modifier_block_regress.deal_reset sr=0x41000000
 process 0 frames=12 in r=[false false false true false true false false false false false false]
-out=[0x44fa2000 0x457a3000 0x45bba800 0x45fa3800 0x461c6400 0x00000000 0x44fa2000 0x00000000 0x44fa2000 0x457a3000 0x45bba800 0x45fa3800]
+out=[0x44fa2000 0x457a3000 0x45bba800 0x45fa3800 0x461c6400 0x463bac00 0x44fa2000 0x457a3000 0x44fa2000 0x457a3000 0x45bba800 0x45fa3800]
 init 1 modifier_block_regress.deal_reset sr=0x41000000
 process 1 frames=6 in r=[false false false true false true]
-out=[0x44fa2000 0x457a3000 0x45bba800 0x45fa3800 0x461c6400 0x00000000]
+out=[0x44fa2000 0x457a3000 0x45bba800 0x45fa3800 0x461c6400 0x463bac00]
 process 1 frames=6 in r=[false false false false false false]
-out=[0x44fa2000 0x00000000 0x44fa2000 0x457a3000 0x45bba800 0x45fa3800]
+out=[0x44fa2000 0x457a3000 0x44fa2000 0x457a3000 0x45bba800 0x45fa3800]

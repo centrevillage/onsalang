@@ -47,15 +47,15 @@ pub flow outside(@param(min: 0.0, max: 3.0, default: 2.0) p: F32 at param) -> F3
 }
 
 // §11.9, §11.10. On either side W ticks at frames 0, 2, 4. Reset before frame 2 gives n = 10, 10, 20.
-// The slower field is written at 0 and 4 and reset to zero at 2, giving 1, 0, 1. By §11.3 and §11.10
-// the block output (200), let (2) and computed part (4) survive even with a tick clock attached.
-test "reset inside and outside down keeps parameters and clears tick fields" {
+// The slower field is written at 0 and 4; the reset at 2 does not touch it (S-1567, §11.10: "`sample / N` の値のもの（本体の中の `at` の欄、…）には触れない"), giving 1, 1, 1: the delay is back at its init 1.0 for the tick of 4.
+// By §11.3 and §11.10 the block output (200), let (2) and computed part (4) survive even with a tick clock attached.
+test "reset inside and outside down keeps parameters and tick fields" {
   var a: [F32; 6] = [0.0; 6]
   var b: [F32; 6] = [0.0; 6]
   var sa = inside.init(8.0)
   var sb = outside.init(8.0)
   inside.process(inout sa, inside.Params { p: 2.0 }, inout a)
   outside.process(inout sb, outside.Params { p: 2.0 }, inout b)
-  assert a == [217.0, 217.0, 216.0, 216.0, 227.0, 227.0]
-  assert b == [217.0, 217.0, 216.0, 216.0, 227.0, 227.0]
+  assert a == [217.0, 217.0, 217.0, 217.0, 227.0, 227.0]
+  assert b == [217.0, 217.0, 217.0, 217.0, 227.0, 227.0]
 }

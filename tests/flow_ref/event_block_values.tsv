@@ -33,7 +33,7 @@ process 0 frames=8
 out=[1 1 12 12 123 123 1234 1234]
 process 1 frames=8
 out=[12 12 1234 1234 123456 123456 12345678 12345678]
-@ a reset by an event at the frame 3, between the ticks 2 and 4: inside the boundary it puts back the sum only, outside it puts back the ring and the dealt array too
+@ a reset by an event at the frame 3, between the ticks 2 and 4: inside the boundary it puts back the sum only, outside it puts back the ring too, not the dealt array (S-1567)
 init 0 event_block_values.bk_none sr=0x41000000
 init 1 event_block_values.bk_in sr=0x41000000
 init 2 event_block_values.bk_out sr=0x41000000
@@ -42,14 +42,14 @@ out=[0 0 1 3 6 10 15 21]
 process 1 frames=8 in x=[1 2 3 4 5 6 7 8] r=[0 0 0 1 0 0 0 0]
 out=[0 0 1 3 3 7 12 18]
 process 2 frames=8 in x=[1 2 3 4 5 6 7 8] r=[0 0 0 1 0 0 0 0]
-out=[0 0 1 0 0 4 9 15]
-@ a reset by an event at the frame 4, the frame of a tick, is after the tick: inside it keeps what the tick dealt, outside it puts back the two dealt elements, and the ring that is written from the frame 4 is whole for the tick 6
+out=[0 0 1 3 0 4 9 15]
+@ a reset by an event at the frame 4, the frame of a tick, is after the tick: the dealt elements are kept inside and outside (S-1567), and the ring that is written from the frame 4 is whole for the tick 6
 init 0 event_block_values.bk_in sr=0x41000000
 init 1 event_block_values.bk_out sr=0x41000000
 process 0 frames=8 in x=[1 2 3 4 5 6 7 8] r=[0 0 0 0 1 0 0 0]
 out=[0 0 1 3 6 10 5 11]
 process 1 frames=8 in x=[1 2 3 4 5 6 7 8] r=[0 0 0 0 1 0 0 0]
-out=[0 0 1 3 0 0 5 11]
+out=[0 0 1 3 6 10 5 11]
 @ a when~ of an event inside the block reads the last event before the tick, at the run: all runs of a tick run or stop together
 init 0 event_block_values.bw_in sr=0x41000000
 process 0 frames=8 in x=[1 2 3 4 5 6 7 8] v=[0 0 1 1 1 0 0 0]

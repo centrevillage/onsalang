@@ -65,6 +65,19 @@ impl FlowInfo {
             }
     }
 
+    /// Which of the fields that start at `T.default()` a `reset_if~` of
+    /// this instance sets back (§11.10, S-1567). Values of slow ticks and
+    /// arrays being dealt last until the next write, on the same grid.
+    pub fn resets_default(&self, of: FieldOf) -> bool {
+        self.starts_default(of)
+            && match of {
+                FieldOf::Input(l) | FieldOf::Let(l) => !self.own_stage(l).is_some_and(ClockStage::slow_tick),
+                FieldOf::Hoist(h) => !self.hoist(h).stage.slow_tick(),
+                FieldOf::Node(_, Part::Deal(_)) => false,
+                _ => true,
+            }
+    }
+
     /// What `init` writes of the field `of` (R-92, V-17): `Set`, but
     /// `Later` of one first written before it is read at a later stage, or
     /// at `init` under conditions: of `param` an input, a `let` and a
@@ -266,14 +279,12 @@ impl PlanNode {
     }
 
     /// What the `.reset_if~` at the place `at` of its chain sets back to
-    /// `T.default()` (§11.10): the rings and the array of each boundary
-    /// inside it and the held output of each guard inside it, not the
-    /// conditions and the counts. The one list of it (D-15).
+    /// `T.default()` (§11.10): the rings of each boundary and the held
+    /// output of each guard inside it. The arrays keep dealing (§11.9).
     pub fn reset_parts(&self, at: u32) -> Vec<Part> {
         let mut parts = Vec::new();
         for (b, x) in (0u32..).zip(&self.bounds).filter(|b| b.1.at < at) {
             parts.extend(x.gathers.iter().map(|&(port, _)| Part::Gather { bound: b, port }));
-            parts.extend(x.deals.then_some(Part::Deal(b)));
         }
         parts.extend((0u32..).zip(&self.guards).filter(|g| g.1.at < at).map(|g| Part::Held(g.0)));
         parts

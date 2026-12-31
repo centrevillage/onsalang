@@ -4,10 +4,9 @@
 // spec = ["§11.3", "§11.9", "§11.10"]
 
 // W7-11 U2c/t, S-1197, worked out by hand from the text. §11.3: the field or the element of a name of a tick that stands where a condition of another clock selects it (`if g { s.vel at sample } else { x }`, `g` is `sample`) is read
-// "条件によらず、守りを付けずに刻みごとに読む" (the field is written at every tick, whether the condition holds or not), the field that keeps it is "その読み（連なりの全体）の型" (`F32` for `s.vel`), and "初めの値と `reset_if~` の後だけ" differ
-// between reading the field at the tick and reading it when it comes: "刻みで書いて速い段が読むフィールド…の戻り先は `T.default()`" (§11.3, §11.10), so after a reset it is `F32.default()` = 0.0 for `s.vel at sample`, and `M.default().vel` for the whole read
-// first (`(s at sample).vel`). `M` has a `Default` written by hand with `vel` 1.0, and `D` a declared default `vel: F32 = 1.0`, so the two are told apart.
-// The tick is `sample / 4` (the frames 0, 4, 8 of 12): `k = prev~(^k at (sample / 4)) + 1.0` is 1, 2, 3, so the field `vel = k + 10` is 11 (frames 0..3), 12 (4..7), 13 (8..11). A reset puts `k` back too (the delay is a state of the part), so
+// "条件によらず、守りを付けずに刻みごとに読む" (the field is written at every tick, whether the condition holds or not), and the field that keeps it is "その読み（連なりの全体）の型" (`F32` for `s.vel`, the whole `M` for `(s at sample).vel`).
+// S-1567 (§11.10: "`sample / N` の値のもの（本体の中の `at` の欄、…を含む）には触れない。…次のその刻みが書き直すまで、初期化の前に書いた値が読まれる。その刻みは、戻した状態から計算する"): after a reset both keep the value of the last tick.
+// The tick is `sample / 4` (the frames 0, 4, 8 of 12): `k = prev~(^k at (sample / 4)) + 1.0` is 1, 2, 3, so the field `vel = k + 10` is 11 (frames 0..3), 12 (4..7), 13 (8..11). A reset puts `k` back (the delay is a state of the part), so
 // the tick of the frame 8 after a reset at the frame 5 gives k = 1 and 11 again. `x` is the frame number. The values with no condition are in slow_field_reads_outside_conditions_values.onsa.
 
 pub struct M {
@@ -160,47 +159,47 @@ test "the inner struct read first under a condition has the same values while no
   assert out == [0.0, 1.0, 2.0, 3.0, 4.0, 12.0, 12.0, 7.0, 13.0, 9.0, 10.0, 13.0]
 }
 
-test "after a reset the field of the type F32 is F32.default() until the next tick" {
-  // The reset at the frame 5 puts the field back to 0.0 (the frames 5 and 7; the frame 6 is the other branch, x = 6) and k back to 0, so the tick of the frame 8 gives k = 1: 11.
+test "after a reset the field of the type F32 keeps its value until the next tick" {
+  // The reset at the frame 5 keeps the field (12 at the frames 5 and 7; the frame 6 is the other branch, x = 6) and puts k back to 0, so the tick of the frame 8 gives k = 1: 11.
   var out: [F32; 12] = [0.0; 12]
   var st = reset_cond_field.init(8.0)
   reset_cond_field.process(inout st, reset_cond_field.In { x: XS, g: GB, r: RB }, inout out)
-  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 0.0, 6.0, 0.0, 11.0, 11.0, 11.0, 11.0]
+  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 12.0, 6.0, 12.0, 11.0, 11.0, 11.0, 11.0]
 }
 
-test "after a reset the whole read first is M.default() until the next tick, so its vel is 1.0" {
+test "after a reset the whole read first keeps its value until the next tick" {
   var out: [F32; 12] = [0.0; 12]
   var st = reset_cond_whole.init(8.0)
   reset_cond_whole.process(inout st, reset_cond_whole.In { x: XS, g: GB, r: RB }, inout out)
-  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 1.0, 6.0, 1.0, 11.0, 11.0, 11.0, 11.0]
+  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 12.0, 6.0, 12.0, 11.0, 11.0, 11.0, 11.0]
 }
 
-test "after a reset the element of a tuple is F32.default() until the next tick" {
+test "after a reset the element of a tuple keeps its value until the next tick" {
   var out: [F32; 12] = [0.0; 12]
   var st = reset_cond_tuple.init(8.0)
   reset_cond_tuple.process(inout st, reset_cond_tuple.In { x: XS, g: GB, r: RB }, inout out)
-  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 0.0, 6.0, 0.0, 11.0, 11.0, 11.0, 11.0]
+  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 12.0, 6.0, 12.0, 11.0, 11.0, 11.0, 11.0]
 }
 
-test "after a reset the nested field is F32.default() (0.0), not the declared default of the struct" {
+test "after a reset the nested field keeps its value until the next tick" {
   var out: [F32; 12] = [0.0; 12]
   var st = reset_cond_nested_field.init(8.0)
   reset_cond_nested_field.process(inout st, reset_cond_nested_field.In { x: XS, g: GB, r: RB }, inout out)
-  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 0.0, 6.0, 0.0, 11.0, 11.0, 11.0, 11.0]
+  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 12.0, 6.0, 12.0, 11.0, 11.0, 11.0, 11.0]
 }
 
-test "after a reset the whole nested value read first has the declared default vel 1.0" {
+test "after a reset the whole nested value read first keeps its value until the next tick" {
   var out: [F32; 12] = [0.0; 12]
   var st = reset_cond_nested_whole.init(8.0)
   reset_cond_nested_whole.process(inout st, reset_cond_nested_whole.In { x: XS, g: GB, r: RB }, inout out)
-  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 1.0, 6.0, 1.0, 11.0, 11.0, 11.0, 11.0]
+  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 12.0, 6.0, 12.0, 11.0, 11.0, 11.0, 11.0]
 }
 
-test "after a reset the inner struct read first has the declared default vel 1.0" {
+test "after a reset the inner struct read first keeps its value until the next tick" {
   var out: [F32; 12] = [0.0; 12]
   var st = reset_cond_nested_part.init(8.0)
   reset_cond_nested_part.process(inout st, reset_cond_nested_part.In { x: XS, g: GB, r: RB }, inout out)
-  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 1.0, 6.0, 1.0, 11.0, 11.0, 11.0, 11.0]
+  assert out == [11.0, 11.0, 11.0, 11.0, 12.0, 12.0, 6.0, 12.0, 11.0, 11.0, 11.0, 11.0]
 }
 
 test "the copies of a par keep a field each" {

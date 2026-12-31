@@ -1,0 +1,126 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.10", "§11.9", "§11.3"]
+
+// S-1567 (M11-03) with `when~`, worked out by hand. §11.10: "ただし、`when~` で止まる部品では W より遅い中の刻みも W の段で動く…ので、その `when~` の外（右）の `reset_if~` はその前に戻し、中の遅い刻みが動く位置では、戻した状態から計算した値が読まれる（名前の flow の
+// 本体の `when~` も同じ。…）。`when~` の内（左）の `reset_if~` は、先に書いた後に戻す。" A field of `sample / N` is not touched ("…には触れない"). `x.when~(c).reset_if~(r)` also resets on the stopped frames and puts the kept output back (S-1222).
+// The grid of sample / 4 inside a stopped part counts the frames that run (§11.9). C is false at the frames 5 and 6, so the runs m = 0 .. 13 are at the frames 0 1 2 3 4 7 .. 15, and the ticks of the part (m = 0 4 8 12) at the frames 0 4 10 14.
+
+flow count4() -> U32 at sample {
+  let p = prev~(^p) + (1 at (sample / 4))
+  p at sample
+}
+
+flow gated(c: Bool at sample) -> U32 at sample {
+  count4~().when~(c)
+}
+
+pub flow outer(c: Bool at sample, r: Bool at sample) -> U32 at sample { count4~().when~(c).reset_if~(r) }
+pub flow inner(c: Bool at sample, r: Bool at sample) -> U32 at sample { count4~().reset_if~(r).when~(c) }
+pub flow wrapped(c: Bool at sample, r: Bool at sample) -> U32 at sample { gated~(c).reset_if~(r) }
+
+const C: [Bool; 16] = [true, true, true, true, true, false, false, true, true, true, true, true, true, true, true, true]
+const NONE: [Bool; 16] = [false; 16]
+const AT4: [Bool; 16] = [false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false]
+const AT6: [Bool; 16] = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false]
+const AT7: [Bool; 16] = [false, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false]
+const AT10: [Bool; 16] = [false, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false]
+const PLAIN: [U32; 16] = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4]
+// the field stays 2 to the tick of the frame 10, which starts from the state put back
+const BACK: [U32; 16] = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 2, 2]
+
+fn outer_of(r: [Bool; 16]) -> [U32; 16] {
+  var out: [U32; 16] = [9; 16]
+  var st = outer.init(8.0)
+  outer.process(inout st, outer.In { c: C, r: r }, inout out)
+  out
+}
+
+fn inner_of(r: [Bool; 16]) -> [U32; 16] {
+  var out: [U32; 16] = [9; 16]
+  var st = inner.init(8.0)
+  inner.process(inout st, inner.In { c: C, r: r }, inout out)
+  out
+}
+
+fn wrapped_of(r: [Bool; 16]) -> [U32; 16] {
+  var out: [U32; 16] = [9; 16]
+  var st = wrapped.init(8.0)
+  wrapped.process(inout st, wrapped.In { c: C, r: r }, inout out)
+  out
+}
+
+test "with no reset the three give the same" {
+  assert outer_of(NONE) == PLAIN
+  assert inner_of(NONE) == PLAIN
+  assert wrapped_of(NONE) == PLAIN
+}
+
+test "a reset on a stopped frame: outside the when~ it puts the kept output back and not the field, inside the when~ it is not read" {
+  // outer: the frame 6 reads the output put back (0); the frame 7 runs and reads the field of the part, 2.
+  let want: [U32; 16] = [1, 1, 1, 1, 2, 2, 0, 2, 2, 2, 1, 1, 1, 1, 2, 2]
+  assert outer_of(AT6) == want
+  assert wrapped_of(AT6) == want
+  assert inner_of(AT6) == PLAIN
+}
+
+test "a reset at a run that is not a tick of the part keeps the field, inside and outside" {
+  assert outer_of(AT7) == BACK
+  assert inner_of(AT7) == BACK
+  assert wrapped_of(AT7) == BACK
+}
+
+test "a reset at a run that is a tick of the part: outside the when~ the tick computes from the state put back, inside it the tick writes first and its value stays" {
+  // the frame 10 (m = 8): outside 1, 2 at m = 12; inside the field keeps the 3 that the tick wrote, then 1 at m = 12.
+  assert outer_of(AT10) == BACK
+  assert wrapped_of(AT10) == BACK
+  assert inner_of(AT10) == [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 1, 1]
+  // the frame 4 (m = 4): outside 1 from the frame 4, held while stopped; inside 2.
+  let want: [U32; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3]
+  assert outer_of(AT4) == want
+  assert wrapped_of(AT4) == want
+  assert inner_of(AT4) == BACK
+}
+
+// An input at `sample / 4` that a part reads at `sample` is not put back: the three ways to pass the condition of the `when~` give the same (S-1186, the note of S-1567).
+// `on` is true at its ticks 1 and 3 (the frames 0 8) and false at 2 (the frame 4).
+flow acc(x: F32 at sample) -> F32 at sample {
+  let n = prev~(^n) + x
+  n
+}
+flow on() -> Bool at sample {
+  let k: U32 = prev~(^k) + 1
+  k != 2
+}
+flow by_sample(c: Bool at sample) -> F32 at sample { acc~(1.0).when~(c) }
+flow by_slow(c: Bool at (sample / 4)) -> F32 at sample { acc~(1.0).when~(c at sample) }
+pub flow in_place(r: Bool at sample) -> F32 at sample {
+  let c = on~().down~(4)
+  acc~(1.0).when~(c at sample).reset_if~(r)
+}
+pub flow port_sample(r: Bool at sample) -> F32 at sample {
+  let c = on~().down~(4)
+  by_sample~(c at sample).reset_if~(r)
+}
+pub flow port_slow(r: Bool at sample) -> F32 at sample {
+  let c = on~().down~(4)
+  by_slow~(c).reset_if~(r)
+}
+
+test "a slow input of the part is kept: the three ways to pass a condition give the same values" {
+  let r: [Bool; 12] = [false, false, true, false, false, false, false, false, false, false, false, false]
+  let want: [F32; 12] = [1.0, 2.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var x: [F32; 12] = [0.0; 12]
+  var y: [F32; 12] = [0.0; 12]
+  var z: [F32; 12] = [0.0; 12]
+  var sx = in_place.init(8.0)
+  var sy = port_sample.init(8.0)
+  var sz = port_slow.init(8.0)
+  in_place.process(inout sx, r, inout x)
+  port_sample.process(inout sy, r, inout y)
+  port_slow.process(inout sz, r, inout z)
+  assert x == want
+  assert y == want
+  assert z == want
+}

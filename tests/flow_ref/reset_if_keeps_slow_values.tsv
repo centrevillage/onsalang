@@ -1,0 +1,62 @@
+# flow_ref 1 source=tests/spec/flow_semantics/reset_if_keeps_slow_values.onsa tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
+@ the example of 11.10: a reset at the frame 5 reads .8 to the next tick, which starts from the state put back
+init 0 reset_if_keeps_slow_values.tremolo_reset sr=0x41000000
+init 1 reset_if_keeps_slow_values.tremolo_reset sr=0x41000000
+process 0 frames=8 in x=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] r=[false false false false false false false false]
+out=[0x3f666666 0x3f666666 0x3f666666 0x3f666666 0x3f4ccccd 0x3f4ccccd 0x3f4ccccd 0x3f4ccccd]
+process 1 frames=16 in x=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] r=[false false false false false true false false false false false false false false false false]
+out=[0x3f666666 0x3f666666 0x3f666666 0x3f666666 0x3f4ccccd 0x3f4ccccd 0x3f4ccccd 0x3f4ccccd 0x3f666666 0x3f666666 0x3f666666 0x3f666666 0x3f4ccccd 0x3f4ccccd 0x3f4ccccd 0x3f4ccccd]
+@ a condition of sample at a tick is read after that tick: the value the tick wrote from the state before the reset stays for the 4 samples
+init 0 reset_if_keeps_slow_values.tremolo_reset sr=0x41000000
+process 0 frames=16 in x=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000] r=[false false false false false false false false true false false false false false false false]
+out=[0x3f666666 0x3f666666 0x3f666666 0x3f666666 0x3f4ccccd 0x3f4ccccd 0x3f4ccccd 0x3f4ccccd 0x3f333333 0x3f333333 0x3f333333 0x3f333333 0x3f666666 0x3f666666 0x3f666666 0x3f666666]
+init 1 reset_if_keeps_slow_values.count_signal sr=0x41000000
+process 1 frames=16 in r=[false false false false false false false false true false false false false false false false]
+out=[1 1 1 1 2 2 2 2 3 3 3 3 1 1 1 1]
+@ a condition of the kind param is read at each frame and at the tick of its `at`: off the grid the field stays, at a tick of sample / 4 the reset is before the tick of the part
+init 0 reset_if_keeps_slow_values.count_param sr=0x41000000
+init 1 reset_if_keeps_slow_values.count_grid sr=0x41000000
+process 0 params r=false frames=5
+out=[1 1 1 1 2]
+process 0 params r=true frames=1
+out=[2]
+process 0 params r=false frames=10
+out=[2 2 1 1 1 1 2 2 2 2]
+process 1 params r=false frames=4
+out=[1 1 1 1]
+process 1 params r=true frames=4
+out=[1 1 1 1]
+process 1 params r=false frames=8
+out=[2 2 2 2 3 3 3 3]
+@ an event between two ticks leaves the field, an event at a tick is before the tick
+init 0 reset_if_keeps_slow_values.count_event sr=0x41000000
+init 1 reset_if_keeps_slow_values.count_event sr=0x41000000
+process 0 frames=16 events=[5:e=0x3f800000]
+out=[1 1 1 1 2 2 2 2 1 1 1 1 2 2 2 2]
+process 1 frames=16 events=[8:e=0x3f800000]
+out=[1 1 1 1 2 2 2 2 1 1 1 1 2 2 2 2]
+@ the reset goes down to a part inside and keeps its field, and only the copy of a par whose condition holds is put back
+init 0 reset_if_keeps_slow_values.nested sr=0x41000000
+process 0 frames=16 in r=[false false false false false true false false false false false false false false false false]
+out=[10 10 10 10 20 20 20 20 10 10 10 10 20 20 20 20]
+init 1 reset_if_keeps_slow_values.one_copy sr=0x41000000
+process 1 frames=16 in r=[false false false false false true false false false false false false false false false false]
+out[0]=[1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4]
+out[1]=[1 1 1 1 2 2 2 2 1 1 1 1 2 2 2 2]
+@ where the value is computed changes nothing after a reset, and a divisor of sample / 4 is not 0
+init 0 reset_if_keeps_slow_values.at_the_tick_reset sr=0x41000000
+init 1 reset_if_keeps_slow_values.at_sample_reset sr=0x41000000
+init 2 reset_if_keeps_slow_values.share_reset sr=0x41000000
+process 0 frames=16 in r=[false false false false false true false false false false false false false false false false]
+out=[99 99 99 99 98 98 98 98 99 99 99 99 98 98 98 98]
+process 1 frames=16 in r=[false false false false false true false false false false false false false false false false]
+out=[99 99 99 99 98 98 98 98 99 99 99 99 98 98 98 98]
+process 2 frames=16 in r=[false false false false false true false false false false false false false false false false]
+out=[20 20 20 20 10 10 10 10 20 20 20 20 10 10 10 10]
+@ the generated reset still puts everything back: after a reset_if~ in the middle of a grid and a reset, the run is that of a new state
+init 0 reset_if_keeps_slow_values.count_signal sr=0x41000000
+process 0 frames=7 in r=[false false false false false true false]
+out=[1 1 1 1 2 2 2]
+reset 0
+process 0 frames=16 in r=[false false false false false false false false false false false false false false false false]
+out=[1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4]

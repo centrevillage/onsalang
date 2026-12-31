@@ -244,6 +244,10 @@ file reset_boundary.tsv rows=30 tests=3 evaluated=3 unavailable=0 skipped=0 wait
 file reset_down_stages.tsv rows=8 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file reset_if_block_values.tsv rows=64 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file reset_if_condition_mixed_with_slow_signal.tsv rows=27 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file reset_if_keeps_dealt_arrays.tsv rows=38 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file reset_if_keeps_slow_values.tsv rows=62 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
+file reset_if_keeps_slow_values_in_branch.tsv rows=4 tests=3 evaluated=0 unavailable=0 skipped=3 waiting=0
+file reset_if_keeps_slow_values_when.tsv rows=15 tests=5 evaluated=1 unavailable=0 skipped=4 waiting=0
 file reset_if_regressions.tsv rows=66 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file reset_if_rise_example.tsv rows=13 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file reset_if_slow_condition_delay_values.tsv rows=46 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
@@ -316,4 +320,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=317 rows=12636 tests=2287 evaluated=2203 unavailable=3 skipped=81 waiting=0
+total files=321 rows=12755 tests=2307 evaluated=2216 unavailable=3 skipped=88 waiting=0

@@ -239,13 +239,13 @@ fn a_part_of_a_tick_that_reads_a_name_below_is_made_with_the_saves_in_the_order_
 }
 
 #[test]
-fn a_part_of_a_tick_that_reads_a_name_below_is_kept_until_the_next_tick_and_goes_back_to_the_default_at_a_reset() {
+fn a_part_of_a_tick_that_reads_a_name_below_is_kept_until_the_next_tick_also_across_a_reset_if() {
     // S-1244, §11.3, §11.10: `k` counts 1 2 at the frames 0 and 4 (`sample / 4`), the part `^k + 1.0` is 2 then 3, made at the end of the tick and kept, and `q` is it a sample late: 0 2 2 2 2 (the 3 of the frame 4 is
-    // saved at the end of that frame). A `reset_if~` at the frame 5 puts the delay, `k` and the field of the part back to `T.default()`: q is 0 at the frame 5, 0 at 6 and 7 (the field is 0.0 until the tick, not 0 + 1), and
-    // 0 at 8 (the delay saved the field of the frame 7). At the frame 8 the tick makes k = 1 and the part 2: q is 2 at the frame 9.
+    // saved at the end of that frame). A `reset_if~` at the frame 5 puts the delays back and leaves the field of the part, 3.0 (S-1567): q is 0 at the frame 5 (the delay), and 3 at 6, 7 and 8 (the delay saves the field). At the
+    // frame 8 the tick makes k = 1 from the start and the part 2: q is 2 at the frame 9.
     let src = "flow counted() -> F32 at sample {\n  let q = prev~((^k + 1.0) at sample)\n  let k = prev~(^k at (sample / 4)) + 1.0\n  q\n}\nflow top(r: Bool at sample) -> F32 at sample { counted~().reset_if~(r) }";
     let got = outs(src, "top", None, &[("r", &[0, 0, 0, 0, 0, 1, 0, 0, 0, 0])]);
-    same(&got, &[0.0, 2.0, 2.0, 2.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0]);
+    same(&got, &[0.0, 2.0, 2.0, 2.0, 2.0, 0.0, 3.0, 3.0, 3.0, 2.0]);
 }
 
 #[test]

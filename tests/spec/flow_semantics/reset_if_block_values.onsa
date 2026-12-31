@@ -8,7 +8,7 @@
 // The clock W is that of the position of the modifier, the chain start with the modifiers outside it applied: `sample` for `.up~(2).down~(2)` (the condition is read at each run, which is once for each frame of the caller) and
 // `sample * 2` for `.up~(4).down~(2)` (once for each frame, before the first of its 2 runs: "W が sample * N なら、本体の sample の 1 刻みに 1 回で、その N 回の走りの最初の前"). A condition slower than the tick is read at its own tick
 // (before the runs of that position: a tick slower than the condition's is written first, the faster ones after). A reset puts the state of the part back to its start (`acc` to 0, `cnt` to 0), and `reset_if~` outside the block puts the
-// rings and the dealt array back too (§11.10: "左にある `.down~` の境界の集める輪と配る配列"). x is 1 2 3 4 5 6 7 8 (the frame + 1).
+// rings back too (§11.10: "左にある `.down~` の境界の集める輪"). S-1567 (§11.9, §11.10: "配る配列には、どこに付けた `reset_if~` も触れず、次の遅い刻みまで残りの要素を配る"; "`sample / N` の値のもの…には触れない"): the dealt array and the fields of `sample / N` are kept. x is 1 2 3 4 5 6 7 8 (the frame + 1).
 
 flow acc(k: F32 at sample) -> F32 at sample {
   let s = prev~(^s) + k
@@ -148,27 +148,27 @@ test "a condition of the kind param at the clock sample / 4 is read at the grid,
   assert out == [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
 }
 
-test "a head with a stage of sample / 2: the stage that is slower than the condition writes first, the reset takes it back (S-1222)" {
+test "a head with a stage of sample / 2: the stage that is slower than the condition writes first, the reset does not take its field back (S-1567)" {
   // The runs b = 0 .. 7 give 101 102 203 204 305 306 407 408 with no reset. r is true for the frames 2 and 3 (the runs b = 2, 3 of the tick 2): at b = 2 the grid writes s = 2 and the reset takes back s, n and the child: n = 1, s = 0: 1;
-  // at b = 3 again: 1. From b = 4 the grid gives s = 1 and n goes on from 1: 102, 103, then s = 2: 204, 205.
+  // the field s keeps 2 (S-1567): 201; at b = 3 again: 201. From b = 4 the grid gives s = 1 and n goes on from 1: 102, 103, then s = 2: 204, 205.
   var out: [F32; 8] = [9.0; 8]
   var st = reset_slot.init(8.0)
   reset_slot.process(inout st, reset_slot.Params { r: false }, inout out.slice(0, 2))
   reset_slot.process(inout st, reset_slot.Params { r: true }, inout out.slice(2, 4))
   reset_slot.process(inout st, reset_slot.Params { r: false }, inout out.slice(4, 8))
-  assert out == [101.0, 102.0, 1.0, 1.0, 102.0, 103.0, 204.0, 205.0]
+  assert out == [101.0, 102.0, 201.0, 201.0, 102.0, 103.0, 204.0, 205.0]
 }
 
-test "a reset_if~ outside the block puts back the rings and the array that is dealt too (§11.10), and the part starts again from the next sample" {
+test "a reset_if~ outside the block puts back the rings and not the array that is dealt (S-1567), and the part starts again from the next sample" {
   // c is true all along, x = 1 .. 12. The sums are 0 0 | 1 3 | 6 10 | 15 21 | 28 36 | 45 55. r is true at the frame 5, between two ticks: the frame 4 has read 6 (the tick 4), the reset takes back the sum, the held output, the ring of x and of c
-  // (which had x(4) = 5, c = 1) and the dealt array: the frame 5 reads 0; the ring then holds (the default, x(5) = 6) and (0, 1): the tick 6 gives a stopped run (0) and 0 + 6 = 6. The tick 8 gives 6 + 7 = 13, 21; the tick 10 gives 30, 40.
+  // (which had x(4) = 5, c = 1), not the dealt array: the frame 5 reads the 10 that the tick 4 dealt; the ring then holds (the default, x(5) = 6) and (0, 1): the tick 6 gives a stopped run (0) and 0 + 6 = 6. The tick 8 gives 6 + 7 = 13, 21; the tick 10 gives 30, 40.
   let xs: [F32; 12] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
   let cs: [Bool; 12] = [true; 12]
   let rs: [Bool; 12] = [false, false, false, false, false, true, false, false, false, false, false, false]
   var out: [F32; 12] = [9.0; 12]
   var st = reset_outside.init(8.0)
   reset_outside.process(inout st, reset_outside.In { x: xs, c: cs, r: rs }, inout out)
-  assert out == [0.0, 0.0, 1.0, 3.0, 6.0, 0.0, 0.0, 6.0, 13.0, 21.0, 30.0, 40.0]
+  assert out == [0.0, 0.0, 1.0, 3.0, 6.0, 10.0, 0.0, 6.0, 13.0, 21.0, 30.0, 40.0]
 }
 
 test "reset_if~(false) anywhere changes nothing: inside and outside a when~, the same values as with none" {

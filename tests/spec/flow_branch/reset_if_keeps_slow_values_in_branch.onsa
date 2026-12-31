@@ -1,0 +1,62 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.10", "§11.9"]
+
+// S-1567 (M11-03) with a part in a branch, worked out by hand. §11.5: "中の刻みの数え方と順（格子、§11.9 の集めて配る時点、§11.10 の `reset_if~` との順）は、連鎖の一番外に `when~`…を書いた形と同じである。出力は保持しない", "指さない間は、…引数も修飾子の条件も評価せず"
+// and "外の部品に付けた `reset_if~` と生成する `reset` は、止まっている部品の状態も戻す". §11.10: the field of `sample / N` is not touched; a `reset_if~` outside is before the moved tick of the part, one inside follows it.
+// C is false at the frames 5 and 6: the runs m = 0 .. 13 of the part are at the frames 0 1 2 3 4 7 .. 15 and its ticks of sample / 4 (m = 0 4 8 12) at the frames 0 4 10 14.
+
+flow count4() -> U32 at sample {
+  let p = prev~(^p) + (1 at (sample / 4))
+  p at sample
+}
+
+flow pick(c: Bool at sample) -> U32 at sample {
+  if c { count4~() } else { 0 }
+}
+
+pub flow outer(c: Bool at sample, r: Bool at sample) -> U32 at sample { pick~(c).reset_if~(r) }
+pub flow inner(c: Bool at sample, r: Bool at sample) -> U32 at sample {
+  if c { count4~().reset_if~(r) } else { 0 }
+}
+
+const C: [Bool; 16] = [true, true, true, true, true, false, false, true, true, true, true, true, true, true, true, true]
+const NONE: [Bool; 16] = [false; 16]
+const AT4: [Bool; 16] = [false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false]
+const AT6: [Bool; 16] = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false]
+const AT10: [Bool; 16] = [false, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false]
+const PLAIN: [U32; 16] = [1, 1, 1, 1, 2, 0, 0, 2, 2, 2, 3, 3, 3, 3, 4, 4]
+const BACK: [U32; 16] = [1, 1, 1, 1, 2, 0, 0, 2, 2, 2, 1, 1, 1, 1, 2, 2]
+
+fn outer_of(r: [Bool; 16]) -> [U32; 16] {
+  var out: [U32; 16] = [9; 16]
+  var st = outer.init(8.0)
+  outer.process(inout st, outer.In { c: C, r: r }, inout out)
+  out
+}
+
+fn inner_of(r: [Bool; 16]) -> [U32; 16] {
+  var out: [U32; 16] = [9; 16]
+  var st = inner.init(8.0)
+  inner.process(inout st, inner.In { c: C, r: r }, inout out)
+  out
+}
+
+test "with no reset the two give the same" {
+  assert outer_of(NONE) == PLAIN
+  assert inner_of(NONE) == PLAIN
+}
+
+test "a reset while the branch is not chosen: outside it puts the state of the stopped part back and not its field, inside it is not read" {
+  // outer: the frames 7 8 9 read the field, 2; the tick of the frame 10 starts from the state put back.
+  assert outer_of(AT6) == BACK
+  assert inner_of(AT6) == PLAIN
+}
+
+test "a reset at a tick of the part: outside it is before the tick, inside it is after the tick" {
+  assert outer_of(AT10) == BACK
+  assert inner_of(AT10) == [1, 1, 1, 1, 2, 0, 0, 2, 2, 2, 3, 3, 3, 3, 1, 1]
+  assert outer_of(AT4) == [1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3]
+  assert inner_of(AT4) == BACK
+}

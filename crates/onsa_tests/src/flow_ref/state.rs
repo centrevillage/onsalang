@@ -94,9 +94,12 @@ pub struct InstState {
 
 impl InstState {
     /// Every node back to what it started from (§11.6 `reset`), the instances inside too. `soft` is the `reset_if~` (§11.10, S-1186): the phase counters (the stage each instance last ran, the ring's next place) and
-    /// what each `when~` remembers stay, its held output does not; the fields of the ticks are `Frame::restart`'s.
+    /// what each `when~` remembers stay, its held output does not; the fields are `Frame::restart`'s. A `reset_if~` leaves the arrays a `.down~` deals too (§11.9, §11.10, S-1567).
     pub fn reset(&mut self, soft: bool) {
-        self.cells.values_mut().for_each(|c| c.back(soft));
+        self.cells
+            .iter_mut()
+            .filter(|(k, _)| !(soft && matches!(k.role, Role::Deal(_))))
+            .for_each(|(_, c)| c.back(soft));
         self.mods.values_mut().for_each(|m| m.reset(soft));
         self.children.values_mut().for_each(|c| {
             // `done` of a `reset_if~` stays as the counters do; clearing it too shows in no value (a mutant that does passes the gate and `heavy_`): a reset is put before or after the work of a stage, and no stage is asked a second time after it.
@@ -885,10 +888,12 @@ impl<'a> Frame<'a> {
         Ok(gates)
     }
 
-    /// The fields of the instance at `key` and of those it calls that a tick slower than `sample` writes and a faster stage reads, at `T.default()` (§11.10, §11.3: its `let`s and inputs of such a tick, the parts of its
-    /// body that such a stage made, and its output where its caller reads it between its ticks), for `reset_if~`. A type with no default is not read by a faster stage (E0816), so its field is left as it is.
-    /// `fed` is for an instance whose caller is in the part too: what it keeps of its caller's values of a tick (`Inst::fed`, which a `when~` reads in its W, and the conditions of its chain) is that caller's field, and goes back with it.
-    pub(super) fn restart(&mut self, key: &NodeKey, fed: bool) -> Result<(), Stop> {
+    /// The fields of the instance at `key` and of those it calls that a stage writes and a faster stage reads, at `T.default()` (§11.3, §11.10: its `let`s and inputs, the parts of its body and its output).
+    /// Those of an event value for both kinds of reset. Those of a tick slower than `sample` (the output its caller reads between its ticks too) for the generated `reset` only: `soft`, the `reset_if~`, leaves them, and
+    /// the value written before it is read until that tick writes again (§11.10, S-1567). A type with no default is not read by a faster stage (E0816), so its field is left as it is.
+    /// `fed` is for an instance whose caller is in the part too: what it keeps of its caller's values of a tick (`Inst::fed`, which a `when~` reads in its W, and the conditions of its chain) is that caller's field, and is one of a tick.
+    pub(super) fn restart(&mut self, key: &NodeKey, fed: bool, soft: bool) -> Result<(), Stop> {
+        let fed = fed && !soft;
         self.in_child(key, |f, inst, decl| {
             let at = f.body.ast.expr(decl.body).span;
             let here = |fault| Stop { fault, at };
@@ -896,7 +901,7 @@ impl<'a> Frame<'a> {
             let resets = |stage: Clock, between: bool| match stage.rooted() {
                 Clock::Const | Clock::Init | Clock::Param => false,
                 Clock::Event(_) => true,
-                Clock::Tick(r) => r < 0 || between,
+                Clock::Tick(r) => !soft && (r < 0 || between),
             };
             let levels = inst.levels.clone();
             let top = levels.last().ok_or(here(Internal("an instance with no parts")))?;
@@ -908,7 +913,7 @@ impl<'a> Frame<'a> {
             }
             for (n, i) in decl.inputs.iter().enumerate() {
                 let stage = input_stage_in(decl, &inst.stages, n).map_err(here)?;
-                let mine = matches!(stage, Stage::Tick(r) if r < 0) || matches!(stage, Stage::Event(_));
+                let mine = matches!(stage, Stage::Tick(r) if r < 0 && !soft) || matches!(stage, Stage::Event(_));
                 let theirs = fed && top.ins[n].is_some_and(|q| q < 0) && !top.gathers.contains(&n);
                 let Some(d) = f.shape(f.body.view.ty(i.ty), at)?.default_value().filter(|_| mine || theirs) else {
                     continue;
@@ -939,14 +944,14 @@ impl<'a> Frame<'a> {
             }
             let calls: Vec<NodeKey> =
                 f.run.as_ref().map(|r| r.state.children.keys().cloned().collect()).unwrap_or_default();
-            calls.iter().try_for_each(|k| f.restart_call(k))
+            calls.iter().try_for_each(|k| f.restart_call(k, soft))
         })
     }
 
-    /// [`Self::restart`] of the call at `key` of an instance that is put back, the event it gave too: that event is a value the instance keeps and reads between the events (§11.10: "イベントの値を含む"; §11.11), so it is
+    /// [`Self::restart`] of the call at `key` of an instance that is put back, the event it gave too: that event is a value the instance keeps and reads between the events (§11.10: "イベントの値のものは初期値（§11.11）に戻る"), so it is
     /// `T.default()` again, as before its first. The event of the instance that is put back is its caller's, which may still be on the way to it (a `reset_if~` by its own event).
-    pub(super) fn restart_call(&mut self, key: &NodeKey) -> Result<(), Stop> {
-        self.restart(key, true)?;
+    pub(super) fn restart_call(&mut self, key: &NodeKey, soft: bool) -> Result<(), Stop> {
+        self.restart(key, true, soft)?;
         self.start_events(key, key.call)
     }
 

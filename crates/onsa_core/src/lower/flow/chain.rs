@@ -449,7 +449,7 @@ fn ops(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &mut Walk, list:
 /// The part the `.reset_if~` at `at` of the walk wraps back to its start
 /// (§11.10): its head as a soft reset does ([`super::phases::reset_node`]:
 /// an instance by its `_reset_kept`, a delay its value and its write place
-/// from the copy of its `init`), the rings and the arrays of the boundaries
+/// from the copy of its `init`), the rings of the boundaries
 /// inside it and the held outputs of the guards inside it at `T.default()`;
 /// not the conditions and the counts of the guards, nor what is outside it (§11.9).
 fn reset(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, at: u32) -> R<()> {

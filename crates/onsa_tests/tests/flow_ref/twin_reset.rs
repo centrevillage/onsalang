@@ -45,7 +45,7 @@ const HEADS: [Head; 15] = [
 ];
 
 /// Whether `X.when~(true)` put in before `chain[p]` is the twin of the chain without it (§11.10: "その `when~` の外（右）の `reset_if~` は
-/// その前に戻し、中の遅い刻みが動く位置では戻した後に書く", S-1228). A `when~` moves the stages of the part to its left that are slower
+/// その前に戻し、中の遅い刻みが動く位置では、戻した状態から計算した値が読まれる", S-1228). A `when~` moves the stages of the part to its left that are slower
 /// than its W to W's stage (§11.9), and a `reset_if~` outside it goes back before that stage, whereas with no `when~` the stage of
 /// the part writes first and the reset takes it back: so the two chains differ where the reset's tick is a tick of such a stage
 /// (a slow stage of the head `slot`, a slow input, a copy of a slower condition, a burst dealt, the ring and the array of a block).

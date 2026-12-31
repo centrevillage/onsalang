@@ -962,7 +962,7 @@ impl<'a> Instance<'a> {
         let steps = self.me.steps.clone();
         let done = f.default_events(&steps, self.decl, &mut self.me.out).and_then(|()| {
             let calls: Vec<_> = f.run.as_ref().map(|r| r.state.children.keys().cloned().collect()).unwrap_or_default();
-            calls.iter().try_for_each(|k| f.restart_call(k))
+            calls.iter().try_for_each(|k| f.restart_call(k, false))
         });
         done.and(self.me.keep(f, at))
     }

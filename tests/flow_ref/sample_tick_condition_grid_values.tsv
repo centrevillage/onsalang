@@ -26,13 +26,13 @@ process 0 frames=16 in c1=[true true true false true false true true true false 
 out=[0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40400000 0x40400000 0x40400000 0x40400000 0x40800000 0x40800000 0x40a00000 0x40c00000 0x40c00000]
 process 1 frames=16 in c1=[true true true false true false true true true false false true false true true true] c2=[true true true true true true true false false true true true true true true false]
 out=[0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40400000 0x40400000 0x40400000 0x40400000 0x40800000 0x40800000 0x40a00000 0x40c00000 0x40c00000]
-@ a reset_if~ outside the block that comes between the runs of a tick that runs: the tick at the frame 13 reads the time 12 and runs, and the reset at the frame 14 takes back what it dealt
+@ a reset_if~ outside the block that comes between the runs of a tick that runs: the tick at the frame 13 reads the time 12 and runs, and the reset at the frame 14 does not take back what it dealt (S-1567)
 init 0 sample_tick_condition_grid_values.outer_reset_at sr=0x41000000
 init 1 sample_tick_condition_grid_values.outer_reset sr=0x41000000
 process 0 frames=16 in c=[true true true false true false true false false false false true false true true false] r=[false false false false false false false false false false false false false false true false]
-out=[0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40400000 0x40400000 0x40400000 0x40400000 0x40800000 0x40800000 0x40a00000 0x00000000 0x00000000]
+out=[0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40400000 0x40400000 0x40400000 0x40400000 0x40800000 0x40800000 0x40a00000 0x40c00000 0x40c00000]
 process 1 frames=16 in c=[true true true false true false true false false false false true false true true false] r=[false false false false false false false false false false false false false false true false]
-out=[0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40400000 0x40400000 0x40400000 0x40400000 0x40800000 0x40800000 0x40a00000 0x00000000 0x00000000]
+out=[0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40400000 0x40400000 0x40400000 0x40400000 0x40800000 0x40800000 0x40a00000 0x40c00000 0x40c00000]
 @ a block of 4: the grid of the part counts 4 runs a tick, the ticks are the runs 0 and 4 (the frames 0 and 6) and the time kept at the frame 6 is 4, so the second tick does not run
 init 0 sample_tick_condition_grid_values.n4_at sr=0x41000000
 init 1 sample_tick_condition_grid_values.n4 sr=0x41000000

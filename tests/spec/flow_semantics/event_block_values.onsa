@@ -5,8 +5,8 @@
 
 // Events in a block (`x.up~(M).down~(N)`; W7-17 U4/t2 R2; S-1207, S-1229, S-1209, S-1217, S-1228; spec §11.11: "上りを下りが包む連鎖の中でも同じで、境界の刻みの走りは、その刻みより前に並ぶイベントを全て処理した後の状態を見る
 // （境界より後の位置のイベントは、次の境界の走りから見える。同じ位置で速い段が出したイベントも次の境界から）"; "どの走りが出しても境界の刻みの位置で、同じ位置には内側の刻みの順に並ぶ"; §11.10: "境界の内に書いた修飾子の条件は…刻まない値と
-// イベントの値は走りの時点で読む"; "塊の外の `when~` は、W の刻みで塊を一つの部品として止め、止まっている間は境界も集めない"; "左にある `.down~` の境界の集める輪と配る配列" are put back by a `reset_if~` outside the boundary and not by one inside (§11.9: "変換の flow に
-// （境界の内で）付けた `reset_if~` は触れない"); §11.4: `sample_tick()` of a body is, from the outermost modifier in, divided by N under `.down~(N)` and N times it plus the run j under `.up~(N)`).
+// イベントの値は走りの時点で読む"; "塊の外の `when~` は、W の刻みで塊を一つの部品として止め、止まっている間は境界も集めない"; "左にある `.down~` の境界の集める輪" is put back by a `reset_if~` outside the boundary and not by one inside (§11.9: "変換の flow に
+// （境界の内で）付けた `reset_if~` は触れない"), and the array that is dealt is not put back by any (S-1567, §11.9: "配る配列には、どこに付けた `reset_if~` も触れず、次の遅い刻みまで残りの要素を配る"); §11.4: `sample_tick()` of a body is, from the outermost modifier in, divided by N under `.down~(N)` and N times it plus the run j under `.up~(N)`).
 // A block `x.up~(M).down~(N)` runs x M times at each tick of the boundary, that is at the frames c that are multiples of N, and deals the outputs to the frames c .. c + N - 1. The run j at the tick c has `sample_tick()` M floor(c / N) + j.
 // A run sees the events of the positions before c (all of them: the events of the frames c and c + 1 come after the run and are seen at the next tick), and an event that a run gives is at the position c, in the order of the runs. The head's input
 // at `sample` is gathered by the boundary and comes N frames late. `acc` sums the events it gets and gives the sum at `sample`, `tagged` gives at `sample` 100 times that sum plus `sample_tick()` (the sum is read `at sample`: a sum of an event value and `sample_tick()` alone is an expression of the event, S-1232), `ord` appends the events as digits. Every value is worked out by hand from the text.
@@ -200,10 +200,10 @@ pub flow bk_out(x: U32 at sample, r: U32 at sample) -> U32 at sample {
   cs~(x).up~(2).down~(2).reset_if~(m > 0)
 }
 
-test "a reset by an event at the frame 3, between the ticks 2 and 4: inside the boundary it puts back the sum only, outside it puts back the ring and the dealt array too" {
+test "a reset by an event at the frame 3, between the ticks 2 and 4: inside the boundary it puts back the sum only, outside it puts back the ring too, not the dealt array (S-1567)" {
   // x = 1 .. 8. `cs` adds the two gathered frames before the tick, two runs, and the runs are dealt to the frames of the tick: 0 0 | 1 3 | 6 10 | 15 21 (the sum of the frames 0 .. c - 3, so late by 2).
-  // Inside: the event at the frame 3 puts the sum back to 0 after the tick 2 has dealt 1 3 (kept); the tick 4 adds x2 x3 = 3 4: 3 7, the tick 6 adds 5 6: 12 18. Outside: the element of the frame 3 (3) is put back to 0, the ring has the 0 of the frame 2
-  // and then the x3 = 4 written after the reset, so the tick 4 adds 0 4: 0 4; the tick 6 adds 5 6: 9 15.
+  // Inside: the event at the frame 3 puts the sum back to 0 after the tick 2 has dealt 1 3 (kept); the tick 4 adds x2 x3 = 3 4: 3 7, the tick 6 adds 5 6: 12 18. Outside: the element of the frame 3 (3) is kept (S-1567), the ring has the 0 of the frame 2
+  // and then the x3 = 4 written after the reset, so the tick 4 adds 0 4 to the sum put back: 0 4; the tick 6 adds 5 6: 9 15.
   let xs: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
   let r3: [U32; 8] = [0, 0, 0, 1, 0, 0, 0, 0]
   var a: [U32; 8] = [9; 8]
@@ -217,11 +217,11 @@ test "a reset by an event at the frame 3, between the ticks 2 and 4: inside the 
   bk_out.process(inout sc, bk_out.In { x: xs, r: r3 }, inout c)
   assert a == [0, 0, 1, 3, 6, 10, 15, 21]
   assert b == [0, 0, 1, 3, 3, 7, 12, 18]
-  assert c == [0, 0, 1, 0, 0, 4, 9, 15]
+  assert c == [0, 0, 1, 3, 0, 4, 9, 15]
 }
 
-test "a reset by an event at the frame 4, the frame of a tick, is after the tick: inside it keeps what the tick dealt, outside it puts back the two dealt elements, and the ring that is written from the frame 4 is whole for the tick 6" {
-  // The tick 4 has run (adds 3 4: 6 10 are dealt to the frames 4 and 5). Inside: the sum is 0 for the tick 6, which adds 5 6: 5 11, and the frames 4 and 5 keep 6 10. Outside: the frames 4 and 5 read the dealt array that is back to 0, and
+test "a reset by an event at the frame 4, the frame of a tick, is after the tick: the dealt elements are kept inside and outside (S-1567), and the ring that is written from the frame 4 is whole for the tick 6" {
+  // The tick 4 has run (adds 3 4: 6 10 are dealt to the frames 4 and 5). Inside: the sum is 0 for the tick 6, which adds 5 6: 5 11, and the frames 4 and 5 keep 6 10. Outside: the frames 4 and 5 keep 6 10 too (the dealt array is not put back), and
   // the tick 6 adds 5 6 (the frames 4 and 5 are written after the reset) to the sum that is back: 5 11.
   let xs: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
   let r4: [U32; 8] = [0, 0, 0, 0, 1, 0, 0, 0]
@@ -232,7 +232,7 @@ test "a reset by an event at the frame 4, the frame of a tick, is after the tick
   bk_in.process(inout sb, bk_in.In { x: xs, r: r4 }, inout b)
   bk_out.process(inout sc, bk_out.In { x: xs, r: r4 }, inout c)
   assert b == [0, 0, 1, 3, 6, 10, 5, 11]
-  assert c == [0, 0, 1, 3, 0, 0, 5, 11]
+  assert c == [0, 0, 1, 3, 6, 10, 5, 11]
 }
 
 // ---- when~ with the level of an event, inside the block (read when the run happens) and outside (read at each frame, the block stops as a whole)

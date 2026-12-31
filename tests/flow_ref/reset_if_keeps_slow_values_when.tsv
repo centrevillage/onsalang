@@ -1,0 +1,15 @@
+# flow_ref 1 source=tests/spec/flow_semantics/reset_if_keeps_slow_values_when.onsa tests=5 evaluated=1 unavailable=0 skipped=4 waiting=0
+- with no reset the three give the same	skipped nocall
+- a reset on a stopped frame: outside the when~ it puts the kept output back and not the field, inside the when~ it is not read	skipped nocall
+- a reset at a run that is not a tick of the part keeps the field, inside and outside	skipped nocall
+- a reset at a run that is a tick of the part: outside the when~ the tick computes from the state put back, inside it the tick writes first and its value stays	skipped nocall
+@ a slow input of the part is kept: the three ways to pass a condition give the same values
+init 0 reset_if_keeps_slow_values_when.in_place sr=0x41000000
+init 1 reset_if_keeps_slow_values_when.port_sample sr=0x41000000
+init 2 reset_if_keeps_slow_values_when.port_slow sr=0x41000000
+process 0 frames=12 in r=[false false true false false false false false false false false false]
+out=[0x3f800000 0x40000000 0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]
+process 1 frames=12 in r=[false false true false false false false false false false false false]
+out=[0x3f800000 0x40000000 0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]
+process 2 frames=12 in r=[false false true false false false false false false false false false]
+out=[0x3f800000 0x40000000 0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000]

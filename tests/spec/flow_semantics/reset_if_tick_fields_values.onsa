@@ -4,9 +4,9 @@
 // spec = ["§11.10", "§11.3", "§11.4"]
 
 // W7-10 U2e, the break side's high 1 and middle 1 and two of its probes that kill mutants of the reference evaluator (S-1186, S-1209, S-1218), worked
-// out by the parent from the text. §11.10: a `.reset_if~` puts back to `T.default()` the fields written at a tick and read at a faster stage (an input
-// of a tick, a `let` of a tick, a part computed at a tick), and those stay `T.default()` until that tick writes them again; a condition of a parameter
-// kind (`sample_tick()` alone is one, §11.4: the clock of the place that reads it) resets at the ticks of W.
+// out by the parent from the text, as S-1567 has it. §11.10: a `.reset_if~` does not touch the fields written at a tick and read at a faster stage (an input
+// of a tick, a `let` of a tick, a part computed at a tick): "`sample / N` の値のもの（本体の中の `at` の欄、`at (sample / N)` の入力を速い段で読む欄、配る配列を含む）には触れない…次のその刻みが書き直すまで、初期化の前に書いた値が読まれる。その刻みは、戻した状態から計算する";
+// a condition of a parameter kind (`sample_tick()` alone is one, §11.4: the clock of the place that reads it) resets at the ticks of W.
 
 flow cnt() -> F32 at sample {
   let n = prev~(^n) + 1.0
@@ -58,32 +58,32 @@ pub flow at_w_five() -> F32 at sample {
   acc~(1.0).down~(4).reset_if~(sample_tick() == 5) at sample
 }
 
-test "the slow input of a when inside the part is T.default() after the reset until the caller writes it again" {
+test "the slow input of a when inside the part is kept after the reset (S-1567) and the part reads it at its ticks" {
   // q = 1 2 3 4 at the frames 0 2 4 6 (cnt at sample / 2); the when~ runs from the frame 1 (m = 0 1 2 ...), inner reads q at its own grid m = 0 2 4 6
-  // (the frames 1 3 5 7): h = 2 at 1, 3 at 3. The reset at the frame 4 comes after cnt writes q = 3 and puts q, cnt, h and the held output back: 0 at 4,
-  // then at 5 inner reads q = 0 (q is written again at 6): h = 1; at 6 cnt gives 1, at 7 inner reads it: h = 2.
+  // (the frames 1 3 5 7): h = 2 at 1, 3 at 3. The reset at the frame 4 comes after cnt writes q = 3 and puts cnt and the held output back, not the fields q and h: 3 at 4 (h),
+  // then at 5 inner reads q = 3: h = 4; at 6 cnt, put back, gives 1, at 7 inner reads it: h = 2.
   let c: [Bool; 8] = [false, true, true, true, true, true, true, true]
   var out: [F32; 8] = [0.0; 8]
   var st = nested_slow_input.init(8.0)
   nested_slow_input.process(inout st, c, inout out)
-  assert out == [0.0, 2.0, 2.0, 3.0, 0.0, 1.0, 1.0, 2.0]
+  assert out == [0.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 2.0]
 }
 
-test "the copy of an input of a tick in the part is T.default() after the reset" {
-  // p = 1 2 3 4 at the frames 0 2 4 6; the reset at the frame 3 puts the field of p in rd back to 0.0 (q in the caller is not in the part): 2 2 3 1 4 4 5 5.
+test "the copy of an input of a tick in the part is kept after the reset (S-1567)" {
+  // p = 1 2 3 4 at the frames 0 2 4 6; the reset at the frame 3 does not touch the field of p in rd (and q in the caller is not in the part): 2 2 3 3 4 4 5 5.
   var out: [F32; 8] = [0.0; 8]
   var st = slow_input.init(8.0)
   slow_input.process(inout st, slow_input.Params { dummy: false }, inout out)
-  assert out == [2.0, 2.0, 3.0, 1.0, 4.0, 4.0, 5.0, 5.0]
+  assert out == [2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0]
 }
 
-test "a part computed at sample / 4 and read at sample is T.default() after the reset until the next tick" {
-  // The part is 2.0 at the frames 0 4; n counts. The reset at the frame 2 puts n and the part back: 2 4 | 1 * 0 2 * 0 | 3 * 2 4 * 2 5 * 2 6 * 2.
+test "a part computed at sample / 4 and read at sample is kept after the reset until the next tick (S-1567)" {
+  // The part is 2.0 at the frames 0 4; n counts. The reset at the frame 2 puts n back and keeps the part: 2 4 | 1 * 2 2 * 2 | 3 * 2 4 * 2 5 * 2 6 * 2.
   let r: [Bool; 8] = [false, false, true, false, false, false, false, false]
   var out: [F32; 8] = [0.0; 8]
   var st = tick_part.init(8.0)
   tick_part.process(inout st, tick_part.Params { p: 1.0, c: true }, r, inout out)
-  assert out == [2.0, 4.0, 0.0, 0.0, 6.0, 8.0, 10.0, 12.0]
+  assert out == [2.0, 4.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0]
 }
 
 test "sample_tick() in the condition of a reset whose W is sample / 4 is read at the ticks of W" {

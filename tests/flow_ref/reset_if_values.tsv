@@ -42,30 +42,30 @@ out=[0x41800000 0x42180000 0x42840000 0x42080000 0x42940000 0x42f00000]
 init 0 reset_if_values.time_reset sr=0x41000000
 process 0 frames=6 in r=[false true false true true false]
 out=[0 1 2 3 4 5]
-@ a field written at a tick and read at sample is T.default() after the reset until the next tick; the counter goes on
+@ a field written at a tick and read at sample is kept after the reset until the next tick (S-1567); the counter goes on
 init 0 reset_if_values.slot_reset sr=0x41000000
 init 1 reset_if_values.slot_reset sr=0x41000000
 process 0 frames=8 in r=[false false false true false false false false]
-out=[0x42ca0000 0x42cc0000 0x434b0000 0x3f800000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
+out=[0x42ca0000 0x42cc0000 0x434b0000 0x43490000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
 process 1 frames=8 in r=[false false false false true false false false]
-out=[0x42ca0000 0x42cc0000 0x434b0000 0x434c0000 0x3f800000 0x40000000 0x42ce0000 0x42d00000]
+out=[0x42ca0000 0x42cc0000 0x434b0000 0x434c0000 0x43968000 0x43970000 0x42ce0000 0x42d00000]
 @ x.when~(c).reset_if~(r) resets the stopped frames too and the held output, before the stage that the when moves; x.reset_if~(r).when~(c) resets only the frames that run
 init 0 reset_if_values.when_then_reset sr=0x41000000
 init 1 reset_if_values.reset_then_when sr=0x41000000
 init 2 reset_if_values.wrapped_signal sr=0x41000000
 process 0 frames=8 in c=[true true false true false false true true] r=[false false true true false true false false]
-out=[0x42ca0000 0x42cc0000 0x00000000 0x42ca0000 0x42ca0000 0x00000000 0x3f800000 0x42cc0000]
+out=[0x42ca0000 0x42cc0000 0x00000000 0x42ca0000 0x42ca0000 0x00000000 0x42ca0000 0x42cc0000]
 process 1 frames=8 in c=[true true false true false false true true] r=[false false true true false true false false]
-out=[0x42ca0000 0x42cc0000 0x42cc0000 0x3f800000 0x3f800000 0x3f800000 0x40000000 0x42ce0000]
+out=[0x42ca0000 0x42cc0000 0x42cc0000 0x43490000 0x43490000 0x43490000 0x434a0000 0x42ce0000]
 process 2 frames=8 in c=[true true false true false false true true] r=[false false true true false true false false]
-out=[0x42ca0000 0x42cc0000 0x00000000 0x42ca0000 0x42ca0000 0x00000000 0x3f800000 0x42cc0000]
+out=[0x42ca0000 0x42cc0000 0x00000000 0x42ca0000 0x42ca0000 0x00000000 0x42ca0000 0x42cc0000]
 @ x.when~(true).reset_if~(r) is not x.reset_if~(r) where the reset is at a tick of a slower stage of x: the reset is before the stage that the when moves (S-1228)
 init 0 reset_if_values.slot_reset sr=0x41000000
 init 1 reset_if_values.slot_when_true sr=0x41000000
 init 2 reset_if_values.slot_when_block sr=0x41000000
 init 3 reset_if_values.wrapped_block sr=0x41000000
 process 0 frames=8 in r=[false false false false true false false false]
-out=[0x42ca0000 0x42cc0000 0x434b0000 0x434c0000 0x3f800000 0x40000000 0x42ce0000 0x42d00000]
+out=[0x42ca0000 0x42cc0000 0x434b0000 0x434c0000 0x43968000 0x43970000 0x42ce0000 0x42d00000]
 process 1 frames=8 in r=[false false false false true false false false]
 out=[0x42ca0000 0x42cc0000 0x434b0000 0x434c0000 0x42ca0000 0x42cc0000 0x434b0000 0x434c0000]
 process 2 params c=true frames=8 in r=[false false false false true false false false]
@@ -76,11 +76,11 @@ init 4 reset_if_values.slot_reset sr=0x41000000
 init 5 reset_if_values.slot_when_true sr=0x41000000
 init 6 reset_if_values.wrapped_block sr=0x41000000
 process 4 frames=8 in r=[false false false true false false false false]
-out=[0x42ca0000 0x42cc0000 0x434b0000 0x3f800000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
+out=[0x42ca0000 0x42cc0000 0x434b0000 0x43490000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
 process 5 frames=8 in r=[false false false true false false false false]
-out=[0x42ca0000 0x42cc0000 0x434b0000 0x3f800000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
+out=[0x42ca0000 0x42cc0000 0x434b0000 0x43490000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
 process 6 params c=true frames=8 in r=[false false false true false false false false]
-out=[0x42ca0000 0x42cc0000 0x434b0000 0x3f800000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
+out=[0x42ca0000 0x42cc0000 0x434b0000 0x43490000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
 @ the grid of a reset_if~ inside a when~ counts the runs of the part, not the frames
 init 0 reset_if_values.in_when sr=0x41000000
 process 0 params c=true frames=8 in w=[true true false true false false true true]
@@ -88,21 +88,21 @@ out=[0x3f800000 0x40400000 0x40400000 0x40800000 0x40800000 0x40800000 0x4130000
 @ the calls of process cut the frames anywhere, and a reset in the middle of a grid starts over, with the counter (§13.4, §11.6)
 init 0 reset_if_values.slot_reset sr=0x41000000
 process 0 frames=12 in r=[false false false true false false false false false true false false]
-out=[0x42ca0000 0x42cc0000 0x434b0000 0x3f800000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000 0x43990000 0x3f800000 0x42cc0000 0x42ce0000]
+out=[0x42ca0000 0x42cc0000 0x434b0000 0x43490000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000 0x43990000 0x43968000 0x42cc0000 0x42ce0000]
 init 1 reset_if_values.slot_reset sr=0x41000000
 process 1 frames=1 in r=[false]
 out=[0x42ca0000]
 process 1 frames=1 in r=[false]
 out=[0x42cc0000]
 process 1 frames=3 in r=[false true false]
-out=[0x434b0000 0x3f800000 0x42cc0000]
+out=[0x434b0000 0x43490000 0x42cc0000]
 process 1 frames=4 in r=[false false false false]
 out=[0x42ce0000 0x434c0000 0x434d0000 0x43990000]
 process 1 frames=3 in r=[true false false]
-out=[0x3f800000 0x42cc0000 0x42ce0000]
+out=[0x43968000 0x42cc0000 0x42ce0000]
 init 2 reset_if_values.slot_reset sr=0x41000000
 process 2 frames=3 in r=[false false false]
 out=[0x42ca0000 0x42cc0000 0x434b0000]
 reset 2
 process 2 frames=12 in r=[false false false true false false false false false true false false]
-out=[0x42ca0000 0x42cc0000 0x434b0000 0x3f800000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000 0x43990000 0x3f800000 0x42cc0000 0x42ce0000]
+out=[0x42ca0000 0x42cc0000 0x434b0000 0x43490000 0x42cc0000 0x42ce0000 0x434c0000 0x434d0000 0x43990000 0x43968000 0x42cc0000 0x42ce0000]

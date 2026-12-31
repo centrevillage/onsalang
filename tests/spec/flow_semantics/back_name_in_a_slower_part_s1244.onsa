@@ -155,9 +155,9 @@ test "the same with the part in a let below the name, of sample / 4" {
   assert o.out[9] == 6.0
 }
 
-test "reset_if~ sets the field of the part back to the default until the next tick" {
-  // k is 1 2 at the frames 0 4, the part k + 1 is 2 3.  q: 0 2 2 2 2, then the reset at the frame 5 (the delay, k and the part go back: 0 0 0): q is 0 at 5, and 0 at 6 7 8 (the part is 0.0 until the
-  // tick at 8, not 0 + 1).  At the frame 8 k is 1 again and the part 2: q is 2 at 9.
+test "reset_if~ does not touch the field of the part: the value before the reset is read until the next tick (S-1567)" {
+  // k is 1 2 at the frames 0 4, the part k + 1 is 2 3.  q: 0 2 2 2 2, then the reset at the frame 5 puts the delay and the state of k back: q is 0 at 5.  S-1567 (§11.10: 「`sample / N` の値のもの（本体の中の `at` の欄、…を含む）には触れない。…次のその刻みが書き直すまで、
+  // 初期化の前に書いた値が読まれる。その刻みは、戻した状態から計算する」): the field of the part keeps 3, so q is 3 at 6 7 and at 8 (saved at 7).  At the frame 8 k is computed from the state put back, 1, and the part is 2: q is 2 at 9.
   let xs: [F32; 10] = [0.0; 10]
   let rs: [Bool; 10] = [false, false, false, false, false, true, false, false, false, false]
   let o = reset_at.render(reset_at.In { x: xs, r: rs }, 8.0)
@@ -165,8 +165,8 @@ test "reset_if~ sets the field of the part back to the default until the next ti
   assert o.out[1] == 2.0
   assert o.out[4] == 2.0
   assert o.out[5] == 0.0
-  assert o.out[6] == 0.0
-  assert o.out[7] == 0.0
-  assert o.out[8] == 0.0
+  assert o.out[6] == 3.0
+  assert o.out[7] == 3.0
+  assert o.out[8] == 3.0
   assert o.out[9] == 2.0
 }

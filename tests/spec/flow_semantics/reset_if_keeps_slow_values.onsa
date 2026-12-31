@@ -1,0 +1,153 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.10", "§11.3", "§11.9", "§11.11", "§11.6"]
+
+// S-1567 (M11-03): a `.reset_if~` puts the state of a part back and does not touch what the ticks of `sample / N` wrote for a faster stage. Worked out by hand from §11.10: "刻みで書いて速い段が読むフィールド（§11.3）のうち、イベントの値のものは初期値（§11.11）に戻る。
+// `sample / N` の値のもの（本体の中の `at` の欄、`at (sample / N)` の入力を速い段で読む欄、配る配列を含む）には触れない。カウンタも進んだままなので、次のその刻みが書き直すまで、初期化の前に書いた値が読まれる。その刻みは、戻した状態から計算する。"
+// No value here depends on the value of an event kept by a part. The ticks of `sample / 4` are at the frames 0 4 8 12. The order at one position is the events of the inputs, the slow ticks, then `sample` (§11.9).
+
+// The example of §11.10.
+flow tremolo(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^p) + (0.1 at (sample / 4))
+  let g = 1.0 - p
+  x * (g at sample)
+}
+
+pub flow tremolo_reset(x: F32 at sample, r: Bool at sample) -> F32 at sample { tremolo~(x).reset_if~(r) }
+
+// 1 1 1 1 2 2 2 2 3 3 3 3 ...
+flow count4() -> U32 at sample {
+  let p = prev~(^p) + (1 at (sample / 4))
+  p at sample
+}
+
+pub flow count_signal(r: Bool at sample) -> U32 at sample { count4~().reset_if~(r) }
+pub flow count_param(r: Bool at param) -> U32 at sample { count4~().reset_if~(r) }
+pub flow count_grid(r: Bool at param) -> U32 at sample { count4~().reset_if~(r at (sample / 4)) }
+pub flow count_event(e: F32 at event) -> U32 at sample { count4~().reset_if~(e > 0.0) }
+
+// a part that holds the part with the field: the reset goes down to it
+flow tens() -> U32 at sample {
+  count4~() * 10
+}
+pub flow nested(r: Bool at sample) -> U32 at sample { tens~().reset_if~(r) }
+
+pub flow one_copy(r: Bool at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 { count4~().reset_if~(r && i == 1) }
+}
+
+// the same subtraction computed at the tick and at `sample`
+flow at_the_tick() -> U32 at sample {
+  let p = prev~(^p) + (1 at (sample / 4))
+  (100 - p) at sample
+}
+flow at_sample() -> U32 at sample {
+  let p = prev~(^p) + (1 at (sample / 4))
+  100 - (p at sample)
+}
+pub flow at_the_tick_reset(r: Bool at sample) -> U32 at sample { at_the_tick~().reset_if~(r) }
+pub flow at_sample_reset(r: Bool at sample) -> U32 at sample { at_sample~().reset_if~(r) }
+
+// a slow divisor that is never 0
+flow share() -> U32 at sample {
+  let d: U32 = prev~(^d) + (5 at (sample / 4))
+  100 / (d at sample)
+}
+pub flow share_reset(r: Bool at sample) -> U32 at sample { share~().reset_if~(r) }
+
+const NONE: [Bool; 16] = [false; 16]
+const AT5: [Bool; 16] = [false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false]
+const AT8: [Bool; 16] = [false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false]
+const ONES: [F32; 16] = [1.0; 16]
+// a reset at the frame 5: the field keeps 2 to the tick of 8, which starts from the state put back
+const BACK: [U32; 16] = [1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1, 2, 2, 2, 2]
+
+test "the example of 11.10: a reset at the frame 5 reads .8 to the next tick, which starts from the state put back" {
+  var a: [F32; 8] = [0.0; 8]
+  var b: [F32; 16] = [0.0; 16]
+  var sa = tremolo_reset.init(8.0)
+  var sb = tremolo_reset.init(8.0)
+  tremolo_reset.process(inout sa, tremolo_reset.In { x: ONES.slice(0, 8), r: NONE.slice(0, 8) }, inout a)
+  tremolo_reset.process(inout sb, tremolo_reset.In { x: ONES, r: AT5 }, inout b)
+  assert a == [0.9, 0.9, 0.9, 0.9, 0.8, 0.8, 0.8, 0.8]
+  assert b == [0.9, 0.9, 0.9, 0.9, 0.8, 0.8, 0.8, 0.8, 0.9, 0.9, 0.9, 0.9, 0.8, 0.8, 0.8, 0.8]
+}
+
+test "a condition of sample at a tick is read after that tick: the value the tick wrote from the state before the reset stays for the 4 samples" {
+  // the tick of 8 writes .7 (p is 3 times 0.1) and the reset follows: .7 to the frame 11, then .9 from the tick of 12.
+  var out: [F32; 16] = [0.0; 16]
+  var st = tremolo_reset.init(8.0)
+  tremolo_reset.process(inout st, tremolo_reset.In { x: ONES, r: AT8 }, inout out)
+  assert out == [0.9, 0.9, 0.9, 0.9, 0.8, 0.8, 0.8, 0.8, 0.7, 0.7, 0.7, 0.7, 0.9, 0.9, 0.9, 0.9]
+  var n: [U32; 16] = [0; 16]
+  var sn = count_signal.init(8.0)
+  count_signal.process(inout sn, AT8, inout n)
+  assert n == [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1, 1]
+}
+
+test "a condition of the kind param is read at each frame and at the tick of its `at`: off the grid the field stays, at a tick of sample / 4 the reset is before the tick of the part" {
+  // count_param: true for the frame 5 only. count_grid: true in the call of the frames 4 .. 7, read at the tick of 4 only: the tick computes 1 from the state put back.
+  var a: [U32; 16] = [0; 16]
+  var b: [U32; 16] = [0; 16]
+  var sa = count_param.init(8.0)
+  var sb = count_grid.init(8.0)
+  count_param.process(inout sa, count_param.Params { r: false }, inout a.slice(0, 5))
+  count_param.process(inout sa, count_param.Params { r: true }, inout a.slice(5, 6))
+  count_param.process(inout sa, count_param.Params { r: false }, inout a.slice(6, 16))
+  count_grid.process(inout sb, count_grid.Params { r: false }, inout b.slice(0, 4))
+  count_grid.process(inout sb, count_grid.Params { r: true }, inout b.slice(4, 8))
+  count_grid.process(inout sb, count_grid.Params { r: false }, inout b.slice(8, 16))
+  assert a == BACK
+  assert b == [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]
+}
+
+test "an event between two ticks leaves the field, an event at a tick is before the tick" {
+  // the event at 8 is processed before the tick of 8, which computes 1 (not 3): from the frame 8 as after the event at 5.
+  var a: [U32; 16] = [0; 16]
+  var b: [U32; 16] = [0; 16]
+  var sa = count_event.init(8.0)
+  var sb = count_event.init(8.0)
+  count_event.process(inout sa, [count_event.Event.e(5, 1.0)], inout a)
+  count_event.process(inout sb, [count_event.Event.e(8, 1.0)], inout b)
+  assert a == BACK
+  assert b == BACK
+}
+
+test "the reset goes down to a part inside and keeps its field, and only the copy of a par whose condition holds is put back" {
+  var a: [U32; 16] = [0; 16]
+  var sa = nested.init(8.0)
+  nested.process(inout sa, AT5, inout a)
+  assert a == [10, 10, 10, 10, 20, 20, 20, 20, 10, 10, 10, 10, 20, 20, 20, 20]
+  var o: [[U32; 16]; 2] = [[0; 16]; 2]
+  var sb = one_copy.init(8.0)
+  one_copy.process(inout sb, AT5, inout o)
+  assert o[0] == [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]
+  assert o[1] == BACK
+}
+
+test "where the value is computed changes nothing after a reset, and a divisor of sample / 4 is not 0" {
+  var a: [U32; 16] = [0; 16]
+  var b: [U32; 16] = [0; 16]
+  var c: [U32; 16] = [0; 16]
+  var sa = at_the_tick_reset.init(8.0)
+  var sb = at_sample_reset.init(8.0)
+  var sc = share_reset.init(8.0)
+  at_the_tick_reset.process(inout sa, AT5, inout a)
+  at_sample_reset.process(inout sb, AT5, inout b)
+  share_reset.process(inout sc, AT5, inout c)
+  assert a == [99, 99, 99, 99, 98, 98, 98, 98, 99, 99, 99, 99, 98, 98, 98, 98]
+  assert b == a
+  assert c == [20, 20, 20, 20, 10, 10, 10, 10, 20, 20, 20, 20, 10, 10, 10, 10]
+}
+
+test "the generated reset still puts everything back: after a reset_if~ in the middle of a grid and a reset, the run is that of a new state" {
+  var junk: [U32; 7] = [0; 7]
+  var again: [U32; 16] = [0; 16]
+  var st = count_signal.init(8.0)
+  count_signal.process(inout st, AT5.slice(0, 7), inout junk)
+  assert junk == [1, 1, 1, 1, 2, 2, 2]
+  count_signal.reset(inout st)
+  count_signal.process(inout st, NONE, inout again)
+  assert again == [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]
+}

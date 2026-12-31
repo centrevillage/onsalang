@@ -199,6 +199,7 @@ test "a condition slower than the tick, and a condition of the kind param at the
 }
 
 test "the twins of the reset_if~ in a block give the arrays of reset_if_block_values.onsa" {
+  // S-1567 (§11.10: "`sample / N` の値のもの（本体の中の `at` の欄、…）には触れない"): the field `s` of slot keeps its value when `f` is put back (201 at the frames 2 3).
   let xs: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
   let cs: [Bool; 8] = [true, false, true, true, false, true, true, true]
   let rs: [Bool; 8] = [false, true, false, true, false, false, false, false]
@@ -235,11 +236,12 @@ test "the twins of the reset_if~ in a block give the arrays of reset_if_block_va
   assert c == [0.0, 0.0, 1.0, 0.0, 3.0, 4.0, 4.0, 10.0]
   assert d == [0.0, 0.0, 1.0, 1.0, 4.0, 4.0, 4.0, 10.0]
   assert e == [21.0, 43.0, 21.0, 21.0, 43.0, 65.0, 87.0, 109.0]
-  assert f == [101.0, 102.0, 1.0, 1.0, 102.0, 103.0, 204.0, 205.0]
+  assert f == [101.0, 102.0, 201.0, 201.0, 102.0, 103.0, 204.0, 205.0]
   assert g == [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
 }
 
-test "a reset at the grid of sample / 4, and a reset outside a block that holds a when~ (the rings and the dealt array are put back)" {
+test "a reset at the grid of sample / 4, and a reset outside a block that holds a when~ (the rings are put back, the dealt array is not)" {
+  // S-1567 (§11.9: "配る配列には、どこに付けた `reset_if~` も触れず、次の遅い刻みまで残りの要素を配る"): the frame 5 of `b` reads the 10 that the tick 4 dealt.
   let xs: [F32; 12] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
   let rs: [Bool; 12] = [false, false, false, false, false, true, false, false, false, false, false, false]
   var a: [F32; 12] = [9.0; 12]
@@ -251,5 +253,5 @@ test "a reset at the grid of sample / 4, and a reset outside a block that holds 
   reset_grid.process(inout sa, reset_grid.Params { r: false }, inout a.slice(8, 12))
   reset_outside.process(inout sb, reset_outside.In { x: xs, c: [true; 12], r: rs }, inout b)
   assert a == [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
-  assert b == [0.0, 0.0, 1.0, 3.0, 6.0, 0.0, 0.0, 6.0, 13.0, 21.0, 30.0, 40.0]
+  assert b == [0.0, 0.0, 1.0, 3.0, 6.0, 10.0, 0.0, 6.0, 13.0, 21.0, 30.0, 40.0]
 }

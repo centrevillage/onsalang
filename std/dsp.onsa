@@ -372,9 +372,9 @@ priv flow lin_ramp16(b: F32 at sample) -> F32 at (sample * 16) {
 /// value a to the current b: for j = 0 through 15, `w = (j + 1) / 16` and
 /// `y[j] = (1 - w) * a + w * b`, which stays finite even when `b - a` would
 /// overflow. The last sample gives b when a is finite.
-/// a is 0 at the first slow tick, and again after `reset` and `reset_if~`
-/// (the samples still to be read are cleared, and the output is 0 until the
-/// next slow tick).
+/// a is 0 at the first slow tick, and again at the first one after `reset`
+/// and `reset_if~` (`reset_if~` leaves the samples still to be read: the
+/// output goes on with them until the next slow tick).
 /// Call without a rate modifier. Other ratios nest with `.down~`:
 /// `lin_up16~(lin_up16~(x).down~(16))` interpolates over 256 samples.
 /// For smoothing without a rate change, use `smooth` or `line`.
@@ -421,9 +421,9 @@ priv flow lin_ramp32(b: F32 at sample) -> F32 at (sample * 32) {
 /// value a to the current b: for j = 0 through 31, `w = (j + 1) / 32` and
 /// `y[j] = (1 - w) * a + w * b`, which stays finite even when `b - a` would
 /// overflow. The last sample gives b when a is finite.
-/// a is 0 at the first slow tick, and again after `reset` and `reset_if~`
-/// (the samples still to be read are cleared, and the output is 0 until the
-/// next slow tick).
+/// a is 0 at the first slow tick, and again at the first one after `reset`
+/// and `reset_if~` (`reset_if~` leaves the samples still to be read: the
+/// output goes on with them until the next slow tick).
 /// Call without a rate modifier. Other ratios nest with `.down~`:
 /// `lin_up32~(lin_up32~(x).down~(32))` interpolates over 1024 samples.
 /// For smoothing without a rate change, use `smooth` or `line`.
@@ -470,9 +470,9 @@ priv flow lin_ramp64(b: F32 at sample) -> F32 at (sample * 64) {
 /// value a to the current b: for j = 0 through 63, `w = (j + 1) / 64` and
 /// `y[j] = (1 - w) * a + w * b`, which stays finite even when `b - a` would
 /// overflow. The last sample gives b when a is finite.
-/// a is 0 at the first slow tick, and again after `reset` and `reset_if~`
-/// (the samples still to be read are cleared, and the output is 0 until the
-/// next slow tick).
+/// a is 0 at the first slow tick, and again at the first one after `reset`
+/// and `reset_if~` (`reset_if~` leaves the samples still to be read: the
+/// output goes on with them until the next slow tick).
 /// Call without a rate modifier. Other ratios nest with `.down~`:
 /// `lin_up64~(lin_up64~(x).down~(64))` interpolates over 4096 samples.
 /// For smoothing without a rate change, use `smooth` or `line`.

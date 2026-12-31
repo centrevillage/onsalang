@@ -1,0 +1,86 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§11.10", "§11.6"]
+
+// S-1567 (M11-03), worked out by hand. §11.9: "配る配列には、どこに付けた `reset_if~` も触れず、次の遅い刻みまで残りの要素を配る。集めた値には、変換の flow に（境界の内で）付けた `reset_if~` は触れない。その呼び出しを本体に持つ部品に付けた `reset_if~` と、
+// 境界の外に付けた `reset_if~` では、次の遅い刻みが集める配列は、初期化の前の所が `T.default()` である". `hold4.down~(4)` gathers the 4 samples before its tick (the frames 0 4 8 12) and deals them to the 4 frames from the tick: x, 4 samples late.
+// x is 1 2 3 ... the frame + 1.
+
+flow hold4(x: U32 at (sample * 4)) -> U32 at (sample * 4) {
+  x
+}
+
+// a part that holds the boundary
+flow late4(x: U32 at sample) -> U32 at sample {
+  hold4~(x).down~(4)
+}
+
+pub flow plain(x: U32 at sample) -> U32 at sample { late4~(x) }
+pub flow outside(x: U32 at sample, r: Bool at sample) -> U32 at sample { hold4~(x).down~(4).reset_if~(r) }
+pub flow holder(x: U32 at sample, r: Bool at sample) -> U32 at sample { late4~(x).reset_if~(r) }
+pub flow outside_param(x: U32 at sample, r: Bool at param) -> U32 at sample { hold4~(x).down~(4).reset_if~(r) }
+pub flow one_copy(x: U32 at sample, r: Bool at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 { late4~(x + 100 * i).reset_if~(r && i == 1) }
+}
+
+const XS: [U32; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+const AT6: [Bool; 16] = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false]
+const AT8: [Bool; 16] = [false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false]
+const LATE: [U32; 16] = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+test "in the middle of a window the rest of the dealt array is read on, and the next tick gathers the default for what came before the reset" {
+  // the frames 6 7 read 3 4 (dealt at 4). The tick of 8 gathers the frames 4 .. 7: 4 and 5 are before the reset, 0, and 7 8 are written after it.
+  var a: [U32; 16] = [9; 16]
+  var b: [U32; 16] = [9; 16]
+  var c: [U32; 16] = [9; 16]
+  var sa = plain.init(8.0)
+  var sb = outside.init(8.0)
+  var sc = holder.init(8.0)
+  plain.process(inout sa, XS, inout a)
+  outside.process(inout sb, outside.In { x: XS, r: AT6 }, inout b)
+  holder.process(inout sc, holder.In { x: XS, r: AT6 }, inout c)
+  assert a == LATE
+  assert b == [0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 7, 8, 9, 10, 11, 12]
+  assert c == b
+}
+
+test "a condition of sample at a tick is read after the tick has dealt: the array stays, and what the next tick gathers is all written after the reset" {
+  var b: [U32; 16] = [9; 16]
+  var c: [U32; 16] = [9; 16]
+  var sb = outside.init(8.0)
+  var sc = holder.init(8.0)
+  outside.process(inout sb, outside.In { x: XS, r: AT8 }, inout b)
+  holder.process(inout sc, holder.In { x: XS, r: AT8 }, inout c)
+  assert b == LATE
+  assert c == LATE
+}
+
+test "a param condition that is true for the 4 frames of a window: the array dealt at the tick is read, the next one has only the last sample" {
+  // the tick of 8 deals 5 6 7 8 before the reset of the frame 8. Every frame 8 .. 11 puts the gathering back, so the tick of 12 has the default for 8 9 10 and 12 (the sample of the frame 11).
+  var a: [U32; 16] = [9; 16]
+  var st = outside_param.init(8.0)
+  outside_param.process(inout st, outside_param.Params { r: false }, XS.slice(0, 8), inout a.slice(0, 8))
+  outside_param.process(inout st, outside_param.Params { r: true }, XS.slice(8, 12), inout a.slice(8, 12))
+  outside_param.process(inout st, outside_param.Params { r: false }, XS.slice(12, 16), inout a.slice(12, 16))
+  assert a == [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 12]
+}
+
+test "only the copy of a par whose condition holds gathers the default, and both keep what was dealt" {
+  var o: [[U32; 16]; 2] = [[9; 16]; 2]
+  var st = one_copy.init(8.0)
+  one_copy.process(inout st, one_copy.In { x: XS, r: AT6 }, inout o)
+  assert o[0] == LATE
+  assert o[1] == [0, 0, 0, 0, 101, 102, 103, 104, 0, 0, 107, 108, 109, 110, 111, 112]
+}
+
+test "the generated reset still puts the dealt array and the gathering back" {
+  var junk: [U32; 6] = [9; 6]
+  var again: [U32; 16] = [9; 16]
+  var st = outside.init(8.0)
+  outside.process(inout st, outside.In { x: XS.slice(0, 6), r: AT6.slice(0, 6) }, inout junk)
+  assert junk == [0, 0, 0, 0, 1, 2]
+  outside.reset(inout st)
+  outside.process(inout st, outside.In { x: XS, r: AT6 }, inout again)
+  assert again == [0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 7, 8, 9, 10, 11, 12]
+}

@@ -37,18 +37,18 @@ process 0 params r=true frames=4
 out=[0x3f800000 0x40000000 0x40400000 0x40800000]
 process 0 params r=false frames=4
 out=[0x40a00000 0x40c00000 0x40e00000 0x41000000]
-@ a head with a stage of sample / 2: the stage that is slower than the condition writes first, the reset takes it back (S-1222)
+@ a head with a stage of sample / 2: the stage that is slower than the condition writes first, the reset does not take its field back (S-1567)
 init 0 reset_if_block_values.reset_slot sr=0x41000000
 process 0 params r=false frames=2
 out=[0x42ca0000 0x42cc0000]
 process 0 params r=true frames=2
-out=[0x3f800000 0x3f800000]
+out=[0x43490000 0x43490000]
 process 0 params r=false frames=4
 out=[0x42cc0000 0x42ce0000 0x434c0000 0x434d0000]
-@ a reset_if~ outside the block puts back the rings and the array that is dealt too (§11.10), and the part starts again from the next sample
+@ a reset_if~ outside the block puts back the rings and not the array that is dealt (S-1567), and the part starts again from the next sample
 init 0 reset_if_block_values.reset_outside sr=0x41000000
 process 0 frames=12 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000 0x41300000 0x41400000] c=[true true true true true true true true true true true true] r=[false false false false false true false false false false false false]
-out=[0x00000000 0x00000000 0x3f800000 0x40400000 0x40c00000 0x00000000 0x00000000 0x40c00000 0x41500000 0x41a80000 0x41f00000 0x42200000]
+out=[0x00000000 0x00000000 0x3f800000 0x40400000 0x40c00000 0x41200000 0x00000000 0x40c00000 0x41500000 0x41a80000 0x41f00000 0x42200000]
 @ reset_if~(false) anywhere changes nothing: inside and outside a when~, the same values as with none
 init 0 reset_if_block_values.never_reset sr=0x41000000
 init 1 reset_if_block_values.no_reset sr=0x41000000

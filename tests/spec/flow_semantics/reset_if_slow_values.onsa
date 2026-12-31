@@ -190,10 +190,10 @@ test "a reset_if~ outside the boundary of a conversion flow puts back the ring t
   assert inner == [0.0, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 26.0, 26.0, 26.0, 26.0, 68.0, 68.0, 68.0, 68.0, 126.0, 126.0, 126.0, 126.0]
 }
 
-test "a reset_if~ outside a boundary that deals puts back the array that is dealt, in the middle of a window and at a tick" {
-  // cnt4 gives 10 11 12 13 | 20 21 22 23 | 30 .. 33 over the windows. r at the frame 6 (W is sample, the call): the frames 6 and 7 read T.default(), and the head starts again: the tick 8 gives its run 1 = 10 11 12 13.
-  // r at the frame 4 (a tick): the tick (slower than the condition) writes 20 .. 23 first and the reset takes them back: 0 for the frames 4 .. 7, then 10 11 12 13 at the tick 8.
-  // r (param) true for the frames 8 .. 11: the tick 8 writes 30 first and every frame resets: 0 0 0 0, then the tick 12 gives 10 .. 13. Inside the boundary the condition is read at the tick only and the dealt frames are not touched:
+test "a reset_if~ outside a boundary that deals does not touch the array that is dealt, in the middle of a window and at a tick (S-1567)" {
+  // S-1567 (§11.9: "配る配列には、どこに付けた `reset_if~` も触れず、次の遅い刻みまで残りの要素を配る"): cnt4 gives 10 11 12 13 | 20 21 22 23 | 30 .. 33 over the windows. r at the frame 6 (W is sample, the call): the frames 6 and 7 read 22 23, and the head starts again: the tick 8 gives its run 1 = 10 11 12 13.
+  // r at the frame 4 (a tick): the tick (slower than the condition) writes 20 .. 23 first and the reset keeps them: 20 .. 23, then 10 11 12 13 at the tick 8.
+  // r (param) true for the frames 8 .. 11: the tick 8 writes 30 .. 33 first and every frame resets the head but keeps the array: 30 .. 33, then the tick 12 gives 10 .. 13. Inside the boundary the condition is read at the tick only and the dealt frames are not touched:
   // the tick 8 starts the head again (10 .. 13) and the tick 12 gives its run 2 (20 .. 23).
   let a: [Bool; 12] = [false, false, false, false, false, false, true, false, false, false, false, false]
   let b: [Bool; 12] = [false, false, false, false, true, false, false, false, false, false, false, false]
@@ -213,9 +213,9 @@ test "a reset_if~ outside a boundary that deals puts back the array that is deal
   deal_inner_block.process(inout sd, deal_inner_block.Params { r: false }, inout od.slice(0, 8))
   deal_inner_block.process(inout sd, deal_inner_block.Params { r: true }, inout od.slice(8, 12))
   deal_inner_block.process(inout sd, deal_inner_block.Params { r: false }, inout od.slice(12, 16))
-  assert oa == [10.0, 11.0, 12.0, 13.0, 20.0, 21.0, 0.0, 0.0, 10.0, 11.0, 12.0, 13.0]
-  assert ob == [10.0, 11.0, 12.0, 13.0, 0.0, 0.0, 0.0, 0.0, 10.0, 11.0, 12.0, 13.0]
-  assert oc == [10.0, 11.0, 12.0, 13.0, 20.0, 21.0, 22.0, 23.0, 0.0, 0.0, 0.0, 0.0, 10.0, 11.0, 12.0, 13.0]
+  assert oa == [10.0, 11.0, 12.0, 13.0, 20.0, 21.0, 22.0, 23.0, 10.0, 11.0, 12.0, 13.0]
+  assert ob == oa
+  assert oc == [10.0, 11.0, 12.0, 13.0, 20.0, 21.0, 22.0, 23.0, 30.0, 31.0, 32.0, 33.0, 10.0, 11.0, 12.0, 13.0]
   assert od == [10.0, 11.0, 12.0, 13.0, 20.0, 21.0, 22.0, 23.0, 10.0, 11.0, 12.0, 13.0, 20.0, 21.0, 22.0, 23.0]
 }
 
@@ -261,9 +261,9 @@ test "the held output of a part that is stopped is put back by a reset_if~ outsi
   assert out == [21.0, 43.0, 44.0, 0.0, 21.0, 43.0]
 }
 
-test "the stage of the part that is slower than the part's own W is written first and a reset at W takes it back; a when~ before the reset moves that stage to W and the reset is before it (S-1228)" {
+test "the stage of the part that is slower than the part's own W is written first and a reset at W does not take its field back (S-1567); a when~ before the reset moves that stage to W and the reset is before it (S-1228)" {
   // `slot~(1.0).down~(2)`: the body runs at sample / 2 (W), its stage of `sample / 2` (the grid of the child) at sample / 4. b = frame / 2 is the body's sample: 101 102 203 204 305 ...; r is read at W (b = 0, 1, ..): true for the frames 4 and 5 (b = 2).
-  // With no `when~` the grid at b = 2 writes s = 2 first, the reset puts back n, s and the child: b = 2 gives 1 (n = 1, s = 0), b = 3 gives 2, the grid b = 4 gives s = 1, n = 3: 103, then 104, and b = 6 gives s = 2, n = 5: 205.
+  // With no `when~` the grid at b = 2 writes s = 2 first, the reset puts back n and the child and keeps the field s (§11.10: "`sample / N` の値のもの（本体の中の `at` の欄、…）には触れない"): b = 2 gives 201 (n = 1, s = 2), b = 3 gives 202, the grid b = 4 gives s = 1, n = 3: 103, then 104, and b = 6 gives s = 2, n = 5: 205.
   // With `x.down~(2).when~(true).reset_if~(r)` (and `when~(c)` with a param value that holds, and a named flow that wraps the `when~`) the stage that the `when~` moves is in W's stage and the reset is before it: b = 2 is reset and then the grid writes
   // (the child is at 0: s = 1, n = 1): 101, b = 3 gives 102, the grid b = 4 gives s = 2, n = 3: 203, then 204, and b = 6 gives s = 3, n = 5: 305.
   var plain: [F32; 14] = [9.0; 14]
@@ -290,7 +290,7 @@ test "the stage of the part that is slower than the part's own W is written firs
   slow_wrapped.process(inout sw, slow_wrapped.Params { c: true, r: true }, inout w.slice(4, 6))
   slow_wrapped.process(inout sw, slow_wrapped.Params { c: true, r: false }, inout w.slice(6, 14))
   assert plain == [101.0, 101.0, 102.0, 102.0, 203.0, 203.0, 204.0, 204.0, 305.0, 305.0, 306.0, 306.0, 407.0, 407.0]
-  assert a == [101.0, 101.0, 102.0, 102.0, 1.0, 1.0, 2.0, 2.0, 103.0, 103.0, 104.0, 104.0, 205.0, 205.0]
+  assert a == [101.0, 101.0, 102.0, 102.0, 201.0, 201.0, 202.0, 202.0, 103.0, 103.0, 104.0, 104.0, 205.0, 205.0]
   assert b == [101.0, 101.0, 102.0, 102.0, 101.0, 101.0, 102.0, 102.0, 203.0, 203.0, 204.0, 204.0, 305.0, 305.0]
   assert c == b
   assert w == b

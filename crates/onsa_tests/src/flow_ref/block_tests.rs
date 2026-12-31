@@ -69,12 +69,15 @@ fn a_reset_at_the_tick_of_the_boundary_puts_the_ring_back_before_the_runs_read_i
 fn a_reset_at_the_tick_of_the_boundary_puts_the_ring_back_before_the_runs_also_with_slower_work_a_when_runs_in_its_w() {
     // S-1226 (γ), the case `reset_ring_order_s1226.onsa` (whose test the walker skips: two columns in an `In`): `slot8` has a stage of `sample / 8`, slower than R (`sample / 2`), which the `when~` runs in its W (S-1228:
     // the reset comes before it). The tick 0 reads the defaults (0 0); the tick 2 makes the runs 0 and 1 (101 102, the run 0 a tick of `sample / 8`: s = 1). At the tick 4 the part, the ring of c too, is put back before
-    // the runs: both read `false` and hold the output put back (0 0). The ticks 6 8 10 make the runs 2 .. 7 from the start (no tick of `sample / 8` there: s = 0): 1 2 3 4 5 6.
+    // the runs: both read `false` and hold the output put back (0 0). The ticks 6 8 10 make the runs 2 .. 7 from the start (no tick of `sample / 8` there: the field s = 1 of the run 0 is left, S-1567): 101 .. 106.
     let src = format!(
         "{MORE}flow top(c: Bool at sample, r: Bool at sample) -> F32 at sample {{ slot8~(1.0).when~(c).up~(2).down~(2).reset_if~(h2~(r)) }}"
     );
     let cols: [(&str, &[u8]); 2] = [("c", &[1; 12]), ("r", &[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])];
-    same(&outs(&src, "top", None, &cols), &[0.0, 0.0, 101.0, 102.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    same(
+        &outs(&src, "top", None, &cols),
+        &[0.0, 0.0, 101.0, 102.0, 0.0, 0.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0],
+    );
 }
 
 #[test]
@@ -86,17 +89,17 @@ fn a_when_of_a_burst_under_an_up_holds_the_burst_of_its_last_run() {
 }
 
 #[test]
-fn a_reset_between_two_ticks_of_a_boundary_that_deals_puts_the_array_back_before_the_caller_reads_it() {
+fn a_reset_at_or_between_the_ticks_of_a_boundary_that_deals_leaves_the_array() {
     // Not a modifier in a block (a form of U2, which the evaluator had wrong): `cb` counts the true inputs, [n, 10 n] at each of the 4 runs of a tick of the `.down~(4)` (every 4 frames), which gathers c of the 4 frames
-    // before. `h2~(r)` is r(p - 1) at the even position p: the resets at the frames 2 and 8. The tick 0 reads the defaults (0 0 0 0); the reset at 2 puts back the ring (c(0), c(1)), the count and the dealt array; the tick 4
-    // reads 0 0 1 1: 0, 0, 1 + 100, 2 + 200. At the frame 8 the tick (`sample / 4`, slower than R) deals first, and the reset at `sample / 2` puts the array back after it and before the caller reads it there (§11.10: "刻みで書いて速い段が読むフィールド…は `T.default()` に戻る。カウンタは進んだままなので、次のその刻みまで `T.default()` が読まれる", the array is `T.default()` until the next tick): 0 for the frames 8 .. 11.
+    // before. `h2~(r)` is r(p - 1) at the even position p: the resets at the frames 2 and 8. The tick 0 reads the defaults (0 0 0 0); the reset at 2 puts back the ring (c(0), c(1)) and the count; the tick 4
+    // reads 0 0 1 1: 0, 0, 1 + 100, 2 + 200. At the frame 8 the tick (`sample / 4`, slower than R) deals first (the count goes on to 3 4 5 6), and the reset at `sample / 2` leaves the dealt array (§11.9: "配る配列には、どこに付けた `reset_if~` も触れず、次の遅い刻みまで残りの要素を配る"): 303 404 505 606.
     let src = format!("{MORE}flow cb(b: Bool at sample) -> F32 at (sample * 2) {{
   let n = prev~(^n) + (if b {{ 1.0 }} else {{ 0.0 }})
   [n, n * 10.0]
 }}
 flow top(c: Bool at sample, r: Bool at sample) -> F32 at sample {{ g2~(cb~(c).up~(2).up~(2).down~(4).reset_if~(h2~(r))) }}");
     let cols: [(&str, &[u8]); 2] = [("c", &[1; 12]), ("r", &[0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])];
-    same(&outs(&src, "top", None, &cols), &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 101.0, 202.0, 0.0, 0.0, 0.0, 0.0]);
+    same(&outs(&src, "top", None, &cols), &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 101.0, 202.0, 303.0, 404.0, 505.0, 606.0]);
 }
 
 #[test]
@@ -192,10 +195,10 @@ flow top(c: Bool at sample, d: Bool at sample) -> F32 at sample { fa~(c).when~(d
 }
 
 #[test]
-fn a_reset_puts_back_the_condition_kept_by_the_body_it_is_of_and_not_the_one_of_its_own_chain() {
+fn a_reset_leaves_the_condition_kept_by_the_body_it_is_of_as_the_one_of_its_own_chain() {
     // c is false at 1: the block ticks at the frames 0 3 5 7, which read the times 0 2 4 6 (`% 4 == 2`: false true false true). The reset at the frame 3, between two ticks of W: of the chain, whose condition is the
-    // caller's (R-492), the tick 3 reads what the frame 2 kept (true): 1 2, then 2 2, 3 4 (the frames 7 8). Of the flow `fa` whose body has the chain, what its `sample / 2` kept is put back too (§11.10: `T.default()` until
-    // the next tick): the tick 3 reads false: 0 0, 0 0 (the time 4), 1 2 (the time 6).
+    // caller's (R-492), the tick 3 reads what the frame 2 kept (true): 1 2, then 2 2, 3 4 (the frames 7 8). Of the flow `fa` whose body has the chain, what its `sample / 2` kept is left too (§11.10, S-1567: a value of
+    // `sample / N`), so the named flow gives the same.
     let part = "cnt~().up~(2).when~(sample_tick() % 4 == 2).down~(2).when~(c)";
     let src = format!(
         "flow fa(c: Bool at sample) -> F32 at sample {{ {part} }}
@@ -204,9 +207,10 @@ flow named(c: Bool at sample, r: Bool at sample) -> F32 at sample {{ fa~(c).rese
     );
     let cols: [(&str, &[u8]); 2] = [("c", &[1, 0, 1, 1, 1, 1, 1, 1, 1]), ("r", &[0, 0, 0, 1, 0, 0, 0, 0, 0])];
     same(&outs(&src, "chain", None, &cols), &[0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0, 3.0, 4.0]);
-    same(&outs(&src, "named", None, &cols), &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0]);
-    // The same where the condition is gathered: the ring is written at the frames 0 3 5 7 9 11 ..., and the `.down~(4)` ticks at 0 5 9 13 17. The reset at the frame 7 takes back the ring and what the frame 6 kept, so the ring
-    // is written with false there (the frame 5 was taken back, 9 is the time 8): the tick 5 deals 0 0 (the rest is put back: 0 0), the tick 9 0 0 0 0, the tick 13 (the times 8 and 10: false true) 0 0 1 2, the tick 17 2.
+    same(&outs(&src, "named", None, &cols), &[0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0, 3.0, 4.0]);
+    // The same where the condition is gathered: the ring is written at the frames 0 3 5 7 9 11 ..., each time with what the last even frame kept (false at the times 0 4 8 ..), and the `.down~(4)` ticks at 0 5 9 13 17. The tick
+    // 5 deals 0 0 1 2 (the entries of the frames 0 and 3: false true). The reset at the frame 7 takes back the ring, the count and the held outputs, not the array dealt (1 2 at the frames 7 8) nor what the frame 6 kept
+    // (true, S-1567), which the ring is written with there: the tick 9 (false true) 0 0 1 2, the tick 13 (the times 8 and 10: false true) holds 2 2 and gives 3 4, the tick 17 (false true) 4.
     let src = format!(
         "flow fa(c: Bool at sample) -> F32 at sample {{ {} }}
 flow top(c: Bool at sample, r: Bool at sample) -> F32 at sample {{ fa~(c).reset_if~(r) }}",
@@ -214,6 +218,6 @@ flow top(c: Bool at sample, r: Bool at sample) -> F32 at sample {{ fa~(c).reset_
     );
     let (mut c, mut r, mut want) = ([1; 18], [0; 18], [0.0; 18]);
     (c[1], r[7]) = (0, 1);
-    (want[15], want[16], want[17]) = (1.0, 2.0, 2.0);
+    want[7..].copy_from_slice(&[1.0, 2.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0, 3.0, 4.0, 4.0]);
     same(&outs(&src, "top", None, &[("c", &c), ("r", &r)]), &want);
 }

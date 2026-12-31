@@ -195,10 +195,10 @@ test "two when~ outside the block stop it where both hold: the grid counts the f
   assert ob == V
 }
 
-test "a reset_if~ outside the block that comes between the runs of a tick that runs: the tick at the frame 13 reads the time 12 and runs, and the reset at the frame 14 takes back what it dealt" {
+test "a reset_if~ outside the block that comes between the runs of a tick that runs: the tick at the frame 13 reads the time 12 and runs, and the reset at the frame 14 does not take back what it dealt (S-1567)" {
   // Before the frame 13 the output is V's: 1 2 2 2 2 2 3 3 3 3 3 4 4. The tick at the frame 13 is true (the time kept is 12) and runs `cnt` twice, 5 6, and deals them to the frames 13 and 14: the frame 13 reads 5 (the time 13 would
-  // not run the tick, and the frame 13 would hold 4). The reset at the frame 14 is in the middle of the tick (the second run, no boundary): it puts `cnt` and the dealt array back before the stage of that frame (§11.10: the field that a
-  // slower stage writes, here the array that the `.down~(2)` deals, reads `T.default()` until the next tick), so the frame 14 reads 0, and the frame 15, where `c` stops the part, holds 0.
+  // not run the tick, and the frame 13 would hold 4). The reset at the frame 14 is in the middle of the tick (the second run, no boundary): it puts `cnt` back and not the dealt array (§11.9: "配る配列には、どこに付けた `reset_if~` も触れず、次の遅い刻みまで残りの要素を配る"),
+  // so the frame 14 reads 6, and the frame 15, where `c` stops the part, holds 6: V.
   var r: [Bool; 16] = [false; 16]
   r[14] = true
   var oa: [F32; 16] = [0.0; 16]
@@ -207,9 +207,8 @@ test "a reset_if~ outside the block that comes between the runs of a tick that r
   var sb = outer_reset.init(8.0)
   outer_reset_at.process(inout sa, outer_reset_at.In { c: CS, r: r }, inout oa)
   outer_reset.process(inout sb, outer_reset.In { c: CS, r: r }, inout ob)
-  let want: [F32; 16] = [1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0, 4.0, 4.0, 5.0, 0.0, 0.0]
-  assert oa == want
-  assert ob == want
+  assert oa == V
+  assert ob == V
 }
 
 test "a block of 4: the grid of the part counts 4 runs a tick, the ticks are the runs 0 and 4 (the frames 0 and 6) and the time kept at the frame 6 is 4, so the second tick does not run" {

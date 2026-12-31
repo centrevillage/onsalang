@@ -29,13 +29,13 @@ out=[0 1 2 3 4 5]
 init 0 event_reset_values.keep_reset sr=0x41000000
 process 0 frames=7 in x=[0 3 0 0 5 0 0] r=[0 0 1 0 1 0 0]
 out=[0 3 0 0 5 5 5]
-@ a field of sample / 2 is T.default() after the reset until the next tick, and the counter inside starts again from its init
+@ a field of sample / 2 is not touched by the reset (S-1567), and the counter inside starts again from its init at the next tick
 init 0 event_reset_values.slow_reset sr=0x41000000
 init 1 event_reset_values.slow_reset sr=0x41000000
 process 0 frames=10 in r=[0 0 0 1 0 0 0 0 0 0]
-out=[0 0 1 0 0 0 1 1 2 2]
+out=[0 0 1 1 0 0 1 1 2 2]
 process 1 frames=10 in r=[0 0 0 0 1 0 0 0 0 0]
-out=[0 0 1 1 0 0 0 0 1 1]
+out=[0 0 1 1 2 2 0 0 1 1]
 @ the reset goes down to the instances inside: a running sum of a running sum, and a sum of events made inside
 init 0 event_reset_values.nested_reset sr=0x41000000
 init 1 event_reset_values.event_part_inside sr=0x41000000

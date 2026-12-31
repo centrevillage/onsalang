@@ -199,7 +199,7 @@ impl<'a> Frame<'a> {
                 }
                 self.run_level(key, levels, b - 1, y, time_of(ctx, r, 0), now)?;
             }
-            // No `cut` before the array is dealt: a reset due at this tick put the part back at a work of the run of the part inside just before (its stage 0 makes the output), or puts it back, the array too, at the end of this stage.
+            // No `cut` before the array is dealt: a reset due at this tick put the part back at a work of the part inside just before (its run, whose stage 0 makes the output, or the `cut` of a `when~` at its W, stopped too).
             if lv.deals && s == r {
                 let Value::Burst(es) = self.level_out(key, levels, b - 1, time_of(ctx, r, 0), at)? else {
                     return Err(here(Internal("an output at `sample * N` that is not a burst")));
@@ -391,7 +391,7 @@ impl<'a> Frame<'a> {
     }
 
     /// Before a work of the part `b` at its stage `s` (the stage of a head, the rings it reads and writes, the output a `when~` holds), each `reset_if~` outside it that is due and whose tick is not faster than the stage
-    /// of its caller the work is in puts its part back (§11.10: "その刻みに続く x の段の前に"; S-1228 (P)): the work of a slower stage writes first ("刻みで書いて速い段が読むフィールド…は `T.default()` に戻る。カウンタは進んだままなので、次のその刻みまで `T.default()` が読まれる"). That stage is
+    /// of its caller the work is in puts its part back (§11.10: "その刻みに続く x の段の前に"; S-1228 (P)): the work of a slower stage writes first, and what it wrote is read on (S-1567). That stage is
     /// `s` moved out of the parts between as their stages are (`Level::outer`): out of a boundary by `caller_stage`, and to W by a `when~`, which runs the work of the slower ticks inside in its W (§11.9,
     /// `rate::when_level`), so a `reset_if~` outside it puts the part back before that work, and one inside it after.
     pub(super) fn cut(&mut self, key: &NodeKey, levels: &[Level], b: usize, s: i32, at: Span) -> Result<(), Stop> {
@@ -406,8 +406,8 @@ impl<'a> Frame<'a> {
     }
 
     /// The part inside the `reset_if~` `c` of the chain at `key`, if it is due, back to its start (§11.10, S-1186): the rings of the boundaries inside (their elements; the place goes on, so the frames after write
-    /// in order) and the arrays they deal, the output each `when~` inside holds, and the head as the generated `reset` puts it back but for the phase counters and what the `when~`s remember (`InstState::reset`), with
-    /// the fields that a tick writes and a faster stage reads at `T.default()` (`Frame::restart`).
+    /// in order), the output each `when~` inside holds, and the head as the generated `reset` puts it back but for the phase counters and what the `when~`s remember (`InstState::reset`), with
+    /// the fields of an event value at `T.default()` (`Frame::restart`). The arrays the boundaries deal and the fields of a tick slower than `sample` are left (S-1567).
     pub(super) fn put_back(&mut self, key: &NodeKey, c: usize, at: Span) -> Result<(), Stop> {
         let gate = self.gate(key, c, at)?;
         if !std::mem::take(&mut gate.due) {
@@ -415,16 +415,14 @@ impl<'a> Frame<'a> {
         }
         let run = self.run.as_mut().ok_or(Stop { fault: Internal("no run"), at })?;
         let inside = |k: &NodeKey| match k.role {
-            Role::Gather { bound, .. } | Role::Deal(bound) => {
-                k.call == key.call && k.replicas == key.replicas && bound < c
-            }
+            Role::Gather { bound, .. } => k.call == key.call && k.replicas == key.replicas && bound < c,
             _ => false,
         };
         run.state.cells.iter_mut().filter(|(k, _)| inside(k)).for_each(|(_, cell)| cell.back(true));
         let child = self.child_mut(key, at)?;
         child.whens.iter_mut().take(c).flatten().for_each(|g| g.reset(true));
         child.state.reset(true);
-        self.restart(key, false)
+        self.restart(key, false, true)
     }
 
     /// A burst of the stream at `sample * 2^q` is not made of more elements than the evaluator holds (`Limits`): a run of `.up~(N)`s, or an input of a tickless clock, of a large N.

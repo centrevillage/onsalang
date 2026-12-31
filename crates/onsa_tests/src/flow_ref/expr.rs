@@ -64,7 +64,7 @@ impl Limits {
     }
 }
 
-/// The parts a stage made: by expression, the stage (`reset_if~` puts back those of a tick, `Frame::restart`), then by the replicas it is in (empty outside a `par`).
+/// The parts a stage made: by expression, the stage (the generated `reset` puts back those of a tick, `Frame::restart`; a `reset_if~` leaves them, S-1567), then by the replicas it is in (empty outside a `par`).
 pub(super) type Hoisted = HashMap<ExprId, (Clock, HashMap<Vec<u32>, Value>)>;
 
 pub(super) const LOW_STACK: Fault = Fault::Unavailable("the stack is nearly used up");

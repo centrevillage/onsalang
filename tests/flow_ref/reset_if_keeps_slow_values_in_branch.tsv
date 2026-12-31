@@ -1,0 +1,4 @@
+# flow_ref 1 source=tests/spec/flow_branch/reset_if_keeps_slow_values_in_branch.onsa tests=3 evaluated=0 unavailable=0 skipped=3 waiting=0
+- with no reset the two give the same	skipped nocall
+- a reset while the branch is not chosen: outside it puts the state of the stopped part back and not its field, inside it is not read	skipped nocall
+- a reset at a tick of the part: outside it is before the tick, inside it is after the tick	skipped nocall

@@ -6,8 +6,8 @@
 // `.reset_if~(r)` where the condition is read at the clock of the call (W = P, §11.10; W7-10 U2b/t; S-559, S-1186, S-1196, S-1209, S-1218, S-1222). Worked out by hand from the text. `rs` is a running sum (its input is `ramp()` = 1 2 3 ...
 // the frame + 1, so the output is the sum of the inputs since the last reset); a frame where `r` holds puts the state of `rs` back to its initial value BEFORE that frame's stages, so the frame gives its own input (the level is read:
 // every true frame resets). `slot(f)` is the head of when_values.onsa: its stage of `sample / 2` writes the field `s` (acc~ under `.down~(2)`: s = 1 at the frames 0 1, 2 at 2 3 ...), the stage of `sample` reads it, `n` counts the
-// frames: 100 s + n = 101 102 203 204 305 .... A reset puts `n`, the state of the child and the field `s` back (T.default(), 0, and it stays 0 until the next grid), but not the phase counter (the next grid is at the same frame as
-// without it); a grid that is at the frame of the reset writes first and the reset takes the value back (a tick slower than the condition's tick, §11.10), unless a `when~` to the left of the reset moves that stage to W's
+// frames: 100 s + n = 101 102 203 204 305 .... A reset puts `n` and the state of the child back, but not the field `s` (S-1567, §11.10: "`sample / N` の値のもの（本体の中の `at` の欄、…配る配列を含む）には触れない…次のその刻みが書き直すまで、初期化の前に書いた値が読まれる。その刻みは、戻した状態から計算する")
+// and not the phase counter (the next grid is at the same frame as without it); a grid that is at the frame of the reset writes first (a tick slower than the condition's tick, §11.10) and its field stays, unless a `when~` to the left of the reset moves that stage to W's
 // stage (§11.9): then the reset is before it (S-1228, the sentence of §11.10 on a `when~` and the `reset_if~` outside it).
 
 flow ramp() -> F32 at sample {
@@ -188,9 +188,9 @@ test "reset_if~ does not touch the phase counter: sample_tick() goes on" {
   assert out == [0, 1, 2, 3, 4, 5]
 }
 
-test "a field written at a tick and read at sample is T.default() after the reset until the next tick; the counter goes on" {
-  // r at the frame 3 (no grid there): the reset leaves s = 0, n = 0 and the child at 0: the frame 3 gives 1; the next grid is the frame 4 (the counter did not move): s = 1, n = 2: 102, 103, then 204, 205. A reset at the frame 4 (a grid):
-  // the grid writes s = 3 first and the reset takes it back: 1 and 2 at the frames 4 and 5, then the grid 6 gives s = 1, n = 3: 103, 104.
+test "a field written at a tick and read at sample is kept after the reset until the next tick (S-1567); the counter goes on" {
+  // r at the frame 3 (no grid there): the reset leaves n = 0 and the child at 0 and keeps s = 2: the frame 3 gives 201; the next grid is the frame 4 (the counter did not move): s = 1, n = 2: 102, 103, then 204, 205. A reset at the frame 4 (a grid):
+  // the grid writes s = 3 first and the reset keeps it: 301 and 302 at the frames 4 and 5, then the grid 6 gives s = 1, n = 3: 103, 104.
   let r3: [Bool; 8] = [false, false, false, true, false, false, false, false]
   let r4: [Bool; 8] = [false, false, false, false, true, false, false, false]
   var a: [F32; 8] = [0.0; 8]
@@ -199,17 +199,17 @@ test "a field written at a tick and read at sample is T.default() after the rese
   var sb = slot_reset.init(8.0)
   slot_reset.process(inout sa, r3, inout a)
   slot_reset.process(inout sb, r4, inout b)
-  assert a == [101.0, 102.0, 203.0, 1.0, 102.0, 103.0, 204.0, 205.0]
-  assert b == [101.0, 102.0, 203.0, 204.0, 1.0, 2.0, 103.0, 104.0]
+  assert a == [101.0, 102.0, 203.0, 201.0, 102.0, 103.0, 204.0, 205.0]
+  assert b == [101.0, 102.0, 203.0, 204.0, 301.0, 302.0, 103.0, 104.0]
 }
 
 test "x.when~(c).reset_if~(r) resets the stopped frames too and the held output, before the stage that the when moves; x.reset_if~(r).when~(c) resets only the frames that run" {
   // c = 1 1 0 1 0 0 1 1 (the runs j = 0 .. 4 at the frames 0 1 3 6 7), r = 0 0 1 1 0 1 0 0. The counter of the runs goes on in both.
   // When then reset (S-1228, the reset outside a `when~` is before the stage that the `when~` moves to W): the frame 2 (stopped, r) reads T.default() 0 and resets; the frame 3 is the run j = 2 (a grid: the child writes s = 1) and r is true: the state is put back
-  // first, then the grid writes: n = 1, s = 1: 101; the frame 4 holds 101; the frame 5 (stopped, r) is 0 and resets; the run j = 3 (frame 6, no grid) is 1 (n = 1, s = 0); the run j = 4 (frame 7, a grid) is s = 1, n = 2: 102. A named flow that wraps the `when~`
+  // first, then the grid writes: n = 1, s = 1: 101; the frame 4 holds 101; the frame 5 (stopped, r) is 0 and resets; the run j = 3 (frame 6, no grid) is 101 (n = 1, the field s keeps 1, S-1567); the run j = 4 (frame 7, a grid) is s = 1, n = 2: 102. A named flow that wraps the `when~`
   // (`ws_signal~(c).reset_if~(r)`) is the same chain: the same values.
-  // Reset then when (the reset inside the `when~`: the stage of the part that is slower than the reset's tick writes first and the reset takes it back): the stopped frames are not read: the frame 2 keeps 102; the run j = 2 at the frame 3 is 1 (n = 1, s = 0),
-  // the frames 4 and 5 hold 1, the run j = 3 is 2 (n = 2, s = 0), the run j = 4 is s = 1, n = 3: 103.
+  // Reset then when (the reset inside the `when~`: the stage of the part that is slower than the reset's tick writes first and the reset keeps its field): the stopped frames are not read: the frame 2 keeps 102; the run j = 2 at the frame 3 writes s = 2, then n = 1: 201,
+  // the frames 4 and 5 hold 201, the run j = 3 is 202 (n = 2, s = 2), the run j = 4 is s = 1, n = 3: 103.
   let c: [Bool; 8] = [true, true, false, true, false, false, true, true]
   let r: [Bool; 8] = [false, false, true, true, false, true, false, false]
   var a: [F32; 8] = [0.0; 8]
@@ -221,14 +221,14 @@ test "x.when~(c).reset_if~(r) resets the stopped frames too and the held output,
   when_then_reset.process(inout sa, when_then_reset.In { c: c, r: r }, inout a)
   reset_then_when.process(inout sb, reset_then_when.In { c: c, r: r }, inout b)
   wrapped_signal.process(inout sw, wrapped_signal.In { c: c, r: r }, inout w)
-  assert a == [101.0, 102.0, 0.0, 101.0, 101.0, 0.0, 1.0, 102.0]
+  assert a == [101.0, 102.0, 0.0, 101.0, 101.0, 0.0, 101.0, 102.0]
   assert w == a
-  assert b == [101.0, 102.0, 102.0, 1.0, 1.0, 1.0, 2.0, 103.0]
+  assert b == [101.0, 102.0, 102.0, 201.0, 201.0, 201.0, 202.0, 103.0]
 }
 
 test "x.when~(true).reset_if~(r) is not x.reset_if~(r) where the reset is at a tick of a slower stage of x: the reset is before the stage that the when moves (S-1228)" {
-  // r at the frame 4, a grid: x = slot has the field s written at `sample / 2` first and the reset takes it back (1 2 103 104 after it), but a `when~` moves that stage to W and the reset is before it: the stage writes after the reset (s = 1, n = 1): 101 102 203 204.
-  // `when~(true)`, `when~(c)` with c a param value that holds, and a named flow that wraps the `when~` are the same chain, the same values. r at the frame 3 (no stage there): all give 101 102 203 1 102 103 204 205.
+  // r at the frame 4, a grid: x = slot has the field s written at `sample / 2` first and the reset keeps it (301 302 103 104 after it, S-1567), but a `when~` moves that stage to W and the reset is before it: the stage writes after the reset (s = 1, n = 1): 101 102 203 204.
+  // `when~(true)`, `when~(c)` with c a param value that holds, and a named flow that wraps the `when~` are the same chain, the same values. r at the frame 3 (no stage there): all keep the field s = 2 and give 101 102 203 201 102 103 204 205.
   let r4: [Bool; 8] = [false, false, false, false, true, false, false, false]
   let r3: [Bool; 8] = [false, false, false, true, false, false, false, false]
   var a: [F32; 8] = [0.0; 8]
@@ -243,7 +243,7 @@ test "x.when~(true).reset_if~(r) is not x.reset_if~(r) where the reset is at a t
   slot_when_true.process(inout sb, r4, inout b)
   slot_when_block.process(inout sc, slot_when_block.Params { c: true }, r4, inout c)
   wrapped_block.process(inout sw, wrapped_block.Params { c: true }, r4, inout w)
-  assert a == [101.0, 102.0, 203.0, 204.0, 1.0, 2.0, 103.0, 104.0]
+  assert a == [101.0, 102.0, 203.0, 204.0, 301.0, 302.0, 103.0, 104.0]
   assert b == [101.0, 102.0, 203.0, 204.0, 101.0, 102.0, 203.0, 204.0]
   assert c == b
   assert w == b
@@ -256,7 +256,7 @@ test "x.when~(true).reset_if~(r) is not x.reset_if~(r) where the reset is at a t
   slot_reset.process(inout sd, r3, inout d)
   slot_when_true.process(inout se, r3, inout e)
   wrapped_block.process(inout sf, wrapped_block.Params { c: true }, r3, inout f)
-  assert d == [101.0, 102.0, 203.0, 1.0, 102.0, 103.0, 204.0, 205.0]
+  assert d == [101.0, 102.0, 203.0, 201.0, 102.0, 103.0, 204.0, 205.0]
   assert e == d
   assert f == d
 }
@@ -272,9 +272,9 @@ test "the grid of a reset_if~ inside a when~ counts the runs of the part, not th
 }
 
 test "the calls of process cut the frames anywhere, and a reset in the middle of a grid starts over, with the counter (§13.4, §11.6)" {
-  // r at the frames 3 and 9 of 12: 101 102 203 1 102 103 204 205 306 1 102 103 (the grids at the even frames; after the reset at the frame 3 the child counts again, so the frame 8 gives s = 3, n = 6).
+  // r at the frames 3 and 9 of 12: 101 102 203 201 102 103 204 205 306 301 102 103 (the grids at the even frames; the reset keeps the field s, S-1567, and after the reset at the frame 3 the child counts again, so the frame 8 gives s = 3, n = 6).
   let r: [Bool; 12] = [false, false, false, true, false, false, false, false, false, true, false, false]
-  let want: [F32; 12] = [101.0, 102.0, 203.0, 1.0, 102.0, 103.0, 204.0, 205.0, 306.0, 1.0, 102.0, 103.0]
+  let want: [F32; 12] = [101.0, 102.0, 203.0, 201.0, 102.0, 103.0, 204.0, 205.0, 306.0, 301.0, 102.0, 103.0]
   var whole: [F32; 12] = [0.0; 12]
   var cut: [F32; 12] = [0.0; 12]
   var junk: [F32; 3] = [0.0; 3]

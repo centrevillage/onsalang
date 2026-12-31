@@ -4,7 +4,7 @@
 // spec = ["§11.10", "§11.11", "§11.3", "§11.4", "§11.9"]
 
 // `.reset_if~(..)` chains that have an event: a receiver whose condition is an event, a receiver that has an event port, and a built-in delay of an event (W7-11 U2r/t; S-559, S-562, S-1209, S-1228, S-1234, S-1236, S-1241; spec §11.10:
-// "`r` が真の刻みで、その刻みに続く x の段の前に x の状態を初期値に戻す"; "刻みで書いて速い段が読むフィールド（イベントの値を含む）は `T.default()` に戻る。カウンタは進んだまま"; "イベントの条件は、そのイベントの刻みで初期化する";
+// "`r` が真の刻みで、その刻みに続く x の段の前に x の状態を初期値に戻す"; "刻みで書いて速い段が読むフィールド（§11.3）のうち、イベントの値のものは初期値（§11.11）に戻る。`sample / N` の値のもの…には触れない。カウンタも進んだまま"（S-1567）; "イベントの条件は、そのイベントの刻みで初期化する";
 // §11.3: "引数と修飾子の条件を字面の順に評価してから、初期化と部品の段を外の修飾子から"; §11.11: "出したイベントの刻みは、作り手の呼び出しのその刻みの仕事が済んだ直後に、呼び出し側の段の途中で行い、呼び出し側の段の残りはその後に続く";
 // "同じクロックを二つ以上の入力に渡すと、部品はイベントごとに、その入力を宣言の順に一つずつ刻む（一つの刻みで出たイベントは、次の入力の刻みの前に済ませる）"). Every value is worked out by hand from the text.
 // The outermost flows have ports at `sample` (or `param`) and are run by `process`. `gen(x)` gives the event x at each frame, `pulse(x)` gives x where x > 0, `fwd` gives the event it gets, `acc` adds the events it gets and gives the sum at
@@ -123,7 +123,7 @@ test "a flow of sample reset by an event starts again at the frame of the event,
   assert g == [1, 1, 1, 2, 3, 1]
 }
 
-// the phase counter is not touched, the fields written at a tick and read at `sample` are T.default() until the next tick
+// the phase counter is not touched, the event values held are put back, the fields of `sample / N` are not (S-1567)
 
 pub flow tick_reset(r: U32 at sample) -> U32 at sample {
   let m = gen~(r)
@@ -168,9 +168,9 @@ test "the last event inside the part is T.default() after the reset: the reset i
   assert out == [0, 3, 0, 0, 5, 5, 5]
 }
 
-test "a field of sample / 2 is T.default() after the reset until the next tick, and the counter inside starts again from its init" {
-  // The counter ticks at the frames 0 2 4 ..: 0 0 1 1 2 2 3 3 4 4. Reset at the frame 3 (no tick there): 0 at the frame 3, the tick at the frame 4 gives the init 0 again, then 1 at the frame 6: 0 0 1 0 0 0 1 1 2 2.
-  // Reset at the frame 4 (a tick): the tick writes 2 first (the slower tick comes before the sample stage that has the event) and the reset takes it back: 0 0 1 1 0 0 0 0 1 1.
+test "a field of sample / 2 is not touched by the reset (S-1567), and the counter inside starts again from its init at the next tick" {
+  // The counter ticks at the frames 0 2 4 ..: 0 0 1 1 2 2 3 3 4 4. Reset at the frame 3 (no tick there): the field keeps 1 at the frame 3 (§11.10: "次のその刻みが書き直すまで、初期化の前に書いた値が読まれる"), the tick at the frame 4 gives the init 0 again, then 1 at the frame 6: 0 0 1 1 0 0 1 1 2 2.
+  // Reset at the frame 4 (a tick): the tick writes 2 first (the slower tick comes before the sample stage that has the event) and the field keeps it: 2 2 at the frames 4 5, the tick 6 reads the init 0, the tick 8 gives 1: 0 0 1 1 2 2 0 0 1 1.
   let r3: [U32; 10] = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
   let r4: [U32; 10] = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
   var a: [U32; 10] = [9; 10]
@@ -179,8 +179,8 @@ test "a field of sample / 2 is T.default() after the reset until the next tick, 
   var sb = slow_reset.init(8.0)
   slow_reset.process(inout sa, r3, inout a)
   slow_reset.process(inout sb, r4, inout b)
-  assert a == [0, 0, 1, 0, 0, 0, 1, 1, 2, 2]
-  assert b == [0, 0, 1, 1, 0, 0, 0, 0, 1, 1]
+  assert a == [0, 0, 1, 1, 0, 0, 1, 1, 2, 2]
+  assert b == [0, 0, 1, 1, 2, 2, 0, 0, 1, 1]
 }
 
 // ---- nested, two calls of one flow, an event part nested in a flow of `sample`

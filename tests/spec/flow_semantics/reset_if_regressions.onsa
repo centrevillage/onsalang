@@ -5,8 +5,8 @@
 
 // W7-10 U2b, the break side's high 1 and high 2 and the parent's variant of high 2 (S-1209, S-1218), as S-1228 (P) has them: a `.reset_if~` goes back before the work of its tick and of the stages that
 // follow it, and a `.when~` that is to its left moves the stage of the part that is slower than the `when~`'s W to W's stage (§11.9: "`when~` で止まる部品と枝で止まる部品（§11.5）では、W より遅い中の刻みも、その W の段の中で先に動く"), so that the reset is before it.
-// §11.10 (the sentence of S-1228): "その `when~` の外（右）の `reset_if~` はその前に戻し、中の遅い刻みが動く位置では戻した後に書く". A part with no `when~` writes its slower stage first and the reset takes it back
-// ("刻みで書いて速い段が読むフィールド…は `T.default()` に戻る。カウンタは進んだままなので、次のその刻みまで `T.default()` が読まれる"), so `x.reset_if~(r)` and `x.when~(true).reset_if~(r)` differ where the reset is at a tick of that stage; `when~(true)` is no exception (S-1228).
+// §11.10 (the sentence of S-1228, as S-1567 has it): "その `when~` の外（右）の `reset_if~` はその前に戻し、中の遅い刻みが動く位置では、戻した状態から計算した値が読まれる". A part with no `when~` writes its slower stage first and the reset does not touch the field
+// ("`sample / N` の値のもの（本体の中の `at` の欄、…配る配列を含む）には触れない…次のその刻みが書き直すまで、初期化の前に書いた値が読まれる"; §11.9 "配る配列には、どこに付けた `reset_if~` も触れず"), so `x.reset_if~(r)` and `x.when~(true).reset_if~(r)` differ where the reset is at a tick of that stage; `when~(true)` is no exception (S-1228).
 // The values are worked out here from the text. `slot` writes the field `s` at `sample / 2` (1 2 3 4 at the frames 0 2 4 6) and `n` counts the frames: 100 s + n.
 
 flow acc(f: F32 at param) -> F32 at sample {
@@ -140,14 +140,14 @@ pub flow wrapped_stopping(c: Bool at sample, p: Bool at param) -> F32 at sample 
 }
 
 test "two whens inside a reset: the reset is before the stage at sample / 2 that the whens move to W, so the grid at the frame of the reset writes after it" {
-  // r at the frame 4 (a frame of the grid). With no `when~` the grid writes s = 3 and the reset takes it back, n starts again: 101 102 203 204 1 2 103 104. With a `when~` (also two, also with a condition that is true, also a named flow that wraps it) the reset
+  // r at the frame 4 (a frame of the grid). With no `when~` the grid writes s = 3 first and the reset keeps it (S-1567), n starts again: 101 102 203 204 301 302 103 104. With a `when~` (also two, also with a condition that is true, also a named flow that wraps it) the reset
   // is first: the grid at the frame 4 writes s = 1 (the child is back at 0) and n = 1: 101 102 203 204 101 102 203 204 (s = 2 at the frame 6).
-  // r at the frame 3 (no grid there): s is 0 until the grid at 4, which writes 1, in all of them: 101 102 203 1 102 103 204 205.
+  // r at the frame 3 (no grid there): s keeps 2 until the grid at 4, which writes 1, in all of them: 101 102 203 201 102 103 204 205.
   let r4: [Bool; 8] = [false, false, false, false, true, false, false, false]
   let r3: [Bool; 8] = [false, false, false, true, false, false, false, false]
-  let plain4: [F32; 8] = [101.0, 102.0, 203.0, 204.0, 1.0, 2.0, 103.0, 104.0]
+  let plain4: [F32; 8] = [101.0, 102.0, 203.0, 204.0, 301.0, 302.0, 103.0, 104.0]
   let moved4: [F32; 8] = [101.0, 102.0, 203.0, 204.0, 101.0, 102.0, 203.0, 204.0]
-  let at3: [F32; 8] = [101.0, 102.0, 203.0, 1.0, 102.0, 103.0, 204.0, 205.0]
+  let at3: [F32; 8] = [101.0, 102.0, 203.0, 201.0, 102.0, 103.0, 204.0, 205.0]
   var a: [F32; 8] = [0.0; 8]
   var b: [F32; 8] = [0.0; 8]
   var c: [F32; 8] = [0.0; 8]
@@ -178,10 +178,10 @@ test "two whens inside a reset: the reset is before the stage at sample / 2 that
   assert f == at3
 }
 
-test "a when inside a reset inside an up: the dealt array is reset, then the slower stage that the when moves writes it, and the next frame resets it again" {
-  // mk4 runs at sample / 2 of the caller (the frames 0 2 4) and deals its four values 10 n .. 10 n + 3 to the 4 runs of two frames; g2 reads two of them: x[0] + 10 x[1]. The reset (once a sample of the caller, before the two runs, S-1218) puts the part and the array back:
-  // with no `when~` it comes after the stage that writes (the stage is slower than the reset's tick), so every read is 0.0. With `when~(true)` the stage is moved to W (the runs) and the reset is before it: at a frame of the stage the array is written after the reset
-  // and the part (its counter n too) is at its start, so n = 1: x = 10 11 and g2 = 120; the next frame resets the array before its runs (the elements 12 and 13 are lost): 0.
+test "a when inside a reset inside an up: the dealt array is not put back, with and without a when (S-1567)" {
+  // mk4 runs at sample / 2 of the caller (the frames 0 2 4) and deals its four values 10 n .. 10 n + 3 to the 4 runs of two frames; g2 reads two of them: x[0] + 10 x[1]. The reset (once a sample of the caller, before the two runs, S-1218) puts the state back but not
+  // the array (§11.9 "配る配列には、どこに付けた `reset_if~` も触れず"): the counter n of mk4 is 0 again before every frame, so every tick gives n = 1: the frames read [10, 11] = 120 and [12, 13] = 142. With no `when~` the tick writes first and with `when~(true)` the
+  // reset is first; both give these values, and so does a named flow that wraps the `when~`.
   var a: [F32; 6] = [0.0; 6]
   var b: [F32; 6] = [0.0; 6]
   var c: [F32; 6] = [0.0; 6]
@@ -191,14 +191,14 @@ test "a when inside a reset inside an up: the dealt array is reset, then the slo
   up_plain.process(inout sa, inout a)
   up_when.process(inout sb, inout b)
   wrapped_deal.process(inout sc, inout c)
-  assert a == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-  assert b == [120.0, 0.0, 120.0, 0.0, 120.0, 0.0]
-  assert c == b
+  assert a == [120.0, 142.0, 120.0, 142.0, 120.0, 142.0]
+  assert b == a
+  assert c == a
 }
 
-test "a reset at sample / 2 and a stage of the part at sample / 4 that a when moves to W: with no when the stage writes first, with it the reset is first" {
-  // The stage of acc (sample / 4, the frames 0 4) and the reset at 0 2 4 6. With no `when~` the stage writes s = 1 first and the reset takes s and n back: s stays 0, n counts 1 2: 1 2 1 2 ....
-  // With `when~(true)` (and with a named flow that wraps it) the stage is moved to W, which is a stage faster than the reset's (sample / 2): the reset is first at 0 2 4 6 and the stage (the frames 0 and 4) writes s = 1 after it: 101 102 | 1 2 | 101 102 | 1 2.
+test "a reset at sample / 2 and a stage of the part at sample / 4: with no when the stage writes first and the reset keeps the field, with a when the reset is first (S-1567)" {
+  // The stage of acc (sample / 4, the frames 0 4) and the reset at 0 2 4 6. With no `when~` the stage writes s = 1 first and the reset takes n back but keeps the field s (S-1567): 101 102 at every even frame.
+  // With `when~(true)` (and with a named flow that wraps it) the stage is moved to W, which is a stage faster than the reset's (sample / 2): the reset is first and the stage writes s = 1 after it at the frames 0 and 4; at the frames 2 and 6 the field keeps 1: 101 102 too.
   var a: [F32; 8] = [0.0; 8]
   var b: [F32; 8] = [0.0; 8]
   var c: [F32; 8] = [0.0; 8]
@@ -208,15 +208,14 @@ test "a reset at sample / 2 and a stage of the part at sample / 4 that a when mo
   slow_plain.process(inout sa, slow_plain.Params { b: true }, inout a)
   slow_when.process(inout sb, slow_when.Params { b: true }, inout b)
   wrapped_slow.process(inout sc, wrapped_slow.Params { b: true }, inout c)
-  assert a == [1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0]
-  assert b == [101.0, 102.0, 1.0, 2.0, 101.0, 102.0, 1.0, 2.0]
-  assert c == b
+  assert a == [101.0, 102.0, 101.0, 102.0, 101.0, 102.0, 101.0, 102.0]
+  assert b == a
+  assert c == a
 }
 
-test "a when inside an up inside a reset, with and without a when between: the stage that a when moves is written after the reset" {
-  // In the frame of the up~ the stage of acc is sample / 8 of the part, sample / 4 of the caller (the frames 0 4); the reset at sample / 2 of the caller (the frames 0 2 4 6) is before the two runs and, with no `when~`, after that stage, so s stays 0 and n counts the runs
-  // from 0 at each even frame: [1, 2] gives 1 + 1000 * 2 = 2001, [3, 4] gives 4003. With `when~(true)` (and a `when~(p)` with p true on top of it, and a named flow that wraps the first one) the stage is moved to W, which is faster than the reset's tick, so it writes
-  // after the reset at the frames 0 and 4: s = 1 and the runs give [101, 102] = 102101 and at the odd frames, where nothing resets, [103, 104] = 104103. The frames 2 and 6 are as with no `when~`.
+test "a when inside an up inside a reset, with and without a when between: the field of the stage is not put back (S-1567)" {
+  // In the frame of the up~ the stage of acc is sample / 8 of the part, sample / 4 of the caller (the frames 0 4); the reset at sample / 2 of the caller (the frames 0 2 4 6) is before the two runs. It puts n and the child back, so the runs of an even frame are n = 1, 2
+  // and of an odd frame 3, 4. With no `when~` the stage writes s = 1 before the reset, and the reset keeps the field (S-1567); with a `when~` the stage is written after the reset at the frames 0 and 4 and kept at 2 and 6. Both give [101, 102] = 102101 and [103, 104] = 104103.
   var a: [F32; 8] = [0.0; 8]
   var b: [F32; 8] = [0.0; 8]
   var c: [F32; 8] = [0.0; 8]
@@ -229,18 +228,17 @@ test "a when inside an up inside a reset, with and without a when between: the s
   up_slow_when.process(inout sb, up_slow_when.Params { p: true }, inout b)
   up_slow_when_when.process(inout sc, up_slow_when_when.Params { p: true }, inout c)
   wrapped_up.process(inout sd, wrapped_up.Params { p: true }, inout d)
-  assert a == [2001.0, 4003.0, 2001.0, 4003.0, 2001.0, 4003.0, 2001.0, 4003.0]
-  assert b == [102101.0, 104103.0, 2001.0, 4003.0, 102101.0, 104103.0, 2001.0, 4003.0]
-  assert c == b
-  assert d == b
+  assert a == [102101.0, 104103.0, 102101.0, 104103.0, 102101.0, 104103.0, 102101.0, 104103.0]
+  assert b == a
+  assert c == a
+  assert d == a
 }
 
 test "a reset outside a when that stops: the reset is before the stage that the when moves to W, and a stopped frame is reset too" {
   // c = T T F T T F T T, p true. The moved count m runs at the true frames (0 1 3 4 6 7: m = 0 .. 5).
-  // stopping_inner (slot4, its stage writes at m = 0 4, the frames 0 and 6): the reset at the even frames is first, so the stage writes after it at the frames 0 and 6 (s = 1, n = 1: 101), the frame 1 is 102, the frame 2 (stopped, reset) is 0, the frame 3 is the run m = 2 (n = 1, s = 0: 1),
-  // the frame 4 is reset and runs (1), the frame 5 holds 1, the frames 6 and 7: 101 102. A named flow that wraps the `when~` gives the same.
-  // reset_when_reset (slot8, its stage at m = 0 8, the inner reset at m = 0 4 and the outer at the even frames): the inner reset is outside the `when~(true)` that moves the stage, so it is before it at m = 0 (the frame 0: 101), and the frames are
-  // 101 102 | 0 | 1 | 1 | hold 1 | m = 4 (the frame 6: the reset at the even frames puts back; no stage there) 1 | 2.
+  // stopping_inner (slot4, its stage writes at m = 0 4, the frames 0 and 6): the reset at the even frames is first, so the stage writes after it at the frames 0 and 6 (s = 1, n = 1: 101), the frame 1 is 102, the frame 2 (stopped, reset) is 0 (the held output),
+  // the frame 3 is the run m = 2: n = 1 and the field s keeps 1 (S-1567): 101; the frame 4 is reset and runs (101), the frame 5 holds 101, the frames 6 and 7: 101 102. A named flow that wraps the `when~` gives the same.
+  // reset_when_reset (slot8, its stage at m = 0 8, the inner reset at m = 0 4 and the outer at the even frames): the field s keeps 1 from the frame 0 on, so the same values: 101 102 | 0 | 101 | 101 | hold 101 | m = 4 (the frame 6: both resets) 101 | 102.
   let c: [Bool; 8] = [true, true, false, true, true, false, true, true]
   var a: [F32; 8] = [0.0; 8]
   var b: [F32; 8] = [0.0; 8]
@@ -251,7 +249,7 @@ test "a reset outside a when that stops: the reset is before the stage that the 
   stopping_inner.process(inout sa, stopping_inner.Params { p: true }, c, inout a)
   reset_when_reset.process(inout sb, reset_when_reset.Params { p: true }, c, inout b)
   wrapped_stopping.process(inout sw, wrapped_stopping.Params { p: true }, c, inout w)
-  assert a == [101.0, 102.0, 0.0, 1.0, 1.0, 1.0, 101.0, 102.0]
+  assert a == [101.0, 102.0, 0.0, 101.0, 101.0, 101.0, 101.0, 102.0]
   assert w == a
-  assert b == [101.0, 102.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0]
+  assert b == a
 }

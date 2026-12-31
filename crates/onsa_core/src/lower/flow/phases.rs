@@ -196,8 +196,7 @@ pub(super) fn own_stage(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id
 /// The time of `init` and `reset` in the state `s` (§11.6, §11.9): the
 /// counter of the phase and `_tick_hi` at 0, the one place that
 /// writes it, then the fields written at a tick and read at a faster stage
-/// at `T.default()` ([`defaults`], which alone a `.reset_if~` writes,
-/// [`ensure_reset_kept`]).
+/// at `T.default()` ([`defaults`]).
 fn restart(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, s: &Expr) -> R<()> {
     let (info, span) = (plan(cx), s.span);
     if info.counts_time() {
@@ -206,18 +205,23 @@ fn restart(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, s: &Expr) -> R<
     if info.wide() {
         assign(out, &sfield(lw, info, s, FieldOf::TickHi, span)?, u32_lit(span, 0))?;
     }
-    defaults(lw, cx, out, &info.fields, s)
+    defaults(lw, cx, out, &info.fields, s, Keep::Hard)
 }
 
 /// The fields of `fields` of the struct `state` that start at
-/// `T.default()` (§11.3, S-1186, [`FlowInfo::starts_default`]) set to it,
+/// `T.default()` (§11.3, [`FlowInfo::starts_default`]) or the subset a
+/// `reset_if~` sets back ([`FlowInfo::resets_default`]), set to it,
 /// written so and not left to the zeroed state (a hand-written `Default`),
 /// and those of the replicas of a `par` among them in a loop of them
 /// (`FlowInfo::starts_default_in`).
-fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Field], state: &Expr) -> R<()> {
+fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Field], state: &Expr, k: Keep) -> R<()> {
     let (info, span) = (plan(cx), state.span);
+    let writes = match k {
+        Keep::Hard => FlowInfo::starts_default,
+        Keep::Kept => FlowInfo::resets_default,
+    };
     for f in fields {
-        if info.starts_default(f.of) {
+        if writes(info, f.of) {
             let place = sfield(lw, info, state, f.of, span)?;
             let v = crate::lower::derived::default_value(lw, place.ty, span)?;
             assign(out, &place, v)?;
@@ -227,7 +231,9 @@ fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Fiel
         if !info.starts_default_in(id) {
             continue;
         }
-        Replicas::scoped(lw, cx, (id, state, span), out, |lw, cx, _, elem, body| defaults(lw, cx, body, inner, elem))?;
+        Replicas::scoped(lw, cx, (id, state, span), out, |lw, cx, _, elem, body| {
+            defaults(lw, cx, body, inner, elem, k)
+        })?;
     }
     Ok(())
 }
@@ -251,8 +257,8 @@ pub(super) fn gen_reset<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b F
 }
 
 /// What a reset of an instance keeps (§11.9, §11.10): nothing (`reset`), or
-/// its counters and the conditions and the counts of its guards
-/// (`reset_if~`).
+/// its counters, slow values, arrays being dealt and the conditions and
+/// counts of its guards (`reset_if~`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Keep {
     Hard,
@@ -260,8 +266,8 @@ pub(super) enum Keep {
 }
 
 /// `<flow>.__reset_kept(inout s)` of the flow `flow` (§11.10), made once when
-/// a `.reset_if~` of an instance of it is first lowered: the fields of a
-/// tick read faster at `T.default()` ([`defaults`]) and each node back to
+/// a `.reset_if~` of an instance of it is first lowered: the fields of
+/// [`FlowInfo::resets_default`] at `T.default()` and each node back to
 /// its start ([`reset_node`] that keeps), of an instance its own (made
 /// first, a tree of calls with no loop, E0817). No counter, no `_poisoned`.
 pub(super) fn ensure_reset_kept(lw: &mut Lowerer, flow: FlowId, span: Span) -> R<FnId> {
@@ -280,7 +286,7 @@ pub(super) fn ensure_reset_kept(lw: &mut Lowerer, flow: FlowId, span: Span) -> R
     let mut g = Gen::of(lw, (flow.flow, at), info, ClockStage::Init, Types::UNIT)?;
     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(fns.state)));
     g.flow().push_scope(s.clone());
-    defaults(lw, &mut g.cx, &mut g.stmts, &info.fields, &s)?;
+    defaults(lw, &mut g.cx, &mut g.stmts, &info.fields, &s, Keep::Kept)?;
     let nodes: Vec<NodeId> = info.top().collect();
     let work = &mut |lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id, s: &Expr| {
         reset_node(lw, cx, out, id, s, Keep::Kept)
