@@ -548,9 +548,7 @@ fn defaults_init(cx: &Cx, e: &FlowExport) -> String {
     use onsa_core::params::ParamInputMeta;
     e.param_inputs()
         .map(|(_, _, meta)| match meta.expect("defaulted input") {
-            ParamInputMeta::Param(p) => {
-                crate::emit::inline_literal(cx, p.default.expect("parameter default")).expect("scalar default")
-            }
+            ParamInputMeta::Param(p) => params::default(cx, p),
             ParamInputMeta::Host(k) => host_default(k),
         })
         .collect::<Vec<_>>()

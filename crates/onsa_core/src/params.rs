@@ -53,6 +53,13 @@ pub struct EnumValues {
     overlap: Option<(Span, Span)>,
 }
 
+impl EnumValues {
+    /// Public integer width by the largest variant ID (§11.7).
+    pub fn public_kind(&self) -> crate::IntKind {
+        crate::layout::tag_kind((self.max as usize).saturating_add(1))
+    }
+}
+
 #[derive(Debug)]
 pub struct KnobVariant {
     pub name: String,

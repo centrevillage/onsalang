@@ -20,7 +20,7 @@ pub(super) fn field(p: &Knob) -> crate::ApiField {
         }
     }
     let ty = match (&p.enumeration, p.kind) {
-        (Some(v), _) => int_c(onsa_core::layout::tag_kind(v.variants.len())),
+        (Some(v), _) => int_c(v.public_kind()),
         (_, ParamKind::Float(k)) => float_c(k),
         (_, ParamKind::Int(k)) => int_c(k),
         (_, ParamKind::Bool) => "bool",
@@ -66,7 +66,7 @@ pub(super) fn declare(h: &mut String, fields: &mut Vec<crate::ApiField>, rows: &
     fields.extend(rows.iter().map(field));
 }
 
-fn default(cx: &Cx, p: &Knob) -> String {
+pub(super) fn default(cx: &Cx, p: &Knob) -> String {
     use crate::emit::{float_lit, int_lit};
     use ParamNumber::*;
     match (p.default_value(cx.m).unwrap(), p.kind) {

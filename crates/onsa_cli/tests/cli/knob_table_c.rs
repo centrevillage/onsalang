@@ -668,6 +668,36 @@ pub flow mix(x: F32 at sample, eq: [Band; 2] at param) -> F32 at sample {
 }
 ";
 
+fn pair_c(source: &str) -> String {
+    let d = package("knob_pair", &manifest("j4", Some("pt_"), SRC_TARGET), &[("main.onsa", source)]);
+    built(&d, "src");
+    read(&d, "src", "pt_j4.c")
+}
+
+#[test]
+fn enum_values_name_survives_an_unrelated_const() {
+    let name = |source: &str| {
+        let c = pair_c(source);
+        let mut tables = c.lines().filter_map(|l| l.strip_prefix("static const onsa_enum_value "));
+        let (name, _) = tables.next().unwrap().split_once('[').unwrap();
+        assert!(tables.next().is_none());
+        name.to_owned()
+    };
+    assert_eq!(name(PAIR), name(&format!("pub const UNRELATED: U32 = 1\n{PAIR}")));
+}
+
+/// S-1515 case P requires both the layout checks and the fence before reading through the internal type.
+#[test]
+fn grouped_knobs_check_each_offset_and_fence_params_at_entry() {
+    let c = pair_c(PAIR);
+    for leaf in ["eq[0].gain", "eq[0].mode", "eq[1].gain", "eq[1].mode"] {
+        assert!(c.contains(&format!("_Static_assert(offsetof(pt_mix_params, {leaf}) == offsetof(")), "{leaf}");
+    }
+    let (_, process) = c.split_once("int pt_mix_process(").unwrap();
+    let (entry, _) = process.split_once("if (").unwrap();
+    assert!(entry.contains("ONSA__FENCE(params);"), "{entry}");
+}
+
 /// The host writes the public `Params` and calls `_process` at once, the values known to the C compiler. By hand, x = 0.5: the defaults 0.5 + 1 + 10 + 100; (2, 3, High) 0.5 + 2 + 30 + 300; (4, 3, Band) 0.5 + 4 + 30 + 200.
 const MIX_MAIN: &str = r##"static _Alignas(PT_MIX_ALIGN) unsigned char mem[PT_MIX_SIZE];
 int main(void) {

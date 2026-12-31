@@ -36,6 +36,36 @@ fn build(d: &Dir, tuned: &[&str]) {
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
 }
 
+// §11.7, S-1515 and S-1516: until the harness can decode these knobs (M11-05 U4b).
+fn unsupported_knob(source: &str) {
+    let d = package("harness_knob", source);
+    let r = run(d.root(), &["build", "--target", "c", "--harness"]);
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("error[E0200]"), "{}{}", r.stdout, r.stderr);
+}
+
+#[test]
+fn harness_rejects_grouped_knobs() {
+    unsupported_knob(
+        "pub struct Gain { @param(min: 0.0, max: 1.0, default: 0.5) k: F32, }
+@export
+pub flow f(x: F32 at sample, g: Gain at param) -> F32 at sample { x * g.k }
+",
+    );
+}
+
+#[test]
+fn harness_rejects_flat_enum_knobs() {
+    unsupported_knob(
+        "pub enum Mode: Ordinal { Low, High, }
+@export
+pub flow f(x: F32 at sample, @param(default: Mode.Low) m: Mode at param) -> F32 at sample {
+  match m { Mode.Low => x, Mode.High => x * 2.0, }
+}
+",
+    );
+}
+
 /// The program of the harness, with more C and flags.
 fn compile(d: &Dir, name: &str, more: &[&str]) {
     let out = Command::new("cc")

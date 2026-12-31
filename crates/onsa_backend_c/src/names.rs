@@ -113,6 +113,8 @@ pub struct Names<'m> {
     /// Members by field index or variant tag.
     pub members: Vec<Vec<String>>,
     chosen: Vec<String>,
+    /// One values table per enum declaration, named after its first C type.
+    pub enum_values: HashMap<onsa_core::DefId, String>,
     /// C names of arrays, tuples, spans.
     synthetic: HashMap<CTy, String>,
     /// Struct / enum typedef names, of those registered or being registered.
@@ -159,12 +161,18 @@ impl<'m> Names<'m> {
         file.0.extend(plan.fns.iter().map(|e| (e.symbol.clone(), 1)));
 
         let mut chosen = vec![String::new(); m.types.len()];
+        let mut enum_values = HashMap::new();
         let mut fn_names = HashMap::new();
         let mut const_names = HashMap::new();
         for generated in [false, true] {
             for (i, t) in m.types.iter().enumerate() {
                 if t.name.starts_with('_') == generated {
                     chosen[i] = file.choose(&t.name, false, None);
+                    if matches!(t.kind, TypeDefKind::Enum { .. })
+                        && let Some(&def) = m.type_decls.get(&TypeId(i as u32))
+                    {
+                        enum_values.entry(def).or_insert_with(|| format!("onsa__values_{}", chosen[i]));
+                    }
                 }
             }
             for &f in &reach.fns {
@@ -231,6 +239,7 @@ impl<'m> Names<'m> {
             header_types,
             members,
             chosen,
+            enum_values,
             synthetic: HashMap::new(),
             defs: HashMap::new(),
             tags,

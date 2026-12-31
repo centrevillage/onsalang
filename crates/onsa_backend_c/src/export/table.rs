@@ -13,7 +13,9 @@ pub(super) fn enum_values(cx: &mut Cx) -> String {
     let mut seen = std::collections::HashSet::new();
     for v in cx.plan.flows.iter().flat_map(parameters).filter_map(|(_, p)| p.enumeration.as_ref()) {
         if seen.insert(v.def) {
-            let _ = writeln!(s, "static const onsa_enum_value onsa__values_{}[] = {{", v.def.0);
+            let name = &cx.names.enum_values[&v.def];
+            let _ = writeln!(s, "static const onsa_enum_value {name}[] = {{");
+            // SPEC-GAP(S-1619): (label, ID) in declaration order, terminated by a NULL label.
             for x in &v.variants {
                 let _ = writeln!(s, "  {{ {}, UINT32_C({}) }},", cx.string(&x.label), x.id);
             }
@@ -130,9 +132,8 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
 fn value(cx: &Cx, p: &Knob) -> (&'static str, String) {
     if let Some(v) = &p.enumeration {
         let Some(onsa_core::params::KnobDefault::Variant(def)) = p.default_value(cx.m) else { unreachable!() };
-        let k = onsa_core::layout::tag_kind(v.variants.len());
-        let (min, max, id) = (v.min, v.max, v.def.0);
-        return (k.name(), format!(".i = {{ {min}, {max}, {def}, 1, ONSA_PARAM_LINEAR, onsa__values_{id} }}"));
+        let (min, max, name) = (v.min, v.max, &cx.names.enum_values[&v.def]);
+        return (v.public_kind().name(), format!(".i = {{ {min}, {max}, {def}, 1, ONSA_PARAM_LINEAR, {name} }}"));
     }
     let scale = if export_text(p, Scale) == ParamKey::LOG_SCALE { "ONSA_PARAM_LOG" } else { "ONSA_PARAM_LINEAR" };
     let def = p.number(Default).expect("required parameter default");
