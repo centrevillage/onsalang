@@ -226,7 +226,7 @@ pub flow tone(new: F32 at init, x: F32 at sample) -> F32 at sample { x * new } /
   } vc_strip_params;
   ```
 
-  列挙子の ID でない値（§11.7）は、`_process` が 1 を返す理由にはならない。
+  enum の欄に列挙子の ID（§11.7）だけを書くことはホストの責務で、生成したコードは検査しない（破った呼び出しの動作は約束しない）。
 
 - ランタイムは `onsa_` と `ONSA_` で始まる名前を全て持つ（公開の名前は `onsa.h` の型と列挙子、`ONSA_ABI_VERSION`、下の表、§14.4 の panic の記録。内部の記号は `onsa__` / `ONSA__` で始まる）。`prefix` は `onsa_` で始まれないので、生成する名前とランタイムの名前は重ならない。ランタイムに名前を足しても、既存のパッケージの名前とは重ならない。
 - 生成するファイルの名前は `<prefix><package>` を幹にする: ヘッダ `<prefix><package>.h`、C のソース `<prefix><package>.c`、静的ライブラリ `lib<prefix><package>.a`、プラグインの束 `<prefix><package>.clap`（`.vst3`・`.component` も同じ）、WASM のモジュール `<prefix><package>.wasm` と、その包み `<prefix><package>.js`、試聴のページ `<prefix><package>.html`。ランタイムのヘッダは固定の名前 `onsa.h` と `onsa__runtime.h` で、`prefix` の規則からパッケージのファイルとは重ならない。`@export` の項目が無いパッケージの `kind = "source"`・`"staticlib"`・`"wasm-worklet"` のビルドは、これらのファイルを書かず、書かないことを知らせて成功で終わる。
@@ -314,7 +314,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - マニフェスト: パッケージの表 `[[plugin]]`（§15.3）に `flow`・`id`・`name`・`vendor`・`version`・`category` を書き（全て必須、閉じた一覧）、AU では `au = { subtype, manufacturer }` も書く。プラグインの種類のターゲットは、全ての `[[plugin]]` を一つの束に入れる。
   値の規則は §15.3 の表にあり、値は直さずに形式の欄へ渡す。CLAP の `features` は `category` に当たる一つだけである（`effect` は `audio-effect`、ほかは同じ字）。AU の型（`aumu`・`aufx`・`aumf`・`aumi`）は `category` と MIDI の入力の有無から決まる。
   VST3 のクラスの ID は `id` から決まった関数で作る。
-- パラメータ: ラッパーが `Params` に書く値は、`step` があれば（整数の型は無くても 1、`Bool` は 0 と 1 の二つ）最も近い値の段（§11.7。真ん中は大きい側）、無ければ `[min, max]` に収めた値である。enum のつまみでは、範囲には収めず、最も近い整数（真ん中は大きい側）にする（列挙子の ID でない値と NaN は §11.7）。ホストの値、変調を足した値、打ち込まれた字、状態の値、既定の値は、全てこの道を通る（C の API の外の層で、C の API が値を飽和させない約束（§11.7）とは別）。
+- パラメータ: ラッパーが `Params` に書く値は、`step` があれば（整数の型は無くても 1、`Bool` は 0 と 1 の二つ）最も近い値の段（§11.7。真ん中は大きい側）、無ければ `[min, max]` に収めた値である。enum のつまみでは、範囲には収めず、最も近い整数（真ん中は大きい側）にする（列挙子の ID でない値と NaN は、§11.7 のとおり既定値にしてから書く）。ホストの値、変調を足した値、打ち込まれた字、状態の値、既定の値は、全てこの道を通る（C の API の外の層で、C の API が値を飽和させない約束（§11.7）とは別）。
   変化はラッパーが変化の位置で呼び出しを分けて届ける（§11.6）。同じ位置の変化は一つにまとめて渡し、長さ 0 の区間では呼ばない。つまみの条件は §11.7。
   CLAP のホストに渡す値は、`scale` が `"log"` なら `log2(値)`、ほかは値そのもの（`Bool` は 0 と 1）で、範囲と既定の値も同じに写す。`CLAP_PARAM_IS_STEPPED` は、`Bool` と enum と、`"linear"` で `min`・`max`・`step` が全て整数の値の形に立てる。enum には `CLAP_PARAM_IS_ENUM` も立てる。CLAP の `name` にはつまみの字、`module` には組の名前（§11.7）を渡す。
   CLAP の変調は全てのつまみで受け、ホストに渡した値（`get_value` の値で、上の道を通した後のもの）に量を足し、戻してから上の道を通す。量は次の変調まで保ち、`get_value` と状態には含めない。表示の文字列は全ての形式で同じで、形は `spec/tools.md` に書く。

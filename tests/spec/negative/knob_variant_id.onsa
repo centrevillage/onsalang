@@ -1,0 +1,70 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1"]
+
+// M11-05 U2a, S-1516, S-1627: this version has no `id` key in the `@param` of a variant. It is E0200 at the
+// key (not E0809, the code of a key that is not in the list). The value is not evaluated and its type is not
+// checked. The `@param` of each variant is a unit of its own (§18.1). The names are read, so the uses of
+// the enums report nothing.
+
+// One `id` each: alone, beside a `label` on either side of it, and values that would be errors elsewhere
+// (a `Str`, a float, a negative number, a `Bool`, a division by zero).
+pub enum Mode: Ordinal {
+  @param(id: 0) Alone,                                   //~ E0200 @10
+  @param(label: "x", id: 1) AfterLabel,                  //~ E0200 @22
+  @param(id: 2, label: "y") BeforeLabel,                 //~ E0200 @10
+  @param(id: "three") Text,                              //~ E0200 @10
+  @param(id: 1.5) Fraction,                              //~ E0200 @10
+  @param(id: -1) Negative,                               //~ E0200 @10
+  @param(id: true) Flag,                                 //~ E0200 @10
+  @param(id: 1 / 0) Panics,                              //~ E0200 @10
+  @param(label: " z") Spaced,                            //~ E0809 @17
+}
+
+// The rules of the IDs have nothing to apply to: a variant without an `id` and the same `id` twice.
+pub enum Partial: Ordinal {
+  @param(id: 3) First,                                   //~ E0200 @10
+  Second,
+  @param(id: 3) Third,                                   //~ E0200 @10
+}
+
+// Without `Ordinal`: E0809 of the declaration, at the first `@param`, and E0200 of each variant with an `id`.
+pub enum NoOrdinal {
+  @param(id: 1) P,                                       //~ E0809 @3 //~ E0200 @10
+  @param(id: 2) Q,                                       //~ E0200 @10
+}
+
+pub enum NoOrdinalLabelFirst {
+  @param(label: "r") R,                                  //~ E0809 @3
+  @param(id: 2) S,                                       //~ E0200 @10
+}
+
+// S-1627 (4)-(6): the `id` is the error of the unit even after a wrong `label`, a name in its value is not read,
+// and a second `id` adds nothing.
+pub enum Settled: Ordinal {
+  @param(label: " x", id: 1) LabelFirst,                 //~ E0200 @23
+  @param(id: NOPE) UnknownName,                          //~ E0200 @10
+  @param(id: 1, id: 2) TwoIds,                           //~ E0200 @10
+}
+
+// With a type parameter the whole `@param` is not in this version: one E0200, at the attribute.
+pub enum Generic[T] {
+  @param(id: 1) Full(T),                                 //~ E0200 @3
+  Empty,
+}
+
+pub fn pick(m: Mode) -> F32 {
+  match m {
+    Mode.Alone => 1.0,
+    Mode.Panics => 2.0,
+    _ => 0.0,
+  }
+}
+
+@export
+pub flow knob(x: F32 at sample, @param(default: Partial.Third) p: Partial at param) -> F32 at sample {
+  match p {
+    Partial.Third => x,
+    _ => 0.0,
+  }
+}

@@ -2,8 +2,8 @@
 // [test]
 // spec = ["§11.7", "§18.1"]
 
-// Duplicate ID in the enum unit, a bad label in each variant's attribute.
+// A bad label in each variant's attribute.
 pub enum Mode: Ordinal {
-  @param(id: 1, label: " x") A, //~ E0809 @24
-  @param(id: 1, label: "y\u{0}") B, //~ E0809 @14 //~ E0809 @24
+  @param(label: " x") A, //~ E0809 @17
+  @param(label: "y\u{0}") B, //~ E0809 @17
 }

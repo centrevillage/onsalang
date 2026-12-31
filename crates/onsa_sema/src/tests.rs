@@ -372,7 +372,7 @@ fn attribute_slots_across_rounds() {
     // The length check and even the last variant's name matter.
     let mut other = b.defs.clone();
     let last = other.len() - 1;
-    assert_eq!(other[last].name, "__param_High_id");
+    assert_eq!(other[last].name, "__param_High_label");
     other[last].name.push('x');
     assert!(!a.defs.same_names(&other));
     other[last] = b.defs[last].clone();

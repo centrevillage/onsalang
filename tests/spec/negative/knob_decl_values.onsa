@@ -4,9 +4,8 @@
 // fixes = 1
 
 // M11-05 U1b, S-1515, S-1516, S-1622: the values of `@param` on a field of a struct and on a variant of an enum: the
-// types of the values (E0401, with the literal of the other kind as the fix), the constraints (E0809) and the IDs of
-// the variants. No flow takes these types. Each field and each variant is a unit of its own; a missing ID and an ID
-// written twice are errors of the enum declaration (§18.1). One wrong thing in each unit.
+// types of the values (E0401, with the literal of the other kind as the fix) and the constraints (E0809).
+// Each field and each variant is a unit of its own. No flow takes these types.
 
 priv const LOW: F32 = 2.0
 
@@ -76,58 +75,54 @@ pub struct WrongValues {
   @param(min: 0, max: 1 / ZERO) panics: U8,                                  //~ E0419
 }
 
-// ---- an ID on one variant: every variant writes one (the error is at the first variant without it)
+// ---- a variant's `id` is unsupported, regardless of the value or the other variants (§11.7)
 
 pub enum MissingFirst: Ordinal {
-  A,                                                                         //~ E0809
-  @param(id: 1) B,
+  A,
+  @param(id: 1) B,                                                           //~ E0200 @10
   C,
 }
 
 pub enum MissingLater: Ordinal {
-  @param(id: 0) A,
-  @param(label: "b") B,                                                      //~ E0809
+  @param(id: 0) A,                                                           //~ E0200 @10
+  @param(label: "b") B,
   C,
 }
 
-// ---- the same ID twice: the error is at the later value
-
 pub enum Twice: Ordinal {
-  @param(id: 3) A,
-  @param(id: 1) B,
-  @param(id: 3) C,                                                           //~ E0809 @14
+  @param(id: 3) A,                                                           //~ E0200 @10
+  @param(id: 1) B,                                                           //~ E0200 @10
+  @param(id: 3) C,                                                           //~ E0200 @10
 }
 
 pub enum TwiceByValue: Ordinal {
-  @param(id: TWO) A,
-  @param(id: 1 + 1) B,                                                       //~ E0809 @14
+  @param(id: TWO) A,                                                         //~ E0200 @10
+  @param(id: 1 + 1) B,                                                       //~ E0200 @10
 }
 
-// ---- the value of an `id` is a `U32`; a wrong one counts as written
-
 pub enum IdTooLarge: Ordinal {
-  @param(id: 4294967296) A,                                                  //~ E0408
-  @param(id: 1) B,
+  @param(id: 4294967296) A,                                                  //~ E0200 @10
+  @param(id: 1) B,                                                           //~ E0200 @10
 }
 
 pub enum IdNegative: Ordinal {
-  @param(id: -1) A,                                                          //~ E0401
-  @param(id: 0) B,
+  @param(id: -1) A,                                                          //~ E0200 @10
+  @param(id: 0) B,                                                           //~ E0200 @10
 }
 
 pub enum IdText: Ordinal {
-  @param(id: "0") A,                                                         //~ E0401
-  @param(id: 1) B,
+  @param(id: "0") A,                                                         //~ E0200 @10
+  @param(id: 1) B,                                                           //~ E0200 @10
 }
 
 pub enum IdPanics: Ordinal {
-  @param(id: 1 / NONE) A,                                                    //~ E0419
-  @param(id: 1) B,
+  @param(id: 1 / NONE) A,                                                    //~ E0200 @10
+  @param(id: 1) B,                                                           //~ E0200 @10
 }
 
 pub enum WrongIdAndMissing: Ordinal {
-  @param(id: "0") A,                                                         //~ E0401
-  B,                                                                         //~ E0809
+  @param(id: "0") A,                                                         //~ E0200 @10
+  B,
 }
 
 // ---- the `label` of a variant: no white space at an end, no U+0000, a `Str`

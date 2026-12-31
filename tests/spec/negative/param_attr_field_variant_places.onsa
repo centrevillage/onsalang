@@ -83,7 +83,7 @@ pub struct TwiceOnFields {
 }
 
 pub enum TwiceOnVariants: Ordinal {
-  @param(id: 1) @param(label: "x") A,                    //~ E0005
+  @param(label: "a") @param(label: "x") A,               //~ E0005
   @param(label: "y") @param(label: "y") B,               //~ E0005
 }
 

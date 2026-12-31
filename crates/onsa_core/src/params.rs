@@ -46,7 +46,6 @@ pub struct EnumValues {
     pub variants: Vec<KnobVariant>,
     pub min: u32,
     pub max: u32,
-    pub tags: HashMap<u32, usize>,
     overlap: Option<(Span, Span)>,
 }
 
@@ -54,8 +53,8 @@ pub struct EnumValues {
 pub struct KnobVariant {
     pub name: String,
     pub label: String,
-    /// Absent only when the explicit ID failed to evaluate.
-    pub id: Option<u32>,
+    /// Declaration order, equal to the internal tag (§11.7).
+    pub id: u32,
     pub span: Span,
 }
 
@@ -388,7 +387,7 @@ pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec
     for &owner in &owners {
         let def = &defs[owner.0 as usize];
         if def.as_enum().is_some() {
-            enums.insert(owner, Arc::new(enum_values(m, owner, defs, diagnostics)));
+            enums.insert(owner, Arc::new(enum_values(owner, defs)));
             continue;
         }
         let mut attribute = |i, name, span, ty, meta: &ParamMeta, field, diagnostics: &mut Vec<Diagnostic>| {
@@ -782,45 +781,24 @@ fn check_default(
     None
 }
 
-fn enum_values(m: &Module, def: DefId, defs: &Defs, ds: &mut Vec<Diagnostic>) -> EnumValues {
-    let owner = &defs[def.0 as usize];
-    let e = owner.as_enum().unwrap();
-    let mut table = EnumValues { def, variants: vec![], min: u32::MAX, max: 0, tags: HashMap::new(), overlap: None };
+fn enum_values(def: DefId, defs: &Defs) -> EnumValues {
+    let e = defs[def.0 as usize].as_enum().unwrap();
+    let mut table = EnumValues { def, variants: vec![], min: 0, max: (e.variants.len() - 1) as u32, overlap: None };
     let mut labels = HashMap::new();
-    let mut ids = HashMap::new();
-    let start = ds.len();
     for (tag, v) in e.variants.iter().enumerate() {
-        let key = |k| v.param.as_ref()?.values.iter().find(|p| p.key == k);
-        let label = key(ParamKey::Label).and_then(|l| l.text.as_ref()).filter(|s| !s.is_empty()).unwrap_or(&v.name);
+        let label = v
+            .param
+            .as_ref()
+            .and_then(|p| p.values.iter().find(|p| p.key == ParamKey::Label))
+            .and_then(|l| l.text.as_ref())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&v.name);
         if table.overlap.is_none()
             && let Some(first) = labels.insert(label.to_ascii_lowercase(), v.span)
         {
             table.overlap = Some((first, v.span));
         }
-        table.variants.push(KnobVariant { name: v.name.clone(), label: label.clone(), id: None, span: v.span });
-        let id = if let Some(k) = key(ParamKey::Id) {
-            let Some(&c) = k.def.and_then(|d| m.const_ids.get(&d)).filter(|&&c| m.const_value(c).is_some()) else {
-                continue;
-            };
-            let Lit::Int(n) = attr_literal(m, c) else { unreachable!() };
-            let span = m.const_(c).span;
-            if ds.len() == start
-                && let Some(first) = ids.insert(n, span)
-            {
-                let mut d =
-                    Diagnostic::new(Stage::Build, Code::E0809, span, format!("duplicate variant ID {n} (§11.7)"))
-                        .with_note(first, "first used here");
-                d.unit_start = Some(owner.name_span.start);
-                ds.push(d);
-            }
-            n as u32
-        } else {
-            tag as u32
-        };
-        table.min = table.min.min(id);
-        table.max = table.max.max(id);
-        table.tags.insert(id, tag);
-        table.variants[tag].id = Some(id);
+        table.variants.push(KnobVariant { name: v.name.clone(), label: label.clone(), id: tag as u32, span: v.span });
     }
     table
 }

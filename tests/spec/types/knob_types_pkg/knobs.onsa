@@ -8,16 +8,10 @@ pub enum Mode: Ordinal {
   High,
 }
 
-const NEXT: U32 = 2
-
-/// Every variant has an `id`, in any order.
 pub enum Wave: Ordinal {
-  @param(id: 0)
   Saw,
-  /// Added after the first release.
-  @param(id: NEXT, label: "Sq")
+  @param(label: "Sq")
   Square,
-  @param(id: 1)
   Pulse,
 }
 

@@ -242,7 +242,13 @@ impl<'p> Sema<'p> {
         let mut seen: [Option<Span>; KEYS.len()] = [None; KEYS.len()];
         let (mut errs, mut values) = (Vec::new(), Vec::new());
         let names = KEYS.each_ref().map(|k| k.key.name());
-        for (k, key, value) in keyed_args(attr, &names, "§11.7", &mut seen, &mut errs) {
+        let args = keyed_args(attr, &names, "§11.7", &mut seen, &mut errs);
+        for (i, (k, key, value)) in args.into_iter().enumerate() {
+            // SPEC-GAP(S-1627): leave this slot reserved and check any label in its own slot.
+            if matches!(place, ParamPlace::Variant) && KEYS[k].key == ParamKey::Id {
+                self.report_mod(Feature::VariantParamId.diagnostic(Stage::Names, key.span, &[]));
+                continue;
+            }
             if !accepts(&KEYS[k]) {
                 let of_bool: Vec<&str> = KEYS.iter().filter(|k| accepts(k)).map(|k| k.key.name()).collect();
                 let place = if flow && kind.is_some() { "a `Bool` input" } else { "this declaration" };
@@ -259,7 +265,7 @@ impl<'p> Sema<'p> {
                 errs.push(e0809(cx.ast.expr(value).span, msg));
                 continue;
             }
-            values.push((k, key.span, value, text));
+            values.push((i, k, key.span, value, text));
         }
         if errs.is_empty() {
             let mut missing: Vec<_> = KEYS
@@ -294,20 +300,15 @@ impl<'p> Sema<'p> {
             errs.into_iter().for_each(|d| self.report(id, d));
             return None;
         }
-        let values = values.into_iter().enumerate().map(|(i, (k, key_span, value, text))| {
+        let values = values.into_iter().map(|(i, k, key_span, value, text)| {
             let key = KEYS[k].key;
-            let mut of = AttrValue::Param(key);
             let ty = match KEYS[k].takes {
                 Takes::Number if key == ParamKey::Default => ty.unwrap(),
                 Takes::Number => self.a.types.intern(kind.unwrap().ty()),
-                Takes::Text if ty.is_none() && key == ParamKey::Id => {
-                    of = AttrValue::VariantId;
-                    self.a.types.intern(Ty::Int(IntKind::U32))
-                }
                 Takes::Text => self.a.types.intern(Ty::Builtin(BuiltinTy::Str, Vec::new())),
                 Takes::Word(_) => return ParamValue { key: KEYS[k].key, key_span, def: None, text },
             };
-            let def = self.attr_value_def((id, attr.span, i), of, value, ty);
+            let def = self.attr_value_def((id, attr.span, i), AttrValue::Param(key), value, ty);
             ParamValue { key: KEYS[k].key, key_span, def: Some(def), text }
         });
         Some(values.collect())
@@ -403,7 +404,7 @@ impl<'p> Sema<'p> {
         }
     }
 
-    /// Only a complete, accepted argument list reaches here, in source order.
+    /// Use the original argument index even when another slot stays reserved.
     fn attr_value_def(&mut self, slot: (DefId, Span, usize), of_attr: AttrValue, value: ExprId, ty: TyId) -> DefId {
         let id = self.attr_slots[&slot];
         let DefKind::Const(c) = &mut self.a.defs[id.0 as usize].kind else { unreachable!() };
@@ -467,32 +468,18 @@ impl<'p> Sema<'p> {
                 }
                 ItemKind::Enum(e) => {
                     let Some(first) = e.variants.iter().find_map(|v| param(&v.attrs)) else { continue };
-                    let (mut written, mut missing) = (None, None);
                     for (i, v) in e.variants.iter().enumerate() {
-                        let a = param(&v.attrs);
-                        let has_id = a
-                            .into_iter()
-                            .flat_map(|a| &a.args)
-                            .any(|arg| matches!(arg, AttrArg::Named { key, .. } if key.name == ParamKey::Id.name()));
-                        let slot = if has_id { &mut written } else { &mut missing };
-                        slot.get_or_insert(v.name.span);
-                        let Some(attr) = a else { continue };
+                        let Some(attr) = param(&v.attrs) else { continue };
                         let meta = self.member_param(&cx, attr, None);
                         if let DefKind::Enum(ed) = &mut self.a.defs[id.0 as usize].kind {
                             ed.variants[i].param = meta;
                         }
                     }
-                    let mut d = if !e.generics.is_empty() {
+                    if !e.generics.is_empty() || self.ordinal(id) {
                         continue;
-                    } else if !self.ordinal(id) {
-                        self.unread_knobs.insert(id);
-                        e0809(first.span, "an enum with `@param` must derive `Ordinal` (§11.7)".into())
-                    } else if let Some((at, other)) = missing.zip(written) {
-                        e0809(at, "write `id` on every variant or none (§11.7)".into())
-                            .with_note(other, "this variant has an ID")
-                    } else {
-                        continue;
-                    };
+                    }
+                    self.unread_knobs.insert(id);
+                    let mut d = e0809(first.span, "an enum with `@param` must derive `Ordinal` (§11.7)".into());
                     d.unit_start = Some(e.name.span.start);
                     self.report(id, d);
                 }

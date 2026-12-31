@@ -207,13 +207,6 @@ note = "M11-05 の字の第 2 版の例。まとめたつまみと enum のつ�
 
 [[pending]]
 kind = "spec-example"
-target = "§11.7 4aa0db15: pub enum Wave: Ordinal {"
-reasons = ["S-1515", "S-1516"]
-until = "M11-05"
-note = "M11-05 の字の第 2 版の例。まとめたつまみと enum のつまみが U1c で通るまで、tests/spec に写しを置かない"
-
-[[pending]]
-kind = "spec-example"
 target = "§11.7 b516a5ef: pub struct GateKnobs {"
 reasons = ["S-1515", "S-1516"]
 until = "M11-05"

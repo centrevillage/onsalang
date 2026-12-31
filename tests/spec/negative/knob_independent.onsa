@@ -58,8 +58,8 @@ pub struct Defaults {
 }
 
 pub enum PartialIds: Ordinal {
-  @param(id: 0) A,
-  B, //~ E0809
+  @param(id: 0) A, //~ E0200 @10
+  B,
 }
 
 pub struct Range {

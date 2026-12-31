@@ -88,7 +88,7 @@ fn param_error(p: &Knob) -> Option<Diagnostic> {
         }
         if let Some(e) = &p.enumeration {
             for id in [e.min, e.max] {
-                d = d.with_note(e.variants[e.tags[&id]].span, format!("variant ID {id}"));
+                d = d.with_note(e.variants[id as usize].span, format!("variant ID {id}"));
             }
         }
         return Some(d);

@@ -14,13 +14,9 @@ pub enum Mode: Ordinal {
   High,
 }
 
-/// The IDs are not in the order of the declaration: `match` and the program do not read them.
 pub enum Wave: Ordinal {
-  @param(id: 7)
   Saw,
-  @param(id: 2)
   Square,
-  @param(id: 300)
   Pulse,
 }
 

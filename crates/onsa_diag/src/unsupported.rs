@@ -106,6 +106,7 @@ features! {
     ConstGenericKinds: Language, "const generics other than `U32`", None;
     GroupedKnobs: Language, "struct, array or enum knobs in {}", None;
     MemberParam: Language, "`@param` inside a generic struct or enum", None;
+    VariantParamId: Language, "the `id` key of `@param` on an enum variant", None;
     /// S-697, §4.4: `{}`: the type of the field, which holds a parameter of
     /// its struct.
     ParamFieldDefaults: Language, "the default of a field of the type `{}`, which depends on a parameter of its struct", None;

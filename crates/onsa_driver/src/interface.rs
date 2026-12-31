@@ -883,10 +883,7 @@ impl Builder<'_> {
                 }
                 if let Some(knobs) = &mut signature.knobs {
                     let values = p.enumeration.as_ref().map(|e| {
-                        e.variants
-                            .iter()
-                            .map(|v| KnobVariantIface { name: v.name.clone(), id: v.id.expect("evaluated variant ID") })
-                            .collect()
+                        e.variants.iter().map(|v| KnobVariantIface { name: v.name.clone(), id: v.id }).collect()
                     });
                     knobs.push(KnobIface {
                         id: p.id.clone(),

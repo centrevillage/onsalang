@@ -27,6 +27,6 @@ pub struct Wrong {
 }
 
 pub enum Step: Ordinal {
-  @param(id: 1) Up,
-  @param(id: 1) Down,                                 //~ E0809 @14
+  @param(id: 1) Up,                                   //~ E0200 @10
+  @param(id: 1) Down,                                 //~ E0200 @10
 }

@@ -764,8 +764,8 @@ mod tests {
         use onsa_core::{ParamKey::*, ParamNumber::*};
         let src = r#"
 pub enum Mode: Ordinal {
-  @param(id: U32.MAX, label: "") High,
-  @param(id: 7, label: "Low pass") Low,
+  @param(label: "") High,
+  @param(label: "Low pass") Low,
 }
 pub struct Tone {
   @param(min: 1.0, max: 4.0, scale: "log", step: 0.5, unit: "Hz", default: [1.0; 2]) hz: [F32; 2],
@@ -794,32 +794,30 @@ pub flow f(x: F32 at sample, a: [Tone; 2] at param,
         assert_eq!(b.number(Step), Some(Int(2)));
         let e = tones[2].enumeration.as_ref().unwrap();
         assert!(std::sync::Arc::ptr_eq(e, table.leaves(2).unwrap()[0].enumeration.as_ref().unwrap()));
-        assert_eq!((e.min, e.max), (7, u32::MAX));
-        assert_eq!((e.tags[&u32::MAX], e.tags[&7]), (0, 1));
-        assert_eq!(e.tags.len(), 2);
+        assert_eq!((e.min, e.max), (0, 1));
         let rows = e.variants.iter().map(|v| (v.name.as_str(), v.label.as_str(), v.id)).collect::<Vec<_>>();
-        assert_eq!(rows, [("High", "High", Some(u32::MAX)), ("Low", "Low pass", Some(7))]);
+        assert_eq!(rows, [("High", "High", 0), ("Low", "Low pass", 1)]);
     }
 
     #[test]
-    fn knob_failed_variant_id_preserves_tags() {
-        let src = "const ZERO: U32 = 0
+    fn knob_variant_id_stays_reserved() {
+        use onsa_sema::def::{AttrValue, DefKind};
+        let src = r#"const ZERO: U32 = 0
 pub enum Mode: Ordinal {
-  @param(id: 1 / ZERO) Bad,
-  @param(id: 7) Good,
-}
-pub flow f(x: F32 at sample, @param(default: Mode.Good) m: Mode at param) -> F32 at sample { x }";
+  @param(id: 1 / ZERO, label: "Off") Bad,
+  Good,
+}"#;
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
-        let (_, checked) = checked_loaded(&mut loaded, Purpose::Check).unwrap();
+        let (a, checked) = checked_loaded(&mut loaded, Purpose::Check).unwrap();
         assert_eq!(checked.diagnostics.len(), 1);
-        assert_eq!(checked.diagnostics[0].code, onsa_diag::Code::E0419);
-        let m = checked.module.unwrap();
-        let table = &m.knobs[&m.flows[0].fns.flow.flow];
-        let e = table.leaves(0).unwrap()[0].enumeration.as_ref().unwrap();
-        assert_eq!(e.variants[0].id, None);
-        assert_eq!((e.min, e.max, e.tags.len()), (7, 7, 1));
-        assert_eq!(e.tags[&7], 1);
-        assert_eq!(e.variants[e.tags[&7]].name, "Good");
+        assert_eq!(checked.diagnostics[0].code, onsa_diag::Code::E0200);
+        let slot = |name| {
+            let d = a.analysis.defs.read_all().rev().find(|d| d.name == name).unwrap();
+            let DefKind::Const(c) = &d.kind else { unreachable!() };
+            (c.of_attr, c.value.is_some())
+        };
+        assert_eq!(slot("__param_Bad_id"), (Some(AttrValue::Reserved), false));
+        assert_eq!(slot("__param_Bad_label"), (Some(AttrValue::Param(onsa_core::ParamKey::Label)), true));
     }
 
     #[test]
@@ -926,12 +924,12 @@ pub struct Outer {
     }
 
     #[test]
-    fn knob_duplicate_id_unit() {
-        let src = include_str!("../../../tests/spec/negative/knob_decl_id_labels.onsa");
+    fn knob_variant_id_units() {
+        let src = include_str!("../../../tests/spec/negative/knob_decl_pkg/modes.onsa");
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let ds = check_loaded(&mut loaded).unwrap().diagnostics;
-        let duplicate = ds.iter().find(|d| d.span.text_in(src) == "1").expect("duplicate ID");
-        assert_eq!(duplicate.unit_start, Some(src.find("Mode").unwrap() as u32));
+        let ids = ds.iter().filter(|d| d.code == onsa_diag::Code::E0200).map(|d| d.span.text_in(src));
+        assert_eq!(ids.collect::<Vec<_>>(), ["id", "id"]);
     }
 
     #[test]

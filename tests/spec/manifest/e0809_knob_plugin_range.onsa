@@ -11,30 +11,6 @@
 // platform = "host"
 //
 // [[plugin]]
-// flow = "e0809_knob_plugin_range.enum_input"
-// id = "com.example.cepfa"
-// name = "Voice"
-// vendor = "Example"
-// version = "1.0.0"
-// category = "effect"
-//
-// [[plugin]]
-// flow = "e0809_knob_plugin_range.enum_ids_from_five"
-// id = "com.example.cepfb"
-// name = "Voice"
-// vendor = "Example"
-// version = "1.0.0"
-// category = "effect"
-//
-// [[plugin]]
-// flow = "e0809_knob_plugin_range.enum_in_a_struct_array"
-// id = "com.example.cepfc"
-// name = "Voice"
-// vendor = "Example"
-// version = "1.0.0"
-// category = "effect"
-//
-// [[plugin]]
 // flow = "e0809_knob_plugin_range.int_array"
 // id = "com.example.cepfd"
 // name = "Voice"
@@ -45,14 +21,6 @@
 // [[plugin]]
 // flow = "e0809_knob_plugin_range.int_field_with_step"
 // id = "com.example.cepfe"
-// name = "Voice"
-// vendor = "Example"
-// version = "1.0.0"
-// category = "effect"
-//
-// [[plugin]]
-// flow = "e0809_knob_plugin_range.enum_span_at_the_limit"
-// id = "com.example.cepff"
 // name = "Voice"
 // vendor = "Example"
 // version = "1.0.0"
@@ -71,49 +39,15 @@
 // mode = "check"
 // fixes = 0
 
-// M11-05 U1c, S-1516 K2, S-581: a plugin target asks that (max − min) / step is at most 2^24 for every integer and
-// enum knob, the step of an enum being 1 and its ends the smallest and the largest ID. It is asked of the leaves of
-// arrays and groups too. `check` accepts every flow here. The first five flows exceed the limit by one; the two
-// flows at the limit have no error. No plugin names `spare`.
-
-pub enum Far: Ordinal {
-  @param(id: 0)
-  Near,
-  @param(id: 16777217)
-  Over,
-}
-
-/// The ends are 5 and 16777222: the span is 16777217.
-pub enum Shifted: Ordinal {
-  @param(id: 16777222)
-  Upper,
-  @param(id: 5)
-  Lower,
-}
-
-/// The ends are 1 and 16777217: the span is 2^24.
-pub enum Edge: Ordinal {
-  @param(id: 1)
-  First,
-  @param(id: 16777217)
-  Last,
-}
-
-pub struct HasFar {
-  pick: Far,
-}
+// M11-05 U1c, S-1516 K2, S-581: for integer knobs of a plugin, (max − min) / step must be at most 2^24.
+// The array and the field exceed the limit by one. The last array is at the limit.
 
 pub struct Steps {
   @param(min: 0, max: 33554434, step: 2, default: 0)
   n: U32,
 }
 
-@export pub flow enum_input(x: F32 at sample, @param(default: Far.Near) f: Far at param) -> F32 at sample { x } //~ E0809 [p]
-@export pub flow enum_ids_from_five(x: F32 at sample, @param(default: Shifted.Lower) s: Shifted at param) -> F32 at sample { x } //~ E0809 [p]
-@export pub flow enum_in_a_struct_array(x: F32 at sample, @param(default: [HasFar { pick: Far.Near }; 2]) h: [HasFar; 2] at param) -> F32 at sample { x } //~ E0809 [p]
 @export pub flow int_array(x: F32 at sample, @param(min: 0, max: 16777217, default: [0; 2]) a: [I32; 2] at param) -> F32 at sample { x } //~ E0809 [p]
 @export pub flow int_field_with_step(x: F32 at sample, k: Steps at param) -> F32 at sample { x } //~ E0809 [p]
 
-@export pub flow enum_span_at_the_limit(x: F32 at sample, @param(default: Edge.First) e: Edge at param) -> F32 at sample { x }
 @export pub flow int_array_at_the_limit(x: F32 at sample, @param(min: 0, max: 16777216, default: [0; 2]) a: [I32; 2] at param) -> F32 at sample { x }
-@export pub flow spare(x: F32 at sample, @param(default: Far.Near) f: Far at param) -> F32 at sample { x }

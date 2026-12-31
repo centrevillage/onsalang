@@ -4,12 +4,10 @@
 // spec = ["§11.7", "§6.4", "§6.6", "§4.4"]
 
 // M11-05 U1b, S-1515, S-1516, S-1620: declarations with `@param` that pass the checks of the declaration side. No
-// flow takes them as knobs. A `Bool` or an enum field needs no `@param`; an empty `label` is allowed; an enum writes
-// no `id` or one on every variant, in any order and with gaps; a value is a constant expression.
+// flow takes them as knobs. A `Bool` or an enum field needs no `@param`; an empty `label` is allowed; a variant can
+// have a label; a value is a constant expression.
 
 priv const TOP: F32 = 20000.0
-
-priv const FIRST: U32 = 7
 
 priv fn low() -> F32 {
   TOP / 1000.0
@@ -24,15 +22,11 @@ pub enum Mode: Ordinal {
   Hard,
 }
 
-/// Every variant writes an `id`: any order, gaps, the ends of `U32`, constants.
 pub enum Wave: Ordinal {
-  @param(id: FIRST, label: "Saw wave")
+  @param(label: "Saw wave")
   Saw,
-  @param(id: 4294967295)
   Square,
-  @param(id: 0)
   Pulse,
-  @param(id: FIRST * 2)
   Noise,
 }
 
@@ -75,7 +69,7 @@ pub struct Rack {
   bank: [[Switches; 2]; 3],
 }
 
-test "the ids of the variants do not change the ordinal" {
+test "ordinals follow declaration order" {
   assert Wave.Saw.ordinal() == 0
   assert Wave.Pulse.ordinal() == 2
   assert Wave.from_ordinal(1).unwrap().ordinal() == 1

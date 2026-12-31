@@ -492,7 +492,7 @@ impl ConstDef {
     pub fn is_attr_number(&self) -> bool {
         match self.of_attr {
             Some(AttrValue::Param(k)) => k.is_number(),
-            Some(AttrValue::Latency | AttrValue::VariantId) => true,
+            Some(AttrValue::Latency) => true,
             Some(AttrValue::Reserved) | None => false,
         }
     }
@@ -501,7 +501,6 @@ impl ConstDef {
 /// The attribute key whose value a [`ConstDef`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttrValue {
-    VariantId,
     Param(ParamKey),
     Latency,
     /// A written argument with no initializer to check.

@@ -10,9 +10,9 @@ pub struct Levels {
 }
 
 pub enum Mode: Ordinal {
-  @param(id: 3)
+  @param(label: "Low pass")
   Low,
-  @param(id: 5)
+  @param(label: "High pass")
   High,
 }
 

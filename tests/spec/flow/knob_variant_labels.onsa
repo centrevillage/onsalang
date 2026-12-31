@@ -1,0 +1,55 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§6.4"]
+
+// M11-05 U2a, S-1516: the `@param` of a variant takes `label`. Enums with labels as knobs of an exported flow:
+// an input, an array read in a `par`, and a field of a struct. The errors of `id` are in
+// negative/knob_variant_id.onsa.
+
+pub enum Wave: Ordinal {
+  Saw,
+  @param(label: "Square wave")
+  Square,
+  Pulse,
+}
+
+pub enum Source: Ordinal {
+  @param(label: "Oscillator")
+  Osc,
+  @param(label: "Noise")
+  Noise,
+}
+
+pub struct Voice {
+  @param(label: "Shape")
+  shape: Wave,
+  source: Source,
+}
+
+rt fn weight(w: Wave) -> F32 {
+  match w {
+    Wave.Saw => 1.0,
+    Wave.Square => 2.0,
+    Wave.Pulse => 3.0,
+  }
+}
+
+@export
+pub flow voices(
+  x: F32 at sample,
+  @param(default: Wave.Square)
+  wave: Wave at param,
+  @param(default: [Wave.Saw, Wave.Pulse])
+  stack: [Wave; 2] at param,
+  @param(default: Voice { shape: Wave.Pulse, source: Source.Noise })
+  voice: Voice at param,
+) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    x * weight(stack[i])
+  }
+  let g = match voice.source {
+    Source.Osc => 1.0,
+    Source.Noise => 0.5,
+  }
+  (x * weight(wave) + ys[0] + ys[1] + x * weight(voice.shape)) * g
+}

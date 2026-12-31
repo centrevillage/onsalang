@@ -29,11 +29,9 @@ const MANIFEST: &str = "[package]\nname = \"knobs_listed\"\nedition = \"2026\"\n
 
 const KNOBS: &str = "\
 pub enum Mode: Ordinal {
-  @param(id: 5, label: \"Low pass\")
+  @param(label: \"Low pass\")
   Low,
-  @param(id: 3)
   Band,
-  @param(id: 9)
   High,
 }
 
@@ -151,11 +149,11 @@ fn the_json_has_the_items_of_each_knob() {
         }
     };
     has("grp.threshold", &["F32", "-83.0", "17.0", "0.5", "-29.0"]);
-    has("grp.mode", &["Low", "Band", "High", "5", "3", "9"]);
+    has("grp.mode", &["Low", "Band", "High", "0", "1", "2"]);
     assert_eq!(knob("grp.mode")["default"], "High");
     assert_eq!(
         knob("grp.mode")["values"],
-        serde_json::json!([{"name": "Low", "id": 5}, {"name": "Band", "id": 3}, {"name": "High", "id": 9}])
+        serde_json::json!([{"name": "Low", "id": 0}, {"name": "Band", "id": 1}, {"name": "High", "id": 2}])
     );
     for key in ["min", "max", "step", "scale"] {
         assert!(knob("grp.mode").get(key).is_none());
@@ -246,14 +244,11 @@ fn probe(d: &Dir, signal: &str, args: &[&str]) -> Out {
     run(d.root(), &all)
 }
 
-/// Every knob has a default: the enum's ID is not its place in the declaration, and the outermost default is taken.
+/// Every knob has a default: the outermost default is taken.
 const DEFAULTED: &str = "\
 pub enum Mode: Ordinal {
-  @param(id: 40)
   Off,
-  @param(id: 30)
   Soft,
-  @param(id: 20)
   Hard,
 }
 
