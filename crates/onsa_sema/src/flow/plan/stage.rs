@@ -73,7 +73,7 @@ impl FlowInfo {
             && match of {
                 FieldOf::Input(l) | FieldOf::Let(l) => !self.own_stage(l).is_some_and(ClockStage::slow_tick),
                 FieldOf::Hoist(h) => !self.hoist(h).stage.slow_tick(),
-                FieldOf::Node(_, Part::Deal(_)) => false,
+                FieldOf::Node(_, part) => part.resets_default(),
                 _ => true,
             }
     }
@@ -236,6 +236,14 @@ impl FlowInfo {
     }
 }
 
+impl Part {
+    /// Of the parts starting at `T.default()`, only the array being dealt
+    /// keeps its value across a `reset_if~` (§11.9, S-1567).
+    fn resets_default(&self) -> bool {
+        !matches!(self, Part::Deal(_))
+    }
+}
+
 impl PlanNode {
     /// It is a built-in delay with a chain (§11.10), which runs at its one
     /// stage with an entry of it: the one test of it (D-15).
@@ -284,7 +292,7 @@ impl PlanNode {
     pub fn reset_parts(&self, at: u32) -> Vec<Part> {
         let mut parts = Vec::new();
         for (b, x) in (0u32..).zip(&self.bounds).filter(|b| b.1.at < at) {
-            parts.extend(x.gathers.iter().map(|&(port, _)| Part::Gather { bound: b, port }));
+            parts.extend(x.parts(b).filter(Part::resets_default));
         }
         parts.extend((0u32..).zip(&self.guards).filter(|g| g.1.at < at).map(|g| Part::Held(g.0)));
         parts

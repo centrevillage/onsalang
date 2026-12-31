@@ -46,6 +46,14 @@ pub enum Part {
     Back(u32),
 }
 
+impl PlanBound {
+    /// The rings then the array of this boundary (§11.9).
+    pub(super) fn parts(&self, bound: u32) -> impl Iterator<Item = Part> + '_ {
+        let rings = self.gathers.iter().map(move |&(port, _)| Part::Gather { bound, port });
+        rings.chain(self.deals.then_some(Part::Deal(bound)))
+    }
+}
+
 /// What a field of the state holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FieldOf {
@@ -419,8 +427,7 @@ impl Structs<'_> {
         // first, the rings then the array of a boundary, of a guard what its table reads.
         let mut parts = Vec::new();
         for (b, at) in (0u32..).zip(&n.bounds) {
-            parts.extend(at.gathers.iter().map(|&(port, _)| (at.at, Part::Gather { bound: b, port })));
-            parts.extend(at.deals.then_some((at.at, Part::Deal(b))));
+            parts.extend(at.parts(b).map(|part| (at.at, part)));
         }
         let read = guard_parts(n);
         for (g, at) in (0u32..).zip(&n.guards) {

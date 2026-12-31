@@ -154,18 +154,28 @@ impl<'p> Sema<'p> {
         input: bool,
     ) {
         let Some(d) = default else { return };
+        let event_output = "put `default` on the `let` that receives the event output";
         let note = match clock {
+            _ if !input && written.is_none() => event_output,
             _ if !d.after_clock(written.as_ref()) => {
                 "write `default` after the clock, as in `e: U32 at event default 3`"
             }
             Some(Clock::Event(_)) if input => return,
-            Some(Clock::Event(_)) => "put `default` on the `let` that receives the event output",
+            Some(Clock::Event(_)) => event_output,
             Some(Clock::Param) => "write the input's default in `@param` with the key `default:`",
             Some(Clock::Tick(_)) => "give the initial value to the delay, as in `prev~(^y, 0.5)`",
             Some(_) => "an `init` input gets its value at initialization",
             None => return,
         };
-        self.report(id, crate::names::body::misplaced_default(d.mark, note));
+        let mut diag = crate::names::body::misplaced_default(d.mark, note);
+        if written.is_none() {
+            let missing = match input {
+                true => "the flow input is missing its clock (§11.3)",
+                false => "the flow output is missing its clock (§11.3)",
+            };
+            diag.message = format!("{missing}, and {}", diag.message);
+        }
+        self.report(id, diag);
     }
 
     /// The clock `c` written after the type of an input or the output of a
