@@ -70,7 +70,7 @@ pub fn param_call(
 }
 
 pub fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Knob)> {
-    e.knobs.rows.iter().flatten().filter(|p| !p.is_flat() || p.is_flat_with_param_attr()).map(|p| (p.name.as_str(), p))
+    (0..e.params.len()).flat_map(|i| e.parameter_leaves(i)).map(|p| (p.name.as_str(), p))
 }
 
 /// Numbers assigned by lowering, in Analysis.exports order within each kind.
@@ -173,6 +173,36 @@ pub fn unsupported_knobs(m: &Module, flow: &crate::FlowMeta, usage: &str) -> Opt
 }
 
 impl FlowExport {
+    /// Rows of the public parameter table for one input. Private renders can also
+    /// have plain inputs without parameter metadata.
+    fn parameter_leaves(&self, i: usize) -> &[Knob] {
+        match self.knobs.leaves(i) {
+            Some([p, ..]) if p.is_flat() && !p.is_flat_with_param_attr() => &[],
+            Some(rows) => rows,
+            None => &[],
+        }
+    }
+
+    /// Public Params in layout order (§14.4), including host and private inputs.
+    pub fn param_fields<'a>(
+        &'a self,
+        m: &Module,
+        mut field: impl FnMut(&'a str, CTy, u32, Option<ParamInputMeta<&'a Knob>>),
+    ) {
+        let id = m.flows[self.flow].fns.params.unwrap();
+        for (i, (name, input, host)) in self.params.iter().enumerate() {
+            let base = m.layouts().offsets[id.0 as usize][i];
+            let rows = self.parameter_leaves(i);
+            if rows.is_empty() {
+                field(name, *input, base, host.map(ParamInputMeta::Host));
+            }
+            for p in rows {
+                let (offset, ty) = p.public_layout(m, *input);
+                field(name, ty, base + offset, Some(ParamInputMeta::Param(p)));
+            }
+        }
+    }
+
     pub fn grouped(&self) -> bool {
         self.knobs.rows.iter().flatten().any(|p| !p.is_flat())
     }

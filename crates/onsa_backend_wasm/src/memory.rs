@@ -115,6 +115,36 @@ impl Memory {
         self.top != RESERVED
     }
 
+    /// Grouped inputs have no Core params_default function. The public and
+    /// internal layouts coincide, including the enum tag (§11.7, §14.4).
+    pub fn defaults(&self, m: &Module, e: &export::FlowExport) -> (u32, u32) {
+        use params::{KnobDefault::*, ParamInputMeta::*};
+        let process = m.flows[e.flow].fns.c_process().unwrap();
+        let (size, align) = size_align(m, m.fn_(process).params[1].ty);
+        let mut data = self.data.borrow_mut();
+        let start = data.len().next_multiple_of(align as usize);
+        let ptr = u64::from(self.top) + start as u64;
+        address(ptr + u64::from(size), e.at);
+        data.resize(start + size as usize, 0);
+        e.param_fields(m, |_, ty, offset, meta| {
+            let value = match meta.expect("defaulted input") {
+                Param(p) => p.default_value(m).unwrap(),
+                Host(h) => Scalar(h.default()),
+            };
+            let bits = match value {
+                Variant(id) => u64::from(id),
+                Scalar(ParamNumber::Bool(b)) => u64::from(b),
+                Scalar(ParamNumber::Int(x)) => x as u64,
+                Scalar(ParamNumber::Float(x)) if ty == Types::float(FloatKind::F32) => (x as f32).to_bits().into(),
+                Scalar(ParamNumber::Float(x)) => x.to_bits(),
+            };
+            let i = start + offset as usize;
+            let n = size_align(m, ty).0 as usize;
+            data[i..i + n].copy_from_slice(&bits.to_le_bytes()[..n]);
+        });
+        (ptr as u32, size)
+    }
+
     fn write(&self, m: &Module, dst: &mut [u8], v: ValueId, functions: &function::Values) {
         use ValueNode::*;
         let ty = m.values.ty(v);

@@ -78,6 +78,38 @@ pub enum KnobDefault {
 }
 
 impl Knob {
+    /// The source path in the public parameter tables, independent of the ID (§14.2, §14.4).
+    pub fn code_path(&self) -> String {
+        let mut name = self.name.clone();
+        for step in &self.path {
+            match step {
+                KnobStep::Field(_, n, _) => write!(name, ".{n}"),
+                KnobStep::Index(i) => write!(name, ".{i}"),
+            }
+            .unwrap();
+        }
+        name
+    }
+
+    /// Byte offset within the input and public type, following the leaf's path in the target layout.
+    pub(crate) fn public_layout(&self, m: &Module, mut ty: crate::CTy) -> (u32, crate::CTy) {
+        let mut offset = 0;
+        for step in &self.path {
+            match (step, m.tys.kind(ty)) {
+                (KnobStep::Field(i, ..), crate::TyKind::Struct(id)) => {
+                    offset += m.layouts().offsets[id.0 as usize][*i];
+                    ty = crate::target::fields(m, *id).unwrap()[*i].1;
+                }
+                (KnobStep::Index(i), crate::TyKind::Array(elem, _)) => {
+                    offset += i * crate::size_align(m, *elem).0;
+                    ty = *elem;
+                }
+                _ => unreachable!(),
+            }
+        }
+        (offset, self.enumeration.as_ref().map_or(ty, |v| crate::Types::int(v.public_kind())))
+    }
+
     /// Project the effective default for the interface and _params_default (§11.7).
     pub fn default_value(&self, m: &Module) -> Option<KnobDefault> {
         use values::ValueNode::*;

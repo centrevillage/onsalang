@@ -93,7 +93,12 @@ pub(super) fn publish(
     b.end();
     publish(Reset, &[I32], &[], b);
 
-    if let Some(pd) = f.params_default {
+    let defaults = e.grouped().then(|| cx.memory.defaults(m, e));
+    if let Some((ptr, size)) = defaults {
+        let mut b = one();
+        b.put([LocalGet(0), I32Const(ptr as i32), I32Const(size as i32), MemoryCopy { src_mem: 0, dst_mem: 0 }]);
+        publish(ParamsDefault, &[I32], &[], b);
+    } else if let Some(pd) = f.params_default {
         let mut b = one();
         b.put([LocalGet(0), call(pd)]);
         publish(ParamsDefault, &[I32], &[], b);
@@ -115,10 +120,18 @@ pub(super) fn publish(
 
     let params = vec![I32; e.process_args().len()];
     let b = Body::entry(cx, frame, &params);
-    publish(Process, &params, &[I32], process_body(b, e, Reg(params.len() as u32 - 1), initialized, mark));
+    let b = process_body(b, e, Reg(params.len() as u32 - 1), initialized, mark, defaults.map(|d| d.0));
+    publish(Process, &params, &[I32], b);
 }
 
-fn process_body<'a>(mut b: Body<'a>, e: &FlowExport, frames: Reg, initialized: Loc, mark: Loc) -> Body<'a> {
+fn process_body<'a>(
+    mut b: Body<'a>,
+    e: &FlowExport,
+    frames: Reg,
+    initialized: Loc,
+    mark: Loc,
+    defaults: Option<u32>,
+) -> Body<'a> {
     let cx = b.cx;
     let m = cx.m;
     let frame = b.frame;
@@ -138,14 +151,18 @@ fn process_body<'a>(mut b: Body<'a>, e: &FlowExport, frames: Reg, initialized: L
             b.put([output.load()]); // destination of the returned count
         }
         b.put([STATE.load()]);
-        if let Some(pd) = f.params_default {
+        if defaults.is_some() || f.params_default.is_some() {
             b.load(mark);
             b.put([I32Const(PARAM_DUE.into()), I32Eq]);
             b.open(If(Empty), Label::Other);
             b.put([PARAMS.load(), I32Eqz]);
             b.open(If(Empty), Label::Other);
-            b.address(slot(1), e.at);
-            b.put([LocalTee(PARAMS.0), call(pd)]);
+            if let Some(ptr) = defaults {
+                b.put([I32Const(ptr as i32), PARAMS.store()]);
+            } else {
+                b.address(slot(1), e.at);
+                b.put([LocalTee(PARAMS.0), call(f.params_default.unwrap())]);
+            }
             b.end();
             b.write(mark, [I32Const(READY.into())], e.at);
             b.end();

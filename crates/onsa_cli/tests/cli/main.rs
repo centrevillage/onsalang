@@ -141,6 +141,7 @@ mod interface_visibility;
 mod kind_heading_notes;
 mod knob_flow_commands;
 mod knob_table_c;
+mod knob_table_wasm;
 mod latency_c;
 mod latency_interface;
 mod lexical_syntax;

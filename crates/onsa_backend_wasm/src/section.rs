@@ -1,7 +1,7 @@
 //! The one UTF-8 metadata section (§14.4). Struct order is the JSON field order.
 use super::*;
 use export::{ApiName, FlowExport, ProcessArg};
-use params::{ParamInputMeta, ParamNumberIface, export_text, json_number};
+use params::{KnobDefault, ParamInputMeta, ParamNumberIface, export_text, json_number};
 use serde::Serialize;
 
 /// The licenses of the ported code of std (R-651, S-1471): they go with a copy of the code.
@@ -88,7 +88,7 @@ struct Signals<'a> {
 
 #[derive(Serialize, Default)]
 struct Field<'a> {
-    name: &'a str,
+    name: std::borrow::Cow<'a, str>,
     ty: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     leaves: Option<Vec<(u32, String)>>,
@@ -110,6 +110,8 @@ struct Parameter<'a> {
     number: u32,
     unit: &'a str,
     label: &'a str,
+    // SPEC-GAP(S-1621): group belongs to param, and enums have no step.
+    group: &'a str,
     #[serde(flatten)]
     bounds: Option<Bounds>,
     default: ParamNumberIface,
@@ -117,7 +119,15 @@ struct Parameter<'a> {
     step: Option<ParamNumberIface>,
     scale: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    values: Option<Vec<EnumValue<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     grid: Option<params::Grid>,
+}
+
+#[derive(Serialize)]
+struct EnumValue<'a> {
+    id: u32,
+    label: &'a str,
 }
 
 #[derive(Serialize)]
@@ -126,18 +136,32 @@ struct Bounds {
     max: ParamNumberIface,
 }
 
-fn parameter(p: &Knob) -> Parameter<'_> {
+fn parameter<'a>(m: &Module, p: &'a Knob) -> Parameter<'a> {
     use ParamKey::*;
+    let (bounds, default) = if let Some(v) = &p.enumeration {
+        let Some(KnobDefault::Variant(id)) = p.default_value(m) else { unreachable!() };
+        let int = |n: u32| ParamNumberIface::Int(n.into());
+        (Some(Bounds { min: int(v.min), max: int(v.max) }), int(id))
+    } else {
+        let bounds = (p.kind != ParamKind::Bool)
+            .then(|| Bounds { min: json_number(p, Min).unwrap(), max: json_number(p, Max).unwrap() });
+        (bounds, json_number(p, Default).unwrap())
+    };
     Parameter {
         id: &p.id,
         number: p.number,
         unit: export_text(p, Unit),
-        label: export_text(p, Label),
-        bounds: (p.kind != ParamKind::Bool)
-            .then(|| Bounds { min: json_number(p, Min).unwrap(), max: json_number(p, Max).unwrap() }),
-        default: json_number(p, Default).unwrap(),
+        label: &p.label,
+        group: &p.group,
+        bounds,
+        default,
         step: json_number(p, Step),
         scale: export_text(p, Scale),
+        // SPEC-GAP(S-1619): pairs in declaration order.
+        values: p
+            .enumeration
+            .as_ref()
+            .map(|v| v.variants.iter().map(|x| EnumValue { id: x.id, label: &x.label }).collect()),
         grid: None,
     }
 }
@@ -176,7 +200,7 @@ fn leaves(m: &Module, ty: CTy) -> Option<Vec<(u32, String)>> {
 }
 
 fn field<'a>(m: &Module, name: &'a str, ty: CTy) -> Field<'a> {
-    Field { name, ty: dump::type_name(m, ty), leaves: leaves(m, ty), ..Default::default() }
+    Field { name: name.into(), ty: dump::type_name(m, ty), leaves: leaves(m, ty), ..Default::default() }
 }
 
 fn signals<'a>(m: &Module, arg: &'a ProcessArg) -> Signals<'a> {
@@ -191,6 +215,25 @@ fn record<'a>(m: &Module, ty: CTy, id: TypeId, fields: impl Iterator<Item = Fiel
     Record { size, align, fields }
 }
 
+fn params_record<'a>(m: &Module, e: &'a FlowExport, ty: CTy) -> Record<'a> {
+    let (size, align) = size_align(m, ty);
+    let mut fields = Vec::new();
+    e.param_fields(m, |name, ty, offset, meta| {
+        let mut item = field(m, name, ty);
+        item.offset = Some(offset);
+        match meta {
+            Some(ParamInputMeta::Param(p)) => {
+                item.name = p.code_path().into();
+                item.param = Some(parameter(m, p));
+            }
+            Some(ParamInputMeta::Host(h)) => item.host = Some(h.name()),
+            None => {}
+        }
+        fields.push(item);
+    });
+    Record { size, align, fields }
+}
+
 fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
     let meta = &m.flows[e.flow];
     let f = &meta.fns;
@@ -198,18 +241,7 @@ fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
     let (size, align) = size_align(m, init.ret);
     let (bulk_size, bulk_align) = target::bulk_size_align(m, init.ret);
     let config = f.config.map(|id| record(m, init.params[0].ty, id, e.init.iter().map(|(n, t)| field(m, n, *t))));
-    let params = f.params.map(|id| {
-        let fields = e.param_inputs().map(|(n, t, p)| {
-            let mut item = field(m, n, *t);
-            let Some(p) = p else { return item };
-            match p {
-                ParamInputMeta::Param(p) => item.param = Some(parameter(p)),
-                ParamInputMeta::Host(h) => item.host = Some(h.name()),
-            }
-            item
-        });
-        record(m, m.fn_(f.c_process().unwrap()).params[1].ty, id, fields)
-    });
+    let params = f.params.map(|_| params_record(m, e, m.fn_(f.c_process().unwrap()).params[1].ty));
     let events = e.event_ty.map(|(ty, _)| {
         let (size, align) = size_align(m, ty);
         let value = e.events.iter().any(|&(_, t)| t != Types::UNIT).then(|| m.layouts().payload_offset(m, ty));

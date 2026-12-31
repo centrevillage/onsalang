@@ -31,7 +31,8 @@
               "id": "cutoff",
               "number": 727904544,
               "unit": "Hz",
-              "label": "",
+              "label": "cutoff",
+              "group": "",
               "min": 20.0,
               "max": 20000.0,
               "default": 800.0,
@@ -42,7 +43,7 @@
             "name": "mute",
             "ty": "Bool",
             "offset": 4,
-            "param": {"id": "mute", "number": 369532756, "unit": "", "label": "Mute", "default": false, "scale": "linear"}
+            "param": {"id": "mute", "number": 369532756, "unit": "", "label": "Mute", "group": "", "default": false, "scale": "linear"}
           },
           {
             "name": "voices",
@@ -52,7 +53,8 @@
               "id": "voices",
               "number": 742278206,
               "unit": "",
-              "label": "",
+              "label": "voices",
+              "group": "",
               "min": 0,
               "max": 16,
               "default": 4,
@@ -69,7 +71,8 @@
               "id": "mix.dry",
               "number": 474116182,
               "unit": "",
-              "label": "",
+              "label": "mix",
+              "group": "",
               "min": 0.0,
               "max": 1.0,
               "default": 0.5,
@@ -80,20 +83,20 @@
             "name": "trim",
             "ty": "I16",
             "offset": 16,
-            "param": {"id": "trim", "number": 898907081, "unit": "", "label": "", "min": -10, "max": 12, "default": -3, "scale": "linear"}
+            "param": {"id": "trim", "number": 898907081, "unit": "", "label": "trim", "group": "", "min": -10, "max": 12, "default": -3, "scale": "linear"}
           },
           {
             "name": "count",
             "ty": "I32",
             "offset": 20,
-            "param": {"id": "count", "number": 967958004, "unit": "x", "label": "", "min": 0, "max": 100, "default": 1, "scale": "linear"}
+            "param": {"id": "count", "number": 967958004, "unit": "x", "label": "count", "group": "", "min": 0, "max": 100, "default": 1, "scale": "linear"}
           },
           {"name": "bpm", "ty": "F64", "offset": 24, "host": "tempo"},
           {
             "name": "hold",
             "ty": "Bool",
             "offset": 32,
-            "param": {"id": "hold", "number": 767969720, "unit": "", "label": "", "default": true, "scale": "linear"}
+            "param": {"id": "hold", "number": 767969720, "unit": "", "label": "hold", "group": "", "default": true, "scale": "linear"}
           }
         ]
       },

@@ -5,16 +5,13 @@ use onsa_core::params::{KnobDefault, KnobStep::*};
 use onsa_core::{FloatKind, Knob, ParamKind, ParamNumber};
 
 pub(super) fn field(p: &Knob) -> crate::ApiField {
-    let mut name = p.name.clone();
-    let mut c_name = name.clone();
+    let mut c_name = p.name.clone();
     for step in &p.path {
         match step {
             Field(_, n, _) => {
-                let _ = write!(name, ".{n}");
                 let _ = write!(c_name, ".{n}");
             }
             Index(i) => {
-                let _ = write!(name, ".{i}");
                 let _ = write!(c_name, "[{i}]");
             }
         }
@@ -25,7 +22,7 @@ pub(super) fn field(p: &Knob) -> crate::ApiField {
         (_, ParamKind::Int(k)) => int_c(k),
         (_, ParamKind::Bool) => "bool",
     };
-    crate::ApiField { name, c_name, c_type: ty.into() }
+    crate::ApiField { name: p.code_path(), c_name, c_type: ty.into() }
 }
 
 /// Each subtree is a contiguous range. An array repeats its first element's declaration.
