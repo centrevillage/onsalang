@@ -32,7 +32,7 @@ mod paths;
 pub(crate) use calls::unwrapped;
 pub(crate) use consts::{ConstScope, const_names, const_path_names};
 pub(crate) use exprs::heads;
-pub(crate) use flow::{clock_after, par_head};
+pub(crate) use flow::{clock_after, misplaced_default, par_head};
 pub(crate) use flow_forms::{FLOW_ARG, NoFlowForm, no_flow_form};
 pub(crate) use kinds::METHOD_IS_CALLED;
 pub(crate) use modifiers::ModifierCall;
@@ -805,9 +805,15 @@ impl<'a> Walker<'a> {
                 return Err(self.fail(why));
             }
             match &ast.stmt(s).kind {
-                StmtKind::Let { init, .. } => {
+                StmtKind::Let { pat, default, init, .. } => {
                     if self.flow_types.front().is_some_and(|&(at, _)| at == s) {
                         self.type_sites.extend(self.flow_types.pop_front().map(|(_, t)| t));
+                    }
+                    if let Some(d) = default
+                        && !matches!(ast.pat(*pat).kind, onsa_syntax::ast::PatKind::Bind(_))
+                    {
+                        let note = "bind one name first, as in `let t: (U32, U32) default (0, 0) = …`, then take it apart with `let (x, y) = t`";
+                        return Err(self.fail(Fail::Report(misplaced_default(d.mark, note))));
                     }
                     self.expr(*init)?;
                     self.defined_let(s);

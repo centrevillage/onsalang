@@ -98,6 +98,7 @@ mod flow_syntax_decisions;
 mod flow_unused_reach_model;
 mod flows_steps;
 mod fmt_comments;
+mod fmt_event_default;
 mod fmt_lines_lists;
 mod fmt_many_files;
 mod fmt_rewrites;

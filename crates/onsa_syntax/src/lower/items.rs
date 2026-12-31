@@ -166,7 +166,8 @@ impl<'a> Lower<'a> {
                 };
                 let ty = self.first_type(p);
                 let clock = self.clock(p);
-                Param { attrs, mode, name, ty, clock, span: self.span(p) }
+                let default = self.event_default(p);
+                Param { attrs, mode, name, ty, clock, default, span: self.span(p) }
             })
             .collect()
     }

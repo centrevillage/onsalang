@@ -24,7 +24,7 @@ impl<'a> Checker<'a> {
                 self.bind_pat(*pat, it, true)?;
                 Ok(())
             }
-            StmtKind::Var { name, ty, init } => {
+            StmtKind::Var { name, ty, init, .. } => {
                 let it = self.check_init(*ty, *init, name.span, |_| format!("the annotation of `{}`", name.name))?;
                 let id = self.local_of(Origin::Var(s))?;
                 self.bind_local(id, it, name.span)?;

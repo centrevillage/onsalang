@@ -336,7 +336,7 @@ impl End {
             | BinaryExpr | RangeExpr | CastExpr | AtExpr | FeedbackExpr | PrefixExpr | CallExpr | FieldExpr
             | TupleIndexExpr | TypeArgsExpr | IndexExpr | TryExpr | StructLit | PathType | ConstArg | UnitType
             | TupleType | ParenType | ArrayType | FnType | WildPat | LitPat | NegLitPat | TuplePat | ParenPat
-            | BindPat | PathPat | TupleStructPat | StructPat | OrPat => None,
+            | BindPat | PathPat | TupleStructPat | StructPat | OrPat | EventDefault => None,
         }
     }
 }

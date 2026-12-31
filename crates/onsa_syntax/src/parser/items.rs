@@ -413,7 +413,7 @@ impl<'a> Parser<'a> {
         self.parse_name(Declared::Flow, "flow name")?;
         self.parse_params(true, NodeKind::Flow)?;
         self.expect(TokenKind::Arrow)?;
-        self.parse_type()?;
+        self.parse_port()?;
         self.parse_body()?;
         self.complete(m, NodeKind::Flow);
         Ok(())

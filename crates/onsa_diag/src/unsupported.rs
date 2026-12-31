@@ -78,6 +78,7 @@ const C_SOURCE: Option<&str> = Some("`kind = \"source\"` with `lang = \"c\"` giv
 
 features! {
     // ------------------------------------------------------------ the language
+    EventDefault: Language, "initial values of events (`default`, §11.11)", None;
     TraitDefinitions: Language, "trait definitions", None;
     TraitImpls: Language, "trait implementations (`impl Trait for Type`)", None;
     TraitBounds: Language, "user-defined traits as bounds", None;

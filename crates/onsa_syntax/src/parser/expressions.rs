@@ -25,8 +25,30 @@ const HANDLER_BODY_RULE: &str = "after the name of an effect, the body `{ ... }`
 /// The note of a `{` after a named handler (§8.3, S-480).
 pub(super) const NAMED_HANDLER_RULE: &str = "a named handler (a `snake_case` name) has no body, and the `{` after it is no part of the `handle`; the body `{ ... }` of a handler written in place follows the name of an effect on its line (§8.3)";
 
+/// The contextual word of an initial value of an event (§2.2, §11.11): a
+/// mark only after a binding or on a flow port, on the same line.
+pub const EVENT_DEFAULT: &str = "default";
+
 impl<'a> Parser<'a> {
     // ------------------------------------------------------------ expressions
+
+    /// §2.2: the contextual word after a binding or on a flow port.
+    pub(super) fn parse_event_default(&mut self, clock: ClockAfter) -> PResult<()> {
+        if self.is_ident(self.peek(), EVENT_DEFAULT) && self.peek_gap() != Gap::Newline {
+            let m = self.start(NodeKind::EventDefault)?;
+            self.bump();
+            if clock == ClockAfter::Skip {
+                // Before the port clock: leave its `at` out of the expression
+                // even after a binary operator or a cast (§11.11, E0810).
+                let first = self.parse_cast(clock)?;
+                self.parse_chain_rest(first, false, clock)?;
+            } else {
+                self.parse_expr()?;
+            }
+            self.complete(m, NodeKind::EventDefault);
+        }
+        Ok(())
+    }
 
     pub(super) fn parse_expr(&mut self) -> PResult<Completed> {
         self.parse_expr_inner(false)
@@ -36,12 +58,17 @@ impl<'a> Parser<'a> {
     /// `lower.rs`; the groups are checked in `groups.rs`).
     /// Its height is the one of the tree of §3.1 ([`ChainHeight`]).
     pub(super) fn parse_expr_inner(&mut self, allow_range: bool) -> PResult<Completed> {
-        let first = self.parse_cast()?;
-        self.parse_chain_rest(first, allow_range)
+        let first = self.parse_cast(ClockAfter::Read)?;
+        self.parse_chain_rest(first, allow_range, ClockAfter::Read)
     }
 
     /// [`Parser::parse_expr_inner`] after its first operand `first`.
-    pub(super) fn parse_chain_rest(&mut self, first: Completed, allow_range: bool) -> PResult<Completed> {
+    pub(super) fn parse_chain_rest(
+        &mut self,
+        first: Completed,
+        allow_range: bool,
+        clock: ClockAfter,
+    ) -> PResult<Completed> {
         let mut expr = first;
         if self.binary_here() {
             let m = self.precede(first, NodeKind::BinaryExpr)?;
@@ -51,7 +78,7 @@ impl<'a> Parser<'a> {
                 let (pending, left) = chain.operator(op.group());
                 self.chain_operator(base, pending, left)?;
                 self.bump();
-                let right = self.parse_cast()?;
+                let right = self.parse_cast(clock)?;
                 chain.operand(right.height);
             }
             let top = self.open.len() - 1;
@@ -121,13 +148,13 @@ impl<'a> Parser<'a> {
 
     /// `prefix [as Type | at Clock]*`: a prefix binds tighter than `as` and
     /// `at` (§3.1). A chain of them is read whole and is E0011 (`groups.rs`).
-    fn parse_cast(&mut self) -> PResult<Completed> {
+    fn parse_cast(&mut self, clock: ClockAfter) -> PResult<Completed> {
         let expr = self.parse_prefix()?;
-        self.parse_cast_rest(expr)
+        self.parse_cast_rest(expr, clock)
     }
 
     /// [`Parser::parse_cast`] after its prefix expression `expr`.
-    pub(super) fn parse_cast_rest(&mut self, mut expr: Completed) -> PResult<Completed> {
+    pub(super) fn parse_cast_rest(&mut self, mut expr: Completed, clock: ClockAfter) -> PResult<Completed> {
         loop {
             match self.peek_kind() {
                 TokenKind::KwAs => {
@@ -136,7 +163,7 @@ impl<'a> Parser<'a> {
                     self.parse_bare_type()?;
                     expr = self.complete(m, NodeKind::CastExpr);
                 }
-                TokenKind::KwAt => {
+                TokenKind::KwAt if clock == ClockAfter::Read => {
                     let m = self.precede(expr, NodeKind::AtExpr)?;
                     self.parse_clock(false)?;
                     expr = self.complete(m, NodeKind::AtExpr);
@@ -179,6 +206,31 @@ impl<'a> Parser<'a> {
             return Ok(self.complete(m, NodeKind::PrefixExpr));
         }
         self.parse_postfix()
+    }
+
+    /// A misplaced output `default` may end in a constant (`default K { … }`)
+    /// or a struct literal (`default P { x: 0 } { … }`). Only the brace that
+    /// ends the flow belongs to its body.
+    fn output_body(&self) -> bool {
+        let mut parents = self
+            .open
+            .iter()
+            .rev()
+            .filter_map(|o| match self.events[o.event as usize] {
+                Event::Start { kind, .. } => kind,
+                _ => None,
+            })
+            .skip_while(|k| matches!(k, NodeKind::BinaryExpr | NodeKind::PrefixExpr));
+        if parents.next() != Some(NodeKind::EventDefault) || parents.next() != Some(NodeKind::Flow) {
+            return false;
+        }
+        let brackets = crate::scan::Brackets::of(&self.brackets, &self.tokens);
+        brackets.closing(self.peek_index()).is_none_or(|close| {
+            matches!(
+                self.tokens[self.skip_trivia(close + 1)].kind,
+                TokenKind::Newline | TokenKind::Eof | TokenKind::RBrace | TokenKind::KwElse
+            )
+        })
     }
 
     pub(super) fn parse_postfix(&mut self) -> PResult<Completed> {
@@ -354,7 +406,8 @@ impl<'a> Parser<'a> {
                 TokenKind::LBrace
                     if !self.no_struct_lit
                         && callee.takes_fields()
-                        && chain.is_some_and(|c| crate::naming::reads_uppercase(self.token_text(c))) =>
+                        && chain.is_some_and(|c| crate::naming::reads_uppercase(self.token_text(c)))
+                        && !self.output_body() =>
                 {
                     // In brackets the `{` is on the line of the name (E0003, S-413).
                     self.e0003_unless_on_the_line(TokenKind::LBrace);

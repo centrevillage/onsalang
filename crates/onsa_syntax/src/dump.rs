@@ -171,7 +171,7 @@ impl<'a> Dumper<'a> {
                 let _ = write!(self.out, "flow {}", f.name.name);
                 self.params(&f.params);
                 self.result(f.ret);
-                self.clock(&f.ret_clock);
+                self.port(&f.ret_clock, &f.ret_default);
                 self.nested(|d| d.expr(f.body));
             }
             ItemKind::Struct(s) => {
@@ -391,9 +391,26 @@ impl<'a> Dumper<'a> {
                 self.out.push_str(": ");
                 self.ty(t);
             }
-            self.clock(&p.clock);
+            self.port(&p.clock, &p.default);
         }
         self.out.push(')');
+    }
+
+    fn port(&mut self, clock: &Option<Clock>, default: &Option<EventDefault>) {
+        if default.as_ref().is_some_and(|d| !d.after_clock(clock.as_ref())) {
+            self.event_default(default);
+            self.clock(clock);
+        } else {
+            self.clock(clock);
+            self.event_default(default);
+        }
+    }
+
+    fn event_default(&mut self, default: &Option<EventDefault>) {
+        if let Some(d) = default {
+            self.out.push_str(" default ");
+            self.expr(d.value);
+        }
     }
 
     /// ` at name`, the clock of an input or output (§11.3).
@@ -579,7 +596,7 @@ impl<'a> Dumper<'a> {
 
     fn stmt(&mut self, id: StmtId) {
         match &self.ast.stmt(id).kind {
-            StmtKind::Let { attrs, pat, ty, init } => {
+            StmtKind::Let { attrs, pat, ty, default, init } => {
                 self.out.push_str("(let ");
                 for a in attrs {
                     self.attr(a);
@@ -590,16 +607,18 @@ impl<'a> Dumper<'a> {
                     self.out.push_str(": ");
                     self.ty(*t);
                 }
+                self.event_default(default);
                 self.out.push_str(" = ");
                 self.expr(*init);
                 self.out.push(')');
             }
-            StmtKind::Var { name, ty, init } => {
+            StmtKind::Var { name, ty, default, init } => {
                 let _ = write!(self.out, "(var {}", name.name);
                 if let Some(t) = ty {
                     self.out.push_str(": ");
                     self.ty(*t);
                 }
+                self.event_default(default);
                 self.out.push_str(" = ");
                 self.expr(*init);
                 self.out.push(')');

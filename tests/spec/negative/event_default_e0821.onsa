@@ -1,0 +1,120 @@
+// onsa.toml
+// [test]
+// spec = ["§11.1", "§11.11", "§18.1"]
+// fixes = 0
+
+// `default` where a flow is not is E0821 with no candidate (§11.1: "flow の外（fn の本体、`test`、`const` の初期化式）に、…初期値の `default`
+// （§11.11）を書くと E0821 で、修正候補は付けない"; §11.11: "flow の外の `let` と `var` は E0821 である"), of the names stage (§18.1: "flow の外の
+// flow だけの構文（E0821）"). The column is not pinned (the spec gives none for `default`). Each unit is otherwise a program, and has one
+// error (P-01).
+
+pub struct Voice {
+  v: F32,
+}
+
+// ---- the body of a function ----
+
+pub fn on_a_let(x: U32) -> U32 {
+  let y default 0 = x //~ E0821
+  y
+}
+
+pub fn on_an_annotated_let(x: U32) -> U32 {
+  let y: U32 default 0 = x //~ E0821
+  y
+}
+
+pub fn on_a_var(x: U32) -> U32 {
+  var y default 0 = x //~ E0821
+  y = y + 1
+  y
+}
+
+pub fn on_an_annotated_var(x: F32) -> F32 {
+  var y: F32 default 0.0 = x //~ E0821
+  y = y + 1.0
+  y
+}
+
+pub fn on_a_tuple_pattern(x: U32) -> U32 {
+  let (a, b) default (0, 0) = (x, x) //~ E0821
+  a + b
+}
+
+pub fn on_a_binding_named_default(x: U32) -> U32 {
+  let default default 0 = x //~ E0821
+  default
+}
+
+pub rt fn in_an_rt_fn(x: F32) -> F32 {
+  let y default 0.0 = x //~ E0821
+  y
+}
+
+impl Voice {
+  pub fn in_a_method(self, x: F32) -> F32 {
+    let y default 0.0 = x //~ E0821
+    y * self.v
+  }
+}
+
+pub fn in_a_generic[T](x: T) -> U32 {
+  let y default 0 = 1 //~ E0821
+  y
+}
+
+// ---- nested blocks ----
+
+pub fn in_a_branch(c: Bool, x: F32) -> F32 {
+  if c {
+    let y default 0.0 = x //~ E0821
+    y
+  } else {
+    x
+  }
+}
+
+pub fn in_an_arm(n: U32, x: F32) -> F32 {
+  match n {
+    0 => {
+      let y default 0.0 = x //~ E0821
+      y
+    },
+    _ => x,
+  }
+}
+
+pub fn in_a_loop(x: U32) -> U32 {
+  var acc: U32 = 0
+  for i in 0 ..< 4 {
+    let y default 0 = x //~ E0821
+    acc = acc + y + i
+  }
+  acc
+}
+
+pub fn in_a_closure(x: F32) -> F32 {
+  let g = fn(y: F32) -> F32 {
+    let z default 0.0 = y //~ E0821
+    z
+  }
+  g.(x)
+}
+
+// ---- a `test` and the initializer of a `const` ----
+
+test "a let with a default in a test" {
+  let y default 0 = 1 //~ E0821
+  assert y == 1
+}
+
+test "a var with a default in a test" {
+  var y default 0 = 1 //~ E0821
+  y = y + 1
+  assert y == 2
+}
+
+pub const IN_A_CONST: U32 = {
+  let y default 0 = 1 //~ E0821
+  y
+}

@@ -65,6 +65,7 @@ impl<'p> Sema<'p> {
             // The clock after the type (§11.3).
             let (written, clock) = match &p.clock {
                 Some(c) => self.port_clock(&cx, c, EventSrc::input(inputs.len())),
+                None if p.default.is_some() => (None, None),
                 None => {
                     self.report(
                         id,
@@ -79,6 +80,7 @@ impl<'p> Sema<'p> {
                     (None, None)
                 }
             };
+            self.port_default(id, &p.default, &p.clock, clock, true);
             // An input whose type or clock is in error stays, as the error
             // type, so that the body sees its name (no cascade in the unit, R-71).
             // An input of the error type keeps its clock (§18.1, S-692).
@@ -114,12 +116,14 @@ impl<'p> Sema<'p> {
                 }
                 None => None,
             },
+            None if f.ret_default.is_some() => None,
             None => {
                 let msg = "a flow output needs its clock after its type: `-> T at sample` (§11.3)";
                 self.report(id, Diagnostic::new(Stage::Names, Code::E0810, rspan, msg).with_found(src(&cx, rspan)));
                 None
             }
         };
+        self.port_default(id, &f.ret_default, &f.ret_clock, clock, false);
         let out = match clock {
             Some(_) => {
                 heading.out = Some(rspan);
@@ -139,6 +143,29 @@ impl<'p> Sema<'p> {
             fd.out_clock_span = f.ret_clock.as_ref().map(|c| c.name.span);
         }
         Some(heading)
+    }
+
+    fn port_default(
+        &mut self,
+        id: DefId,
+        default: &Option<onsa_syntax::ast::EventDefault>,
+        written: &Option<onsa_syntax::ast::Clock>,
+        clock: Option<Clock>,
+        input: bool,
+    ) {
+        let Some(d) = default else { return };
+        let note = match clock {
+            _ if !d.after_clock(written.as_ref()) => {
+                "write `default` after the clock, as in `e: U32 at event default 3`"
+            }
+            Some(Clock::Event(_)) if input => return,
+            Some(Clock::Event(_)) => "put `default` on the `let` that receives the event output",
+            Some(Clock::Param) => "write the input's default in `@param` with the key `default:`",
+            Some(Clock::Tick(_)) => "give the initial value to the delay, as in `prev~(^y, 0.5)`",
+            Some(_) => "an `init` input gets its value at initialization",
+            None => return,
+        };
+        self.report(id, crate::names::body::misplaced_default(d.mark, note));
     }
 
     /// The clock `c` written after the type of an input or the output of a

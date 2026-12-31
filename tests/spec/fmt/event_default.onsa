@@ -1,0 +1,69 @@
+// onsa.toml
+// [test]
+// mode = "parse"
+// spec = ["§2.2", "§11.11", "§18.2"]
+
+// How `onsa fmt` leaves the initial value of an event value (spec/tools.md §3.2: "キーワードと文脈の語（`extern` の見出しの `lib`、初期値の
+// `default`）の前後には空白を一つ置く"): after the name or the type annotation of a `let`, and after the clock of an event input of a flow
+// (spec §2.2, §11.11). `default` is a context word, so the same word is also a name here. The file is canonical, so `onsa fmt` leaves it
+// unchanged (it is a fixed point). The file is read by the syntax stage only (`mode = "parse"`); what `fmt` writes from other spellings
+// is in crates/onsa_cli/tests/cli/fmt_event_default.rs.
+
+pub struct Mode {
+  g: F32,
+}
+
+impl Default for Mode {
+  rt fn default() -> Mode {
+    Mode { g: 0.5 }
+  }
+}
+
+pub flow lets(m: U32 at event) -> U32 at sample {
+  let a default 0 = m
+  let b: U32 default 1 = m
+  let c default 1 + 2 * 3 = m
+  let t: (U32, U32) default (0, 0) = (m, m)
+  let ys: [U32; 2] default [0, 0] = [m, m]
+  let ps default [0; 2] = par i in 0 ..< 2 { m + i }
+  let default default 0 = m
+  a + b + c + t.0 + ys[0] + ps[1] + default
+}
+
+pub flow type_default(m: Mode at event) -> F32 at sample {
+  let mode default Mode.default() = m
+  let other default Mode { g: 1.0 } = m
+  mode.g + other.g
+}
+
+pub flow commented(m: U32 at event) -> U32 at sample {
+  // The value before the first event.
+  let a default 0 = m        // one
+  let bb: U32 default 10 = m // two
+  a + bb
+}
+
+pub flow continued(m: U32 at event) -> U32 at sample {
+  let a default 1 +
+    2 = m
+  let b default 0 =
+    m
+  a + b
+}
+
+pub flow inputs(cutoff: F32 at event default 1000.0, gain: F32 at event default -6.0) -> F32 at sample {
+  cutoff * gain
+}
+
+pub flow inputs_in_a_block(
+  e: U32 at event default 0, // the first
+  // A line of a comment.
+  default: U32 at event default 1,
+) -> U32 at sample {
+  e + default
+}
+
+pub flow inputs_in_a_continuation(e: U32 at event default 0,
+                                  f: U32 at event default 1 + 2) -> U32 at sample {
+  e + f
+}

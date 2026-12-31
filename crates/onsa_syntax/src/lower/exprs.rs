@@ -53,16 +53,18 @@ impl<'a> Lower<'a> {
                 let pat = self.of_class(n, Class::Pat).into_iter().next().unwrap_or_else(|| self.bug(n, "a pattern"));
                 let pat = self.pat(pat);
                 let ty = self.first_type(n);
+                let default = self.event_default(n);
                 let init = self.initializer(n);
                 let attrs = self.of_kind(n, NodeKind::Attr);
                 let attrs = attrs.into_iter().filter(|&a| self.cst.is_complete(a)).map(|a| self.attr(a)).collect();
-                StmtKind::Let { attrs, pat, ty, init }
+                StmtKind::Let { attrs, pat, ty, default, init }
             }
             NodeKind::VarStmt => {
                 let name = self.name(n);
                 let ty = self.first_type(n);
+                let default = self.event_default(n);
                 let init = self.initializer(n);
-                StmtKind::Var { name, ty, init }
+                StmtKind::Var { name, ty, default, init }
             }
             NodeKind::ForStmt => {
                 let pat = self.of_class(n, Class::Pat).into_iter().next().unwrap_or_else(|| self.bug(n, "a pattern"));

@@ -262,7 +262,10 @@ impl Ast {
             ExprKind::Block(b) => {
                 for &s in &b.stmts {
                     match &self.stmt(s).kind {
-                        StmtKind::Let { init, .. } | StmtKind::Var { init, .. } => out.push(*init),
+                        StmtKind::Let { default, init, .. } | StmtKind::Var { default, init, .. } => {
+                            out.extend(default.as_ref().map(|d| d.value));
+                            out.push(*init);
+                        }
                         StmtKind::Assign { target, value } => out.extend([*target, *value]),
                         StmtKind::For { iter, body, .. } => out.extend([*iter, *body]),
                         StmtKind::While { cond, body } => out.extend([*cond, *body]),
@@ -597,6 +600,20 @@ pub struct Bound {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventDefault {
+    pub mark: Span,
+    pub value: ExprId,
+}
+
+impl EventDefault {
+    /// On a flow port `default` belongs after the clock (§11.11). Keep
+    /// the written order even in error for the comparison before formatting.
+    pub fn after_clock(&self, clock: Option<&Clock>) -> bool {
+        clock.is_some_and(|c| c.span.start < self.mark.start)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Param {
     pub attrs: Vec<Attr>,
     pub mode: Mode,
@@ -607,6 +624,7 @@ pub struct Param {
     /// input; on any other parameter list (a function, a method, an anonymous
     /// function, `extern`, a handler, S-368) the names stage's E0821 (W4-12).
     pub clock: Option<Clock>,
+    pub default: Option<EventDefault>,
     pub span: Span,
 }
 
@@ -642,6 +660,7 @@ pub struct FlowDecl {
     pub ret: TypeId,
     /// The clock of the output (`-> F32 at sample`, §11.3).
     pub ret_clock: Option<Clock>,
+    pub ret_default: Option<EventDefault>,
     pub body: ExprId,
 }
 
@@ -837,12 +856,14 @@ pub enum StmtKind {
         attrs: Vec<Attr>,
         pat: PatId,
         ty: Option<TypeId>,
+        default: Option<EventDefault>,
         init: ExprId,
     },
     /// `var name[: T] = e`
     Var {
         name: Ident,
         ty: Option<TypeId>,
+        default: Option<EventDefault>,
         init: ExprId,
     },
     /// `place = e`

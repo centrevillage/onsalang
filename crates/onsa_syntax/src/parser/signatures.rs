@@ -212,7 +212,11 @@ impl<'a> Parser<'a> {
                     _ => return Err(p.fail_name(Declared::Parameter, Want::Other, "a parameter name")),
                 };
                 if p.eat(TokenKind::Colon).is_some() {
-                    p.parse_type()?;
+                    if inputs {
+                        p.parse_port()?;
+                    } else {
+                        p.parse_type()?;
+                    }
                 } else if require_types && !is_self {
                     return Err(p.unexpected("`:` (parameter types are always written, P1)"));
                 }
@@ -225,6 +229,20 @@ impl<'a> Parser<'a> {
             Ok(())
         })?;
         self.complete(m, NodeKind::ParamList);
+        Ok(())
+    }
+
+    pub(super) fn parse_port(&mut self) -> PResult<()> {
+        self.parse_bare_type()?;
+        if self.at(TokenKind::KwAt) {
+            self.parse_clock(true)?;
+            self.parse_event_default(ClockAfter::Read)?;
+        } else {
+            self.parse_event_default(ClockAfter::Skip)?;
+            if self.at(TokenKind::KwAt) {
+                self.parse_clock(true)?;
+            }
+        }
         Ok(())
     }
 

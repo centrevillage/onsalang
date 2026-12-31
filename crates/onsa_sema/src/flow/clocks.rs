@@ -97,6 +97,25 @@ pub(crate) fn finish_flow(
     if w.diag.is_none() {
         w.post_check(&fcx, ast);
     }
+    // M11-03: until the plan implements event defaults, keep the first
+    // mark as E0200 after the errors of the flow itself.
+    if w.diag.is_none()
+        && w.inout_call.is_none()
+        && fcx.held.is_none()
+        && let Some(item) = a.def(id).item
+        && let onsa_syntax::ast::ItemKind::Flow(f) = crate::sig::item_kind(&ast.item(item).kind)
+    {
+        let input = f.params.iter().find_map(|p| p.default.as_ref());
+        let binding = || {
+            fcx.pending.iter().find_map(|p| match &ast.stmt(p.stmt).kind {
+                StmtKind::Let { default, .. } => default.as_ref(),
+                _ => None,
+            })
+        };
+        if let Some(d) = input.or_else(binding) {
+            fcx.held = Some(Feature::EventDefault.diagnostic(Stage::Flow, d.mark, &[]));
+        }
+    }
     let ty = |p: &PendingLet| body.expr_types.get(&p.init).copied().unwrap_or(error);
     let lets = fcx.pending.iter().zip(&w.checked);
     let lets = lets.map(|(p, &clock)| FlowLet {

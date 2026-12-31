@@ -251,7 +251,7 @@ impl Walker<'_> {
         let ast = self.ast;
         match &ast.stmt(s).kind {
             // The names before the value, as in the text (§18.1, R-289).
-            StmtKind::Let { pat, init, ty, attrs } => {
+            StmtKind::Let { pat, init, ty, attrs, default } => {
                 if let Some(attr) = attrs.first()
                     && let Some(d) = crate::flow::MemSite::OutsideFlow.error(attr, self.text)
                 {
@@ -259,13 +259,19 @@ impl Walker<'_> {
                 }
                 self.ahead(|w| w.pattern(*pat, BindingKind::Let, Origin::Let(s)))?;
                 self.typed(*ty, Pos::Bind);
+                if let Some(d) = default {
+                    return Err(self.outside(Outside::EventDefault, d.mark));
+                }
                 self.expr(*init)?;
                 self.pattern(*pat, BindingKind::Let, Origin::Let(s))
             }
-            StmtKind::Var { name, init, ty } => {
+            StmtKind::Var { name, init, ty, default } => {
                 let var = |w: &mut Self| w.declare(name, BindingKind::Var, Origin::Var(s), None).map(drop);
                 self.ahead(var)?;
                 self.typed(*ty, Pos::Bind);
+                if let Some(d) = default {
+                    return Err(self.outside(Outside::EventDefault, d.mark));
+                }
                 self.expr(*init)?;
                 var(self)
             }

@@ -52,6 +52,7 @@ pub(crate) enum Outside {
     Past,
     /// A clock written after what ends at the offset (a type, an expression).
     Clock(u32),
+    EventDefault,
 }
 
 /// The E0821 of the form `form` at `span` of `text` outside a flow body
@@ -63,6 +64,7 @@ pub(crate) fn outside_flow(form: Outside, span: Span, text: &str) -> Diagnostic 
     let (what, note) = match form {
         Outside::Flow => ("a call of a flow", flow),
         Outside::Past => ("a past value", "outside a flow body, a past value is state kept in an `inout` argument"),
+        Outside::EventDefault => ("an event `default`", "only a flow has event values (§11.11)"),
         Outside::Clock(_) => ("a clock", "a function, a test and a constant have no clocks (§11.3)"),
     };
     let found = span.text_in(text);
@@ -80,6 +82,12 @@ pub(crate) fn outside_flow(form: Outside, span: Span, text: &str) -> Diagnostic 
         }
         _ => d,
     }
+}
+
+/// §11.11: the position alone rules out this `default`.
+pub(crate) fn misplaced_default(mark: Span, note: &str) -> Diagnostic {
+    let msg = "`default` belongs on an event input or a single name bound by `let` (§11.11)";
+    Diagnostic::new(Stage::Names, Code::E0810, mark, msg).with_found(onsa_syntax::parser::EVENT_DEFAULT).with_rule(note)
 }
 
 /// The `par` of the `par` expression `e`: the main place of its

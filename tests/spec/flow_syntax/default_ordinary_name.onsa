@@ -1,0 +1,111 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§2.2", "§5.1", "§11.6", "§11.11"]
+
+// §2.2: "`default` もキーワードではなく、`let`・`var` の名前かパターン（か型注釈）の後ろと、flow の入出力の型とクロックの後ろでだけ
+// 初期値の印になる文脈の語で…、他の位置では普通の名前として使える。`default` は、名前・注釈・クロックと同じ行に書く". No unit of this file
+// has the mark: `default` is the name of a field, a parameter, a binding, a pattern binding, a `var`, a flow input of each clock (and so the
+// field of `Params` and the constructor of an event), a method (`Default`), and the argument of an attribute. A line that starts with
+// `default` after a `let` is the next statement, not the mark of the line above. The event of the last test is at the frame 0, so no value
+// before the first event is read.
+
+pub struct Gain {
+  default: F32,
+}
+
+pub struct Mode {
+  g: F32,
+}
+
+impl Default for Mode {
+  rt fn default() -> Mode {
+    Mode { g: 0.5 }
+  }
+}
+
+pub fn parameter(default: F32) -> F32 {
+  default + 1.0
+}
+
+pub fn binding(x: U32) -> U32 {
+  let default = x + 1
+  default * 2
+}
+
+pub fn variable(x: U32) -> U32 {
+  var default: U32 = x
+  default = default + 1
+  default
+}
+
+pub fn field(k: Gain) -> F32 {
+  let Gain { default: d } = k
+  k.default + d
+}
+
+pub fn pattern_binding(o: Option[U32]) -> U32 {
+  match o {
+    Some(default) => default,
+    None => 0,
+  }
+}
+
+pub fn next_line(x: U32) -> U32 {
+  let default = x
+  let a: U32 = default
+  default + a
+}
+
+pub fn closure_parameter(x: U32) -> U32 {
+  let g = fn(default: U32) -> U32 {
+    default + 1
+  }
+  g.(x)
+}
+
+pub flow sample_input(default: F32 at sample) -> F32 at sample {
+  let y = default at sample
+  default + y
+}
+
+pub flow local_in_a_flow(x: F32 at sample) -> F32 at sample {
+  let default = x
+  default * 3.0
+}
+
+pub flow param_input(@param(min: 0.0, max: 4.0, default: 0.5) default: F32 at param, x: F32 at sample) -> F32 at sample {
+  let mode = Mode.default()
+  x * default + mode.g
+}
+
+pub flow event_input(default: U32 at event) -> U32 at sample {
+  default
+}
+
+test "default is a name in a function" {
+  assert parameter(1.0) == 2.0
+  assert binding(2) == 6
+  assert variable(4) == 5
+  assert field(Gain { default: 1.5 }) == 3.0
+  assert pattern_binding(Some(7)) == 7
+  assert next_line(5) == 10
+  assert closure_parameter(2) == 3
+  assert Mode.default().g == 0.5
+}
+
+test "default is a name in a flow" {
+  let a = sample_input.render([1.0, 2.0], 8.0)
+  assert a.out[0] == 2.0
+  assert a.out[1] == 4.0
+  let b = local_in_a_flow.render([1.0], 8.0)
+  assert b.out[0] == 3.0
+  // x * 2 + 0.5.
+  let c = param_input.render(param_input.Params { default: 2.0 }, [1.0, 3.0], 8.0)
+  assert c.out[0] == 2.5
+  assert c.out[1] == 6.5
+  let events: [event_input.Event; 1] = [event_input.Event.default(0, 7)]
+  let d = event_input.render(events, 2, 8.0)
+  assert d.out[0] == 7
+  assert d.out[1] == 7
+}

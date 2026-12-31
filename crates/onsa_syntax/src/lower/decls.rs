@@ -281,8 +281,9 @@ impl<'a> Lower<'a> {
         let params = self.read_params(d, &mut heading);
         let ret = self.read_type_or_error(d, &mut heading);
         let ret_clock = self.clock(d);
+        let ret_default = self.event_default(d);
         let body = self.read_body(d, &mut heading);
-        Some((ItemKind::Flow(FlowDecl { name, params, ret, ret_clock, body }), heading))
+        Some((ItemKind::Flow(FlowDecl { name, params, ret, ret_clock, ret_default, body }), heading))
     }
 
     fn read_struct(&mut self, d: NodeId) -> Option<(ItemKind, bool)> {

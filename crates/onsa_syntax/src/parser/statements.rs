@@ -323,6 +323,7 @@ impl<'a> Parser<'a> {
         if self.eat(TokenKind::Colon).is_some() {
             self.parse_type()?;
         }
+        self.parse_event_default(ClockAfter::Read)?;
         self.expect(TokenKind::Eq)?;
         *init = self.recover.then(|| self.snapshot());
         self.parse_consumed()?;
@@ -393,7 +394,11 @@ impl<'a> Parser<'a> {
         let prefix = matches!(self.peek_kind(), TokenKind::Minus | TokenKind::Bang).then(|| self.peek());
         let read = self.parse_prefix().and_then(|start| {
             let op = prefix.or(Some(self.peek()).filter(|&t| Self::operator_after(t)));
-            Ok((self.parse_cast_rest(start).and_then(|e| self.parse_chain_rest(e, true))?, op))
+            Ok((
+                self.parse_cast_rest(start, ClockAfter::Read)
+                    .and_then(|e| self.parse_chain_rest(e, true, ClockAfter::Read))?,
+                op,
+            ))
         });
         self.no_struct_lit = saved;
         match read? {

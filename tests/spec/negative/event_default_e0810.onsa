@@ -1,0 +1,70 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.2", "§2.2", "§18.1"]
+
+// `default` written where a flow has no initial value to take is E0810 of the names stage (§18.1: "`default` を書けない所（イベントの入力の型と
+// クロックの後ろと、名前一つの `let` のほか）に書いた `default`（E0810、…）"; §11.11 "書く形": "他の所に書くと E0810 で、note で書く所を示す:
+// `sample`・`sample / N` の値は遅延の側…、`param` の入力は `@param` の `default:`、イベントの出力は受ける `let`、組に分ける `let` は…、
+// クロックより前に書いた物（`e: U32 default 3 at event`）はクロックの後ろ"). The column is not pinned (the spec gives no position), and
+// the notes are no contract. Each unit is otherwise a program, and has one error (P-01). The E0810 of a `let` whose value is not an event
+// value is of the flow checks and is not here.
+
+pub struct Pair {
+  a: U32,
+  b: U32,
+}
+
+// ---- an input that is not an event input ----
+
+pub flow on_a_sample_input(x: F32 at sample default 0.0) -> F32 at sample { //~ E0810
+  x
+}
+
+pub flow on_a_param_input(x: F32 at sample, p: F32 at param default 1.0) -> F32 at sample { //~ E0810
+  x * p
+}
+
+pub flow on_an_init_input(x: F32 at sample, k: F32 at init default 1.0) -> F32 at sample { //~ E0810
+  x * k
+}
+
+pub flow on_a_slower_input(x: F32 at sample, c: F32 at (sample / 4) default 0.0) -> F32 at sample { //~ E0810
+  x * (c at sample)
+}
+
+// ---- an output ----
+
+pub flow on_a_sample_output(x: F32 at sample) -> F32 at sample default 0.0 { //~ E0810
+  x
+}
+
+pub flow on_an_event_output(m: U32 at event) -> U32 at event default 0 { //~ E0810
+  Some(m)
+}
+
+// ---- before the clock ----
+
+pub flow before_the_clock(e: U32 default 3 at event) -> U32 at sample { //~ E0810
+  e
+}
+
+pub flow before_the_clock_of_a_second_input(x: U32 at event, e: U32 default 3 at event) -> U32 at sample { //~ E0810
+  x + e
+}
+
+// ---- a `let` that takes its value apart ----
+
+pub flow on_a_tuple_pattern(m: U32 at event) -> U32 at sample {
+  let (a, b) default (0, 0) = (m, m + 1) //~ E0810
+  a + b
+}
+
+pub flow on_an_annotated_tuple_pattern(m: U32 at event) -> U32 at sample {
+  let (a, b): (U32, U32) default (0, 0) = (m, m + 1) //~ E0810
+  a + b
+}
+
+pub flow on_a_struct_pattern(m: Pair at event) -> U32 at sample {
+  let Pair { a: x, b: y } default Pair { a: 0, b: 0 } = m //~ E0810
+  x + y
+}

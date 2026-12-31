@@ -176,6 +176,11 @@ impl<'a> Lower<'a> {
         Some(Clock { name: self.ident(t), ratio, span: self.span(c) })
     }
 
+    fn event_default(&mut self, n: NodeId) -> Option<EventDefault> {
+        let d = self.child(n, NodeKind::EventDefault).filter(|&d| self.cst.is_complete(d))?;
+        Some(EventDefault { mark: self.first_ident(d).span, value: self.need_expr(d) })
+    }
+
     fn first_type(&mut self, n: NodeId) -> Option<TypeId> {
         let c = self.of_class(n, Class::Type).into_iter().next()?;
         Some(self.ty(c))

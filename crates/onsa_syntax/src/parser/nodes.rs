@@ -166,7 +166,7 @@ impl<'a> Parser<'a> {
             // The clock of an input or output counts no level (the heading
             // counts none, §2.5, S-361); in an expression it is in an `AtExpr`.
             // S-1194: the parenthesis of a derived clock counts no level; N's own forms count theirs.
-            Clock => 0,
+            Clock | EventDefault => 0,
             ParenExpr | TupleExpr | ArrayExpr | RepeatExpr | IfExpr | MatchExpr | ClosureExpr | HandleExpr
             | UnsafeExpr | ParExpr | MoveExpr | RangeExpr | CastExpr | AtExpr | PrefixExpr | CallExpr | FieldExpr
             | TupleIndexExpr | IndexExpr | TryExpr | StructLit => 1,

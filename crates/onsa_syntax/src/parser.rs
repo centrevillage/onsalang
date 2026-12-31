@@ -70,6 +70,7 @@ mod types;
 pub(crate) use chain::ChainHeight;
 pub(crate) use declarations::declaration_node;
 use declarations::{Declaration, declaration, is_declaration_keyword, starts_heading};
+pub use expressions::EVENT_DEFAULT;
 pub(crate) use expressions::reads_as_expr;
 use failure::Own;
 pub(crate) use guard_reading::{Guarded, reads_as_pattern, with_cursor};
@@ -162,7 +163,8 @@ impl ItemCtx {
             | ItemList | GenericParams | TypeParam | ConstParam | EffectParam | Bound | ParamList | Param
             | EffectRow | Path | TypeArgs | FnTypeParams | LetStmt | VarStmt | ForStmt | WhileStmt | BreakStmt
             | ContinueStmt | ReturnStmt | AssertStmt | AssignStmt | ExprStmt | MatchArms | MatchArm | ArgList | Arg
-            | StructLitFields | StructLitField | StructLitRest | StructPatField | StructPatRest | Clock => None,
+            | StructLitFields | StructLitField | StructLitRest | StructPatField | StructPatRest | Clock
+            | EventDefault => None,
             Literal | HoleExpr | PathExpr | ParenExpr | TupleExpr | ArrayExpr | RepeatExpr | Block | IfExpr
             | MatchExpr | ClosureExpr | HandleExpr | UnsafeExpr | ParExpr | MoveExpr | BinaryExpr | RangeExpr
             | CastExpr | AtExpr | FeedbackExpr | PrefixExpr | CallExpr | FieldExpr | TupleIndexExpr | TypeArgsExpr

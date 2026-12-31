@@ -100,7 +100,7 @@ fn keep_bindings_through_equals() {
         let init = match ast.stmt(s).kind {
             StmtKind::Let { init, .. } if broken.starts_with("let") => init,
             StmtKind::Let { init, ty: Some(_), ref attrs, .. } if attrs.len() == 1 => init,
-            StmtKind::Var { ref name, ty: Some(_), init } if name.name == "y" => init,
+            StmtKind::Var { ref name, ty: Some(_), init, .. } if name.name == "y" => init,
             _ => panic!("{}", dump_stmt(&ast, s)),
         };
         assert!(matches!(ast.expr(init).kind, ExprKind::Error));

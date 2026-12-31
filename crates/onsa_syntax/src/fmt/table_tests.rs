@@ -77,6 +77,7 @@ const EXPRESSION_BLOCK_HOLDERS: &[NodeKind] = &[
     NodeKind::ConstArg,
     NodeKind::ExprStmt,
     NodeKind::FieldDefault,
+    NodeKind::EventDefault,
     NodeKind::IndexExpr,
     NodeKind::LetStmt,
     NodeKind::MatchArm,

@@ -252,6 +252,8 @@ pub enum NodeKind {
     /// output (in `Param`, `Fn`, `Flow`, `ClosureExpr`), or one written where
     /// no clock goes (a binding, a type: E0020, `crate::foreign`).
     Clock,
+    /// The contextual word `default` and its expression (§11.11).
+    EventDefault,
     /// `^ name` (§2.6): the reference to a `let` of a flow, part of the name.
     FeedbackExpr,
     /// `- Expr`, `! Expr`
@@ -345,7 +347,7 @@ impl NodeKind {
             | Param | EffectRow | Path | TypeArgs | FnTypeParams | LetStmt | VarStmt | ForStmt | WhileStmt
             | BreakStmt | ContinueStmt | ReturnStmt | AssertStmt | AssignStmt | ExprStmt | MatchArms | MatchArm
             | ArgList | Arg | StructLitFields | StructLitField | StructLitRest | StructPatField | StructPatRest
-            | Clock => Class::Other,
+            | Clock | EventDefault => Class::Other,
         }
     }
 
@@ -389,7 +391,7 @@ impl NodeKind {
             | Param | EffectRow | Path | TypeArgs | FnTypeParams | LetStmt | VarStmt | ForStmt | WhileStmt
             | BreakStmt | ContinueStmt | ReturnStmt | AssertStmt | AssignStmt | ExprStmt | MatchArms | MatchArm
             | ArgList | Arg | StructLitFields | StructLitField | StructLitRest | StructPatField | StructPatRest
-            | Clock => false,
+            | Clock | EventDefault => false,
         }
     }
 
@@ -481,6 +483,7 @@ impl NodeKind {
             CastExpr => "CastExpr",
             AtExpr => "AtExpr",
             Clock => "Clock",
+            EventDefault => "EventDefault",
             FeedbackExpr => "FeedbackExpr",
             PrefixExpr => "PrefixExpr",
             CallExpr => "CallExpr",
