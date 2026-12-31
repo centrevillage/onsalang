@@ -18,6 +18,7 @@ pub enum KnobStep {
 pub struct Knob {
     /// Index in the original heading (or the field list for a field check).
     pub input: usize,
+    pub ty: onsa_sema::TyId,
     pub path: Vec<KnobStep>,
     input_has_param_attr: bool,
     /// Enum IDs are U32. The public width is determined separately from the variants.
@@ -26,7 +27,9 @@ pub struct Knob {
     pub name_span: Span,
     pub span: Span,
     pub id_span: Option<Span>,
+    /// The outermost written default. Its path to this leaf starts at default_depth.
     pub default: Option<ConstId>,
+    default_depth: usize,
     /// Resolved by Core, including the implicit ID (§11.7).
     pub id: String,
     pub number: u32,
@@ -58,7 +61,37 @@ pub struct KnobVariant {
 
 type Enums = HashMap<DefId, Arc<EnumValues>>;
 
+pub enum KnobDefault {
+    Scalar(ParamNumber),
+    /// Internal tag, indexing EnumValues::variants.
+    Variant(u32),
+}
+
 impl Knob {
+    /// Project the effective default for the interface and _params_default (§11.7).
+    pub fn default_value(&self, m: &Module) -> Option<KnobDefault> {
+        use values::ValueNode::*;
+        let mut v = m.const_value(self.default?)?;
+        for step in &self.path[self.default_depth..] {
+            v = match (step, m.values.node(v)) {
+                (KnobStep::Field(i, ..), Parts(xs)) => xs[*i],
+                (KnobStep::Index(i), Parts(xs)) => xs[*i as usize],
+                (KnobStep::Index(_), Repeat(x, _)) => *x,
+                (KnobStep::Index(i), Scalars(_)) => {
+                    let crate::TyKind::Array(t, _) = *m.tys.kind(m.values.ty(v)) else { unreachable!() };
+                    let lit = values::literal(t, m.values.scalar(v, *i as usize));
+                    return Some(KnobDefault::Scalar(number(lit)));
+                }
+                _ => unreachable!(),
+            };
+        }
+        Some(match *m.values.node(v) {
+            Scalar(bits) => KnobDefault::Scalar(number(values::literal(m.values.ty(v), bits))),
+            Variant(tag, _) => KnobDefault::Variant(tag),
+            _ => unreachable!(),
+        })
+    }
+
     pub fn field_span(&self) -> Option<Span> {
         self.path.iter().rev().find_map(|s| match s {
             KnobStep::Field(_, _, at) => Some(*at),
@@ -190,10 +223,11 @@ fn number(lit: Lit) -> ParamNumber {
     }
 }
 
-fn knob(m: &Module, source: (usize, &str, Span), meta: &ParamMeta, kind: ParamKind) -> Knob {
+fn knob(m: &Module, source: (usize, &str, Span), ty: onsa_sema::TyId, meta: &ParamMeta, kind: ParamKind) -> Knob {
     let (input, name, name_span) = source;
     let mut p = Knob {
         input,
+        ty,
         path: Vec::new(),
         input_has_param_attr: false,
         enumeration: None,
@@ -202,6 +236,7 @@ fn knob(m: &Module, source: (usize, &str, Span), meta: &ParamMeta, kind: ParamKi
         span: meta.span,
         id_span: None,
         default: None,
+        default_depth: 0,
         id: String::new(),
         number: 0,
         kind,
@@ -210,9 +245,7 @@ fn knob(m: &Module, source: (usize, &str, Span), meta: &ParamMeta, kind: ParamKi
     };
     let bound = bind(meta, |d| Ok::<_, std::convert::Infallible>(m.const_ids.get(&d).copied())).unwrap();
     for (key, id) in bound.numbers {
-        if key == ParamKey::Default {
-            p.default = Some(id);
-        } else if m.const_value(id).is_some() {
+        if key != ParamKey::Default && m.const_value(id).is_some() {
             p.numbers.push((key, number(attr_literal(m, id))));
         }
     }
@@ -328,6 +361,11 @@ pub fn grid(p: &Knob) -> Grid {
 
 type Shapes = onsa_diag::hash::HashMap<onsa_sema::TyId, Result<onsa_sema::def::KnobShape, onsa_sema::def::KnobError>>;
 
+fn default_root(m: &Module, meta: &ParamMeta) -> Option<ConstId> {
+    let v = meta.values.iter().find(|v| v.key == ParamKey::Default)?;
+    m.const_ids.get(&v.def?).copied()
+}
+
 /// Fill the rows and check only evaluated values, including those of independent units (§18.1).
 pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     // Even a partial lowering may have an attribute root without its
@@ -355,14 +393,13 @@ pub fn check(m: &mut Module, defs: &Defs, shapes: &Shapes, diagnostics: &mut Vec
         let mut attribute = |i, name, span, ty, meta: &ParamMeta, field, diagnostics: &mut Vec<Diagnostic>| {
             let start = diagnostics.len();
             if let Some(kind) = meta.kind {
-                let p = knob(m, (i, name, span), meta, kind);
+                let p = knob(m, (i, name, span), ty, meta, kind);
                 ranges.insert(meta.span, check_values(&p, &meta.values, defs, diagnostics));
             }
-            if let Some(id) =
-                meta.values.iter().find(|v| v.key == ParamKey::Default).and_then(|v| m.const_ids.get(&v.def?))
-                && let Some(value) = m.const_value(*id)
+            if let Some(id) = default_root(m, meta)
+                && let Some(value) = m.const_value(id)
             {
-                let root = (ty, value, m.const_(*id).span, name, meta.span, field);
+                let root = (ty, value, m.const_(id).span, name, meta.span, field);
                 // Only groups can depend on a later field. Keep default errors before step errors.
                 if meta.kind.is_none() {
                     defaults.push(root);
@@ -464,11 +501,10 @@ fn flow_rows(
                 // Register every leaf for later inputs, but report only the first conflict here.
                 first = first.or(ids.check(p, p.id_span.unwrap_or(p.name_span)));
             }
-            if p.is_flat()
-                && let Some(id) = p.default
-                && m.const_value(id).is_some()
+            if p.enumeration.is_none()
+                && let Some(KnobDefault::Scalar(n)) = p.default_value(m)
             {
-                p.numbers.push((ParamKey::Default, number(attr_literal(m, id))));
+                p.numbers.push((ParamKey::Default, n));
             }
         }
         diagnostics.extend(first);
@@ -495,8 +531,8 @@ fn expand(
     let key = id_key(root);
     let mut id = key.and_then(|v| v.text.clone()).unwrap_or_else(|| input.name.clone());
     let mut path = Vec::new();
-    let mut stack = vec![(input.ty, 0, id.len(), None, root)];
-    while let Some((ty, depth, len, step, attr)) = stack.pop() {
+    let mut stack = vec![(input.ty, 0, id.len(), None, root, None)];
+    while let Some((ty, depth, len, step, attr, inherited)) = stack.pop() {
         path.truncate(depth);
         id.truncate(len);
         if let Some(step) = step {
@@ -514,18 +550,19 @@ fn expand(
             }
             path.push(step);
         }
+        let default = inherited.or_else(|| default_root(m, attr).map(|c| (c, path.len())));
         let shape = &shapes[&ty].as_ref().unwrap().kind;
         match shape {
             KnobKind::Array(t, n) => {
                 for index in (0..*n).rev() {
-                    stack.push((*t, path.len(), id.len(), Some(KnobStep::Index(index)), attr));
+                    stack.push((*t, path.len(), id.len(), Some(KnobStep::Index(index)), attr, default));
                 }
             }
             KnobKind::Struct(owner, ts) => {
                 let Fields::Named(fs) = &defs[owner.0 as usize].as_struct().unwrap().fields else { unreachable!() };
                 for (k, (f, t)) in fs.iter().zip(ts).enumerate().rev() {
                     let step = KnobStep::Field(k, f.name.clone(), f.span);
-                    stack.push((*t, path.len(), id.len(), Some(step), f.param.as_deref().unwrap_or(&empty)));
+                    stack.push((*t, path.len(), id.len(), Some(step), f.param.as_deref().unwrap_or(&empty), default));
                 }
             }
             _ => {
@@ -534,7 +571,11 @@ fn expand(
                     KnobKind::Enum(d) => (ParamKind::Int(onsa_sema::ty::IntKind::U32), Some(enums[d].clone())),
                     _ => unreachable!(),
                 };
-                let mut p = knob(m, source, attr, kind);
+                let mut p = knob(m, source, ty, attr, kind);
+                if let Some((c, depth)) = default {
+                    p.default = Some(c);
+                    p.default_depth = depth;
+                }
                 p.input_has_param_attr = meta.is_some();
                 p.path = path.clone();
                 p.enumeration = enumeration;

@@ -255,6 +255,8 @@ pub struct FlowIface {
     pub name: String,
     pub vis: String,
     pub inputs: Vec<FlowInputIface>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub knobs: Option<Vec<KnobIface>>,
     pub out: String,
     /// The clock after `->` (§11.6, §11.9), written as that of an input.
     pub out_clock: String,
@@ -262,6 +264,30 @@ pub struct FlowIface {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub boundary_note: Option<String>,
     pub members: Vec<Item>,
+}
+
+// SPEC-GAP(S-1625): the effective ID and default, with only the written range and text keys.
+#[derive(Debug, Clone, Serialize)]
+pub struct KnobIface {
+    pub id: String,
+    pub ty: String,
+    #[serde(flatten)]
+    pub param: ParamIfaceMeta,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<KnobVariantIface>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct KnobVariantIface {
+    pub name: String,
+    pub id: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum ParamDefaultIface {
+    Number(ParamNumberIface),
+    Text(String),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -295,7 +321,7 @@ pub struct ParamIfaceMeta {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<ParamNumberIface>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub default: Option<ParamNumberIface>,
+    pub default: Option<ParamDefaultIface>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<ParamNumberIface>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -742,37 +768,62 @@ impl Builder<'_> {
         })
     }
 
-    /// The metadata of the `@param` of `input`: each number in the input's
-    /// type ([`onsa_syntax::show_float`]), each text
-    /// as a literal ([`onsa_syntax::quote_str`], R-487).
-    fn param_meta(p: &onsa_core::Knob) -> ParamIfaceMeta {
+    /// For an input show its own attribute. For a knob show the leaf's keys and effective default.
+    fn param_meta(&self, p: &onsa_core::Knob, input: Option<&onsa_sema::def::ParamMeta>) -> ParamIfaceMeta {
         let width = onsa_core::params::float_width(p);
-        let number = |k| onsa_core::params::json_number(p, k);
-        let text = |k| p.text(k).map(str::to_string);
-        let numbers = p.numbers.iter().map(|&(k, n)| {
-            let shown = match n {
+        // Only scalar arrays share the range keys of an input with its first leaf.
+        let numeric = |k| input.is_none_or(|a| a.kind.is_some() && (p.is_flat() || k != ParamKey::Default));
+        let number = |k| numeric(k).then(|| onsa_core::params::json_number(p, k)).flatten();
+        let text = |k| match input {
+            Some(a) => a.values.iter().find(|v| v.key == k).and_then(|v| v.text.clone()),
+            None => p.text(k).map(str::to_string),
+        };
+        let mut shown = Vec::new();
+        for &(k, n) in &p.numbers {
+            if !numeric(k) {
+                continue;
+            }
+            let value = match n {
                 ParamNumber::Float(x) => onsa_syntax::show_float(x, width),
                 ParamNumber::Int(x) => x.to_string(),
                 ParamNumber::Bool(x) => x.to_string(),
             };
-            (k, shown)
-        });
-        let mut shown: Vec<(ParamKey, String)> =
-            numbers.chain(p.texts.iter().map(|(k, t)| (*k, onsa_syntax::quote_str(t)))).collect();
-        // §11.7: show only written keys, even when the implicit ID is the same.
-        let id = p.id_span.is_some().then(|| p.id.clone());
-        if let Some(id) = &id {
-            shown.push((ParamKey::Id, onsa_syntax::quote_str(id)));
+            shown.push((k, value));
         }
+        let mut default = number(ParamKey::Default).map(ParamDefaultIface::Number);
+        if let Some(a) = input {
+            if !p.is_flat()
+                && let Some(v) = a.values.iter().find(|v| v.key == ParamKey::Default)
+                && let Some(s) = v.def.and_then(|d| self.const_text(d))
+            {
+                shown.push((ParamKey::Default, s.clone()));
+                default = Some(ParamDefaultIface::Text(s));
+            }
+        } else if let Some(e) = &p.enumeration
+            && let Some(onsa_core::params::KnobDefault::Variant(tag)) = p.default_value(self.values.unwrap())
+        {
+            let name = &e.variants[tag as usize].name;
+            shown.push((ParamKey::Default, format!("{}.{name}", self.ty(p.ty, &[]))));
+            default = Some(ParamDefaultIface::Text(name.clone()));
+        }
+        let mut written = |k| {
+            let s = text(k)?;
+            shown.push((k, onsa_syntax::quote_str(&s)));
+            Some(s)
+        };
+        let unit = written(ParamKey::Unit);
+        let scale = written(ParamKey::Scale);
+        let label = written(ParamKey::Label);
+        let id = written(ParamKey::Id);
         shown.sort_by_key(|&(k, _)| k as u8);
         ParamIfaceMeta {
             min: number(ParamKey::Min),
             max: number(ParamKey::Max),
-            default: number(ParamKey::Default),
+            default,
             step: number(ParamKey::Step),
-            unit: text(ParamKey::Unit),
-            scale: text(ParamKey::Scale),
-            label: text(ParamKey::Label),
+            unit,
+            scale,
+            label,
             id,
             shown: shown.into_iter().map(|(k, v)| format!("{}: {v}", k.name())).collect(),
         }
@@ -806,6 +857,7 @@ impl Builder<'_> {
             name: def.name.clone(),
             vis: vis_str(def.vis).into(),
             inputs,
+            knobs: None,
             out: self.ty(f.out, &[]),
             out_clock: f.out_clock.written(def.name_span),
             boundary_note: None,
@@ -818,9 +870,31 @@ impl Builder<'_> {
         let f = def.as_flow().expect("flow def");
         let mut signature = self.flow_signature(d);
         let inputs = &mut signature.inputs;
+        if def.export.is_some() {
+            signature.knobs = Some(Vec::new());
+        }
         if let Some(table) = self.values.and_then(|m| m.knobs.get(&d)) {
-            for p in table.rows.iter().flatten().filter(|p| p.is_flat_with_param_attr()) {
-                inputs[p.input].param = Some(Self::param_meta(p));
+            for p in table.rows.iter().flatten() {
+                let input = &mut inputs[p.input];
+                if input.param.is_none()
+                    && let Some(InputMeta::Param(a)) = &f.inputs[p.input].meta
+                {
+                    input.param = Some(self.param_meta(p, Some(a)));
+                }
+                if let Some(knobs) = &mut signature.knobs {
+                    let values = p.enumeration.as_ref().map(|e| {
+                        e.variants
+                            .iter()
+                            .map(|v| KnobVariantIface { name: v.name.clone(), id: v.id.expect("evaluated variant ID") })
+                            .collect()
+                    });
+                    knobs.push(KnobIface {
+                        id: p.id.clone(),
+                        ty: self.ty(p.ty, &[]),
+                        param: self.param_meta(p, None),
+                        values,
+                    });
+                }
             }
         }
         for (input, i) in inputs.iter_mut().zip(&f.inputs) {

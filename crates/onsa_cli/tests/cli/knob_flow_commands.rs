@@ -90,7 +90,6 @@ fn listed(tag: &str, args: &[&str]) -> Out {
 }
 
 #[test]
-#[ignore = "M11-05 U1c: the list of knobs in `onsa interface` (S-1515)"]
 fn the_text_lists_the_knobs_of_an_exported_flow_in_the_order_of_params() {
     let text = listed("knob_list_text", &[]).stdout;
     let at: Vec<usize> =
@@ -138,7 +137,6 @@ fn holds(v: &Value, want: &str) -> bool {
 }
 
 #[test]
-#[ignore = "M11-05 U1c: the list of knobs in `onsa interface` (S-1515, S-1516)"]
 fn the_json_has_the_items_of_each_knob() {
     let out = listed("knob_list_json", &["--json"]);
     let doc: Value = serde_json::from_str(&out.stdout).unwrap_or_else(|e| panic!("no JSON ({e}): {}", out.stdout));
@@ -154,12 +152,54 @@ fn the_json_has_the_items_of_each_knob() {
     };
     has("grp.threshold", &["F32", "-83.0", "17.0", "0.5", "-29.0"]);
     has("grp.mode", &["Low", "Band", "High", "5", "3", "9"]);
+    assert_eq!(knob("grp.mode")["default"], "High");
+    assert_eq!(
+        knob("grp.mode")["values"],
+        serde_json::json!([{"name": "Low", "id": 5}, {"name": "Band", "id": 3}, {"name": "High", "id": 9}])
+    );
+    for key in ["min", "max", "step", "scale"] {
+        assert!(knob("grp.mode").get(key).is_none());
+    }
+    assert_eq!(knob("grp.threshold")["default"], -29.0);
     has("grp.on", &["Bool", "true"]);
     has("grp.order", &["I32", "3", "77", "2", "11"]);
     has("eq.0.freq", &["F32", "23.0", "19000.0", "log", "997.0"]);
     has("eq.1.freq", &["F32", "23.0", "19000.0", "log", "997.0"]);
     assert!(!holds(knob("grp.threshold"), "-41.0"), "the default of the field: {}", knob("grp.threshold"));
     assert!(!out.stdout.contains("zzz."), "not an exported flow: {}", out.stdout);
+}
+
+/// §11.7: an outer field supplies the whole array, unless the input itself does.
+#[test]
+fn the_outermost_default_supplies_each_element() {
+    let src = r#"pub struct Pair {
+  @param(min: 0, max: 10, default: [1, 2])
+  gain: [I32; 2],
+}
+pub struct Rack {
+  @param(default: Pair { gain: [3, 4] })
+  pair: Pair,
+}
+@export
+pub flow f(
+  a: Rack at param,
+  @param(default: Rack { pair: Pair { gain: [5, 6] } })
+  b: Rack at param,
+) -> F32 at sample { 0.0 }
+"#;
+    let d = single("knob_nested_defaults", src);
+    let out = run(d.root(), &["interface", "--json", "m.onsa"]);
+    assert_eq!(out.code, 0, "{}", out.stdout);
+    let doc: Value = serde_json::from_str(&out.stdout).unwrap();
+    let ids = ["a.pair.gain.0", "a.pair.gain.1", "b.pair.gain.0", "b.pair.gain.1"];
+    let mut found = Vec::new();
+    entries(&doc, &ids, &mut found);
+    assert_eq!(found.len(), 4);
+    for ((id, row), (want, value)) in found.iter().zip(ids.into_iter().zip([3, 4, 5, 6])) {
+        assert_eq!(id, want);
+        assert_eq!(row["default"], value);
+        assert!(row.get("step").is_none() && row.get("scale").is_none());
+    }
 }
 
 /// S-1621 (5): the `@param` of fields and variants are not shown at the declarations of the types.
@@ -271,14 +311,38 @@ flow many(x: F32 at sample, s: [Section; 2] at param) -> F32 at sample {
 ";
 
 #[test]
-#[ignore = "M11-05 U1c: a struct of knob types passes `onsa probe` (S-1509)"]
 fn a_struct_of_knob_types_passes_and_asks_for_its_values() {
     let d = single("knob_probe_undecided", UNDECIDED);
     for signal in ["one.y", "many.y"] {
         let out = probe(&d, signal, &[]);
         assert_eq!(out.code, 2, "{signal} (stdout: {}, stderr: {})", out.stdout, out.stderr);
         assert!(!out.stdout.contains("error["), "{signal}: no diagnostic: {}", out.stdout);
+        let ids = if signal == "one.y" { ["c.b0", "c.steps.1"] } else { ["s.0.c.on", "s.1.shape"] };
+        for id in ids {
+            assert!(out.stderr.contains(id), "{signal}: {}", out.stderr);
+        }
     }
+}
+
+#[test]
+fn missing_flat_values_precede_the_grouped_knob_diagnostic() {
+    let src = "pub struct Flags {
+  @param(default: true)
+  on: Bool,
+}
+flow mix(flag: Flags at param, b: Bool at param) -> F32 at sample {
+  let y = if flag.on && b { 1.0 } else { 0.0 }
+  y
+}
+";
+    let d = single("knob_probe_mixed", src);
+    let out = probe(&d, "mix.y", &[]);
+    assert_eq!(out.code, 2, "{}", out.stdout);
+    assert!(out.stderr.contains("missing --set for b"), "{}", out.stderr);
+    assert!(!out.stdout.contains("error["));
+    let out = probe(&d, "mix.y", &["--set", "b=true"]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(out.stdout.contains("error[E0200]"), "{}", out.stdout);
 }
 
 /// A flow that `onsa check` accepts and that `probe` refuses with `code`.

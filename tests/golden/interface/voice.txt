@@ -59,6 +59,10 @@ pub flow voice(
   @param(min: 0.0, max: 1.0, default: 0.5)
   gain: F32 at param,
 ) -> F32 at sample
+  // knob "f0": F32, min: 20.0, max: 2000.0, default: 110.0, unit: "Hz", scale: "log"
+  // knob "vowel_f1": F32, min: 200.0, max: 1200.0, default: 700.0, unit: "Hz"
+  // knob "vowel_f2": F32, min: 600.0, max: 3000.0, default: 1220.0, unit: "Hz"
+  // knob "gain": F32, min: 0.0, max: 1.0, default: 0.5
   pub struct voice.State  // Affine; size 132, bulk 0, align 4, bulk align 1
     src: saw.State  // offset 0, size 16
     f1: resonator.State[bw: init]  // offset 16, size 32
@@ -89,6 +93,8 @@ pub flow echo(
   @param(min: 0.0, max: 0.95, default: 0.5)
   feedback: F32 at param,
 ) -> F32 at sample
+  // knob "time": F32, min: 0.01, max: 1.0, default: 0.3, unit: "s"
+  // knob "feedback": F32, min: 0.0, max: 0.95, default: 0.5
   pub struct echo.State  // Affine; size 384028, bulk 0, align 4, bulk align 1; differs with bulk memory
     _sample_rate: F32  // implicit; offset 0, size 4
     feedback: F32  // implicit; offset 4, size 4

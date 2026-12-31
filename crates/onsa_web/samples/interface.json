@@ -47,6 +47,19 @@
                   }
                 ],
                 "kind": "flow",
+                "knobs": [
+                  {
+                    "default": 1.0,
+                    "id": "level",
+                    "label": "Gain",
+                    "max": 4.0,
+                    "min": 0.0,
+                    "scale": "linear",
+                    "step": 0.5,
+                    "ty": "F32",
+                    "unit": "dB"
+                  }
+                ],
                 "latency": {
                   "samples": 3,
                   "seconds": 0.5

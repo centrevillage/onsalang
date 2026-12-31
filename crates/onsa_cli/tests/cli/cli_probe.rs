@@ -669,7 +669,7 @@ pub struct Coefs {
   g: F32,
 }
 
-flow shaped(c: Coefs at param) -> F32 at sample {
+flow shaped(@param(default: Coefs { g: 0.5 }) c: Coefs at param) -> F32 at sample {
   let y = c.g
   y
 }

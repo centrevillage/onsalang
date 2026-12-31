@@ -78,7 +78,8 @@ pub(super) fn run(io: &mut Io<'_>, args: Args) -> Done {
         },
     };
     let mut loaded = load(io, Form::Text, &args.path.paths)?;
-    let mut probe = onsa_driver::probe_loaded(&mut loaded, &args.signal).map_err(|e| build_error(io, Form::Text, e))?;
+    let mut probe =
+        onsa_driver::probe_loaded(&mut loaded, &args.signal, &args.set).map_err(|e| build_error(io, Form::Text, e))?;
     let Some(leaf) = probe.leaf.take() else {
         for (path, table) in &probe.misses {
             let error = resolve(table, path).expect_err("missed probe path");

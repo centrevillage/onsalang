@@ -190,6 +190,14 @@ pub(super) fn render_item(item: &Item, out: &mut String, indent: &str) {
             if let Some(note) = &f.boundary_note {
                 let _ = writeln!(out, "{indent}  // {note}");
             }
+            for knob in f.knobs.iter().flatten() {
+                let _ = write!(out, "{indent}  // knob {}: {}", onsa_syntax::quote_str(&knob.id), knob.ty);
+                if let Some(values) = &knob.values {
+                    let pairs = values.iter().map(|v| format!("{}: {}", v.name, v.id)).collect::<Vec<_>>();
+                    let _ = write!(out, ", values: [{}]", pairs.join(", "));
+                }
+                let _ = writeln!(out, ", {}", knob.param.shown.join(", "));
+            }
             for m in &f.members {
                 render_item(m, out, &format!("{indent}  "));
             }

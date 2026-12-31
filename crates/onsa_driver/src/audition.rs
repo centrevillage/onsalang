@@ -39,14 +39,14 @@ pub fn audition_with_probes(
     form: AuditionForm,
     probes: bool,
 ) -> Result<Audition, BuildError> {
-    let prepared = prepare(loaded, analyzed, flow, form, probes)?;
+    let prepared = prepare(loaded, analyzed, flow, form, probes, None)?;
     emit(loaded, &loaded.name, form, prepared)
 }
 
 /// The Core of `flow` lowered for audition to wasm32 without probes: of the
 /// copies `build` notes (S-1539 (3)).
 pub fn audition_module(loaded: &Loaded, analyzed: &Analyzed, flow: &str) -> Result<Module, BuildError> {
-    prepare(loaded, analyzed, flow, AuditionForm::Wasm, false).map(|(m, ..)| m)
+    prepare(loaded, analyzed, flow, AuditionForm::Wasm, false, None).map(|(m, ..)| m)
 }
 
 impl Audition {
@@ -68,6 +68,7 @@ fn prepare(
     flow: &str,
     form: AuditionForm,
     probes: bool,
+    probe_set: Option<&[(String, String)]>,
 ) -> Result<Prepared, BuildError> {
     let error = |e| build_error(loaded, e);
     crate::guard(|| {
@@ -119,6 +120,18 @@ fn prepare(
         let module = checked.into_core().map_err(|ds| error(LowerError::Diagnostics(ds)))?;
         for &(_, i) in &module.exports.flows {
             if let Some(d) = export::unsupported_knobs(&module, &module.flows[i], "audition") {
+                // §18.2: before the temporary E0200, ask for every undecided knob.
+                // Only flat inputs can be supplied by --set until U4b.
+                if let Some(set) = probe_set {
+                    let rows = module.knobs[&id].rows.as_ref().unwrap();
+                    let missing: Vec<_> = rows.iter()
+                        .filter(|p| p.default.is_none() && !(p.is_flat() && set.iter().any(|(k, _)| *k == p.id)))
+                        .map(|p| p.id.as_str())
+                        .collect();
+                    if !missing.is_empty() {
+                        return Err(BuildError::Usage(format!("missing --set for {}", missing.join(", "))));
+                    }
+                }
                 return Err(error(LowerError::Diagnostics(vec![d])));
             }
         }
@@ -174,7 +187,7 @@ impl Probe<'_> {
 
 /// Try each split before emitting C. Keep missed paths for the CLI to
 /// report with the signal list, which can be too large for a String.
-pub fn probe_loaded<'a>(loaded: &mut Loaded, name: &'a str) -> Result<Probe<'a>, BuildError> {
+pub fn probe_loaded<'a>(loaded: &mut Loaded, name: &'a str, set: &[(String, String)]) -> Result<Probe<'a>, BuildError> {
     let analyzed = crate::graph::analyze_clean(loaded)?;
     let internal = |e| build_error(loaded, LowerError::Internal(e));
     crate::guard(|| {
@@ -185,7 +198,7 @@ pub fn probe_loaded<'a>(loaded: &mut Loaded, name: &'a str) -> Result<Probe<'a>,
         for end in name.match_indices('.').map(|(i, _)| i).chain([name.len()]) {
             let (flow, rest) = name.split_at(end);
             let path = rest.strip_prefix('.').unwrap_or_default();
-            let prepared = match prepare(loaded, &analyzed, flow, AuditionForm::C, true) {
+            let prepared = match prepare(loaded, &analyzed, flow, AuditionForm::C, true, Some(set)) {
                 Ok(p) => p,
                 Err(BuildError::Usage(e)) => {
                     // Keep the short-name candidates and paths outside the selected module.
