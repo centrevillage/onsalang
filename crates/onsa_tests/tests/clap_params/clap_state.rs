@@ -1009,6 +1009,7 @@ fn a_state_of_the_form_is_read_whatever_the_order_the_ids_and_the_values() {
         ("no line again", state(&[]).into_bytes(), &default),
         ("a one-character version", format!("onsa-state 1 x{body}").into_bytes(), &other),
         ("a newer version", newer.into_bytes(), &other),
+        ("a valid F64 prefix followed by more bytes", state(&["cont = 0x4018000000000000zz"]).into_bytes(), &default),
         ("a thousand unknown lines", state(&thousand).into_bytes(), &other),
     ];
     let mut s = made("table");

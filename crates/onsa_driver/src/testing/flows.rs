@@ -274,8 +274,7 @@ fn describe(m: &Module, flow: &FlowMeta, name: &str, case: &Case, opts: &TestOpt
     let mut values = case.args.iter();
     if !flow.params.is_empty() {
         let Some(Value::Struct(xs)) = values.next() else { unreachable!() };
-        let fields = flow.params.iter().zip(xs).map(|((key, ty, _), x)| format!("{key}: {}", show(m, *ty, x)));
-        args.push(format!("{name}.Params {{ {} }}", fields.collect::<Vec<_>>().join(", ")));
+        args.push(format!("{name}.Params {{ {} }}", super::inputs::show_params(m, flow, xs)));
     }
     let mut order = "";
     if !flow.fns.constructors.is_empty() {

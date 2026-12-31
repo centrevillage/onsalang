@@ -21,7 +21,7 @@ pub flow tone(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) amount:
 pub fn version() -> U32 { 2 }
 ";
 
-/// Four flows that the wrapper does not take. `f64_in` has an `F64` input and an `F64` parameter (the input is told), `four` 4
+/// Five flows that the wrapper does not take. `f64_in` has an `F64` input and an `F64` parameter (the input is told), `four` 4
 /// channels out, `both` 4 channels out and an `F64` parameter (the output is told), `f64_knob` an `F64` parameter.
 const ONLY_WASM: &str = "@export
 pub flow f64_in(x: F64 at sample, @param(min: 0.0, max: 1.0, default: 0.0) g: F64 at param) -> F32 at sample {
@@ -43,12 +43,21 @@ pub flow both(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.0) g: F64 
 pub flow f64_knob(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.0) g: F64 at param) -> F32 at sample {
   if g > 0.0 { x } else { 0.0 }
 }
+
+pub struct Band {
+  @param(id: \"gain\", min: 0.0, max: 1.0, default: 0.0)
+  g: F64,
+}
+
+@export
+pub flow grouped(b: [Band; 2] at param) -> F32 at sample { F32.from(b[0].g) }
 ";
 
-const NOTES: [(&str, &str); 4] = [
+const NOTES: [(&str, &str); 5] = [
     ("f64_in", "the input `x` is `F64` (the wrapper takes `F32`)"),
     ("four", "the output `out` has 4 channels (the wrapper takes 1 or 2)"),
     ("both", "the output `out` has 4 channels (the wrapper takes 1 or 2)"),
+    ("grouped", "the parameter `b.0.g` is `F64`"),
     ("f64_knob", "the parameter `g` is `F64`"),
 ];
 

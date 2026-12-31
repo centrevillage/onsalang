@@ -11,7 +11,7 @@
 //! - §18.2: `onsa play` and `onsa probe` (`play` is not in this version, so only `probe` is run) ask the types and the names of the `param` inputs of the flow that they name,
 //!   not the ranges and defaults; every `param` input of that flow is a knob (the overlaps of IDs and the limit of
 //!   1024 are asked). A knob whose value is not decided is given by an argument (a mistake of the use, exit 2,
-//!   without it). The paths of `--set` for grouped knobs are not asked here (M11-05 U4b).
+//!   without it). The paths of `--set` for grouped knobs are in `knob_run_commands.rs` (M11-05 U4b-1).
 //! - `spec/tools.md` §4: diagnostics go to the standard output as `<file>:<line>:<col>: error[<code>]: ...`.
 //!
 //! Tests that the implementation does not pass yet carry `#[ignore = "<work>: ..."]`.
@@ -282,7 +282,6 @@ flow g(
 ";
 
 #[test]
-#[ignore = "M11-05 U1c: grouped and enum knobs in `onsa probe` (S-1515, S-1516)"]
 fn a_probe_of_grouped_knobs_runs_with_their_defaults() {
     let d = single("knob_probe_defaults", DEFAULTED);
     let out = probe(&d, "g.y", &["--seconds", SHORT, "-o", "out.csv"]);
@@ -336,12 +335,19 @@ fn a_struct_of_knob_types_passes_and_asks_for_its_values() {
     }
 }
 
+/// S-1509 J2: an array of `Bool` without `@param` is given element by element.
 #[test]
-fn supplied_leaf_ids_reach_the_grouped_knob_diagnostic() {
-    let d = single("knob_probe_leaf_ids", "flow q(x: F32 at sample, a: [Bool; 2] at param) -> F32 at sample { x }");
-    let out = probe(&d, "q.x", &["--set", "a.0=true", "--set", "a.1=true"]);
-    assert_eq!(out.code, 1, "{}", out.stderr);
-    assert!(out.stdout.contains("error[E0200]"), "{}", out.stdout);
+fn supplied_leaf_ids_run_the_elements_of_an_array_knob() {
+    let src = "flow q(a: [Bool; 2] at param) -> F32 at sample {
+  let y = (if a[0] && !a[1] { 1.0 } else { 0.0 }) at sample
+  y
+}
+";
+    let d = single("knob_probe_leaf_ids", src);
+    let out = probe(&d, "q.y", &["--set", "a.0=true", "--set", "a.1=false", "--seconds", SHORT, "-o", "out.csv"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let text = std::fs::read_to_string(d.root().join("out.csv")).expect("out.csv was written");
+    assert_eq!(text.lines().skip(1).collect::<Vec<_>>(), vec!["1.0"; 12], "{text}");
 }
 
 #[test]
@@ -353,25 +359,32 @@ fn missing_init_precedes_the_grouped_knob_diagnostic() {
     assert!(out.stderr.contains("missing --set for c"), "{}", out.stderr);
 }
 
-#[test]
-fn missing_flat_values_precede_the_grouped_knob_diagnostic() {
-    let src = "pub struct Flags {
+const MIXED: &str = "pub struct Flags {
   @param(default: true)
   on: Bool,
 }
 flow mix(flag: Flags at param, b: Bool at param) -> F32 at sample {
-  let y = if flag.on && b { 1.0 } else { 0.0 }
+  let y = (if flag.on && b { 1.0 } else { 0.0 }) at sample
   y
 }
 ";
-    let d = single("knob_probe_mixed", src);
+
+#[test]
+fn only_the_flat_value_without_a_default_is_asked() {
+    let d = single("knob_probe_mixed", MIXED);
     let out = probe(&d, "mix.y", &[]);
     assert_eq!(out.code, 2, "{}", out.stdout);
     assert!(out.stderr.contains("missing --set for b"), "{}", out.stderr);
     assert!(!out.stdout.contains("error["));
-    let out = probe(&d, "mix.y", &["--set", "b=true"]);
-    assert_eq!(out.code, 1, "{}", out.stderr);
-    assert!(out.stdout.contains("error[E0200]"), "{}", out.stdout);
+}
+
+#[test]
+fn a_flat_value_and_the_default_of_a_group_run_together() {
+    let d = single("knob_probe_mixed_run", MIXED);
+    let out = probe(&d, "mix.y", &["--set", "b=true", "--seconds", SHORT, "-o", "out.csv"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let text = std::fs::read_to_string(d.root().join("out.csv")).expect("out.csv was written");
+    assert_eq!(text.lines().skip(1).collect::<Vec<_>>(), vec!["1.0"; 12], "{text}");
 }
 
 /// A flow that `onsa check` accepts and that `probe` refuses with `code`.

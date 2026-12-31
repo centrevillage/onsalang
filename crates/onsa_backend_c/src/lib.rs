@@ -287,6 +287,7 @@ pub struct FnParam {
     pub kind: FnParamKind,
 }
 
+pub use export::params::field as param_field;
 pub use onsa_core::export::FnParamKind;
 
 impl CUnit {

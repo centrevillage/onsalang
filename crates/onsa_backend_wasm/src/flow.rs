@@ -93,7 +93,7 @@ pub(super) fn publish(
     b.end();
     publish(Reset, &[I32], &[], b);
 
-    let defaults = e.grouped().then(|| cx.memory.defaults(m, e));
+    let defaults = e.grouped_defaults().then(|| cx.memory.defaults(m, e));
     if let Some((ptr, size)) = defaults {
         let mut b = one();
         b.put([LocalGet(0), I32Const(ptr as i32), I32Const(size as i32), MemoryCopy { src_mem: 0, dst_mem: 0 }]);

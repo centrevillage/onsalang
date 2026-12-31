@@ -118,7 +118,7 @@ impl Memory {
     /// Grouped inputs have no Core params_default function. The public and
     /// internal layouts coincide, including the enum tag (§11.7, §14.4).
     pub fn defaults(&self, m: &Module, e: &export::FlowExport) -> (u32, u32) {
-        use params::{KnobDefault::*, ParamInputMeta::*};
+        use params::KnobDefault::*;
         let process = m.flows[e.flow].fns.c_process().unwrap();
         let (size, align) = size_align(m, m.fn_(process).params[1].ty);
         let mut data = self.data.borrow_mut();
@@ -127,10 +127,7 @@ impl Memory {
         address(ptr + u64::from(size), e.at);
         data.resize(start + size as usize, 0);
         e.param_fields(m, |_, ty, offset, meta| {
-            let value = match meta.expect("defaulted input") {
-                Param(p) => p.default_value(m).unwrap(),
-                Host(h) => Scalar(h.default()),
-            };
+            let value = meta.unwrap().default_value(m).expect("defaulted input");
             let bits = match value {
                 Variant(id) => u64::from(id),
                 Scalar(ParamNumber::Bool(b)) => u64::from(b),

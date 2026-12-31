@@ -620,14 +620,16 @@ pub(super) fn gen_params_default<'b>(
     let span = g.span;
     let mut fields = Vec::new();
     for (t, d) in defaults {
-        let value = match d {
-            ParamInputMeta::Param(p) => ExprKind::Const(p.default_id()),
-            ParamInputMeta::Host(k) => ExprKind::Lit(match k.default() {
-                crate::ParamNumber::Float(x) => Lit::F64(x),
-                crate::ParamNumber::Int(x) => Lit::Int(x),
-                crate::ParamNumber::Bool(x) => Lit::Bool(x),
-            }),
-        };
+        let value = d.default_with(
+            |p| ExprKind::Const(p.default_id()),
+            |n| {
+                ExprKind::Lit(match n {
+                    crate::ParamNumber::Float(x) => Lit::F64(x),
+                    crate::ParamNumber::Int(x) => Lit::Int(x),
+                    crate::ParamNumber::Bool(x) => Lit::Bool(x),
+                })
+            },
+        );
         fields.push(Expr::new(t, span, value));
     }
     let v = Expr::new(ty, span, ExprKind::Struct { ty: params, fields: (0..).zip(fields).collect() });

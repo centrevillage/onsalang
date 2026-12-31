@@ -164,7 +164,9 @@ if (require.main === module) {
     function render(index) {
         const f = byIndex.get(index);
         const cap = f.events_out ? word() : 0;
-        const fields = layout => (layout?.fields ?? []).flatMap(leaves).map(([, ty]) => read(size(ty)));
+        // Enum tags travel as u32 on the render wire, regardless of their public width.
+        const fields = layout => (layout?.fields ?? []).flatMap(field => leaves(field).map(([, ty]) =>
+            field.param?.values ? read(4).subarray(0, size(ty)) : read(size(ty))));
         const cfg = fields(f.config), params = fields(f.params);
         const events = [], values = [];
         for (let n = f.events ? word() : 0; n; n--) {

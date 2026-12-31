@@ -679,17 +679,17 @@ flow fold(x: F32 at (sample * 2)) -> F32 at sample {
 }
 ";
 
-/// The checks of the boundary that `check` does not give without `@export`: a struct at `param` (E0200) and a converting flow as
-/// the outermost one (E0810). Exit code 1.
+/// The check of the boundary that `check` does not give without `@export`: a converting flow as the outermost one (E0810).
+/// Exit code 1. A struct of knobs at `param` runs with its default (M11-05 U4b-1; §11.7, §18.2, S-1509, S-1515).
 #[test]
 fn a_boundary_that_cannot_be_run_ends_with_1() {
     let d = single("probe_boundary", BOUNDARY);
-    for (signal, code) in [("shaped.y", "error[E0200]"), ("fold.x", "error[E0810]")] {
-        let out = probe(&d, signal, &["--seconds", SHORT]);
-        assert_eq!(out.code, 1, "{signal}: {}{}", out.stdout, out.stderr);
-        assert!(out.stdout.contains(code), "{signal}: {}{}", out.stdout, out.stderr);
-        assert!(!out.stdout.contains("svf~("), "{}", out.stdout);
-    }
+    let out = probe(&d, "fold.x", &["--seconds", SHORT]);
+    assert_eq!(out.code, 1, "fold.x: {}{}", out.stdout, out.stderr);
+    assert!(out.stdout.contains("error[E0810]"), "fold.x: {}{}", out.stdout, out.stderr);
+    assert!(!out.stdout.contains("svf~("), "{}", out.stdout);
+    let out = probe(&d, "shaped.y", &["--seconds", SHORT]);
+    assert_eq!(out.code, 0, "shaped.y: {}{}", out.stdout, out.stderr);
 }
 
 const BOOM: &str = "\

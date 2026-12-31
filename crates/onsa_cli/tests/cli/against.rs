@@ -36,36 +36,6 @@ fn build(d: &Dir, tuned: &[&str]) {
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
 }
 
-// §11.7, S-1515 and S-1516: until the harness can decode these knobs (M11-05 U4b).
-fn unsupported_knob(source: &str) {
-    let d = package("harness_knob", source);
-    let r = run(d.root(), &["build", "--target", "c", "--harness"]);
-    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
-    assert!(r.stdout.contains("error[E0200]"), "{}{}", r.stdout, r.stderr);
-}
-
-#[test]
-fn harness_rejects_grouped_knobs() {
-    unsupported_knob(
-        "pub struct Gain { @param(min: 0.0, max: 1.0, default: 0.5) k: F32, }
-@export
-pub flow f(x: F32 at sample, g: Gain at param) -> F32 at sample { x * g.k }
-",
-    );
-}
-
-#[test]
-fn harness_rejects_flat_enum_knobs() {
-    unsupported_knob(
-        "pub enum Mode: Ordinal { Low, High, }
-@export
-pub flow f(x: F32 at sample, @param(default: Mode.Low) m: Mode at param) -> F32 at sample {
-  match m { Mode.Low => x, Mode.High => x * 2.0, }
-}
-",
-    );
-}
-
 /// The program of the harness, with more C and flags.
 fn compile(d: &Dir, name: &str, more: &[&str]) {
     let out = Command::new("cc")
@@ -514,5 +484,146 @@ fn a_program_that_is_not_the_harness_is_exit_2() {
     for tuned in ["dsp.none=tnd_", "dsp.lag=gen_", "dsp.lag"] {
         let r = run(d.root(), &["build", "--target", "c", "--harness", "--tuned", tuned]);
         assert_eq!(r.code, 2, "{tuned}: {}{}", r.stdout, r.stderr);
+    }
+}
+
+// ---- knobs in groups and enum knobs (M11-05 U4b-1/t; §11.7, §14.2 the fields of `<p>_params`, §18.2)
+
+/// `mix` has every form of knob: a struct in an array (given to a child flow by `par`), nested arrays, an enum flat and in an
+/// array, a group under `id: ""`, a `@host` input after groups, an event input. The weights differ, so a value that reaches
+/// another field than its own changes the output. `flat` has one enum knob; `bad` is the one with a tuned C.
+const KNOBS: &str = r#"pub enum Mode: Ordinal {
+  Low,
+  @param(label: "Band pass")
+  Band,
+  High,
+}
+
+pub struct Band {
+  @param(min: 0.0, max: 100.0, default: 4.0)
+  gain: F32,
+  @param(default: Mode.High)
+  mode: Mode,
+}
+
+pub struct Cfg {
+  @param(min: 0, max: 100, default: [6, 7])
+  taps: [I16; 2],
+  on: Bool,
+}
+
+rt fn w(m: Mode) -> F64 {
+  match m {
+    Mode.Low => 1.0,
+    Mode.Band => 2.0,
+    Mode.High => 3.0,
+  }
+}
+
+rt fn row_sum(row: [F32; 2]) -> F64 {
+  (row[0] as F64) + 2.0 * (row[1] as F64)
+}
+
+flow one(x: F64 at sample, b: Band at param) -> F64 at sample {
+  x + (b.gain as F64) + 1000.0 * w(b.mode)
+}
+
+@export
+pub flow mix(
+  x: F64 at sample,
+  e: F32 at event,
+  @param(default: [Band { gain: 4.0, mode: Mode.High }, Band { gain: 5.0, mode: Mode.Band }])
+  eq: [Band; 2] at param,
+  @param(min: 0.0, max: 9.0, default: [[1.0, 2.0], [3.0, 4.0]])
+  grid: [[F32; 2]; 2] at param,
+  @param(default: Mode.Band)
+  mode: Mode at param,
+  @param(id: "", default: Cfg { taps: [6, 7], on: true })
+  cfg: Cfg at param,
+  @param(default: [Mode.Low, Mode.High])
+  steps: [Mode; 2] at param,
+  @host(sig_num) num: U16 at param,
+  @param(min: 0, max: 26, step: 4, default: 8)
+  k: I16 at param,
+) -> F64 at sample {
+  let bands: [F64; 2] = par i in 0 ..< 2 {
+    one~(x, eq[i])
+  }
+  let taps = (cfg.taps[0] as F64) + 3.0 * (cfg.taps[1] as F64)
+  let rows = row_sum(grid[0]) + 7.0 * row_sum(grid[1])
+  let choices = 1.0e4 * w(mode) + 1.0e5 * w(steps[0]) + 1.0e6 * w(steps[1]) + (if cfg.on { 1.0e7 } else { 2.0e7 })
+  let sum = bands[0] + 5.0 * bands[1] + taps + 11.0 * rows + choices + 13.0 * (k as F64) + 17.0 * (num as F64)
+  sum + ((e at sample) as F64)
+}
+
+@export
+pub flow flat(x: F32 at sample, @param(default: Mode.Low) m: Mode at param) -> F32 at sample {
+  match m {
+    Mode.Low => x,
+    Mode.Band => x * 2.0,
+    Mode.High => x * 4.0,
+  }
+}
+
+@export
+pub flow bad(
+  x: F64 at sample,
+  @param(default: [Band { gain: 4.0, mode: Mode.High }; 2])
+  eq: [Band; 2] at param,
+  @param(min: 0.0, max: 9.0, default: [[1.0, 2.0], [3.0, 4.0]])
+  grid: [[F32; 2]; 2] at param,
+) -> F64 at sample {
+  x + (eq[0].gain as F64) + w(eq[0].mode) + 100.0 * w(eq[1].mode) + 1.0e3 * row_sum(grid[1])
+}
+"#;
+
+const KNOBS_TUNED_H: &str = r#"#pragma once
+#include "gen_demo.h"
+#define TND_BAD_SIZE GEN_BAD_SIZE
+#define TND_BAD_ALIGN GEN_BAD_ALIGN
+#define TND_BAD_BULK_SIZE GEN_BAD_BULK_SIZE
+#define TND_BAD_BULK_ALIGN GEN_BAD_BULK_ALIGN
+#define tnd_bad_init gen_bad_init
+#define tnd_bad_reset gen_bad_reset
+#define tnd_bad_latency gen_bad_latency
+int tnd_bad_process(gen_bad* s, const gen_bad_params* p, const double* x, double* out, uint32_t frames);
+"#;
+
+/// `WRONG` 0 passes the knobs on; 1 loses the enum of the second element of `eq`, 2 one element of `grid`.
+const KNOBS_TUNED_C: &str = r#"#include "tnd_bad.h"
+#undef gen_bad_process
+#include <stdlib.h>
+
+int tnd_bad_process(gen_bad* s, const gen_bad_params* p, const double* x, double* out, uint32_t frames) {
+  gen_bad_params q;
+  if (p) {
+    q = *p;
+    if (atoi(getenv("WRONG")) == 1) q.eq[1].mode = 2;
+    if (atoi(getenv("WRONG")) == 2) q.grid[1][0] = 3.0f;
+    p = &q;
+  }
+  return gen_bad_process(s, p, x, out, frames);
+}
+"#;
+
+/// §18.2: the harness is built for knobs in groups and enum knobs, the generated C agrees with the interpreter through it, and
+/// the knobs that the harness gives to a tuned C are the fields of the public `<p>_params`.
+#[test]
+#[ignore = "M11-05 U4b-1"]
+fn the_harness_runs_knobs_in_groups_and_enum_knobs() {
+    let d = package("against_knobs", KNOBS);
+    d.write("tnd_bad.h", KNOBS_TUNED_H);
+    d.write("tnd_bad.c", KNOBS_TUNED_C);
+    build(&d, &["dsp.bad=tnd_"]);
+    compile(&d, "h", &["tnd_bad.c"]);
+    let r = against(&d, "WRONG=0 ./h");
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    for flow in ["mix", "flat", "bad"] {
+        assert!(r.stdout.contains(&format!("flow dsp.{flow} ok")), "{}", r.stdout);
+    }
+    assert!(r.stdout.lines().last().unwrap().starts_with("3 passed, 0 failed"), "{}", r.stdout);
+    for command in ["WRONG=1 ./h", "WRONG=2 ./h"] {
+        let r = run(d.root(), &["test", "--target", "c", "--against", command, "--filter", "bad"]);
+        assert_eq!(r.code, 1, "{command}: {}{}", r.stdout, r.stderr);
     }
 }

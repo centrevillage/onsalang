@@ -1,10 +1,10 @@
 //! Public C layout of grouped Params (§14.2). The leaf order and paths come from Core.
 use super::*;
 use crate::names::{float_c, int_c};
-use onsa_core::params::{KnobDefault, KnobStep::*};
+use onsa_core::params::{KnobDefault, KnobStep::*, ParamInputMeta};
 use onsa_core::{FloatKind, Knob, ParamKind, ParamNumber};
 
-pub(super) fn field(p: &Knob) -> crate::ApiField {
+pub fn field(p: &Knob) -> crate::ApiField {
     let mut c_name = p.name.clone();
     for step in &p.path {
         match step {
@@ -63,7 +63,11 @@ pub(super) fn declare(h: &mut String, fields: &mut Vec<crate::ApiField>, rows: &
     fields.extend(rows.iter().map(field));
 }
 
-pub(super) fn default(cx: &Cx, p: &Knob) -> String {
+pub(super) fn default(cx: &Cx, meta: ParamInputMeta<&Knob>) -> String {
+    meta.default_with(|p| knob_default(cx, p), super::host_default)
+}
+
+fn knob_default(cx: &Cx, p: &Knob) -> String {
     use crate::emit::{float_lit, int_lit};
     use ParamNumber::*;
     match (p.default_value(cx.m).unwrap(), p.kind) {
@@ -88,12 +92,13 @@ pub(super) fn definitions(cx: &mut Cx, e: &FlowExport, s: &mut String) {
     let check = |s: &mut String, a: &str, b: &str| {
         let _ = writeln!(s, "_Static_assert(offsetof({public}, {a}) == offsetof({inner}, {b}), \"Params offset\");");
     };
+    let defaults = e.grouped_defaults();
     let mut init = String::new();
     for (i, (name, ty, host)) in e.params.iter().enumerate() {
         let root = cx.names.member(id, i);
         if let Some(k) = host {
             check(s, name, root);
-            let _ = write!(init, "{}, ", super::host_default(*k));
+            let _ = write!(init, "{}, ", default(cx, ParamInputMeta::Host(*k)));
             continue;
         }
         let rows = e.knobs.leaves(i).unwrap();
@@ -118,14 +123,20 @@ pub(super) fn definitions(cx: &mut Cx, e: &FlowExport, s: &mut String) {
                 path.push_str(".tag");
             }
             check(s, &field(p).c_name, &path);
+            if !defaults {
+                continue;
+            }
             // A trailing run of first children opens that many aggregates.
             let opens = |p: &Knob| p.path.iter().rev().take_while(|x| matches!(x, Index(0) | Field(0, ..))).count();
             init.push_str(&"{ ".repeat(opens(p)));
-            init.push_str(&default(cx, p));
+            init.push_str(&default(cx, ParamInputMeta::Param(p)));
             let keep = rows.get(j + 1).map_or(0, |q| q.path.len() - opens(q));
             init.push_str(&" }".repeat(p.path.len() - keep));
             init.push_str(", ");
         }
+    }
+    if !defaults {
+        return;
     }
     let object = format!("onsa__defaults_{}", e.flow);
     let _ = writeln!(s, "static const {public} {object} = {{ {init}}};");

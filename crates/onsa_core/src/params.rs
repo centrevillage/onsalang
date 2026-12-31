@@ -92,7 +92,7 @@ impl Knob {
     }
 
     /// Byte offset within the input and public type, following the leaf's path in the target layout.
-    pub(crate) fn public_layout(&self, m: &Module, mut ty: crate::CTy) -> (u32, crate::CTy) {
+    pub fn public_layout(&self, m: &Module, mut ty: crate::CTy) -> (u32, crate::CTy) {
         let mut offset = 0;
         for step in &self.path {
             match (step, m.tys.kind(ty)) {
@@ -113,6 +113,10 @@ impl Knob {
     /// Project the effective default for the interface and _params_default (§11.7).
     pub fn default_value(&self, m: &Module) -> Option<KnobDefault> {
         use values::ValueNode::*;
+        // SPEC-GAP(S-1621): fallback for an invalid enum ID in audition, not an omitted --set.
+        if self.default.is_none() && self.enumeration.is_some() {
+            return Some(KnobDefault::Variant(0));
+        }
         let mut v = m.const_value(self.default?)?;
         for step in &self.path[self.default_depth..] {
             v = match (step, m.values.node(v)) {
@@ -139,6 +143,15 @@ impl Knob {
             KnobStep::Field(_, _, at) => Some(*at),
             _ => None,
         })
+    }
+
+    /// Audition can have leaves without the metadata needed for the parameter table (§18.2).
+    pub fn has_metadata(&self) -> bool {
+        self.enumeration.is_some()
+            || match self.kind {
+                ParamKind::Bool => self.default.is_some(),
+                _ => self.number(ParamKey::Min).is_some(),
+            }
     }
 
     pub fn is_flat(&self) -> bool {
@@ -220,6 +233,22 @@ pub(crate) fn prepare(m: &mut Module, a: &Analysis, entry: Option<DefId>) {
 pub enum ParamInputMeta<P> {
     Param(P),
     Host(crate::HostKind),
+}
+
+impl<P> ParamInputMeta<P> {
+    /// §14.2, before evaluation (a constant reference) or after it (one leaf).
+    pub fn default_with<T>(&self, knob: impl FnOnce(&P) -> T, host: impl FnOnce(ParamNumber) -> T) -> T {
+        match self {
+            Self::Param(p) => knob(p),
+            Self::Host(h) => host(h.default()),
+        }
+    }
+}
+
+impl ParamInputMeta<&Knob> {
+    pub fn default_value(&self, m: &Module) -> Option<KnobDefault> {
+        self.default_with(|p| p.default_value(m), |n| Some(KnobDefault::Scalar(n)))
+    }
 }
 
 #[derive(Clone, Debug)]

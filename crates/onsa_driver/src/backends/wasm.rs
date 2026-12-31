@@ -38,7 +38,12 @@ pub(crate) fn prepare(
             .init
             .iter()
             .map(|x| x.1)
-            .chain(f.params.iter().map(|x| x.1))
+            .chain(
+                f.params
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(j, x)| m.knobs[&f.fns.flow.flow].ranges[j].is_empty().then_some(x.1)),
+            )
             .chain(export::event_inputs(m, &f.fns).map(|x| x.declared))
             .chain(out);
         if let Some(t) = types.find(|&t| !supported(m, t)) {

@@ -1,6 +1,6 @@
 //! `onsa probe` (§18.2, tools §6).
 use super::*;
-use onsa_core::params::ParamInputMeta::*;
+use onsa_core::params::{KnobDefault, ParamInputMeta::*};
 use onsa_core::{FloatKind, ParamKey, ParamNumber};
 use onsa_driver::flow_plan::probes::{Leaf, Scalar, resolve};
 use std::fmt::Write as _;
@@ -78,8 +78,7 @@ pub(super) fn run(io: &mut Io<'_>, args: Args) -> Done {
         },
     };
     let mut loaded = load(io, Form::Text, &args.path.paths)?;
-    let mut probe =
-        onsa_driver::probe_loaded(&mut loaded, &args.signal, &args.set).map_err(|e| build_error(io, Form::Text, e))?;
+    let mut probe = onsa_driver::probe_loaded(&mut loaded, &args.signal).map_err(|e| build_error(io, Form::Text, e))?;
     let Some(leaf) = probe.leaf.take() else {
         for (path, table) in &probe.misses {
             let error = resolve(table, path).expect_err("missed probe path");
@@ -385,7 +384,7 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
     let flow = &a.plan.flows[0];
     let inputs = &a.module.flows[flow.flow].inputs;
     let mut given = sources::assignments(set, "--set", |k| {
-        let (name, _) = onsa_core::export::parameters(flow).find(|(name, p)| p.id == k && k != *name)?;
+        let name = &flow.knobs.rows.as_ref()?.iter().find(|p| p.id == k && k != p.name)?.name;
         inputs
             .iter()
             .any(|(_, n, _)| n == k)
@@ -394,19 +393,17 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
     let mut missing = a.missing_sets(set);
     let mut unavailable = vec![];
     let mut out = vec![];
-    let init = flow.init.iter().map(|(n, t)| (n, t, None));
-    for (name, ty, meta) in init.chain(flow.param_inputs()) {
-        let width = onsa_core::size_align(&a.module, *ty).0 as usize;
-        let (key, knob) = match meta {
-            Some(Host(h)) => {
-                sources::put(&mut out, width, h.default());
-                continue;
-            }
-            Some(Param(p)) => (&p.id, Some(p)),
-            None => (name, None),
+    let mut fields: Vec<_> = flow.init.iter().map(|(n, t)| (n.as_str(), *t, None)).collect();
+    flow.param_fields(&a.module, |name, ty, _, meta| fields.push((name, ty, meta)));
+    for (name, ty, meta) in fields {
+        let width = onsa_core::size_align(&a.module, ty).0 as usize;
+        let knob = match &meta {
+            Some(Param(p)) => Some(*p),
+            _ => None,
         };
-        let kind = a.module.tys.kind(*ty);
-        let supplied = given.remove(key.as_str());
+        let key = knob.map_or(name, |p| p.id.as_str());
+        let kind = a.module.tys.kind(ty);
+        let supplied = if matches!(meta, Some(Host(_))) { None } else { given.remove(key) };
         if matches!(kind, onsa_core::TyKind::Char) {
             let error = format!("--set cannot supply Char input `{key}` in this version");
             if supplied.is_some() {
@@ -418,16 +415,28 @@ fn values(a: &onsa_driver::Audition, set: &[(String, String)]) -> Result<Vec<u8>
             continue;
         }
         let value = if let Some(s) = supplied {
-            sources::number(kind, s).ok_or_else(|| format!("invalid --set `{key}={s}`"))?
-        } else if let Some(p) = knob {
-            p.number(ParamKey::Default).unwrap()
+            let invalid = || format!("invalid --set `{key}={s}`");
+            if let Some(e) = knob.and_then(|p| p.enumeration.as_ref()) {
+                let mut hits = e.variants.iter().filter(|v| v.label.eq_ignore_ascii_case(s.trim()));
+                let id = hits.next().ok_or_else(invalid)?.id;
+                if hits.next().is_some() {
+                    return Err(invalid());
+                }
+                ParamNumber::Int(id.into())
+            } else {
+                sources::number(kind, s).ok_or_else(invalid)?
+            }
         } else {
-            continue;
+            match meta.and_then(|m| m.default_value(&a.module)) {
+                Some(KnobDefault::Scalar(x)) => x,
+                Some(KnobDefault::Variant(id)) => ParamNumber::Int(id.into()),
+                None => continue,
+            }
         };
         if let Some(p) = knob {
             use ParamNumber::*;
             let inside = match (value, p.number(ParamKey::Min), p.number(ParamKey::Max)) {
-                (Bool(_), _, _) => true,
+                (_, None, None) => true,
                 (Int(x), Some(Int(lo)), Some(Int(hi))) => (lo..=hi).contains(&x),
                 (Float(x), Some(Float(lo)), Some(Float(hi))) => (lo..=hi).contains(&x),
                 _ => false,

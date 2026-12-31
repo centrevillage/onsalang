@@ -140,9 +140,16 @@ fn events(e: &FlowExport, notes: &[u32], setup: &mut String, step: &mut String) 
 fn caller(a: &Audition, leaf: &Leaf, notes: &[u32]) -> String {
     let e = &a.plan.flows[0];
     let mut setup = String::new();
+    let mut params = Vec::new();
+    e.param_fields(&a.module, |name, _, _, meta| {
+        params.push(match meta {
+            Some(onsa_core::params::ParamInputMeta::Param(p)) => onsa_backend_c::param_field(p).c_name,
+            _ => name.to_owned(),
+        });
+    });
     for (row, var, fields) in [
-        (Config, FlowArg::Config.name(), e.init.iter().map(|x| &x.0).collect::<Vec<_>>()),
-        (Params, FlowArg::Params.name(), e.params.iter().map(|x| &x.0).collect()),
+        (Config, FlowArg::Config.name(), e.init.iter().map(|x| x.0.clone()).collect()),
+        (Params, FlowArg::Params.name(), params),
     ] {
         if !fields.is_empty() {
             writeln!(setup, "  {} {var};", e.name(row)).unwrap();
@@ -156,7 +163,8 @@ fn caller(a: &Audition, leaf: &Leaf, notes: &[u32]) -> String {
     let mut snap = String::new();
     if !rows.is_empty() {
         let var = FlowArg::Params.name();
-        for (i, (name, _)) in onsa_core::export::parameters(e).enumerate() {
+        for (i, (_, p)) in onsa_core::export::parameters(e).enumerate() {
+            let name = onsa_backend_c::param_field(p).c_name;
             writeln!(setup, "  {var}.{name} = snap({i}, {var}.{name});").unwrap();
         }
         snap_decl = "static double snap(size_t, double);\n";

@@ -693,14 +693,6 @@ fn a_param_input_is_of_a_type_param_goes_on() {
         let src = |attr: &str, ty: &str| {
             format!("{TYPES}flow p({attr}s: {ty} at param, x: F32 at sample) -> F32 at sample {{\n  x\n}}\n")
         };
-        for ty in ["[F32; 2]", "Coef"] {
-            let (loaded, a) = clean(single("param_type", &src("", ty)));
-            for form in [AuditionForm::C, AuditionForm::Wasm] {
-                let found = stopped(&loaded, &a, "p", form);
-                assert_eq!(found.len(), 1, "{ty}: {found:?}");
-                assert_eq!(found[0].code, Code::E0200, "{ty}: {found:?}");
-            }
-        }
         for ty in ["(F32, F32)", "Option[F32]", "Mode", "()", "I64", "Char"] {
             let (_, b) = analyzed(single("param_type", &src(ATTR, ty)));
             assert_eq!(b.diagnostics.len(), 1, "{ty}: {:?}", b.diagnostics);
@@ -718,6 +710,22 @@ fn a_param_input_is_of_a_type_param_goes_on() {
         }
         for ty in ["Bool", "I8", "I16", "I32", "U8", "U16", "U32", "F32", "F64"] {
             let (loaded, a) = clean(single("param_type", &src("", ty)));
+            for form in [AuditionForm::C, AuditionForm::Wasm] {
+                built(&loaded, &a, "p", form);
+            }
+        }
+    });
+}
+
+/// §11.7 (S-1509 J2, S-1515): a struct or an array of knob types without `@param` is a `param` input that builds.
+#[test]
+fn a_group_of_knob_types_without_param_builds() {
+    onsa_diag::stack::run(|| {
+        for ty in ["[F32; 2]", "Coef"] {
+            let src = format!(
+                "pub struct Coef {{\n  a: F32,\n}}\n\nflow p(s: {ty} at param, x: F32 at sample) -> F32 at sample {{\n  x\n}}\n"
+            );
+            let (loaded, a) = clean(single("param_group", &src));
             for form in [AuditionForm::C, AuditionForm::Wasm] {
                 built(&loaded, &a, "p", form);
             }

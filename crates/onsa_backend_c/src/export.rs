@@ -11,7 +11,7 @@ use onsa_core::export::{ApiName, ApiName::*, FlowArg, FlowExport, FnCArg, FnExpo
 
 use crate::{IoArg, IoShape, PanicMode, ProcessArgs};
 
-mod params;
+pub(crate) mod params;
 mod table;
 pub(crate) use table::parameters;
 
@@ -109,7 +109,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         "/* 0: ok, 1: `init` panicked (panic = \"poison\" only).\n * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
     let _ = writeln!(h, "int  {init}({init_args});");
-    let defaults = fns.params_default.is_some() || e.grouped();
+    let defaults = fns.params_default.is_some() || e.grouped_defaults();
     let keep = match (fns.params, defaults) {
         (_, true) => ", keeping the params given (the defaults after a failure)",
         (Some(_), false) => ", keeping the params given (none after a failure)",
@@ -534,9 +534,9 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, init_args: &str, new_args: &str, io: &P
     Ok(s)
 }
 
-fn host_default(k: onsa_core::HostKind) -> String {
+fn host_default(n: onsa_core::ParamNumber) -> String {
     use onsa_core::ParamNumber::*;
-    match k.default() {
+    match n {
         Float(x) => crate::emit::f64_lit(x),
         Int(x) => x.to_string(),
         Bool(x) => x.to_string(),
@@ -545,12 +545,8 @@ fn host_default(k: onsa_core::HostKind) -> String {
 
 /// Use the same evaluated constants and FTZ spelling as the body of `_params_default` (§15.5).
 fn defaults_init(cx: &Cx, e: &FlowExport) -> String {
-    use onsa_core::params::ParamInputMeta;
     e.param_inputs()
-        .map(|(_, _, meta)| match meta.expect("defaulted input") {
-            ParamInputMeta::Param(p) => params::default(cx, p),
-            ParamInputMeta::Host(k) => host_default(k),
-        })
+        .map(|(_, _, meta)| params::default(cx, meta.expect("defaulted input")))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -572,7 +568,7 @@ fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, marks: (&str, &s
     if fns.params.is_some() {
         let _ = writeln!(s, "    if (s->{initialized} && s->{poisoned} == {PARAM_DUE}) {{");
         // SPEC-GAP(S-1509): without defaults the caller supplies the first params.
-        if e.grouped() || fns.params_default.is_some() {
+        if e.grouped_defaults() || fns.params_default.is_some() {
             let _ = writeln!(s, "      if (params == NULL) {{");
             if e.grouped() {
                 let _ = writeln!(s, "        params = &onsa__defaults_{};", e.flow);

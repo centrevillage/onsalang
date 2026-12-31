@@ -136,7 +136,8 @@ fn value(cx: &Cx, p: &Knob) -> (&'static str, String) {
         return (v.public_kind().name(), format!(".i = {{ {min}, {max}, {def}, 1, ONSA_PARAM_LINEAR, {name} }}"));
     }
     let scale = if export_text(p, Scale) == ParamKey::LOG_SCALE { "ONSA_PARAM_LOG" } else { "ONSA_PARAM_LINEAR" };
-    let def = p.number(Default).expect("required parameter default");
+    // A range without a default is for audition only: --set is required and snap ignores def.
+    let def = p.number(Default).or_else(|| p.number(Min)).unwrap();
     match p.kind {
         ParamKind::Float(k) => {
             let lit = |n| match n {

@@ -354,14 +354,6 @@ pub fn run_tests(
         let mut diagnostics: Vec<_> =
             onsa_interp::unsupported(module, &roots).iter().map(onsa_interp::Unsupported::diagnostic).collect();
         let flows = if opts.backends.is_some() { backends::flows(module, &roots) } else { vec![] };
-        diagnostics.extend(
-            selected
-                .flows
-                .iter()
-                .map(|f| f.index)
-                .chain(flows.iter().copied())
-                .filter_map(|i| onsa_core::export::unsupported_knobs(module, &module.flows[i], "flow tests")),
-        );
         if !flows.is_empty() && opts.backends != Some(backends::Backends::Wasm) {
             diagnostics.extend(onsa_backend_c::test_unit::unsupported(module, &flows));
         }

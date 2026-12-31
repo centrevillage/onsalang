@@ -4,7 +4,7 @@ use super::{SelectedFlow, random_seed};
 use crate::backends::wire;
 use onsa_core::{
     CTy, FloatKind, FlowMeta, Knob, Lit, ParamKey, ParamNumber, StdEvent, TyKind, Types,
-    params::{self, ParamInputMeta},
+    params::{self, KnobDefault, KnobStep, ParamInputMeta},
 };
 use onsa_interp::{ArrayData, Interp, SpanRef, Value, random::Rng, slot};
 
@@ -33,7 +33,7 @@ pub(super) enum Point {
     Default,
     Low,
     High,
-    Random(u8),
+    Random(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,14 +86,18 @@ fn points(interp: &Interp, flow: &FlowMeta, rng: &mut Rng) -> Vec<(Point, Option
     if flow.params.is_empty() {
         return vec![(Default, None)];
     }
-    let mut seen = Vec::new();
+    let knobs = &interp.m.knobs[&flow.fns.flow.flow];
+    let count =
+        knobs.rows.iter().flatten().filter_map(|p| p.enumeration.as_ref()).map(|e| e.variants.len()).max().unwrap_or(0);
+    let mut seen = std::collections::HashSet::new();
     let mut points = Vec::new();
-    for point in [Default, Low, High, Random(1), Random(2)] {
+    // Low, high and at least two random draws, in the original order.
+    let random = (2..count.max(4)).map(|k| Random((k - 1) as u32));
+    for point in [Default, Low, High].into_iter().chain(random) {
         let params = params_at(interp, flow, point, rng);
         let mut bits = Vec::new();
         wire::write(&mut bits, &params);
-        if !seen.contains(&bits) {
-            seen.push(bits);
+        if seen.insert(bits) {
             points.push((point, Some(params)));
         }
     }
@@ -102,30 +106,95 @@ fn points(interp: &Interp, flow: &FlowMeta, rng: &mut Rng) -> Vec<(Point, Option
 
 pub(super) fn params_at(interp: &Interp, flow: &FlowMeta, point: Point, rng: &mut Rng) -> Value {
     let knobs = &interp.m.knobs[&flow.fns.flow.flow];
-    let fields = flow.params.iter().enumerate().map(|(i, (_, ty, meta))| {
-        let n = match meta.as_ref().unwrap() {
-            ParamInputMeta::Host(h) => h.default(),
-            ParamInputMeta::Param(_) => parameter(&knobs.leaves(i).expect("evaluated knobs")[0], point, rng),
-        };
+    let scalar = |ty, n| {
         let lit = match n {
             ParamNumber::Int(x) => Lit::Int(x),
             ParamNumber::Bool(b) => Lit::Bool(b),
-            ParamNumber::Float(x) if *ty == Types::float(FloatKind::F32) => Lit::F32(x as f32),
+            ParamNumber::Float(x) if ty == Types::float(FloatKind::F32) => Lit::F32(x as f32),
             ParamNumber::Float(x) => Lit::F64(x),
         };
         // S-1450 (4): materialize as a Params literal, including strict-ftz.
-        interp.literal(&lit, *ty, flow.name_span)
+        interp.literal(&lit, ty, flow.name_span)
+    };
+    let fields = flow.params.iter().enumerate().map(|(i, (_, ty, meta))| {
+        if let Some(host @ ParamInputMeta::Host(_)) = meta {
+            return host.default_with(|_| unreachable!(), |n| scalar(*ty, n));
+        }
+        let mut input = Value::Unset;
+        for p in knobs.leaves(i).expect("evaluated knobs") {
+            let value = match ParamInputMeta::Param(p).default_value(interp.m).unwrap() {
+                KnobDefault::Scalar(default) => {
+                    scalar(p.public_layout(interp.m, *ty).1, parameter(p, default, point, rng))
+                }
+                KnobDefault::Variant(default) => {
+                    // SPEC-GAP(S-1621): after the all-default point, cycle each enum independently.
+                    let n = p.enumeration.as_ref().unwrap().variants.len() as u32;
+                    let tag = match point {
+                        Point::Default => default,
+                        Point::Low => 0,
+                        Point::High => 1,
+                        Point::Random(k) => (k + 1) % n,
+                    };
+                    Value::Enum { tag, fields: vec![] }
+                }
+            };
+            let mut slot = &mut input;
+            for step in &p.path {
+                let i = match step {
+                    KnobStep::Field(i, ..) => *i,
+                    KnobStep::Index(i) => *i as usize,
+                };
+                if matches!(slot, Value::Unset) {
+                    *slot = match step {
+                        KnobStep::Field(..) => Value::Struct(vec![]),
+                        KnobStep::Index(_) => Value::Array(ArrayData::Any(vec![])),
+                    };
+                }
+                let (Value::Struct(xs) | Value::Array(ArrayData::Any(xs))) = slot else { unreachable!() };
+                if xs.len() == i {
+                    xs.push(Value::Unset);
+                }
+                slot = &mut xs[i];
+            }
+            *slot = value;
+        }
+        input
     });
     Value::Struct(fields.collect())
+}
+
+/// Show the same leaves as params_at. A group itself has no Show (§6.3).
+pub(super) fn show_params(m: &onsa_core::Module, flow: &FlowMeta, xs: &[Value]) -> String {
+    use onsa_interp::show;
+    let knobs = &m.knobs[&flow.fns.flow.flow];
+    let mut fields = Vec::new();
+    for (i, ((name, ty, _), input)) in flow.params.iter().zip(xs).enumerate() {
+        let rows = knobs.leaves(i).expect("evaluated knobs");
+        if rows.is_empty() {
+            fields.push(format!("{name}: {}", show(m, *ty, input)));
+        }
+        for p in rows {
+            let leaf = p.path.iter().fold(input, |v, step| match (v, step) {
+                (Value::Struct(fields), KnobStep::Field(i, ..)) => &fields[*i],
+                (Value::Array(ArrayData::Any(items)), KnobStep::Index(i)) => &items[*i as usize],
+                _ => unreachable!(),
+            });
+            let text = match leaf {
+                Value::Enum { tag, .. } => p.enumeration.as_ref().unwrap().variants[*tag as usize].name.clone(),
+                _ => show(m, p.public_layout(m, *ty).1, leaf),
+            };
+            fields.push(format!("{}: {text}", p.code_path()));
+        }
+    }
+    fields.join(", ")
 }
 
 pub(super) fn unit(rng: &mut Rng) -> f64 {
     f64::from(rng.u32_in(0, u32::MAX)) / f64::from(u32::MAX)
 }
 
-fn parameter(p: &Knob, point: Point, rng: &mut Rng) -> ParamNumber {
+fn parameter(p: &Knob, default: ParamNumber, point: Point, rng: &mut Rng) -> ParamNumber {
     use ParamNumber::*;
-    let default = p.number(ParamKey::Default).unwrap();
     if point == Point::Default {
         return default;
     }

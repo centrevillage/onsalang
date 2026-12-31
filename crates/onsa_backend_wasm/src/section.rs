@@ -114,7 +114,8 @@ struct Parameter<'a> {
     group: &'a str,
     #[serde(flatten)]
     bounds: Option<Bounds>,
-    default: ParamNumberIface,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default: Option<ParamNumberIface>,
     #[serde(skip_serializing_if = "Option::is_none")]
     step: Option<ParamNumberIface>,
     scale: &'a str,
@@ -141,11 +142,11 @@ fn parameter<'a>(m: &Module, p: &'a Knob) -> Parameter<'a> {
     let (bounds, default) = if let Some(v) = &p.enumeration {
         let Some(KnobDefault::Variant(id)) = p.default_value(m) else { unreachable!() };
         let int = |n: u32| ParamNumberIface::Int(n.into());
-        (Some(Bounds { min: int(v.min), max: int(v.max) }), int(id))
+        (Some(Bounds { min: int(v.min), max: int(v.max) }), Some(int(id)))
     } else {
         let bounds = (p.kind != ParamKind::Bool)
             .then(|| Bounds { min: json_number(p, Min).unwrap(), max: json_number(p, Max).unwrap() });
-        (bounds, json_number(p, Default).unwrap())
+        (bounds, json_number(p, Default))
     };
     Parameter {
         id: &p.id,
@@ -224,7 +225,7 @@ fn params_record<'a>(m: &Module, e: &'a FlowExport, ty: CTy) -> Record<'a> {
         match meta {
             Some(ParamInputMeta::Param(p)) => {
                 item.name = p.code_path().into();
-                item.param = Some(parameter(m, p));
+                item.param = p.has_metadata().then(|| parameter(m, p));
             }
             Some(ParamInputMeta::Host(h)) => item.host = Some(h.name()),
             None => {}
@@ -323,8 +324,8 @@ fn wasm_only(m: &Module, e: &FlowExport) -> Option<String> {
             }
         }
     }
-    export::parameters(e).find_map(|(name, p)| {
-        (p.kind == ParamKind::Float(FloatKind::F64)).then(|| format!("the parameter `{name}` is `F64`"))
+    export::parameters(e).find_map(|(_, p)| {
+        (p.kind == ParamKind::Float(FloatKind::F64)).then(|| format!("the parameter `{}` is `F64`", p.code_path()))
     })
 }
 

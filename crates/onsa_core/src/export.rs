@@ -70,7 +70,7 @@ pub fn param_call(
 }
 
 pub fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Knob)> {
-    (0..e.params.len()).flat_map(|i| e.parameter_leaves(i)).map(|p| (p.name.as_str(), p))
+    (0..e.params.len()).flat_map(|i| e.parameter_leaves(i)).filter(|p| p.has_metadata()).map(|p| (p.name.as_str(), p))
 }
 
 /// Numbers assigned by lowering, in Analysis.exports order within each kind.
@@ -189,7 +189,7 @@ impl FlowExport {
         m: &Module,
         mut field: impl FnMut(&'a str, CTy, u32, Option<ParamInputMeta<&'a Knob>>),
     ) {
-        let id = m.flows[self.flow].fns.params.unwrap();
+        let Some(id) = m.flows[self.flow].fns.params else { return };
         for (i, (name, input, host)) in self.params.iter().enumerate() {
             let base = m.layouts().offsets[id.0 as usize][i];
             let rows = self.parameter_leaves(i);
@@ -205,6 +205,14 @@ impl FlowExport {
 
     pub fn grouped(&self) -> bool {
         self.knobs.rows.iter().flatten().any(|p| !p.is_flat())
+    }
+
+    pub fn grouped_defaults(&self) -> bool {
+        self.grouped()
+            && self.params.iter().enumerate().all(|(i, (_, _, h))| {
+                h.is_some()
+                    || self.knobs.leaves(i).is_some_and(|ps| !ps.is_empty() && ps.iter().all(|p| p.default.is_some()))
+            })
     }
 
     pub fn param_inputs(&self) -> impl Iterator<Item = (&String, &CTy, Option<ParamInputMeta<&Knob>>)> {
