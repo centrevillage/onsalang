@@ -140,11 +140,11 @@ void echo_echo_params_default(echo_echo_params* p) { echo__echo____params_defaul
 
 int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float* input, float* output, uint32_t frames) {
   ONSA__FENCE(s);
-  echo_echo_params onsa__defaults;
   if (!s->_initialized || s->_poisoned) {
     if (s->_initialized && s->_poisoned == 2) {
       if (params == NULL) {
-        echo__echo____params_default(&onsa__defaults); params = &onsa__defaults;
+        static const echo_echo_params onsa__defaults = { 0x1.333334p-2f, 0x1p-1f };
+        params = &onsa__defaults;
       }
       s->_poisoned = 0; goto onsa__ready;
     }
@@ -167,8 +167,8 @@ const onsa_host_info echo_echo_host_info[1] = { { 0 } };
 const onsa_event_in_info echo_echo_event_in_info[1] = { { 0 } };
 uint32_t echo_echo_latency(const echo_echo* s) { (void)s; return 0; }
 const onsa_param_info echo_echo_param_info[2] = {
-  { "time", "time", UINT32_C(490511332), (uint32_t)offsetof(echo_echo_params, time), "s", "", ONSA_PARAM_F32, { .f = { 0x1.47ae14p-7, 0x1p+0, 0x1.333334p-2, 0, ONSA_PARAM_LINEAR } } },
-  { "feedback", "feedback", UINT32_C(914662914), (uint32_t)offsetof(echo_echo_params, feedback), "", "", ONSA_PARAM_F32, { .f = { 0x0p+0, 0x1.e66666p-1, 0x1p-1, 0, ONSA_PARAM_LINEAR } } },
+  { "time", "time", UINT32_C(490511332), (uint32_t)offsetof(echo_echo_params, time), "s", "time", "", ONSA_PARAM_F32, { .f = { 0x1.47ae14p-7, 0x1p+0, 0x1.333334p-2, 0, ONSA_PARAM_LINEAR } } },
+  { "feedback", "feedback", UINT32_C(914662914), (uint32_t)offsetof(echo_echo_params, feedback), "", "feedback", "", ONSA_PARAM_F32, { .f = { 0x0p+0, 0x1.e66666p-1, 0x1p-1, 0, ONSA_PARAM_LINEAR } } },
 };
 int echo_echo_param_index(uint32_t number) {
   switch (number) {

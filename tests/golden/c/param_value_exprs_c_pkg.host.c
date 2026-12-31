@@ -167,11 +167,11 @@ void pve_gain_params_default(pve_gain_params* p) { main__gain____params_default(
 
 int pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* input, float* output, uint32_t frames) {
   ONSA__FENCE(s);
-  pve_gain_params onsa__defaults;
   if (!s->_initialized || s->_poisoned) {
     if (s->_initialized && s->_poisoned == 2) {
       if (params == NULL) {
-        main__gain____params_default(&onsa__defaults); params = &onsa__defaults;
+        static const pve_gain_params onsa__defaults = { (-0x1.ep+4f), ((uint8_t)100) };
+        params = &onsa__defaults;
       }
       s->_poisoned = 0; goto onsa__ready;
     }
@@ -194,8 +194,8 @@ const onsa_host_info pve_gain_host_info[1] = { { 0 } };
 const onsa_event_in_info pve_gain_event_in_info[1] = { { 0 } };
 uint32_t pve_gain_latency(const pve_gain* s) { (void)s; return 0; }
 const onsa_param_info pve_gain_param_info[2] = {
-  { "level", "level", UINT32_C(463071197), (uint32_t)offsetof(pve_gain_params, level), "dB", "", ONSA_PARAM_F32, { .f = { (-0x1.ep+5), 0x1.8p+3, (-0x1.ep+4), 0x1p-1, ONSA_PARAM_LINEAR } } },
-  { "taps", "taps", UINT32_C(877315843), (uint32_t)offsetof(pve_gain_params, taps), "", "", ONSA_PARAM_U8, { .i = { INT64_C(0), INT64_C(200), INT64_C(100), INT64_C(4), ONSA_PARAM_LINEAR } } },
+  { "level", "level", UINT32_C(463071197), (uint32_t)offsetof(pve_gain_params, level), "dB", "level", "", ONSA_PARAM_F32, { .f = { (-0x1.ep+5), 0x1.8p+3, (-0x1.ep+4), 0x1p-1, ONSA_PARAM_LINEAR } } },
+  { "taps", "taps", UINT32_C(877315843), (uint32_t)offsetof(pve_gain_params, taps), "", "taps", "", ONSA_PARAM_U8, { .i = { INT64_C(0), INT64_C(200), INT64_C(100), INT64_C(4), ONSA_PARAM_LINEAR, NULL } } },
 };
 int pve_gain_param_index(uint32_t number) {
   switch (number) {
@@ -234,11 +234,11 @@ void pve_wide_params_default(pve_wide_params* p) { main__wide____params_default(
 
 int pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* input, double* output, uint32_t frames) {
   ONSA__FENCE(s);
-  pve_wide_params onsa__defaults;
   if (!s->_initialized || s->_poisoned) {
     if (s->_initialized && s->_poisoned == 2) {
       if (params == NULL) {
-        main__wide____params_default(&onsa__defaults); params = &onsa__defaults;
+        static const pve_wide_params onsa__defaults = { 0x1p+0 };
+        params = &onsa__defaults;
       }
       s->_poisoned = 0; goto onsa__ready;
     }
@@ -261,7 +261,7 @@ const onsa_host_info pve_wide_host_info[1] = { { 0 } };
 const onsa_event_in_info pve_wide_event_in_info[1] = { { 0 } };
 uint32_t pve_wide_latency(const pve_wide* s) { (void)s; return 0; }
 const onsa_param_info pve_wide_param_info[1] = {
-  { "level", "level", UINT32_C(463071197), (uint32_t)offsetof(pve_wide_params, level), "", "", ONSA_PARAM_F64, { .f = { 0x1p-1, 0x1p+1, 0x1p+0, 0, ONSA_PARAM_LINEAR } } },
+  { "level", "level", UINT32_C(463071197), (uint32_t)offsetof(pve_wide_params, level), "", "level", "", ONSA_PARAM_F64, { .f = { 0x1p-1, 0x1p+1, 0x1p+0, 0, ONSA_PARAM_LINEAR } } },
 };
 int pve_wide_param_index(uint32_t number) {
   switch (number) {

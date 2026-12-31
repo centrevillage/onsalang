@@ -458,11 +458,11 @@ void voice_voice_params_default(voice_voice_params* p) { voice__voice____params_
 
 int voice_voice_process(voice_voice* s, const voice_voice_params* params, float* output, uint32_t frames) {
   ONSA__FENCE(s);
-  voice_voice_params onsa__defaults;
   if (!s->_initialized || s->_poisoned) {
     if (s->_initialized && s->_poisoned == 2) {
       if (params == NULL) {
-        voice__voice____params_default(&onsa__defaults); params = &onsa__defaults;
+        static const voice_voice_params onsa__defaults = { 0x1.b8p+6f, 0x1.5ep+9f, 0x1.31p+10f, 0x1p-1f };
+        params = &onsa__defaults;
 #if defined(__GNUC__) && !defined(__clang__)
         ONSA__FENCE(&params);
 #endif
@@ -502,10 +502,10 @@ const onsa_host_info voice_voice_host_info[1] = { { 0 } };
 const onsa_event_in_info voice_voice_event_in_info[1] = { { 0 } };
 uint32_t voice_voice_latency(const voice_voice* s) { (void)s; return 0; }
 const onsa_param_info voice_voice_param_info[4] = {
-  { "f0", "f0", UINT32_C(354578187), (uint32_t)offsetof(voice_voice_params, f0), "Hz", "", ONSA_PARAM_F32, { .f = { 0x1.4p+4, 0x1.f4p+10, 0x1.b8p+6, 0, ONSA_PARAM_LOG } } },
-  { "vowel_f1", "vowel_f1", UINT32_C(740333026), (uint32_t)offsetof(voice_voice_params, vowel_f1), "Hz", "", ONSA_PARAM_F32, { .f = { 0x1.9p+7, 0x1.2cp+10, 0x1.5ep+9, 0, ONSA_PARAM_LINEAR } } },
-  { "vowel_f2", "vowel_f2", UINT32_C(723555407), (uint32_t)offsetof(voice_voice_params, vowel_f2), "Hz", "", ONSA_PARAM_F32, { .f = { 0x1.2cp+9, 0x1.77p+11, 0x1.31p+10, 0, ONSA_PARAM_LINEAR } } },
-  { "gain", "gain", UINT32_C(458499838), (uint32_t)offsetof(voice_voice_params, gain), "", "", ONSA_PARAM_F32, { .f = { 0x0p+0, 0x1p+0, 0x1p-1, 0, ONSA_PARAM_LINEAR } } },
+  { "f0", "f0", UINT32_C(354578187), (uint32_t)offsetof(voice_voice_params, f0), "Hz", "f0", "", ONSA_PARAM_F32, { .f = { 0x1.4p+4, 0x1.f4p+10, 0x1.b8p+6, 0, ONSA_PARAM_LOG } } },
+  { "vowel_f1", "vowel_f1", UINT32_C(740333026), (uint32_t)offsetof(voice_voice_params, vowel_f1), "Hz", "vowel_f1", "", ONSA_PARAM_F32, { .f = { 0x1.9p+7, 0x1.2cp+10, 0x1.5ep+9, 0, ONSA_PARAM_LINEAR } } },
+  { "vowel_f2", "vowel_f2", UINT32_C(723555407), (uint32_t)offsetof(voice_voice_params, vowel_f2), "Hz", "vowel_f2", "", ONSA_PARAM_F32, { .f = { 0x1.2cp+9, 0x1.77p+11, 0x1.31p+10, 0, ONSA_PARAM_LINEAR } } },
+  { "gain", "gain", UINT32_C(458499838), (uint32_t)offsetof(voice_voice_params, gain), "", "gain", "", ONSA_PARAM_F32, { .f = { 0x0p+0, 0x1p+0, 0x1p-1, 0, ONSA_PARAM_LINEAR } } },
 };
 int voice_voice_param_index(uint32_t number) {
   switch (number) {
@@ -557,11 +557,11 @@ void voice_echo_params_default(voice_echo_params* p) { voice__echo____params_def
 
 int voice_echo_process(voice_echo* s, const voice_echo_params* params, const float* input, float* output, uint32_t frames) {
   ONSA__FENCE(s);
-  voice_echo_params onsa__defaults;
   if (!s->_initialized || s->_poisoned) {
     if (s->_initialized && s->_poisoned == 2) {
       if (params == NULL) {
-        voice__echo____params_default(&onsa__defaults); params = &onsa__defaults;
+        static const voice_echo_params onsa__defaults = { 0x1.333334p-2f, 0x1p-1f };
+        params = &onsa__defaults;
 #if defined(__GNUC__) && !defined(__clang__)
         ONSA__FENCE(&params);
 #endif
@@ -601,8 +601,8 @@ const onsa_host_info voice_echo_host_info[1] = { { 0 } };
 const onsa_event_in_info voice_echo_event_in_info[1] = { { 0 } };
 uint32_t voice_echo_latency(const voice_echo* s) { (void)s; return 0; }
 const onsa_param_info voice_echo_param_info[2] = {
-  { "time", "time", UINT32_C(490511332), (uint32_t)offsetof(voice_echo_params, time), "s", "", ONSA_PARAM_F32, { .f = { 0x1.47ae14p-7, 0x1p+0, 0x1.333334p-2, 0, ONSA_PARAM_LINEAR } } },
-  { "feedback", "feedback", UINT32_C(914662914), (uint32_t)offsetof(voice_echo_params, feedback), "", "", ONSA_PARAM_F32, { .f = { 0x0p+0, 0x1.e66666p-1, 0x1p-1, 0, ONSA_PARAM_LINEAR } } },
+  { "time", "time", UINT32_C(490511332), (uint32_t)offsetof(voice_echo_params, time), "s", "time", "", ONSA_PARAM_F32, { .f = { 0x1.47ae14p-7, 0x1p+0, 0x1.333334p-2, 0, ONSA_PARAM_LINEAR } } },
+  { "feedback", "feedback", UINT32_C(914662914), (uint32_t)offsetof(voice_echo_params, feedback), "", "feedback", "", ONSA_PARAM_F32, { .f = { 0x0p+0, 0x1.e66666p-1, 0x1p-1, 0, ONSA_PARAM_LINEAR } } },
 };
 int voice_echo_param_index(uint32_t number) {
   switch (number) {

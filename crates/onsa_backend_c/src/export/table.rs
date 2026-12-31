@@ -93,13 +93,14 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
         let (kind, value) = value(p);
         let _ = writeln!(
             s,
-            "  {{ {}, {}, UINT32_C({}), (uint32_t)offsetof({}, {name}), {}, {}, ONSA_PARAM_{kind}, {{ {value} }} }},",
+            "  {{ {}, {}, UINT32_C({}), (uint32_t)offsetof({}, {name}), {}, {}, {}, ONSA_PARAM_{kind}, {{ {value} }} }},",
             cx.string(name),
             cx.string(&p.id),
             p.number,
             e.name(Params),
             cx.string(export_text(p, Unit)),
-            cx.string(export_text(p, Label))
+            cx.string(&p.label),
+            cx.string(&p.group)
         );
     }
     let _ = writeln!(s, "}};\nint {index}(uint32_t number) {{\n  switch (number) {{");
@@ -131,7 +132,7 @@ fn value(p: &Knob) -> (&'static str, String) {
             let min = lit(p.number(Min).unwrap());
             let max = lit(p.number(Max).unwrap());
             let step = lit(p.number(Step).unwrap_or(ParamNumber::Int(1)));
-            (k.name(), format!(".i = {{ {min}, {max}, {}, {step}, {scale} }}", lit(def)))
+            (k.name(), format!(".i = {{ {min}, {max}, {}, {step}, {scale}, NULL }}", lit(def)))
         }
         ParamKind::Bool => {
             let ParamNumber::Bool(x) = def else { unreachable!("checked boolean parameter") };

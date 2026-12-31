@@ -520,6 +520,24 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, init_args: &str, new_args: &str, io: &P
     Ok(s)
 }
 
+/// Use the same evaluated constants and FTZ spelling as the body of `_params_default` (§15.5).
+fn defaults_init(cx: &Cx, e: &FlowExport) -> String {
+    use onsa_core::{ParamNumber, params::ParamInputMeta};
+    e.param_inputs()
+        .map(|(_, _, meta)| match meta.expect("defaulted input") {
+            ParamInputMeta::Param(p) => {
+                crate::emit::inline_literal(cx, p.default.expect("parameter default")).expect("scalar default")
+            }
+            ParamInputMeta::Host(k) => match k.default() {
+                ParamNumber::Float(x) => crate::emit::f64_lit(x),
+                ParamNumber::Int(x) => x.to_string(),
+                ParamNumber::Bool(x) => x.to_string(),
+            },
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, marks: (&str, &str), s: &mut String) -> R<()> {
     let (initialized, poisoned) = marks;
     let fns = &cx.m.flows[e.flow].fns;
@@ -529,18 +547,15 @@ fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, marks: (&str, &s
     let _ = writeln!(s, "  {state_fence}");
     // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
     let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };
-    if fns.params_default.is_some() {
-        // Its lifetime must include the call after the entry check.
-        let _ = writeln!(s, "  {} onsa__defaults;", e.name(Params));
-    }
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
     if fns.params.is_some() {
         let _ = writeln!(s, "    if (s->{initialized} && s->{poisoned} == {PARAM_DUE}) {{");
         // SPEC-GAP(S-1509): without defaults the caller supplies the first params.
-        if let Some(pd) = fns.params_default {
-            let default = cx.fn_name(pd);
+        if fns.params_default.is_some() {
+            let init = defaults_init(cx, e);
             let _ = writeln!(s, "      if (params == NULL) {{");
-            let _ = writeln!(s, "        {default}(&onsa__defaults); params = &onsa__defaults;");
+            let _ = writeln!(s, "        static const {} onsa__defaults = {{ {init} }};", e.name(Params));
+            let _ = writeln!(s, "        params = &onsa__defaults;");
             // GCC -Wclobbered: keep the reassigned pointer in memory across setjmp.
             // Clang can keep it in a register on the normal path.
             if cx.plan.panic == PanicMode::Poison {

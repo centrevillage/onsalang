@@ -800,6 +800,40 @@ pub flow f(x: F32 at sample, a: [Tone; 2] at param,
     }
 
     #[test]
+    fn knob_leaf_label_and_group() {
+        let src = r#"
+pub struct Band {
+  @param(min: 20.0, max: 20000.0, default: 1000.0, label: "Freq") freq: F32,
+}
+pub struct Rack {
+  @param(id: "", label: "Switches") switches: Switches,
+}
+pub struct Switches {
+  @param(label: "", default: [[false; 3]; 2]) mute: [[Bool; 3]; 2],
+}
+@export
+pub flow f(x: F32 at sample,
+  @param(label: "EQ") eq: [Band; 2] at param,
+  @param(id: "", label: "") rack: Rack at param,
+  @param(default: true) enabled: Bool at param,
+  extra: Rack at param) -> F32 at sample { x }
+"#;
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let a = analyze_loaded(&mut loaded).unwrap();
+        let m = lower_evaluated(&a, Purpose::Check).unwrap();
+        let table = &m.knobs[&m.flows[0].fns.flow.flow];
+        let row = |i, j: usize| {
+            let p = &table.leaves(i).unwrap()[j];
+            (p.id.as_str(), p.label.as_str(), p.group.as_str())
+        };
+        assert_eq!(row(0, 0), ("eq.0.freq", "Freq", "EQ 1"));
+        assert_eq!(row(0, 1), ("eq.1.freq", "Freq", "EQ 2"));
+        assert_eq!(row(1, 5), ("mute.1.2", "mute 2 3", "Switches"));
+        assert_eq!(row(2, 0), ("enabled", "enabled", ""));
+        assert_eq!(row(3, 1), ("extra.mute.0.1", "mute 1 2", "extra/Switches"));
+    }
+
+    #[test]
     fn knob_variant_id_stays_reserved() {
         use onsa_sema::def::{AttrValue, DefKind};
         let src = r#"const ZERO: U32 = 0

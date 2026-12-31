@@ -25,17 +25,23 @@ typedef enum onsa_param_kind {
   ONSA_PARAM_U8, ONSA_PARAM_U16, ONSA_PARAM_U32, ONSA_PARAM_BOOL
 } onsa_param_kind;
 typedef enum onsa_param_scale { ONSA_PARAM_LINEAR, ONSA_PARAM_LOG } onsa_param_scale;
+typedef struct onsa_enum_value {
+  const char* label;   /* display text (spec §11.7) */
+  uint32_t id;         /* variant ID (spec §11.7) */
+} onsa_enum_value;
 typedef struct onsa_param_info {
-  const char* name;
+  const char* name;    /* path in the source */
   const char* id;
   uint32_t number;     /* the numeric ID (spec §11.7), for hosts and plugin wrappers */
   uint32_t offset;     /* the offset in Params, for hosts that write values without knowing the flow */
   const char* unit;    /* "" when not given */
-  const char* label;   /* "" when not given */
+  const char* label;   /* display text (spec §11.7) */
+  const char* group;   /* group name, or "" */
   uint32_t kind;       /* onsa_param_kind */
   union {
     struct { double  min, max, def, step; uint32_t scale; } f;  /* F32, F64; scale is an onsa_param_scale */
-    struct { int64_t min, max, def, step; uint32_t scale; } i;  /* integers */
+    struct { int64_t min, max, def, step; uint32_t scale;
+             const onsa_enum_value* values; } i;                /* integers and enums, NULL for integers */
     struct { bool def; } b;                                             /* Bool */
   } v;
 } onsa_param_info;

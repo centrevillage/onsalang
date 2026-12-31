@@ -5,6 +5,7 @@ use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::def::{Fields, FlowInput, InputMeta, KnobKind, ParamValue};
 use onsa_sema::{Analysis, DefId, Defs, def::ParamMeta};
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -24,6 +25,9 @@ pub struct Knob {
     /// Enum IDs are U32. The public width is determined separately from the variants.
     pub enumeration: Option<Arc<EnumValues>>,
     pub name: String,
+    /// Display text and slash-separated group of this leaf (§11.7).
+    pub label: String,
+    pub group: String,
     pub name_span: Span,
     pub span: Span,
     pub id_span: Option<Span>,
@@ -231,6 +235,8 @@ fn knob(m: &Module, source: (usize, &str, Span), ty: onsa_sema::TyId, meta: &Par
         input_has_param_attr: false,
         enumeration: None,
         name: name.to_owned(),
+        label: String::new(),
+        group: String::new(),
         name_span,
         span: meta.span,
         id_span: None,
@@ -513,6 +519,39 @@ fn flow_rows(
     rows
 }
 
+// SPEC-GAP(S-1620): an empty label is absent. An omitted ID step needs an explicit label to be displayed.
+fn display_step<'a>(name: &'a str, attr: &'a ParamMeta) -> &'a str {
+    let text = |key| attr.values.iter().find(|v| v.key == key).and_then(|v| v.text.as_deref());
+    match text(ParamKey::Label) {
+        Some(label) if !label.is_empty() => label,
+        _ if text(ParamKey::Id) == Some("") => "",
+        _ => name,
+    }
+}
+
+fn display(name: &str, root: &ParamMeta, path: &[KnobStep], attrs: &[&ParamMeta]) -> (String, String) {
+    let mut label = display_step(name, root).to_owned();
+    let mut group = String::new();
+    for (step, attr) in path.iter().zip(attrs) {
+        match step {
+            KnobStep::Field(_, name, _) => {
+                if !label.is_empty() {
+                    if !group.is_empty() {
+                        group.push('/');
+                    }
+                    group.push_str(&label);
+                }
+                label.clear();
+                label.push_str(display_step(name, attr));
+            }
+            KnobStep::Index(i) => {
+                let _ = write!(label, " {}", i + 1);
+            }
+        }
+    }
+    (label, group)
+}
+
 /// Depth-first in declaration order. Each pending child restores the parent prefix.
 fn expand(
     defs: &Defs,
@@ -532,9 +571,11 @@ fn expand(
     let key = id_key(root);
     let mut id = key.and_then(|v| v.text.clone()).unwrap_or_else(|| input.name.clone());
     let mut path = Vec::new();
+    let mut attrs = Vec::new();
     let mut stack = vec![(input.ty, 0, id.len(), None, root, None)];
     while let Some((ty, depth, len, step, attr, inherited)) = stack.pop() {
         path.truncate(depth);
+        attrs.truncate(depth);
         id.truncate(len);
         if let Some(step) = step {
             let part = match &step {
@@ -550,6 +591,7 @@ fn expand(
                 id.push_str(&part);
             }
             path.push(step);
+            attrs.push(attr);
         }
         let default = inherited.or_else(|| default_root(m, attr).map(|c| (c, path.len())));
         let shape = &shapes[&ty].as_ref().unwrap().kind;
@@ -578,6 +620,7 @@ fn expand(
                     p.default_depth = depth;
                 }
                 p.input_has_param_attr = meta.is_some();
+                (p.label, p.group) = display(&input.name, root, &path, &attrs);
                 p.path = path.clone();
                 p.enumeration = enumeration;
                 p.id.clone_from(&id);

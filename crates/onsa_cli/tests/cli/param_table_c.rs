@@ -64,7 +64,7 @@ pub flow renamed(
 }
 "##;
 
-/// The program of the host: each row (kind, values, text keys, number, offset), `_param_index`, a value written at the `offset`. §14.2: an unwritten `unit` and `label` are `""` (not NULL).
+/// The program of the host: each row (kind, values, text keys, number, offset), `_param_index`, a value written at the `offset`. An unwritten `unit` is `""` (§14.2) and the default `label` here is the input name (§11.7).
 /// An unwritten `step` is 0 for floats and 1 for integers. It prints `ok`, or the rows and the fields that differ.
 const TABLE_C: &str = r##"#include <math.h>
 #include <stddef.h>
@@ -105,7 +105,7 @@ static void floats(const onsa_param_info* p, const char* n, uint32_t kind, uint3
 static void ints(const onsa_param_info* p, const char* n, uint32_t kind, int64_t mn, int64_t mx, int64_t def, int64_t step) {
   if (p == NULL) return;
   need(p->kind == kind && p->v.i.scale == ONSA_PARAM_LINEAR, n, "kind or scale");
-  need(same(p->unit, "") && same(p->label, ""), n, "unit or label");
+  need(same(p->unit, "") && same(p->label, n), n, "unit or label");
   need(p->v.i.min == mn && p->v.i.max == mx && p->v.i.def == def && p->v.i.step == step, n, "min, max, def or step");
 }
 
@@ -129,9 +129,9 @@ int main(void) {
   ROW(p, cutoff, 0x2b62f120u);
   floats(p, "cutoff", ONSA_PARAM_F32, ONSA_PARAM_LOG, "Hz", "Cutoff", 20.0, 20000.0, 1000.0, (double)0.1f);
   ROW(mix, mix, 0x178f5b61u);
-  floats(mix, "mix", ONSA_PARAM_F32, ONSA_PARAM_LINEAR, "", "", 0.0, 1.0, 0.5, 0.0);
+  floats(mix, "mix", ONSA_PARAM_F32, ONSA_PARAM_LINEAR, "", "mix", 0.0, 1.0, 0.5, 0.0);
   ROW(p, trim, 0x35943bc9u);
-  floats(p, "trim", ONSA_PARAM_F64, ONSA_PARAM_LINEAR, "", "", 0.0, 1.0, 0.1, 0.0);
+  floats(p, "trim", ONSA_PARAM_F64, ONSA_PARAM_LINEAR, "", "trim", 0.0, 1.0, 0.1, 0.0);
   ROW(p, steps, 0x2c35b134u);
   ints(p, "steps", ONSA_PARAM_I8, 0, 100, 3, 1);
   ROW(p, shift, 0x14019347u);
@@ -147,7 +147,7 @@ int main(void) {
   ROW(p, big, 0x13cacdb9u);
   ints(p, "big", ONSA_PARAM_U32, 0, 20000000, 16777217, 1);
   ROW(p, on, 0x21342fd0u);
-  if (p != NULL) need(p->kind == ONSA_PARAM_BOOL && p->v.b.def && same(p->unit, "") && same(p->label, ""), "on", "kind, def, unit or label");
+  if (p != NULL) need(p->kind == ONSA_PARAM_BOOL && p->v.b.def && same(p->unit, "") && same(p->label, "on"), "on", "kind, def, unit or label");
   /* Every row is found by its own number, and the numbers that no row has are -1. */
   for (i = 0; i < 11; i++) need(pt_tone_param_index(t[i].number) == i, "tone", "index of a row");
   need(pt_tone_param_index(0u) == -1 && pt_tone_param_index(0x7fffffffu) == -1 && pt_tone_param_index(0xffffffffu) == -1, "tone", "index of 0, 0x7fffffff, 0xffffffff");

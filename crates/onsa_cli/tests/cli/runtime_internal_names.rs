@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use crate::package_header_files::{SRC_TARGET, built, manifest, package, read};
 
 /// What `onsa.h` declares (§14.2: the C text of the enumerations and structs, `ONSA_ABI_VERSION`, the hook of the firmware).
-const DECLARED: &str = "onsa_param_kind onsa_param_scale onsa_param_info onsa_event_kind onsa_host_kind onsa_event_in_info onsa_host_info
+const DECLARED: &str = "onsa_param_kind onsa_param_scale onsa_enum_value onsa_param_info onsa_event_kind onsa_host_kind onsa_event_in_info onsa_host_info
     ONSA_ABI_VERSION onsa_reset_hook ONSA_PARAM_F32 ONSA_PARAM_F64 ONSA_PARAM_I8 ONSA_PARAM_I16 ONSA_PARAM_I32 ONSA_PARAM_U8 ONSA_PARAM_U16 ONSA_PARAM_U32
     ONSA_PARAM_BOOL ONSA_PARAM_LINEAR ONSA_PARAM_LOG ONSA_EVENT_NONE ONSA_EVENT_F32 ONSA_EVENT_F64 ONSA_EVENT_I8 ONSA_EVENT_I16 ONSA_EVENT_I32 ONSA_EVENT_U8
     ONSA_EVENT_U16 ONSA_EVENT_U32 ONSA_EVENT_BOOL ONSA_EVENT_UNIT ONSA_EVENT_MIDI_MESSAGE ONSA_EVENT_TRANSPORT_EVENT ONSA_HOST_TEMPO ONSA_HOST_BEAT

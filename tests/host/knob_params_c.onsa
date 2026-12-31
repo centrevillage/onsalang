@@ -1,0 +1,96 @@
+// onsa.toml
+// [package]
+// name = "knob_params_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "kp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2", "§11.7", "§11.3"]
+//
+// # M11-05 U2b, S-1515, S-1516: what the host writes into the fields of the public `<p>_params` reaches the output: a field of a struct in an array, an element of a nested array and a whole row of it given to a function, an enum
+// # by the ID of a variant (the order of declaration, not of the arms of `match`), a `Bool`, an array indexed at sample time, a whole struct given to a child flow, a `@host` field after the groups. A NULL first call is the defaults,
+// # the outermost `default` of each knob: `eq` from the input, `cfg` from its fields.
+// # By hand, out = eq0.gain + 10 w(eq0.mode) + 100 (eq1.gain + 10 w(eq1.mode)) + 1e4 w(mode) + 1e5 grid00 + 1e6 grid01 + 1e7 grid11 + 1e8 grid10 + 1e9 (on ? 1 : 2) + 1e10 taps[x] + 1e11 k + 1e12 num, with w(Low, Band, High) = 1, 2, 3.
+// # The defaults: eq = (4, High), (5, Band), grid = [[1, 2], [3, 4]], mode Band, taps [6, 7], on, k 8, num 4 (the kind sig_num). The IDs: Low 0, Band 1, High 2.
+// [[test.host]]
+// name = "nested fields, arrays and enums"
+// target = "host"
+// flow = "knob_params_c.mix"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", null = ["params"], frames = 2, input = [0.0, 1.0], status = 0, output = [4861342122534.0, 4871342122534.0] },
+//   { call = "process", params = { eq = [{ gain = 9.0, mode = 0 }, { gain = 8.0, mode = 2 }], grid = [[5.0, 6.0], [7.0, 9.0]], mode = 0, cfg = { taps = [1, 2], on = false }, k = 3.0, num = 7 }, frames = 2, input = [0.0, 1.0], status = 0, output = [7312796513819.0, 7322796513819.0] },
+//   { call = "process", null = ["params"], frames = 2, input = [1.0, 0.0], status = 0, output = [7322796513819.0, 7312796513819.0] },
+//   { call = "process", params = { eq = [{ gain = 9.0, mode = 0 }, { gain = 8.0, mode = 1 }], grid = [[5.0, 6.0], [7.0, 9.0]], mode = 0, cfg = { taps = [1, 5], on = false }, k = 3.0, num = 7 }, frames = 2, input = [0.0, 1.0], status = 0, output = [7312796512819.0, 7352796512819.0] },
+//   { call = "process", null = ["params"], frames = 2, input = [1.0, 0.0], status = 0, output = [7352796512819.0, 7312796512819.0] },
+// ]
+
+pub enum Mode: Ordinal {
+  Low,
+  Band,
+  High,
+}
+
+pub struct Band {
+  @param(min: 0.0, max: 100.0, default: 4.0)
+  gain: F32,
+  @param(default: Mode.High)
+  mode: Mode,
+}
+
+pub struct Cfg {
+  @param(min: 0, max: 100, default: [6, 7])
+  taps: [I16; 2],
+  @param(default: true)
+  on: Bool,
+}
+
+rt fn w(m: Mode) -> F64 {
+  match m {
+    Mode.High => 3.0,
+    Mode.Low => 1.0,
+    Mode.Band => 2.0,
+  }
+}
+
+rt fn second(row: [F32; 2]) -> F32 {
+  row[1]
+}
+
+pub flow pick(b: Band at param) -> F64 at sample {
+  (b.gain as F64) + 10.0 * w(b.mode)
+}
+
+@export
+pub flow mix(
+  x: F64 at sample,
+  @param(default: [Band { gain: 4.0, mode: Mode.High }, Band { gain: 5.0, mode: Mode.Band }])
+  eq: [Band; 2] at param,
+  @param(min: 0.0, max: 9.0, default: [[1.0, 2.0], [3.0, 4.0]])
+  grid: [[F32; 2]; 2] at param,
+  @param(default: Mode.Band)
+  mode: Mode at param,
+  cfg: Cfg at param,
+  @param(min: 0.0, max: 9.0, default: 8.0)
+  k: F32 at param,
+  @host(sig_num)
+  num: U16 at param,
+) -> F64 at sample {
+  let ys = par j in 0 ..< 2 {
+    grid[0][j] as F64
+  }
+  let on = if cfg.on { 1.0 } else { 2.0 }
+  let tap = cfg.taps[U32.trunc_sat(x)] as F64
+  let head = (eq[0].gain as F64) + 10.0 * w(eq[0].mode) + 100.0 * pick~(eq[1]) + 10000.0 * w(mode)
+  let rows = 100000.0 * ys[0] + 1000000.0 * ys[1] + 10000000.0 * (second(grid[1]) as F64) + 100000000.0 * (grid[1][0] as F64)
+  head + rows + 1000000000.0 * on + 10000000000.0 * tap + 100000000000.0 * (k as F64) + 1000000000000.0 * (num as F64)
+}
