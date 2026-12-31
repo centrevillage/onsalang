@@ -136,7 +136,7 @@ pub flow with_nested_let(x: F32 at sample) -> F32 at sample {
 
 pub flow let_in_a_replica_body_after(x: F32 at sample) -> F32 at sample {
   let u = x * 2.0                                   //~ E0309 @7
-  let ys = par i in 0 ..< 2 {
+  let _ = par i in 0 ..< 2 {
     let t = x
     t
   }

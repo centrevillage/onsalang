@@ -166,6 +166,8 @@ pub(crate) struct BodyNames {
     /// scrutinee or a guard of any arm. The one judgment (`flow_order.rs`, D-15)
     /// of what may hold state in their branches, which the walk of the clocks reads.
     pub past_chosen: HashSet<ExprId>,
+    /// §11.2: every name of such a pattern counts as a feedback read.
+    pub past_lets: HashSet<StmtId>,
     /// What diverges (§7), which [`crate::body::BodyInfo::diverging`] takes.
     pub diverging: crate::tails::Diverging,
     /// `false` when the walk stopped before the end of the body: at an error
@@ -828,6 +830,7 @@ impl<'a> Walker<'a> {
                         return Err(self.fail(Fail::Report(misplaced_default(d.mark, note))));
                     }
                     self.expr(*init)?;
+                    self.mark_past(s, *init);
                     self.order.defined.insert(s);
                 }
                 _ if ast.error_stmt(s) => {}

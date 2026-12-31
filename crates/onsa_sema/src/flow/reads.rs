@@ -129,6 +129,10 @@ struct Marker<'a> {
     /// first: the number of conditions kept by [`Marker::mark_arg`] for
     /// each ([`Marker::konst_cond`]).
     args: Vec<usize>,
+    /// The conditions kept for arguments of a part, and conditional
+    /// computations whose E0815 depends on how a nested binding is used.
+    part_args: HashMap<ExprId, Cond>,
+    conditional: Vec<(usize, ClockStage, Diagnostic)>,
     def: DefId,
     out: Marked,
 }
@@ -210,10 +214,17 @@ pub(super) fn mark_all(
         par_of,
         pars: Vec::new(),
         firsts,
-        past: HashSet::default(),
+        past: info
+            .all_lets()
+            .iter()
+            .filter(|l| a.names.get(&id).is_some_and(|n| n.past_lets.contains(&l.stmt)))
+            .flat_map(|l| l.locals.iter().copied())
+            .collect(),
         arm_of: HashMap::default(),
         branch_arg: false,
         args: Vec::new(),
+        part_args: HashMap::default(),
+        conditional: Vec::new(),
         def: id,
         out: Marked {
             read_at: HashMap::default(),
@@ -255,6 +266,7 @@ pub(super) fn mark_all(
             binding: Some(k),
         });
     }
+    m.check_conditional();
     m.out.konsts.sort_by_key(|k| ast.expr(k.expr).span.start);
     m.out
 }
@@ -293,12 +305,17 @@ pub(super) fn reached(
     deps: &[HashSet<LocalId>],
     let_of_local: &HashMap<LocalId, usize>,
 ) -> HashSet<LocalId> {
-    let roots = info.all_lets().iter().enumerate().filter(|(_, l)| l.binds_none()).map(|(k, _)| k);
-    let mut todo: Vec<usize> = roots.chain([info.output_index()]).collect();
+    // SPEC-GAP(S-1633): a nested discard is a root only when its enclosing
+    // initializer (or the output) is reached.
+    let mut discards = HashMap::<usize, Vec<usize>>::default();
+    for (k, l) in info.all_lets().iter().enumerate().filter(|(_, l)| l.binds_none()) {
+        discards.entry(l.parent.unwrap_or(info.output_index())).or_default().push(k);
+    }
+    let mut todo = vec![info.output_index()];
     let mut seen = vec![false; deps.len()];
-    todo.iter().for_each(|&k| seen[k] = true);
     let mut out = HashSet::default();
     while let Some(k) = todo.pop() {
+        todo.extend(discards.remove(&k).into_iter().flatten());
         for &id in &deps[k] {
             out.insert(id);
             let j = let_of_local[&id];
@@ -676,6 +693,7 @@ impl Marker<'_> {
         #[cfg(test)]
         super::hoist::tests::marked_arg(s, inner);
         let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
+        self.part_args.insert(x, inner);
         self.args.push(k);
         self.mark(x, s, inner);
         self.args.pop();
@@ -809,7 +827,7 @@ impl Marker<'_> {
                 }
             }
         };
-        Diagnostic::keep_first(&mut self.out.diag, d.with_found(span.text_in(self.text)), self.ast.bare());
+        self.conditional_error(e, s, d.with_found(span.text_in(self.text)));
     }
 
     /// Whether the values of a tick `e` reads are of names alone, which `at`
@@ -878,6 +896,67 @@ impl Marker<'_> {
                 "compile-time evaluation reached the {why} limit, making this an expression of `init` (§11.3)"
             ));
         }
-        Diagnostic::keep_first(&mut self.out.diag, d.with_found(found), self.ast.bare());
+        self.conditional_error(e, ClockStage::Init, d.with_found(found));
+    }
+
+    fn conditional_error(&mut self, e: ExprId, stage: ClockStage, d: Diagnostic) {
+        if d.code == Code::E0815
+            && let Some(k) = self.info.innermost_let(e)
+            && !self.info.decl.scopes.direct(self.info.let_at(k).block)
+        {
+            self.conditional.push((k, stage, d));
+        } else {
+            Diagnostic::keep_first(&mut self.out.diag, d, self.ast.bare());
+        }
+    }
+
+    /// §11.5: pass the use of a value back to the inner names it reads.
+    /// Each initializer is visited once, after its ordinary readers. A
+    /// feedback read is never an argument-only use.
+    fn check_conditional(&mut self) {
+        if self.conditional.is_empty() {
+            return;
+        }
+        #[derive(Clone, Copy)]
+        enum Use {
+            Part(Cond),
+            Other(Span),
+        }
+        let info = self.info;
+        let mut uses = HashMap::default();
+        let order = lets::value_order(info.all_lets().iter().map(|l| l.parent));
+        let roots = order.into_iter().rev().map(|k| (info.let_at(k).init, k));
+        for (root, k) in info.output.map(|e| (e, info.output_index())).into_iter().chain(roots) {
+            let mut todo = vec![(root, uses.get(&k).copied())];
+            while let Some((e, via)) = todo.pop() {
+                let via = self.part_args.get(&e).copied().map(Use::Part).or(via);
+                if let Some(Target::Local(id)) = self.body.targets.get(&e)
+                    && let Some(&j) = info.let_of_local().get(id)
+                    && !info.decl.scopes.direct(info.let_at(j).block)
+                {
+                    let span = self.ast.expr(e).span;
+                    let read = match (uses.get(&j), via) {
+                        (Some(Use::Other(old)), _) if old.start <= span.start => Use::Other(*old),
+                        (Some(Use::Other(old)), Some(Use::Part(_))) => Use::Other(*old),
+                        (Some(Use::Part(a)), Some(Use::Part(b))) => Use::Part(a.join(b)),
+                        (_, Some(Use::Part(c))) => Use::Part(c),
+                        _ => Use::Other(span),
+                    };
+                    uses.insert(j, read);
+                }
+                todo.extend(self.ast.value_exprs(e).into_iter().map(|x| (x, via)));
+            }
+        }
+        for (k, stage, mut d) in self.conditional.drain(..) {
+            // SPEC-GAP(S-1633): report the first ordinary read, including
+            // a read in the initializer of a name-only binding.
+            d.span = match uses.get(&k) {
+                Some(Use::Part(c)) if c.admits(stage) => continue,
+                Some(Use::Other(span)) => *span,
+                _ => self.ast.expr(info.let_at(k).init).span,
+            };
+            let found = d.span.text_in(self.text);
+            Diagnostic::keep_first(&mut self.out.diag, d.with_found(found), self.ast.bare());
+        }
     }
 }

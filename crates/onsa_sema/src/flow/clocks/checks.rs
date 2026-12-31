@@ -435,6 +435,8 @@ impl Walk<'_> {
         }
         if let Some(fix) = self.lift(e, kind, frame) {
             d = d.with_fix(fix);
+        } else if self.cx.pending.iter().any(|l| !self.cx.scopes.direct(l.block)) {
+            d = d.with_rule("the new `let` would be outside the scope of a name or its delay. Wrap the computation in a flow to stop it with the branch, or move it and the `let`s it reads outside the branch to keep it running (§11.5)");
         }
         self.report(d);
         false

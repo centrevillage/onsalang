@@ -508,7 +508,8 @@ pub(super) fn build(
         // can evaluate them at the enclosing expression's position.
         if let Some(&FlowLet { span, .. }) = info.all_lets().iter().find(|l| !info.decl.scopes.direct(l.block)) {
             info.complete = false;
-            return Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[]));
+            return reads::unused(a, id, ast, info)
+                .or_else(|| Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[])));
         }
         info.mark_gone(id, &a.inputs.never);
         plan::build(info, ast, m.hoisted);

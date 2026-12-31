@@ -22,7 +22,7 @@ pub(super) enum Reach {
     #[default]
     Now,
     /// In the first argument of a delay (`prev~`, `delay~`, `vdelay~`).
-    Delay,
+    Delay(ExprId),
     /// In an argument of the flow called by the callee, in the first argument of a delay.
     FlowArg(ExprId),
     /// In the condition of the `.when~` or `.reset_if~` call, in the first argument of a delay.
@@ -36,6 +36,9 @@ pub(super) struct Order {
     /// statement is still being defined (§11.2).
     pub(super) defined: HashSet<StmtId>,
     pub(super) reach: Reach,
+    pub(super) past_subjects: HashSet<ExprId>,
+    // An arm binding read by an argument remains E0811, even through a let.
+    arm_only: HashSet<StmtId>,
     pub(super) in_branch: bool,
     /// The callee the walk is in (the head of an indexed one, `b` of
     /// `b[0](x)`), and whether its whole chain is the callee (called with a
@@ -82,12 +85,58 @@ impl Walker<'_> {
         (!nodes.is_empty() && !callee).then_some(self.order.reach)
     }
 
+    /// A resolved initializer: follow only block values, using the marks
+    /// already made for earlier statements. Stop at the next delay (§11.2).
+    pub(super) fn mark_past(&mut self, s: StmtId, init: ExprId) {
+        if !self.in_delay() {
+            return;
+        }
+        let mut arm = false;
+        let mut todo = vec![init];
+        while let Some(e) = todo.pop() {
+            if matches!(self.ast.expr(e).kind, ExprKind::Feedback(_)) {
+                self.out.past_lets.insert(s);
+                return;
+            }
+            if let Some(&PathRes::Local(b)) = self.out.paths.get(&e) {
+                match self.out.bindings[b.0 as usize].origin {
+                    Origin::Let(t) if self.out.past_lets.contains(&t) => {
+                        if !self.order.arm_only.contains(&t) {
+                            self.out.past_lets.insert(s);
+                            return;
+                        }
+                        arm = true;
+                    }
+                    Origin::Arm { scrutinee, .. } => arm |= self.order.past_subjects.contains(&scrutinee),
+                    _ => {}
+                }
+            }
+            if let ExprKind::Block(b) = &self.ast.expr(e).kind {
+                todo.extend(b.tail);
+            } else {
+                todo.extend(self.parts(e).into_iter().filter(|p| p.1 != Some(false)).map(|p| p.0));
+            }
+        }
+        if arm {
+            self.order.arm_only.insert(s);
+            self.out.past_lets.insert(s);
+        }
+    }
+
+    fn past_let(&self, b: BindingId) -> Option<StmtId> {
+        match self.out.bindings[b.0 as usize].origin {
+            Origin::Let(s) if self.out.past_lets.contains(&s) => Some(s),
+            _ => None,
+        }
+    }
+
     /// Whether `e`, read in the first argument of a delay, reads a `^name` of a
     /// later `let`, outside nested delays (§11.2).
     pub(super) fn reads_past(&self, e: ExprId) -> bool {
         let visible = |name: &Ident| self.scopes.visible(&name.name);
         self.in_delay()
             && self.reads(e, |k| match k {
+                ExprKind::Path(p) => visible(&p.segments[0]).and_then(|b| self.past_let(b)).is_some(),
                 ExprKind::Feedback(name) => visible(name).is_some_and(|b| self.below(b).is_some()),
                 _ => false,
             })
@@ -104,7 +153,11 @@ impl Walker<'_> {
     }
 
     fn in_delay(&self) -> bool {
-        self.order.reach == Reach::Delay
+        matches!(self.order.reach, Reach::Delay(_))
+    }
+
+    fn outside_argument(&self, b: BindingId, delay: ExprId) -> bool {
+        !self.ast.expr(delay).span.contains(self.let_of(b).start)
     }
 
     /// Whether `hit` of a part of `e`, not in the first argument of a delay in
@@ -178,6 +231,23 @@ impl Walker<'_> {
         nodes: &[ExprId],
     ) -> (Vec<PathRes>, Option<Fail>) {
         let head = segs[0];
+        if !self.in_const
+            && let ([PathRes::Local(b), ..], None) = (resolved.0.as_slice(), &resolved.1)
+            && let Some(s) = self.past_let(*b)
+            && !self.order.arm_only.contains(&s)
+        {
+            let rule = match self.order.reach {
+                Reach::FlowArg(c) => self.flow_arg_rule(c, &head.name),
+                Reach::Cond(c) => self.cond_rule(c),
+                _ => return resolved,
+            };
+            let msg = format!("`{}` reads a feedback value, which cannot be passed here (§11.2)", head.name);
+            let d = Diagnostic::new(Stage::Names, Code::E0801, head.span, msg)
+                .with_found(head.name.clone())
+                .with_note(self.let_of(*b), "defined here")
+                .with_rule(rule);
+            return (Vec::new(), Some(Fail::Report(d)));
+        }
         let later = match &resolved {
             (r, None) if !self.in_const => r.first().and_then(|r| self.local_below(r)),
             _ => None,
@@ -191,15 +261,15 @@ impl Walker<'_> {
             .with_found(name.clone())
             .with_note(self.let_of(b), "defined here");
         let d = match (self.candidate_reach(nodes), self.order.reach) {
-            (Some(Reach::Delay), _) => {
+            (Some(Reach::Delay(delay)), _) if self.outside_argument(b, delay) => {
                 d.with_fix(Fix::insert("read the past value with `^`", head.span.file, head.span.start, "^"))
             }
-            (_, Reach::Now) => d.with_rule(format!(
+            (None, Reach::Delay(_)) => d,
+            (_, Reach::Now | Reach::Delay(_)) => d.with_rule(format!(
                 "names are defined from the top: move the `let` of `{name}` above this use; a feedback reads its past value with `prev~(^{name})`"
             )),
             (_, Reach::FlowArg(callee)) => d.with_rule(self.flow_arg_rule(callee, &format!("^{name}"))),
             (_, Reach::Cond(call)) => d.with_rule(self.cond_rule(call)),
-            _ => d,
         };
         (Vec::new(), Some(Fail::Report(d)))
     }
@@ -233,7 +303,9 @@ impl Walker<'_> {
     fn past(&mut self, e: ExprId, name: &Ident, b: BindingId) -> W {
         let span = self.ast.expr(e).span;
         let found = self.src(span);
-        if self.in_delay() {
+        if let Reach::Delay(delay) = self.order.reach
+            && self.outside_argument(b, delay)
+        {
             self.out.paths.insert(e, PathRes::Local(b));
             return Ok(());
         }
@@ -284,7 +356,7 @@ impl Walker<'_> {
     pub(super) fn arg_reach(&self, (e, callee, k): (ExprId, ExprId, usize), outer: Reach) -> Reach {
         let cond = self.out.modifiers.get(&e).is_some_and(|m| m.modifier.ratio_op().is_none());
         match self.out.paths.get(&super::named(self.ast, callee)) {
-            Some(PathRes::FlowBuiltin(crate::flow_names::FlowBuiltin::Delay(_))) if k == 0 => Reach::Delay,
+            Some(PathRes::FlowBuiltin(crate::flow_names::FlowBuiltin::Delay(_))) if k == 0 => Reach::Delay(e),
             _ if outer != Reach::Now && cond => Reach::Cond(e),
             _ if outer != Reach::Now && self.out.instance_of.contains_key(&e) => Reach::FlowArg(callee),
             _ => outer,

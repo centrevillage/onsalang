@@ -321,6 +321,7 @@ impl Walker<'_> {
         self.expr(scrutinee)?;
         let past = arms.iter().filter_map(|a| a.guard).chain([scrutinee]).any(|x| self.reads_past(x));
         if past {
+            self.order.past_subjects.insert(scrutinee);
             self.out.past_chosen.insert(e);
         }
         for (k, arm) in arms.iter().enumerate() {

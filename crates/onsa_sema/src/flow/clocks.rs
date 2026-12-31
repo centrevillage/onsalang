@@ -151,11 +151,11 @@ pub(crate) fn finish_flow(
         (fcx.node_exprs(), args.map(|(&e, &k)| (e, w.nodes[k].args.clone())).collect())
     });
     info.out_stage = Some(w.output.stage().unwrap_or(ClockStage::SAMPLE));
+    info.edges = Arc::new(w.edges);
     let diag = super::special::build(a, id, module, &mut info, partial, None);
     #[cfg(test)]
     WALKED.with(|x| x.borrow_mut().push((id, checked, info.complete)));
     if info.complete {
-        info.edges = Arc::new(w.edges);
         let unused = super::reads::unused(a, id, ast, &info);
         a.diagnostics.extend(unused);
     } else {
@@ -166,6 +166,7 @@ pub(crate) fn finish_flow(
             }
         }
         info.out_stage = None;
+        info.edges = Default::default();
         info.nodes.clear();
         info.node_of.clear();
         info.roots = Default::default();
@@ -1271,7 +1272,7 @@ impl Walk<'_> {
             match (self.calls.get(&x).map(|&i| &self.cx.calls[i].kind), self.names.modifier(x)) {
                 (Some(NodeKind::Instance(_)), _) => {}
                 (_, Some(m)) => todo.push(m.receiver),
-                _ => todo.extend(self.ast.value_exprs(x)),
+                _ => todo.extend(self.ast.work_exprs(x)),
             }
         }
         false
