@@ -270,13 +270,6 @@ note = "M11-06 Ba/t2 (313): the names of parts in a let of a nested block with a
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_names_c.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 Ba/t2 (313): the names of parts in a let of a nested block with a value hoisted out of the condition of a modifier (split from flow_inner_let_names.onsa); the slice C of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow/flow_inner_let_held_values.onsa"
 reasons = ["S-1513"]
 until = "M11-06"

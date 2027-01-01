@@ -23,9 +23,18 @@ pub(super) struct Uses {
     pub(super) raised: ArmReads,
 }
 
+/// The actual argument stage and the prefix of choices it decides (§11.5).
+#[derive(Clone, Copy, PartialOrd, Ord, PartialEq, Eq)]
+pub(super) struct Argument {
+    pub(super) reach: usize,
+    pub(super) at: ClockStage,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct Terminal {
-    pub(super) part: bool,
+    // The shortest prefix suffices for every enclosing binding, even
+    // through a chain with many readers. Keep its stage as a witness.
+    pub(super) part: Option<Argument>,
     pub(super) ordinary: Option<Span>,
     pub(super) unplaced: bool,
 }
@@ -133,7 +142,7 @@ impl Uses {
         &self,
         ast: &Ast,
         lets: &[FlowLet],
-        parts: &HashSet<ExprId>,
+        parts: &HashMap<ExprId, Argument>,
         reads: &HashSet<ExprId>,
     ) -> Vec<Terminal> {
         if self.is_empty() {
@@ -145,10 +154,10 @@ impl Uses {
                 let root = self.roots[&e];
                 let via = match root {
                     Root::Inner(j) => out[j],
-                    Root::Use(UseId::Part(x)) if parts.contains(&x) => Terminal { part: true, ..Terminal::default() },
+                    Root::Use(UseId::Part(x)) => Terminal { part: parts.get(&x).copied(), ..Terminal::default() },
                     _ => Terminal::default(),
                 };
-                out[k].part |= via.part;
+                out[k].part = out[k].part.into_iter().chain(via.part).min();
                 out[k].unplaced |= via.unplaced || !reads.contains(&e);
                 // Follow the enclosing initializer and aliases to their ordinary
                 // read (or their value if unread). A sibling computation reads here.
@@ -158,7 +167,9 @@ impl Uses {
                     }
                     _ => ast.expr(e).span,
                 };
-                if (!via.part || via.ordinary.is_some()) && out[k].ordinary.is_none_or(|s| span.start < s.start) {
+                if (via.part.is_none() || via.ordinary.is_some())
+                    && out[k].ordinary.is_none_or(|s| span.start < s.start)
+                {
                     out[k].ordinary = Some(span);
                 }
             }

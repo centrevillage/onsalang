@@ -68,6 +68,14 @@ impl Cond {
         }
     }
 
+    /// §11.3. A tickless value can move only as far as its choices allow.
+    pub(super) fn tickless(self, value: ClockStage) -> Option<ClockStage> {
+        match self {
+            Cond::Late | Cond::Tick(_) => None,
+            g => Some(g.stage().map_or(value, |c| c.max(value))),
+        }
+    }
+
     /// Whether the conditions are decided by the stage `s` (§11.3, §11.5):
     /// constants, or decided at `s` or before it.
     pub(super) fn decided_by(self, s: ClockStage) -> bool {
@@ -118,9 +126,9 @@ pub struct Hoist {
     /// `_hoist_<n>`, numbered per qualifier from 0 in the order of the
     /// starts of the subexpressions (§11.6).
     pub name: String,
-    /// The name after the scope of its owner (`a._hoist_0`,
+    /// The name after its qualifier (`a._hoist_0`,
     /// `_out._hoist_0`, `saws._hoist_0` of the body of the `par` `saws`):
-    /// its field in the `State`; in the replica of a `par`, its `name`.
+    /// its field in the `State`; in a replica, relative to its path.
     pub path: String,
     pub span: Span,
     /// Of a part of a tick of [`FlowInfo::late`], what it reads of events
@@ -164,7 +172,7 @@ impl Hoist {
 }
 
 /// Where the marking evaluates an expression.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Place {
     /// In a field written at this stage.
     Hoist(ClockStage),
@@ -244,11 +252,7 @@ impl Choose<'_> {
             }
             _ => return Place::Here,
         };
-        let s = match g {
-            // S-1184: under a condition decided at a tick, where it is reached.
-            Cond::Late | Cond::Tick(_) => return Place::Here,
-            g => g.stage().map_or(d, |c| c.max(d)),
-        };
+        let Some(s) = g.tickless(d) else { return Place::Here };
         if s >= at || !self.hoistable(e) {
             return Place::Here;
         }
@@ -365,18 +369,22 @@ pub(super) type Marked = (ExprId, ClockStage, Owner, bool, Vec<(ExprId, u32)>);
 
 /// S-1587: numbering and paths share a qualifier. A named `par` keeps
 /// the field in the replica but takes the name of its enclosing `let`.
-fn qualifier(nodes: &[PlanNode], owner: Owner) -> Owner {
-    match owner {
-        Owner::Par(p) if nodes[p.0 as usize].whole => nodes[p.0 as usize].owner,
-        _ => owner,
+fn qualifier(info: &FlowInfo, e: ExprId, owner: Owner) -> Owner {
+    let binding = info.innermost_let(e);
+    if let Owner::Par(p) = owner {
+        let node = info.node(p);
+        if binding == info.innermost_let(node.expr) {
+            return if node.whole { node.owner } else { owner };
+        }
     }
+    binding.map_or(Owner::Output, |k| Owner::Let(k as u32))
 }
 
 /// The table of the hoisted subexpressions of `info` the marking chose
 /// (`marked`, [`Marked`]),
 /// made with the plan:
 /// numbered per qualifier from 0 in the order of the starts of the
-/// subexpressions, named `_hoist_<n>` after the scope of the owner (§11.6),
+/// subexpressions, named `_hoist_<n>` after the qualifier (§11.6),
 /// in the order of their fields (§12.4: the `let`s in their order, then the
 /// output, then the body of each `par`, whose replica holds them).
 // S-1164: two hoisted subexpressions of one owner that start at one
@@ -388,24 +396,29 @@ pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
         let removed = info.gone_arguments(ast);
         marked.retain(|(e, ..)| !removed.contains(e));
     }
-    let out = info.output_index();
-    let rank = |o: Owner| match o {
-        Owner::Let(k) => k as usize,
-        Owner::Output => out,
-        Owner::Par(p) => out + 1 + p.0 as usize,
+    // SPEC-GAP(S-1637): preorder within each struct, with the output
+    // before its own nested bindings, after all direct statements.
+    let rank = |h: &Hoist| {
+        let replica = match h.owner {
+            Owner::Par(p) => Some(p.0),
+            _ => None,
+        };
+        let k = info.innermost_let(h.expr);
+        let output = k.is_none_or(|k| info.work_root(k) == info.output_index());
+        (replica, output, k)
     };
     marked.sort_by_key(|&(e, ..)| ast.expr(e).span.start);
     let mut hoists = Vec::with_capacity(marked.len());
     let mut next = HashMap::default();
     for (expr, stage, owner, guarded, arms) in marked {
         let span = ast.expr(expr).span;
-        let n = next.entry(qualifier(&info.nodes, owner)).or_insert(0);
+        let n = next.entry(qualifier(info, expr, owner)).or_insert(0);
         let name = names::local(HOIST, *n);
         *n += 1;
         let path = String::new();
         hoists.push(Hoist { expr, stage, guarded, owner, name, path, span, saved: Vec::new(), arms });
     }
-    hoists.sort_by_key(|h| rank(h.owner));
+    hoists.sort_by_key(rank);
     info.hoisted = hoists.iter().enumerate().map(|(i, h)| (h.expr, HoistId(i as u32))).collect();
     for i in 0..hoists.len() {
         let Some(&(m, _)) = hoists[i].arms.first() else { continue };
@@ -422,13 +435,14 @@ pub(super) fn qualify(info: &mut FlowInfo) {
         return;
     }
     let scopes = info.let_scopes();
-    for h in &mut info.hoists {
-        let scope = match qualifier(&info.nodes, h.owner) {
+    for i in 0..info.hoists.len() {
+        let h = &info.hoists[i];
+        let scope = match qualifier(info, h.expr, h.owner) {
             Owner::Let(k) => &scopes[k as usize],
             Owner::Par(p) => &info.nodes[p.0 as usize].path,
             Owner::Output => OUTPUT_SCOPE,
         };
-        h.path = names::qualify(scope, &h.name);
+        info.hoists[i].path = names::qualify(scope, &h.name);
     }
 }
 
@@ -517,7 +531,7 @@ impl FlowInfo {
                 break;
             }
             skipped.push(p);
-            inner = self.node(p).owner;
+            inner = self.par_around(ast, self.node(p).expr);
         }
         skipped
     }

@@ -168,8 +168,16 @@ impl Sites {
         let mut sites = HashMap::new();
         let mut walk = |root, key: &Key, owner| {
             let mut path = vec![];
-            let mut scopes = vec![(owner, 0)];
-            let mut stack = vec![(root, 0, 1)];
+            // A walk starts at each binding. A hoist in its initializer
+            // may live outside any replica surrounding that binding.
+            let mut scopes = Vec::new();
+            let pars = info.around(owner);
+            if let Some(&p) = pars.first() {
+                scopes.push((info.node(p).owner, 0));
+                scopes.extend(pars.into_iter().map(|p| (Owner::Par(p), 0)));
+            }
+            scopes.push((owner, 0));
+            let mut stack = vec![(root, 0, scopes.len())];
             while let Some((e, depth, level)) = stack.pop() {
                 path.truncate(depth);
                 scopes.truncate(level);
@@ -312,6 +320,28 @@ mod tests {
             bindings(names_c, "depth"),
             [key("z"), key("z.a"), key("z.a.b"), key("z.a.g"), key("w"), key("w.c"), key("_out.o"), Key::Output,]
         );
+    }
+
+    #[test]
+    fn hoists_inside_and_outside_a_replica_keep_the_inner_key() {
+        let src = "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let a = par i in 0..<2 {
+    let q = x * (p * 2.0) + x * (p * F32.from(i))
+    q + prev~(x)
+  }
+  a[0] + a[1]
+}";
+        let mut loaded = crate::Loaded::from_input(crate::PackageInput::single_file("m.onsa", src)).unwrap();
+        let a = crate::analyze_loaded(&mut loaded).unwrap();
+        assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+        let id = crate::graph::find_flow(&a, "f", None).unwrap();
+        let f = a.analysis.plan(FlowId::decl(id)).unwrap();
+        let module = a.analysis.ast(&a.pkg, a.analysis.def(id).module).unwrap();
+        let sites = Sites::new(&Source::new(module), &a.analysis, f);
+        assert_eq!(f.hoists.len(), 2);
+        for h in &f.hoists {
+            assert_eq!(sites.expressions[&h.expr].key, Key::Let(vec!["a".into(), "q".into()]));
+        }
     }
 
     #[test]

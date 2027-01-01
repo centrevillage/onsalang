@@ -1,0 +1,45 @@
+package flow_inner_let_names_c
+
+module flow_inner_let_names_c
+
+pub flow lp(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct lp.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    y.prev_0: prev[F32]  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct lp.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn lp.init(sample_rate: F32) -> lp.State
+  pub rt fn lp.reset(inout s: lp.State)
+  pub rt fn lp.process(inout s: lp.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn lp.process_inplace(inout s: lp.State, inout output: Span[F32])
+  pub fn lp.render(input: Span[F32], sample_rate: F32) -> lp.Rendered uses {Alloc}
+
+pub flow depth(
+  x: F32 at sample,
+  p: F32 at param,
+) -> F32 at sample
+  pub struct depth.State  // Affine; size 48, bulk 0, align 4, bulk align 1
+    z.a.b: prev[F32]  // offset 0, size 4
+    z.a.prev_0: prev[F32]  // offset 4, size 4
+    z.prev_0: prev[F32]  // offset 8, size 4
+    z.prev_1: prev[F32]  // offset 12, size 4
+    w.c: lp.State  // offset 16, size 8
+    _out.o: prev[F32]  // offset 24, size 4
+    _out.prev_0: prev[F32]  // offset 28, size 4
+    z._hoist_0: F32  // implicit; offset 32, size 4
+    z.a.g._hoist_0: F32  // implicit; offset 36, size 4
+    _out._hoist_0: F32  // implicit; offset 40, size 4
+    _poisoned: Bool  // implicit; offset 44, size 1
+    _initialized: Bool  // implicit; offset 45, size 1
+  pub struct depth.Params  // Copy; size 4, align 4
+    p: F32  // offset 0
+  pub struct depth.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn depth.init(sample_rate: F32) -> depth.State
+  pub rt fn depth.reset(inout s: depth.State)
+  pub rt fn depth.process(inout s: depth.State, params: depth.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn depth.process_inplace(inout s: depth.State, params: depth.Params, inout output: Span[F32])
+  pub fn depth.render(params: depth.Params, input: Span[F32], sample_rate: F32) -> depth.Rendered uses {Alloc}

@@ -1838,10 +1838,9 @@ fn nested_plan(src: &str, name: &str) -> FlowInfo {
 }
 
 // Bb and C still stop before planning. Retain the layout checks for
-// the delay argument, independent hoists and cross-stage reads.
-fn pending_plan(src: &str, name: &str, hoists: &[&str]) -> FlowInfo {
+// the delay argument and cross-stage reads.
+fn pending_plan(src: &str, name: &str) -> FlowInfo {
     use crate::flow::clocks::WALKED;
-    use onsa_syntax::ast::ExprId;
 
     let pkg = crate::tests::pkg(&[("main", src)]);
     let ast = &pkg.modules[0].parsed.ast;
@@ -1862,18 +1861,7 @@ fn pending_plan(src: &str, name: &str, hoists: &[&str]) -> FlowInfo {
     let diag = super::super::special::build(&a, id, &pkg.modules[0], &mut f, None, None).unwrap();
     assert!(onsa_diag::unsupported::is_unsupported(&diag), "{diag:?}");
     f.complete = true;
-    let marked = hoists
-        .iter()
-        .map(|&text| {
-            let e = (0..ast.exprs.len() as u32)
-                .map(ExprId)
-                .find(|&e| ast.expr(e).span.text_in(src).trim_matches(['(', ')']) == text)
-                .unwrap();
-            let owner = f.innermost_let(e).map_or(Owner::Output, |k| Owner::Let(k as u32));
-            (e, ClockStage::Param, owner, false, vec![])
-        })
-        .collect();
-    super::build(&mut f, ast, marked);
+    super::build(&mut f, ast, vec![]);
     let lp = crate::FlowId::decl(crate::tests::own_def(&a, "lp"));
     let mut plans = [(lp, a.plan(lp).unwrap().clone()), (key, f)];
     super::entries::reclose(&pkg, &mut a, &mut plans);
@@ -1901,7 +1889,7 @@ fn layout(f: &FlowInfo, owner: Owner) -> Vec<&str> {
 
 #[test]
 fn nested_let_fields_and_store_order() {
-    let f = pending_plan(INNER_NAMES_C, "depth", &["p * 2.0", "p * 3.0", "p * 4.0"]);
+    let f = nested_plan(INNER_NAMES_C, "depth");
     assert_eq!(
         layout(&f, Owner::Output),
         [
@@ -1925,7 +1913,7 @@ fn nested_let_fields_and_store_order() {
 
 #[test]
 fn nested_let_collisions() {
-    let f = pending_plan(INNER_NAMES_BB, "same_names", &[]);
+    let f = pending_plan(INNER_NAMES_BB, "same_names");
     assert_eq!(
         layout(&f, Owner::Output),
         ["v.d#2", "v.d#3.lp_0", "v.d#3.prev_0", "s.prev_0#2", "s.prev_0", "line.buf", "line.w", "line.buf#2",]
@@ -1988,6 +1976,73 @@ pub flow f(x: F32 at sample, m: F32 at event) -> F32 at sample {
   }
   z
 }";
-    let f = pending_plan(src, "f", &[]);
+    let f = pending_plan(src, "f");
     assert_eq!(names(&f, f.phase_nodes(None)), ["z.e.prev_0", "z.s.lp_0", "z.d.lp_0", "z.a.par_0", "z._0.lp_0"]);
+}
+
+#[test]
+fn nested_hoist_preorder_and_output() {
+    let f = nested_plan(
+        "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let a = {
+    let b = x * (p * 2.0)
+    b * (p * 3.0)
+  }
+  let c = x * (p * 4.0)
+  a + c + ({
+    let h = x * (p * 7.0)
+    h * (p * 6.0)
+  })
+}",
+        "f",
+    );
+    assert_eq!(
+        layout(&f, Owner::Output),
+        ["a._hoist_0", "a.b._hoist_0", "c._hoist_0", "_out._hoist_0", "_out.h._hoist_0"]
+    );
+}
+
+#[test]
+fn nested_hoists_share_numbers_across_replica_boundaries() {
+    let src = "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let a = {
+    let m = par i in 0..<2 {
+      let n = par j in 0..<2 {
+        let q = x * (p * 2.0) + x * (p * F32.from(i)) + x * (p * F32.from(j))
+        q + prev~(x)
+      }
+      n[0] + n[1]
+    }
+    m[0] + m[1]
+  }
+  a
+}";
+    let pkg = crate::tests::pkg(&[("main", src)]);
+    let f = nested_plan(src, "f");
+    let (i, j) = (named(&f, "a.m"), named(&f, "a.m.n"));
+    assert_eq!(layout(&f, Owner::Output), ["a.m", "a.m.n.q._hoist_0"]);
+    assert_eq!(layout(&f, Owner::Par(i)), ["n", "n.q._hoist_1"]);
+    assert_eq!(layout(&f, Owner::Par(j)), ["prev_0", "q._hoist_2"]);
+    for (h, (owner, skipped)) in
+        f.hoists.iter().zip([(Owner::Let(1), vec![j, i]), (Owner::Par(i), vec![j]), (Owner::Par(j), vec![])])
+    {
+        assert_eq!(h.owner, owner);
+        assert_eq!(f.first_only(&pkg.modules[0].parsed.ast, f.hoist_of(h.expr).unwrap()), skipped);
+    }
+}
+
+#[test]
+fn an_index_in_the_choice_keeps_the_hoist_in_the_replica() {
+    let f = nested_plan(
+        "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let ys = par i in 0..<2 {
+    let q = if i == 0 { x * (p * 2.0) } else { x }
+    q
+  }
+  ys[0] + ys[1]
+}",
+        "f",
+    );
+    assert_eq!(layout(&f, Owner::Output), ["ys.par_0"]);
+    assert_eq!(layout(&f, Owner::Par(named(&f, "ys.par_0"))), ["q._hoist_0"]);
 }

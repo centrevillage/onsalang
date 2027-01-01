@@ -443,7 +443,7 @@ impl Structs<'_> {
             self.contents(Owner::Par(id), &mut inner);
             let hoists = info.hoists.iter().enumerate().filter(|(_, x)| x.owner == Owner::Par(id));
             let hoist = |(h, x): (usize, &Hoist)| Field {
-                name: x.name.clone(),
+                name: info.relative(x.owner, &x.path).to_owned(),
                 of: FieldOf::Hoist(HoistId(h as u32)),
                 bulk: false,
             };

@@ -571,7 +571,8 @@ impl Analysis {
 
 #[test]
 fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
-    let a = good(
+    let pkg = crate::tests::pkg(&[(
+        "main",
         "flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let z = prev~(x)
   if x > z {
@@ -580,20 +581,22 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
     y + y
   } else { z }
 }",
-    );
+    )]);
+    let a = specialized(&pkg);
+    assert!(a.diagnostics.is_empty());
     let mut f = a.plan(decl(&a, "f")).unwrap().clone();
-    assert!(pending_inner(&f, &[], HashSet::default()).is_none());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_none());
     let y = f.let_at(1).locals[0];
     assert_eq!(f.own_stage(y), Some(ClockStage::SAMPLE));
     assert!(!f.let_at(1).state);
     f.read_at.get_mut(&y).unwrap().insert(ClockStage::Param);
-    assert!(pending_inner(&f, &[], HashSet::default()).is_some());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_some());
     f.read_at.get_mut(&y).unwrap().remove(&ClockStage::Param);
     let key = (f.let_at(2).init, reads::UseId::Position);
     f.positions.insert(key, None);
-    assert!(pending_inner(&f, &[], HashSet::default()).is_some());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_some());
     f.positions.remove(&key);
-    assert!(pending_inner(&f, &[], HashSet::default()).is_some());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_some());
 }
 
 #[test]
@@ -627,8 +630,8 @@ fn inner_let_pending_outer_mem() {
 }
 
 #[test]
-fn inner_let_pending_hoist_in_same_root() {
-    let a = analyze(
+fn inner_let_independent_hoist_in_same_root() {
+    good(
         "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let o = {
     let y = x + x
@@ -637,7 +640,6 @@ fn inner_let_pending_hoist_in_same_root() {
   o
 }",
     );
-    assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0200]);
 }
 
 #[test]
@@ -668,6 +670,12 @@ flow acc(x: I32 at sample) -> I32 at sample { x }
 flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
 flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
     for body in [
+        "{ let t = (p * 2) at sample\n x * t }",
+        "{ let t = { p * 2 }\n x * t }",
+        "{ let _ = p * 2\n x * (p + 1) }",
+        "{ let t = p * 2\n x * (p + 1) + t }",
+        "{ let t = x * (p + 1)\n prev~(t) }",
+        "if x > 0 { let t = p * 2\n scale~(x, t) } else { x }",
         "prev~({ let t = x + 1\n t })",
         "delay~({ let t = acc~(x)\n t }, 4)",
         "{ let t = x + 1\n prev~(t) }",
@@ -740,10 +748,10 @@ pub flow f(x: I32 at sample) -> I32 at sample {
     let key = (f.let_at(1).init, reads::UseId::Position);
     // pending_inner runs before the callees add their stage work.
     f.work.clear();
-    assert!(pending_inner(&f, &[], HashSet::default()).is_none());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_none());
     let p = f.positions.get_mut(&key).unwrap().as_mut().unwrap();
-    assert_eq!(p.replica.take(), Some(NodeId(0)));
-    assert!(pending_inner(&f, &[], HashSet::default()).is_some());
+    assert_eq!(p.pars.pop(), Some(NodeId(0)));
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_some());
     let mut inputs = crate::ConstInputs::default();
     inputs.never.insert((id.flow, f.nodes[1].expr));
     let a = crate::fresh(&pkg, &inputs);
@@ -759,4 +767,24 @@ pub flow f(x: I32 at sample) -> I32 at sample {
     good(&format!("{head}\n let c = x + a\n {{ let t = acc~(c)\n t }}\n}}"));
     let a = analyze(&format!("{head}\n let b = {{ let t = acc~(a)\n t }}\n let c = x + b\n c\n}}"));
     assert!(matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)), "{:?}", a.diagnostics);
+}
+
+#[test]
+fn a_specialized_hoist_of_the_entire_inner_value_waits() {
+    let src = "pub flow f(x: I32 at sample, y: I32 at sample) -> I32 at sample {
+  {
+    let t = (x * 2) at sample
+    y + t
+  }
+}";
+    good(src);
+    for at in ["init", "param"] {
+        let a =
+            analyze(&format!("{src}\npub flow call(p: I32 at {at}, y: I32 at sample) -> I32 at sample {{ f~(p, y) }}"));
+        assert!(
+            matches!(&a.diagnostics[..], [d] if d.code == Code::E0200 && d.feature == Some(Feature::InnerLet)),
+            "{:?}",
+            a.diagnostics
+        );
+    }
 }

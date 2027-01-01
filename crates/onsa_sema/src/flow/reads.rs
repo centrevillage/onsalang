@@ -29,27 +29,31 @@ pub(super) enum UseId {
     Part(ExprId),
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Position {
+    pub(super) place: Place,
+    pub(super) guard: Cond,
+    arg: UseId,
+    path: Vec<(FlowStep, ExprId)>,
+    pub(super) pars: Vec<NodeId>,
     pub(super) at: ClockStage,
     pub(super) root: usize,
-    pub(super) replica: Option<NodeId>,
 }
 
-// A second visit or a placement other than Here leaves no local proof.
+// A second visit leaves no unique evaluation.
 pub(super) type Positions = HashMap<(ExprId, UseId), Option<Position>>;
 
-fn position(rows: &Positions, init: ExprId) -> Option<Position> {
-    rows.get(&(init, UseId::Position)).copied().flatten()
+fn position(rows: &Positions, init: ExprId) -> Option<&Position> {
+    rows.get(&(init, UseId::Position))?.as_ref()
 }
 
 impl FlowInfo {
-    pub(super) fn position(&self, init: ExprId) -> Option<Position> {
+    pub(super) fn position(&self, init: ExprId) -> Option<&Position> {
         position(&self.positions, init)
     }
 
     pub fn replica_of_let(&self, k: usize) -> Option<NodeId> {
-        self.position(self.let_at(k).init)?.replica
+        self.position(self.let_at(k).init)?.pars.last().copied()
     }
 
     pub fn has_inner_lets(&self) -> bool {
@@ -126,14 +130,6 @@ pub(super) fn locals(body: &BodyInfo, ast: &Ast, roots: impl Iterator<Item = Exp
     reads
 }
 
-// A read may be further inside a branch or replica, but never outside
-// the binding's guards or in a separately evaluated argument.
-struct Scope {
-    arg: UseId,
-    path: Vec<(FlowStep, ExprId)>,
-    pars: Vec<NodeId>,
-}
-
 struct Marker<'a> {
     ast: &'a Ast,
     text: &'a str,
@@ -177,10 +173,9 @@ struct Marker<'a> {
     /// each ([`Marker::konst_cond`]).
     args: Vec<usize>,
     /// Arguments evaluated separately, and refusals at an inner initializer's position.
-    part_args: HashSet<ExprId>,
+    part_args: HashMap<ExprId, lets::Argument>,
     arg: UseId,
     saving: bool,
-    scopes: HashMap<usize, Scope>,
     local_reads: HashSet<ExprId>,
     conditional: Vec<(usize, Diagnostic)>,
     def: DefId,
@@ -273,10 +268,9 @@ pub(super) fn mark_all(
         arm_of: HashMap::default(),
         branch_arg: false,
         args: Vec::new(),
-        part_args: HashSet::default(),
+        part_args: HashMap::default(),
         arg: UseId::Position,
         saving: false,
-        scopes: HashMap::default(),
         local_reads: HashSet::default(),
         conditional: Vec::new(),
         def: id,
@@ -431,13 +425,27 @@ impl Marker<'_> {
         })
     }
 
-    /// Only an evaluation in place contributes a local position.
-    fn evaluation(&self, block: ExprId, at: ClockStage, place: Place) -> Option<Position> {
-        if self.konst || self.saving || place != Place::Here {
+    /// Record the actual evaluation, including a discard, before checking its uses.
+    fn evaluation(&self, block: ExprId, at: ClockStage, place: Place, guard: Cond) -> Option<Position> {
+        if self.saving {
             return None;
         }
         self.info.clocks.stage(block)?.stage()?;
-        Some(Position { at, root: self.consumer, replica: self.pars.last().copied() })
+        let place = if self.konst { Place::Const } else { place };
+        let at = match place {
+            Place::Here | Place::Const => at,
+            Place::Hoist(s) | Place::Field(s) | Place::Arm(s) | Place::Check(s) => s,
+            Place::Refuse(_) | Place::NotCopy(_) => return None,
+        };
+        Some(Position {
+            place,
+            guard,
+            at,
+            arg: self.arg,
+            path: self.path.clone(),
+            pars: self.pars.clone(),
+            root: self.consumer,
+        })
     }
 
     /// Marks `e`, read at the stage `at` under the conditions `g` on its
@@ -456,8 +464,7 @@ impl Marker<'_> {
         if let Some(k) = self.info.innermost_let(e) {
             let l = self.info.let_at(k);
             if l.init == e && !self.info.scopes.direct(l.block) {
-                self.scopes.insert(k, Scope { arg: self.arg, path: self.path.clone(), pars: self.pars.clone() });
-                let row = self.evaluation(l.block, at, place);
+                let row = self.evaluation(l.block, at, place, g);
                 self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(row);
             }
         }
@@ -468,10 +475,14 @@ impl Marker<'_> {
                 if !self.seen.insert(e) {
                     return;
                 }
-                let owner = match (self.hoist_par(e, s), self.consumer) {
-                    (Some(p), _) => Owner::Par(p),
-                    (None, k) if k < self.info.output_index() => Owner::Let(k as u32),
-                    (None, _) => Owner::Output,
+                // S-1582. Outside all replicas the containing binding is
+                // the one around the outermost par, not a binding in its body.
+                let owner = match self.hoist_par(e, s) {
+                    Some(p) => Owner::Par(p),
+                    None => {
+                        let site = self.pars.first().map_or(e, |&p| self.info.node(p).expr);
+                        self.info.innermost_let(site).map_or(Owner::Output, |k| Owner::Let(k as u32))
+                    }
                 };
                 let guarded = g != Cond::None && matches!(place, Place::Hoist(_));
                 let arms = if matches!(place, Place::Arm(_)) { self.chain(e, s) } else { Vec::new() };
@@ -656,13 +667,13 @@ impl Marker<'_> {
         if matches!(self.ast.expr(e).kind, ExprKind::Feedback(_)) {
             self.out.blocked.insert(self.consumer);
         }
-        let Some(scope) = self.scopes.get(&k) else { return };
-        let pos = position(&self.out.positions, self.info.let_at(k).init);
+        let Some(scope) = position(&self.out.positions, self.info.let_at(k).init) else { return };
         if self.saving
             || self.arg != scope.arg
             || !self.path.starts_with(&scope.path)
             || !self.pars.starts_with(&scope.pars)
-            || !pos.is_some_and(|p| p.at == at && p.root == self.consumer)
+            || scope.at != at
+            || scope.root != self.consumer
             || !self.local_reads.insert(e)
         {
             self.out.blocked.insert(self.consumer);
@@ -797,7 +808,7 @@ impl Marker<'_> {
         #[cfg(test)]
         super::hoist::tests::marked_arg(s, inner);
         let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
-        self.part_args.insert(x);
+        self.part_args.insert(x, lets::Argument { at: s, reach: depth });
         self.args.push(k);
         self.mark(x, s, inner);
         self.args.pop();
@@ -1035,7 +1046,7 @@ impl Marker<'_> {
             // SPEC-GAP(S-1633): report the first ordinary read through inner lets.
             d.span = match uses[k] {
                 // A part alone needs no field for the read at this position.
-                lets::Terminal { part: true, ordinary: None, .. } => continue,
+                lets::Terminal { part: Some(_), ordinary: None, .. } => continue,
                 _ if onsa_diag::unsupported::is_unsupported(&d) => {
                     Diagnostic::keep_first(&mut self.out.diag, d, self.ast.bare());
                     continue;

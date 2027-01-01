@@ -507,7 +507,7 @@ pub(super) fn build(
     info.lets.all_mut().iter_mut().zip(state).for_each(|(l, s)| l.state = s);
     if info.complete {
         info.mark_gone(id, &a.inputs.never);
-        if let Some(span) = pending_inner(info, &m.hoisted, m.blocked) {
+        if let Some(span) = pending_inner(info, ast, &m.hoisted, m.blocked) {
             info.complete = false;
             return reads::unused(a, id, ast, info)
                 .or_else(|| Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[])));
@@ -521,9 +521,14 @@ pub(super) fn build(
     m.diag
 }
 
-/// M11-06 Ba. Require one local evaluation per statement. The roots
+/// M11-06 Ca. Require one local evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
-fn pending_inner(info: &FlowInfo, hoisted: &[hoist::Marked], mut closed: HashSet<usize>) -> Option<Span> {
+fn pending_inner(
+    info: &FlowInfo,
+    ast: &onsa_syntax::ast::Ast,
+    hoisted: &[hoist::Marked],
+    mut closed: HashSet<usize>,
+) -> Option<Span> {
     let inner = |l: &FlowLet| !info.scopes.direct(l.block);
     let rows = info.all_lets().iter().enumerate().filter(|(_, l)| inner(l));
     let (_, first) = rows.clone().next()?;
@@ -559,20 +564,26 @@ fn pending_inner(info: &FlowInfo, hoisted: &[hoist::Marked], mut closed: HashSet
         }
         conditions.extend(node.chain.iter().filter_map(|m| m.cond));
     }
-    // Allow only the existing hoist of a whole modifier condition.
-    // The marker checks the actual reads inside it at the hoisted stage.
+    // A separate init/param subexpression can move. Moving a statement
+    // with it still waits, except for the already supported whole condition.
+    let lets = info.all_lets();
     let mut allowed = HashSet::default();
-    for &(e, s, owner, ..) in hoisted {
-        let k = match owner {
-            Owner::Output => info.output_index(),
-            Owner::Let(k) => k as usize,
-            Owner::Par(p) => info.work_root(info.node_owners()[p.0 as usize]),
-        };
-        if conditions.contains(&e) {
-            allowed.insert((k as u32, s));
-        } else {
-            closed.insert(k);
+    let mut moved = HashSet::default();
+    for &(e, s, ..) in hoisted {
+        let k = info.innermost_let(e).map_or(info.output_index(), |k| info.work_root(k));
+        let span = ast.expr(e).span;
+        let next = lets.partition_point(|l| l.span.start < span.start);
+        let independent = hoist::GUARDED.contains(&s)
+            && !info.late.contains(&e)
+            && !lets.get(next).is_some_and(|l| span.contains(l.span.start));
+        if !conditions.contains(&e) {
+            if !independent {
+                closed.insert(k);
+                continue;
+            }
+            moved.insert(k);
         }
+        allowed.insert((k as u32, s));
     }
     for &(k, _) in info.work.difference(&allowed) {
         closed.insert(k as usize);
@@ -580,14 +591,24 @@ fn pending_inner(info: &FlowInfo, hoisted: &[hoist::Marked], mut closed: HashSet
     for (k, l) in rows {
         let local = info.position(l.init).is_some_and(|p| {
             let replica = match info.scopes.replica.get(&k) {
-                Some(e) => info.node_of.get(e).is_some_and(|&id| p.replica == Some(id)),
-                None => p.replica.is_none(),
+                Some(e) => info.node_of.get(e).is_some_and(|&id| p.pars.last() == Some(&id)),
+                None => p.pars.is_empty(),
             };
+            let Some(stage) = l.stage.stage() else { return false };
+            // A transparent block or `at` can leave the initializer Here
+            // while its whole value moves. That needs the binding's own field.
+            if moved.contains(&p.root)
+                && hoist::GUARDED.contains(&stage)
+                && p.guard.tickless(stage).is_some_and(|s| s < p.at)
+            {
+                return false;
+            }
             replica
+                && p.place == hoist::Place::Here
                 && p.root == info.work_root(k)
                 && !closed.contains(&p.root)
                 && !l.state
-                && l.stage.stage().is_some_and(|stage| stage <= p.at)
+                && stage <= p.at
                 && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.len() == 1 && s.contains(&p.at)))
         });
         if !local {

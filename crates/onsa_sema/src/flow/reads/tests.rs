@@ -379,7 +379,7 @@ pub flow f(x: F32 at sample, gate: Bool at sample, n: U32 at init) -> F32 at sam
 /// raises the binding to the sample clock of the selection.
 #[test]
 fn only_a_part_inside_the_arm_raises_its_binding() {
-    for (body, pending) in [
+    for (body, hoisted) in [
         ("if gate { pp~(x, match E.A(p) { E.A(v) => { let z = v\n z }, _ => 0.0 }) } else { x }", false),
         ("match E.A(p) { E.A(v) if gate => { let y = v\n let c = y at param\n c + x }, _ => x }", true),
     ] {
@@ -391,12 +391,11 @@ pub flow f(x: F32 at sample, gate: Bool at sample, p: F32 at param) -> F32 at sa
 }}"
         );
         let a = crate::tests::check(&src);
-        if !pending {
-            assert!(a.diagnostics.is_empty(), "{src}: {:?}", a.diagnostics);
-            continue;
-        }
-        let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
-        assert_eq!(d.feature, Some(super::Feature::InnerLet), "{body}: {d:?}");
+        assert!(a.diagnostics.is_empty(), "{src}: {:?}", a.diagnostics);
+        // Only the scrutinee moves. The two statements stay under the guard.
+        let f = a.plan(crate::FlowId::decl(crate::tests::own_def(&a, "f"))).unwrap();
+        let parts: Vec<_> = f.hoists.iter().map(|h| h.span.text_in(&src)).collect();
+        assert_eq!(parts, if hoisted { vec!["E.A(p)"] } else { vec![] });
     }
 }
 
