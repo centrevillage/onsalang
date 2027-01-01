@@ -28,6 +28,7 @@ pub(super) struct Uses {
 pub(super) struct Argument {
     pub(super) reach: usize,
     pub(super) at: ClockStage,
+    pub(super) expr: ExprId,
 }
 
 #[derive(Clone, Copy, Default)]

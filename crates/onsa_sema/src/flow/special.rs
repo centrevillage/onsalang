@@ -521,7 +521,7 @@ pub(super) fn build(
     m.diag
 }
 
-/// M11-06 Ca. Require one local evaluation per statement. The roots
+/// M11-06 Cb. Require one evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
 fn pending_inner(
     info: &FlowInfo,
@@ -564,24 +564,18 @@ fn pending_inner(
         }
         conditions.extend(node.chain.iter().filter_map(|m| m.cond));
     }
-    // A separate init/param subexpression can move. Moving a statement
-    // with it still waits, except for the already supported whole condition.
+    // Hoists may move independent expressions, but not a statement.
     let lets = info.all_lets();
     let mut allowed = HashSet::default();
-    let mut moved = HashSet::default();
     for &(e, s, ..) in hoisted {
         let k = info.innermost_let(e).map_or(info.output_index(), |k| info.work_root(k));
         let span = ast.expr(e).span;
         let next = lets.partition_point(|l| l.span.start < span.start);
-        let independent = hoist::GUARDED.contains(&s)
+        let independent = (hoist::GUARDED.contains(&s) || s.slow_tick())
             && !info.late.contains(&e)
             && !lets.get(next).is_some_and(|l| span.contains(l.span.start));
-        if !conditions.contains(&e) {
-            if !independent {
-                closed.insert(k);
-                continue;
-            }
-            moved.insert(k);
+        if !conditions.contains(&e) && !independent {
+            closed.insert(k);
         }
         allowed.insert((k as u32, s));
     }
@@ -595,21 +589,15 @@ fn pending_inner(
                 None => p.pars.is_empty(),
             };
             let Some(stage) = l.stage.stage() else { return false };
-            // A transparent block or `at` can leave the initializer Here
-            // while its whole value moves. That needs the binding's own field.
-            if moved.contains(&p.root)
-                && hoist::GUARDED.contains(&stage)
-                && p.guard.tickless(stage).is_some_and(|s| s < p.at)
-            {
-                return false;
-            }
             replica
                 && p.place == hoist::Place::Here
                 && p.root == info.work_root(k)
                 && !closed.contains(&p.root)
-                && !l.state
                 && stage <= p.at
-                && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.len() == 1 && s.contains(&p.at)))
+                // A local read can occur at the event or where its value is
+                // reached (§11.3). Only a field across stages waits for Cc.
+                && (!l.state || !matches!(stage, ClockStage::Event(_)))
+                && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| at >= p.at)))
         });
         if !local {
             return Some(l.span);

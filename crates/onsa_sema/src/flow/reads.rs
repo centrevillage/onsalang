@@ -52,6 +52,11 @@ impl FlowInfo {
         position(&self.positions, init)
     }
 
+    /// The stage function that binds this inner statement (§11.3).
+    pub fn inner_stage(&self, init: ExprId) -> Option<ClockStage> {
+        self.position(init).map(|p| self.run_stage(p.at))
+    }
+
     pub fn replica_of_let(&self, k: usize) -> Option<NodeId> {
         self.position(self.let_at(k).init)?.pars.last().copied()
     }
@@ -307,10 +312,21 @@ pub(super) fn mark_all(
     }
     // A constant let is one entry, including an unused or destructured value.
     for (k, l) in info.direct_lets().filter(|(_, l)| l.stage == Clock::Const) {
+        let mut expr = l.init;
+        if let ExprKind::Block(b) = &ast.expr(expr).kind
+            && !b.stmts.is_empty()
+            && let Some(tail) = b.tail
+        {
+            m.consumer = k;
+            for x in ast.work_exprs(expr).into_iter().filter(|&x| x != tail) {
+                m.mark(x, ClockStage::Init, Cond::None);
+            }
+            expr = tail;
+        }
         m.out.konsts.push(FlowConst {
             selectors: Vec::new(),
             pars: Vec::new(),
-            expr: l.init,
+            expr,
             cond: Cond::None,
             path: Vec::new(),
             binding: Some(k),
@@ -430,7 +446,7 @@ impl Marker<'_> {
         if self.saving {
             return None;
         }
-        self.info.clocks.stage(block)?.stage()?;
+        self.info.clocks.stage(block)?;
         let place = if self.konst { Place::Const } else { place };
         let at = match place {
             Place::Here | Place::Const => at,
@@ -454,6 +470,23 @@ impl Marker<'_> {
     /// there too. Record a computed constant once. Keep its parts marked
     /// at runtime stages for state layout and the flow graph.
     fn mark(&mut self, e: ExprId, at: ClockStage, g: Cond) {
+        // The tail alone determines a block's value. Start each statement
+        // at its own stage before choosing fields for its subexpressions.
+        let inner = self
+            .info
+            .innermost_let(e)
+            .map(|k| self.info.let_at(k))
+            .filter(|l| l.init == e && !self.info.scopes.direct(l.block));
+        let mut at = at;
+        if let Some(l) = inner
+            && let Some(s) = l.stage.stage()
+        {
+            if matches!(s, ClockStage::Init | ClockStage::Param) {
+                at = g.tickless(s).unwrap_or(at);
+            } else if matches!(s, ClockStage::Tick(_)) && (g.admits(s) || s == ClockStage::SAMPLE) {
+                at = s;
+            }
+        }
         let (place, g) = match self.konst {
             true => (Place::Here, g),
             false => match self.place(e, at, g) {
@@ -461,11 +494,16 @@ impl Marker<'_> {
                 place => (place, g),
             },
         };
-        if let Some(k) = self.info.innermost_let(e) {
-            let l = self.info.let_at(k);
-            if l.init == e && !self.info.scopes.direct(l.block) {
-                let row = self.evaluation(l.block, at, place, g);
-                self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(row);
+        if let Some(l) = inner {
+            let row = self.evaluation(l.block, at, place, g);
+            if let Some(p) = position(&self.out.positions, e)
+                && row.as_ref().is_some_and(|r| r.at == p.at && r.arg == p.arg && r.path == p.path && r.pars == p.pars)
+            {
+                return;
+            }
+            self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(row);
+            if g != Cond::None && g != Cond::Late && !self.konst {
+                self.read_conds(at, usize::MAX);
             }
         }
         let at = match place {
@@ -669,15 +707,15 @@ impl Marker<'_> {
         }
         let Some(scope) = position(&self.out.positions, self.info.let_at(k).init) else { return };
         if self.saving
-            || self.arg != scope.arg
+            || self.arg != scope.arg && matches!(at, ClockStage::Event(_))
             || !self.path.starts_with(&scope.path)
             || !self.pars.starts_with(&scope.pars)
-            || scope.at != at
+            || scope.at > at
             || scope.root != self.consumer
-            || !self.local_reads.insert(e)
         {
             self.out.blocked.insert(self.consumer);
         }
+        self.local_reads.insert(e);
     }
 
     fn mark_positions(&mut self, e: ExprId, at: ClockStage, g: Cond) {
@@ -808,7 +846,7 @@ impl Marker<'_> {
         #[cfg(test)]
         super::hoist::tests::marked_arg(s, inner);
         let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
-        self.part_args.insert(x, lets::Argument { at: s, reach: depth });
+        self.part_args.insert(x, lets::Argument { at: s, reach: depth, expr: x });
         self.args.push(k);
         self.mark(x, s, inner);
         self.args.pop();
@@ -1038,7 +1076,13 @@ impl Marker<'_> {
     fn check_conditional(&mut self) {
         let uses = self.info.uses.terminals(self.ast, self.info.all_lets(), &self.part_args, &self.local_reads);
         for (k, end) in uses.iter().enumerate() {
-            if end.unplaced {
+            let init = self.info.let_at(k).init;
+            let scope = position(&self.out.positions, init);
+            // The prefix ends at the argument's entry. Choices made inside
+            // that same argument already belong to its evaluation.
+            let cut =
+                end.part.zip(scope).is_some_and(|(arg, p)| p.arg != UseId::Part(arg.expr) && arg.reach < p.path.len());
+            if end.unplaced || cut {
                 self.out.blocked.insert(self.info.work_root(k));
             }
         }

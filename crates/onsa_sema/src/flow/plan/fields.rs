@@ -401,7 +401,11 @@ impl Structs<'_> {
         if let Owner::Let(k) = owner {
             let l = info.let_at(k as usize);
             if l.state {
+                // SPEC-GAP(S-1637): even a stateless par keeps its inner values per replica.
                 for &v in &l.locals {
+                    if info.position(l.init).is_some() && !info.stored(Kept::Local(v)) {
+                        continue;
+                    }
                     let name = info.relative(owner, info.signal_path(v)).to_owned();
                     out.push(Field { name, of: FieldOf::Let(v), bulk: false });
                 }

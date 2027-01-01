@@ -322,8 +322,7 @@ impl Choose<'_> {
     fn part(&self, e: ExprId) -> bool {
         let kind = &self.ast.expr(e).kind;
         !(self.local(e)
-            || matches!(kind, ExprKind::At { .. } | ExprKind::Par { .. })
-            || value_of(kind).is_some()
+            || matches!(kind, ExprKind::At { .. } | ExprKind::Par { .. } | ExprKind::Block(_))
             || self.nodes.contains_key(&e)
             || self.sample_rate.contains(&e)
             || self.sample_tick.contains(&e))
@@ -798,6 +797,9 @@ fn part_write(info: &FlowInfo, e: ExprId, g: Guards) -> Vec<ClockStage> {
 /// (S-1157) its stage, else of a check (S-888 (c′)); and whether it is of
 /// [`FlowInfo::late`].
 fn write(info: &FlowInfo, e: ExprId) -> Option<(ClockStage, bool)> {
+    if let Some(s) = info.inner_stage(e) {
+        return Some((s, false));
+    }
     let guarded = info.hoist_of(e).map(|h| info.hoist(h)).filter(|h| h.written() == Written::Guarded);
     guarded.map(|h| h.stage).or(info.check_of(e)).map(|s| (s, info.late.contains(&e)))
 }

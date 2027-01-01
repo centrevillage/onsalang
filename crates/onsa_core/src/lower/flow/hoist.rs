@@ -15,7 +15,7 @@ use super::*;
 mod tests;
 
 /// [`work`] of the stage and in the scope the function is lowered in.
-pub(super) fn walk(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, out: &mut Vec<Stmt>) -> R<()> {
+pub(in crate::lower) fn walk(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, out: &mut Vec<Stmt>) -> R<()> {
     let (s, state) = super::branches::here(cx, cx.ast.expr(e).span)?;
     let info = cx.flow.as_ref().expect("flow context").info;
     work(lw, cx, info, e, s, &state, out)
@@ -111,6 +111,10 @@ fn work_of(
     let flow = &cx.flow.as_ref().expect("flow context").now;
     let (saving, guards) = (flow.saving, flow.guards);
     let now = info.late.contains(&e) == saving;
+    if !saving && guards != Some(false) && info.inner_stage(e) == Some(s) {
+        let k = info.innermost_let(e).expect("inner statement");
+        return super::super::body::lower_stmt(lw, cx, info.let_at(k).stmt, out);
+    }
     // Of the walk now by its guards; one of arms is of `arm_writes`.
     let pass = |w: Written| w != Written::Arm && guards.is_none_or(|g| g == (w == Written::Guarded));
     let mine = |h: &Hoist| h.stage == s && pass(h.written());

@@ -93,6 +93,15 @@ impl FlowInfo {
         let param =
             |s: Option<ClockStage>| if s == Some(ClockStage::Param) { FieldInit::Later } else { FieldInit::Set };
         match of {
+            FieldOf::Let(l)
+                if self
+                    .let_of_local()
+                    .get(&l)
+                    .and_then(|&k| self.position(self.let_at(k).init))
+                    .is_some_and(|p| p.at == ClockStage::Init && p.guard != super::super::hoist::Cond::None) =>
+            {
+                FieldInit::Later
+            }
             FieldOf::Input(l) | FieldOf::Let(l) => param(self.own_stage(l)),
             FieldOf::Node(id, Part::K | Part::F) => match self.node(id).kind {
                 PlanKind::Vdelay { split: VdelaySplit::Keep(s), .. } => param(Some(s)),

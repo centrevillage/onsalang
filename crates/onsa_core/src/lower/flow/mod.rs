@@ -111,6 +111,7 @@ use boundary::{gen_params_default, gen_process, gen_process_inplace, gen_render}
 pub(crate) use generated::burst_ty;
 use generated::{Gen, Replicas, around, init_value, replicas_place, ring_len, sfield, spread};
 pub(crate) use hoist::HoistUses;
+pub(super) use hoist::walk as walk_work;
 pub(crate) use nodes::{lower_flow_expr, made_in};
 use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stage};
 use state::state_fields;
@@ -426,7 +427,7 @@ pub struct FlowLowerCx<'b> {
 /// its function.
 #[derive(Debug)]
 pub(crate) struct StageCx {
-    stage: ClockStage,
+    pub(super) stage: ClockStage,
     /// Sema local index → the expression to read instead (`s.r`, `p.fc`, `cfg.time`).
     pub(crate) local_override: HashMap<u32, Expr>,
     /// Node expression → its value once computed (a temporary).

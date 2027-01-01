@@ -107,7 +107,8 @@ impl FlowLowerCx<'_> {
                 assign(out, &dst, x.clone())?;
                 assign(out, &marked, lit(Types::BOOL, mark_at, Lit::Bool(true)))?;
             }
-            store_field(lw, self.info, state, v, span, x, out)?;
+            let scope = self.now.scopes.last().expect("flow state");
+            store_field(lw, self.info, &scope.state, v, span, x, out)?;
         }
         Ok(())
     }
@@ -244,11 +245,8 @@ impl Replicas {
         body: impl FnOnce(&mut Lowerer, &mut FnCx, &Replicas, &Expr, &mut Vec<Stmt>) -> R<T>,
     ) -> R<T> {
         let (r, elem) = replicas(lw, cx, id, state, span)?;
-        cx.flow.as_mut().expect("flow context").push_scope(elem.clone());
         let mut stmts = Vec::new();
-        let done = body(lw, cx, &r, &elem, &mut stmts);
-        cx.flow.as_mut().expect("flow context").now.scopes.pop();
-        let v = done?;
+        let v = Self::in_replica(lw, cx, id, &elem, |lw, cx| body(lw, cx, &r, &elem, &mut stmts))?;
         if !stmts.is_empty() {
             r.each(out, span, stmts);
         }
@@ -280,12 +278,39 @@ impl Replicas {
             let k = wrapping_binary(BinOp::Add, local_expr(cx, var, span), u32_lit(span, r.from), span);
             stmts.push(stmt(span, StmtKind::Let(own, k)));
         }
-        cx.flow.as_mut().expect("flow context").push_scope(elem);
-        let v = body(lw, cx);
-        cx.flow.as_mut().expect("flow context").now.scopes.pop();
-        let mut body = Block { stmts, value: Some(Box::new(v?)) };
+        let v = Self::in_replica(lw, cx, id, &elem, body)?;
+        let mut body = Block { stmts, value: Some(Box::new(v)) };
         read_as(ChildMut::Block(&mut body, Scope::Opens, Eval::Loop), (i, own));
         Ok(Expr::new(ty, span, ExprKind::Build { var, n: r.count, body, call: false }))
+    }
+
+    fn in_replica<T>(
+        lw: &mut Lowerer,
+        cx: &mut FnCx,
+        id: NodeId,
+        elem: &Expr,
+        body: impl FnOnce(&mut Lowerer, &mut FnCx) -> R<T>,
+    ) -> R<T> {
+        let f = cx.flow.as_mut().expect("flow context");
+        let fields = f.info.fields_of(Owner::Par(id));
+        for field in fields {
+            if let FieldOf::Let(l) = field.of
+                && f.info.from_state(Kept::Local(l), f.now.stage)
+            {
+                let v = sfield(lw, f.info, elem, field.of, elem.span)?;
+                f.now.local_override.insert(l.0, v);
+            }
+        }
+        f.push_scope(elem.clone());
+        let done = body(lw, cx);
+        let now = &mut cx.flow.as_mut().expect("flow context").now;
+        now.scopes.pop();
+        for field in fields {
+            if let FieldOf::Let(l) = field.of {
+                now.local_override.remove(&l.0);
+            }
+        }
+        done
     }
 
     /// The index of the replica of the iteration ([`var_index`]).
@@ -482,8 +507,7 @@ impl<'b> Gen<'b> {
     pub(super) fn stage_lets(&mut self, lw: &mut Lowerer, info: &FlowInfo, state: &Expr) -> R<()> {
         let stage = self.flow().now.stage;
         for (k, l) in info.direct_lets() {
-            let Some(at) = l.stage.stage() else { continue };
-            if info.run_stage(at) != stage {
+            if l.stage.stage().map(|at| info.run_stage(at)) != Some(stage) {
                 if info.work_in(k, stage) {
                     super::hoist::work(lw, &mut self.cx, info, l.init, stage, state, &mut self.stmts)?;
                 }

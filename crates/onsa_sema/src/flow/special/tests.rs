@@ -600,7 +600,7 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
 }
 
 #[test]
-fn inner_let_pending_later_stage() {
+fn inner_let_discard_runs_apart_from_the_tail_except_at_events() {
     for (rhs, value) in [("100 / p", "a"), ("x + x", "p"), ("m + 1", "p")] {
         let a = analyze(&format!(
             "pub flow f(x: I32 at sample, p: I32 at param, a: I32 at init, m: I32 at event) -> I32 at sample {{
@@ -611,7 +611,8 @@ fn inner_let_pending_later_stage() {
   o + x
 }}"
         ));
-        assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0200], "{rhs}");
+        let expected = if rhs.starts_with('m') { vec![Code::E0200] } else { vec![] };
+        assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), expected, "{rhs}");
     }
 }
 
@@ -664,7 +665,6 @@ fn inner_let_pending_without_block_stage() {
 
 #[test]
 fn inner_let_nonlocal_uses_wait_in_declarations_and_calls() {
-    use onsa_diag::unsupported::is_unsupported;
     let helpers = "flow ticks() -> I32 at sample { let n: I32 = prev~(^n) + 1\n n }
 flow acc(x: I32 at sample) -> I32 at sample { x }
 flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
@@ -674,6 +674,14 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
         "{ let t = { p * 2 }\n x * t }",
         "{ let _ = p * 2\n x * (p + 1) }",
         "{ let t = p * 2\n x * (p + 1) + t }",
+        "{ let t = p * 2\n t + x }",
+        "{ let t = ticks~().down~(2)\n acc~(t).down~(2) at sample }",
+    ] {
+        good(&format!("{helpers}\npub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {{\n {body}\n}}"));
+    }
+    for body in [
+        "{ let t = 2 * 3\n x * t }",
+        "{ @mem(bulk) let t = [p, p]\n x * t[0] }",
         "{ let t = x * (p + 1)\n prev~(t) }",
         "if x > 0 { let t = p * 2\n scale~(x, t) } else { x }",
         "prev~({ let t = x + 1\n t })",
@@ -681,9 +689,7 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
         "{ let t = x + 1\n prev~(t) }",
         "{ let t = x + 1\n let u = t\n delay~(u, 4) }",
         "{ let a: I32 = prev~(^b)\n let b = x + a\n b }",
-        "{ let t = p * 2\n t + x }",
         "if x > 0 { let t = p * 2\n let u = t\n scale~(x, u) } else { x }",
-        "{ let t = ticks~().down~(2)\n acc~(t).down~(2) at sample }",
         "{ let e = mk~(x)\n (e at sample) + x }",
         "{ let t default 0 = mk~(x)\n (t at sample) + x }",
     ] {
@@ -692,15 +698,35 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
                 "{helpers}\npub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {{\n {body}\n}}\n{caller}"
             );
             let a = analyze(&src);
-            assert!(matches!(&a.diagnostics[..], [d] if is_unsupported(d)), "{src}: {:?}", a.diagnostics);
+            assert!(matches!(&a.diagnostics[..], [d] if d.code == Code::E0200), "{src}: {:?}", a.diagnostics);
         }
     }
 }
 
 #[test]
-fn a_separate_argument_at_the_same_slow_tick_still_waits() {
+fn event_locals_stay_in_the_argument_or_modifier_that_evaluates_them() {
+    let head = "flow ev(x: I32 at sample, m: I32 at event) -> I32 at sample { x + m }
+flow acc(x: I32 at sample) -> I32 at sample { x }
+pub flow f(x: I32 at sample, m: I32 at event) -> I32 at sample";
+    for caller in ["", "pub flow call(p: I32 at param, e: I32 at event) -> I32 at sample { f~(p, e) }"] {
+        for body in [
+            "ev~(x, { let v = m + 1\n v })",
+            "acc~(x).reset_if~({ let r = m > 5\n r })",
+            "if x > 0 { let v = m\n x + v } else { x }",
+        ] {
+            good(&format!("{head} {{ {body} }}\n{caller}"));
+        }
+        for body in ["{ let v = m + 1\n x + v }", "{ let v = m + 1\n ev~(x, v) }"] {
+            let a = analyze(&format!("{head} {{ {body} }}\n{caller}"));
+            assert!(matches!(&a.diagnostics[..], [d] if d.code == Code::E0200), "{body}: {:?}", a.diagnostics);
+        }
+    }
+}
+
+#[test]
+fn a_separate_argument_reads_the_local_at_the_same_slow_tick() {
     // Both t and its read run at sample / 2. The read is in acc's argument.
-    let a = analyze(
+    good(
         "flow ticks() -> I32 at sample { let n: I32 = prev~(^n) + 1\n n }
 flow acc(x: I32 at sample) -> I32 at sample { x }
 pub flow f() -> I32 at sample {
@@ -711,11 +737,10 @@ pub flow f() -> I32 at sample {
   y at sample
 }",
     );
-    assert!(matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)), "{:?}", a.diagnostics);
 }
 
 #[test]
-fn a_specialized_argument_cannot_take_an_outer_local_to_another_stage() {
+fn a_specialized_argument_reads_the_inner_binding_at_its_stage() {
     let src = "flow acc(x: I32 at sample) -> I32 at sample { x }
 pub flow f(x: I32 at sample) -> I32 at sample {
   {
@@ -725,8 +750,7 @@ pub flow f(x: I32 at sample) -> I32 at sample {
 }";
     good(src);
     for at in ["init", "param"] {
-        let a = analyze(&format!("{src}\npub flow call(p: I32 at {at}) -> I32 at sample {{ f~(p) }}"));
-        assert!(matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)), "{:?}", a.diagnostics);
+        good(&format!("{src}\npub flow call(p: I32 at {at}) -> I32 at sample {{ f~(p) }}"));
     }
 }
 
@@ -770,7 +794,7 @@ pub flow f(x: I32 at sample) -> I32 at sample {
 }
 
 #[test]
-fn a_specialized_hoist_of_the_entire_inner_value_waits() {
+fn a_specialized_inner_value_under_at_has_its_own_field() {
     let src = "pub flow f(x: I32 at sample, y: I32 at sample) -> I32 at sample {
   {
     let t = (x * 2) at sample
@@ -780,11 +804,9 @@ fn a_specialized_hoist_of_the_entire_inner_value_waits() {
     good(src);
     for at in ["init", "param"] {
         let a =
-            analyze(&format!("{src}\npub flow call(p: I32 at {at}, y: I32 at sample) -> I32 at sample {{ f~(p, y) }}"));
-        assert!(
-            matches!(&a.diagnostics[..], [d] if d.code == Code::E0200 && d.feature == Some(Feature::InnerLet)),
-            "{:?}",
-            a.diagnostics
-        );
+            good(&format!("{src}\npub flow call(p: I32 at {at}, y: I32 at sample) -> I32 at sample {{ f~(p, y) }}"));
+        let call = a.plan(decl(&a, "call")).unwrap();
+        let f = a.plan(calls(call)[0]).unwrap();
+        assert!(f.let_at(0).state && f.hoists.is_empty());
     }
 }

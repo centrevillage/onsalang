@@ -353,3 +353,23 @@ pub flow f(x: U32 at sample, j: U32 at init, bl: U32 at param) -> U32 at sample 
         assert!(written > 0, "nothing is written in:\n{src}");
     }
 }
+
+#[test]
+fn an_inner_binding_supplies_a_part_once_then_a_sample_from_its_field() {
+    let src = "flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample { x + c }
+pub flow f(x: I32 at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  match mode {
+    0 => {
+      let c = 100 / p
+      pp~(x, c) + c
+    },
+    _ => x,
+  }
+}";
+    let ctl = phase(src, "__ctl");
+    assert!(at(&ctl, "100:I32") < at(&ctl, "t.pp.__ctl"));
+    at(&ctl, "s.1 = c");
+    let tick = phase(src, "__tick");
+    assert!(!tick.contains("100:I32"), "{tick}");
+    at(&tick, " + s.1");
+}

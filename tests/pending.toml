@@ -256,13 +256,6 @@ note = "M11-06 Ba/t2 (313): ^name and feedback through a let of a nested block, 
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_later_c.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 Ba/t2 (313): a let of a nested block held for a faster stage, a let in a branch chosen at init or param read by a slow input of a part; the slice C of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow/flow_inner_let_names_bb.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
@@ -270,21 +263,7 @@ note = "M11-06 Ba/t2 (313): the names of parts in a let of a nested block with a
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_held_values.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 C/t1 (313): a let of a nested block across stages (held values, event ticks, extraction, other ticks; spec_approved.diff of tasks/inner_let); the slice C of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow/flow_inner_let_held_clocks.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 C/t1 (313): a let of a nested block across stages (held values, event ticks, extraction, other ticks; spec_approved.diff of tasks/inner_let); the slice C of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_held_run.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
 note = "M11-06 C/t1 (313): a let of a nested block across stages (held values, event ticks, extraction, other ticks; spec_approved.diff of tasks/inner_let); the slice C of M11-06 opens it"

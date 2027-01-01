@@ -301,6 +301,14 @@ fn unticked(a: &Analysis, info: &FlowInfo, ast: &Ast, ring: &[NodeId], tables: &
 fn node_work(flow: &mut FlowInfo) {
     let own: Vec<_> = flow.all_lets().iter().map(|l| l.stage.stage()).chain([flow.out_stage]).collect();
     let own: Vec<_> = own.into_iter().map(|s| s.map(|s| flow.run_stage(s))).collect();
+    for i in 0..flow.all_lets().len() {
+        if let Some(s) = flow.inner_stage(flow.let_at(i).init) {
+            let k = flow.work_root(i);
+            if own[k] != Some(s) {
+                flow.work.insert((k as u32, s));
+            }
+        }
+    }
     for (n, k) in flow.nodes.iter().zip(flow.work_roots()) {
         let made: &[ClockStage] = match n.kind {
             PlanKind::Instance { .. } => &[ClockStage::Init, ClockStage::Param],

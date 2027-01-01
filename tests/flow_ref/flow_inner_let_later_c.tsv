@@ -1,0 +1,38 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_later_c.onsa tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
+@ a let of a branch chosen at param is held for the sample stage
+render flow_inner_let_later_c.held_in_a_param_branch sr=0x41000000 params p=3 mode=1 frames=4
+out=[6 12 18 24]
+render flow_inner_let_later_c.held_in_a_param_branch sr=0x41000000 params p=3 mode=0 frames=4
+out=[1 2 3 4]
+@ a let at param of a plain block of sample is held
+render flow_inner_let_later_c.held_in_a_plain_block sr=0x41000000 params p=3 frames=4
+out=[6 12 18 24]
+@ a let at init in the body of a par is held
+render flow_inner_let_later_c.held_init_in_a_replica sr=0x41000000 cfg k=1 frames=4
+out=[23 43 63 83]
+@ a let at init read at param is held
+render flow_inner_let_later_c.held_init_read_at_param sr=0x41000000 cfg k=1 params p=3 frames=4
+out=[5 10 15 20]
+@ a slow input of a part reads a let of a branch chosen at param
+render flow_inner_let_later_c.part_in_a_param_branch sr=0x41000000 params p=5 mode=1 frames=4
+out=[11 12 13 14]
+render flow_inner_let_later_c.part_in_a_param_branch sr=0x41000000 params p=5 mode=0 frames=4
+out=[1 2 3 4]
+@ a slow input of a part reads a let of an arm of a match at param
+render flow_inner_let_later_c.part_in_a_param_arm sr=0x41000000 params p=5 mode=0 frames=4
+out=[11 12 13 14]
+render flow_inner_let_later_c.part_in_a_param_arm sr=0x41000000 params p=5 mode=1 frames=4
+out=[1 2 3 4]
+@ a let that a part and the sample stage both read
+render flow_inner_let_later_c.part_and_sample_read sr=0x41000000 params p=5 mode=1 frames=4
+out=[21 22 23 24]
+@ the let and the argument of a branch not taken at param are not evaluated
+render flow_inner_let_later_c.part_in_a_param_branch_divides sr=0x41000000 params p=0 mode=0 frames=4
+out=[1 2 3 4]
+render flow_inner_let_later_c.part_in_a_param_branch_divides sr=0x41000000 params p=5 mode=1 frames=4
+out=[21 22 23 24]
+@ an init input of a part reads a let of a branch chosen at init
+render flow_inner_let_later_c.part_in_an_init_branch sr=0x41000000 cfg k=2 frames=4
+out=[7 8 9 10]
+render flow_inner_let_later_c.part_in_an_init_branch sr=0x41000000 cfg k=0 frames=4
+out=[1 2 3 4]

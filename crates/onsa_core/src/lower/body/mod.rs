@@ -498,11 +498,16 @@ pub(super) fn bind_let(
     bind_irrefutable(lw, cx, pat, (v, how), out)
 }
 
-fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -> R<()> {
+pub(super) fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -> R<()> {
     let st = cx.ast.stmt(s);
     let span = st.span;
     match &st.kind {
         AS::Let { pat, init, .. } => {
+            if let Some(f) = &cx.flow
+                && f.info.inner_stage(*init).is_some_and(|s| s != f.now.stage)
+            {
+                return flow::walk_work(lw, cx, *init, out);
+            }
             // One binding takes the value; another pattern is of a head.
             let v = match cx.ast.pat(*pat).kind {
                 PatKind::Bind(_) => (lower_expr(lw, cx, *init)?, None),
@@ -510,8 +515,7 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             };
             let mark = cx.bound.len();
             bind_let(lw, cx, (*pat, *init), v, out)?;
-            if !lw.probes.is_empty()
-                && let Some(f) = &cx.flow
+            if let Some(f) = &cx.flow
                 && let Some(k) = f.info.innermost_let(*init)
             {
                 f.store_let(lw, cx, f.info.let_at(k), span, out)?;

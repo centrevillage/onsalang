@@ -2046,3 +2046,21 @@ fn an_index_in_the_choice_keeps_the_hoist_in_the_replica() {
     assert_eq!(layout(&f, Owner::Output), ["ys.par_0"]);
     assert_eq!(layout(&f, Owner::Par(named(&f, "ys.par_0"))), ["q._hoist_0"]);
 }
+
+#[test]
+fn only_the_inner_name_read_faster_has_a_field_in_each_stateless_replica() {
+    let f = nested_plan(
+        "pub flow f(x: U32 at sample, p: U32 at param) -> U32 at sample {
+  let ys = par i in 0..<2 {
+    let (g, h) = (p + i, p * i)
+    let _ = h + p
+    x * g
+  }
+  ys[0] + ys[1]
+}",
+        "f",
+    );
+    assert_eq!(layout(&f, Owner::Output), ["ys.par_0"]);
+    assert_eq!(layout(&f, Owner::Par(NodeId(0))), ["g"]);
+    assert!(f.hoists.is_empty());
+}

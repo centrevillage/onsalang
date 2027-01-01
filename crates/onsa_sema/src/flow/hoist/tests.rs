@@ -471,13 +471,14 @@ pub flow f(m: M at event, x: F32 at sample, g: Bool at sample, k: I32 at init) -
     assert_eq!(of("match m { n if g => x + n.q, n => n.p.a + x }"), [free(0, "n.q"), free(1, "n.p.a")]);
 }
 
-/// Walk the subtree anew for guarded fields of no arm, checks and the
+/// Walk the subtree anew for inner statements, guarded fields of no arm, checks and the
 /// work of each part in a branch. Even in a delay's first argument a
 /// part runs where written, never at the end of the stage (§11.3).
 fn writes_walked(f: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, s: ClockStage, late: bool) -> bool {
     let guarded = f.hoist_of(e).map(|h| f.hoist(h)).filter(|h| h.guarded && h.arms.is_empty());
     let here = guarded.map(|h| h.stage).or(f.check_of(e));
     (here == Some(s) && f.late.contains(&e) == late)
+        || (!late && f.position(e).is_some_and(|p| f.run_stage(p.at) == s))
         || (!late && f.part_at(ast, e, s))
         || ast.work_exprs(e).into_iter().any(|x| writes_walked(f, ast, x, s, late))
 }
