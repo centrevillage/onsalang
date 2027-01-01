@@ -60,6 +60,10 @@ impl FlowInfo {
             .map(|p| self.run_stage(p.at))
     }
 
+    pub fn guarded_constant(&self, init: ExprId) -> bool {
+        self.position(init).is_some_and(|p| p.place == Place::Const && !p.pars.is_empty() && p.guard != Cond::None)
+    }
+
     pub fn inner_alias(&self, init: ExprId) -> bool {
         self.position(init).is_some_and(|p| p.place == Place::Alias)
     }
@@ -219,7 +223,8 @@ struct Marker<'a> {
     /// The arguments a part reads at `init`, `param` or an event marked now, outermost
     /// first: the number of conditions kept by [`Marker::mark_arg`] for
     /// each ([`Marker::konst_cond`]).
-    args: Vec<usize>,
+    args: Vec<ArgumentPath>,
+    part_bindings: Vec<bool>,
     /// Arguments evaluated separately, and refusals at an inner initializer's position.
     part_args: HashMap<ExprId, lets::Argument>,
     arg: UseId,
@@ -228,6 +233,17 @@ struct Marker<'a> {
     conditional: Vec<(usize, Diagnostic)>,
     def: DefId,
     out: Marked,
+}
+
+/// The suffix of choices ignored by a part, still guarding statements
+/// the argument value does not read (§11.5).
+struct ArgumentPath {
+    at: ClockStage,
+    expr: ExprId,
+    kept: usize,
+    depth: usize,
+    conds: Vec<Condition>,
+    path: Vec<(FlowStep, ExprId)>,
 }
 
 #[derive(Clone, Copy)]
@@ -316,6 +332,7 @@ pub(super) fn mark_all(
         arm_of: HashMap::default(),
         branch_arg: false,
         args: Vec::new(),
+        part_bindings: info.uses.part_bindings(info.all_lets()),
         part_args: HashMap::default(),
         arg: UseId::Position,
         saving: false,
@@ -499,7 +516,37 @@ impl Marker<'_> {
         if binding.is_some() {
             self.konst = false;
         }
-        self.mark_value(e, at, g, binding);
+        if let Some(k) = binding
+            && let Some(a) = self.args.last()
+            && self.ast.expr(a.expr).span.contains(self.ast.expr(e).span.start)
+            && !self.part_bindings[k]
+        {
+            let a = self.args.pop().unwrap();
+            let arg = std::mem::replace(&mut self.arg, UseId::Position);
+            let inside = self.conds.split_off(a.kept);
+            self.conds.extend_from_slice(&a.conds);
+            let outer_guard = self.joined(self.conds.len());
+            for mut c in inside.iter().copied() {
+                c.depth += a.path.len();
+                c.outer = outer_guard.join(c.outer);
+                self.conds.push(c);
+            }
+            self.path.splice(a.depth..a.depth, a.path.iter().copied());
+            let guard = self.joined(self.conds.len());
+            // Reaching the statement can require the argument's own
+            // choices again, after the stage that made its value.
+            if guard == Cond::Late && !inside.is_empty() {
+                self.read_range(a.at, a.depth + a.path.len(), self.path.len());
+            }
+            self.mark_value(e, a.at, guard, binding);
+            self.path.drain(a.depth..a.depth + a.path.len());
+            self.conds.truncate(a.kept);
+            self.conds.extend(inside);
+            self.arg = arg;
+            self.args.push(a);
+        } else {
+            self.mark_value(e, at, g, binding);
+        }
         self.konst = outer;
     }
 
@@ -726,7 +773,7 @@ impl Marker<'_> {
                             if s != ClockStage::SAMPLE {
                                 self.arg = UseId::Part(r.expr);
                             }
-                            self.mark_arg(r.expr, s, g);
+                            self.mark_arg(r.expr, s, g, at);
                             (self.arg, self.saving) = (arg, saving);
                         }
                     }
@@ -966,7 +1013,7 @@ impl Marker<'_> {
     /// under all conditions, even those implied by the event (S-1571).
     /// Constant parts by [`Self::konst_cond`]; at a periodic tick under
     /// all enclosing conditions, even those the event skips (slower ticks, E0815).
-    fn mark_arg(&mut self, x: ExprId, s: ClockStage, g: Cond) {
+    fn mark_arg(&mut self, x: ExprId, s: ClockStage, g: Cond, at: ClockStage) {
         let depth = match s {
             ClockStage::Tick(_) => return self.mark(x, s, g),
             ClockStage::Event(_) => self.path.len(),
@@ -979,9 +1026,9 @@ impl Marker<'_> {
         super::hoist::tests::marked_arg(s, inner);
         let (conds, path) = (self.conds.split_off(k), self.path.split_off(depth));
         self.part_args.insert(x, lets::Argument { at: s, reach: depth, expr: x });
-        self.args.push(k);
+        self.args.push(ArgumentPath { at, expr: x, kept: k, depth, conds, path });
         self.mark(x, s, inner);
-        self.args.pop();
+        let ArgumentPath { conds, path, .. } = self.args.pop().unwrap();
         self.conds.extend(conds);
         self.path.extend(path);
     }
@@ -1019,7 +1066,7 @@ impl Marker<'_> {
     /// outside the argument (a condition of a branch read again) has fewer
     /// conditions on its path than the argument.
     fn konst_cond(&self, g: Cond) -> Cond {
-        let Some(&base) = self.args.last().filter(|&&b| b <= self.conds.len()) else { return g };
+        let Some(base) = self.args.last().map(|a| a.kept).filter(|&b| b <= self.conds.len()) else { return g };
         if !self.conds[base..].iter().all(|c| c.own == Cond::Const) {
             return g;
         }

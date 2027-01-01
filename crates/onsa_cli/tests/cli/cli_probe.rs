@@ -949,3 +949,23 @@ pub flow replicas(x: F32 at sample) -> F32 at sample {
         assert_eq!(&got[..want.len()], want, "{signal}");
     }
 }
+
+#[test]
+fn inner_let_constant_probe_selects_the_replica() {
+    let d = single(
+        "probe_inner_const",
+        "pub flow f(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let c = F32.from(i)
+    x * c
+  }
+  ys[0] + ys[1]
+}",
+    );
+    let args = ["--in", "x=impulse", "--seconds", SHORT];
+    let mut impulse = repeat("0.0", 12);
+    impulse[0] = "1.0".into();
+    assert_eq!(csv(&d, "m.f.x", "x", &args), impulse);
+    assert_eq!(csv(&d, "m.f.ys.par_0.0.c", "ys.par_0.0.c", &args), repeat("0.0", 12));
+    assert_eq!(csv(&d, "m.f.ys.par_0.1.c", "ys.par_0.1.c", &args), repeat("1.0", 12));
+}

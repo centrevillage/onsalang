@@ -510,7 +510,12 @@ pub(super) fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut V
             if let Some(f) = &cx.flow
                 && f.info.clocks.stage(*init) == Some(onsa_sema::Clock::Const)
             {
-                if f.info.inner_stage(*init) == Some(f.now.stage) {
+                let stage = f.info.inner_stage(*init);
+                if !lw.probes.is_empty() && f.info.guarded_constant(*init) && stage.is_none_or(|s| s == f.now.stage) {
+                    let k = f.info.innermost_let(*init).expect("inner constant");
+                    f.store_let(lw, cx, f.info.let_at(k), span, out)?;
+                }
+                if stage == Some(f.now.stage) {
                     push_expr_stmt(lower_expr(lw, cx, *init)?, out);
                 } else {
                     flow::walk_work(lw, cx, *init, out)?;

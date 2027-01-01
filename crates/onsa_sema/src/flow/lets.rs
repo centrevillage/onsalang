@@ -137,6 +137,21 @@ impl Uses {
         }
     }
 
+    /// §11.5. Before cutting the guards of an argument, find the
+    /// statements its value reads, including through other statements.
+    pub(super) fn part_bindings(&self, lets: &[FlowLet]) -> Vec<bool> {
+        let mut part = vec![false; self.readers.len()];
+        if !self.is_empty() {
+            for k in value_order(lets.iter().map(|l| l.parent)).into_iter().rev() {
+                part[k] = self.readers[k].iter().any(|e| match self.roots[e] {
+                    Root::Inner(j) => part[j],
+                    Root::Use(id) => matches!(id, UseId::Part(_)),
+                });
+            }
+        }
+        part
+    }
+
     /// Readers precede their dependencies. Only arguments marked for a
     /// separate evaluation count here; periodic reads stay at their position.
     pub(super) fn terminals(

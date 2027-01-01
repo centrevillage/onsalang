@@ -27,12 +27,13 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
     // (`ResultBy::Fields`, D-03). Probe values start unreadable (S-1524).
     let s = g.temp("s", state_ty);
     let span = g.span;
+    g.flow().push_scope(s.clone());
     if let Some(probes) = lw.probes.get(&shape.state_ty) {
         for (signal, pair) in &probes.signals.clone() {
             let Ok((value, mark, _)) = *pair else { continue };
             let flag = field(lw, s.clone(), mark)?;
             assign(&mut g.stmts, &flag, crate::lower::derived::default_value(lw, flag.ty, span)?)?;
-            if signal.stage.is_none() {
+            if signal.stage.is_none() && info.signal_replicas(signal.local).is_empty() {
                 let v = lw
                     .clock_locals
                     .get(&(shape.id.flow, signal.local.0))
@@ -40,9 +41,25 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
                 g.write_probe(lw, &s, (value, mark), v.clone())?;
             }
         }
+        // A constant can depend on fewer indices than its probe path.
+        // Guarded constants are recorded where the statement is reached.
+        for k in info.konsts.iter().filter_map(|c| c.binding) {
+            let l = info.let_at(k);
+            if info.replica_of_let(k).is_none() || info.guarded_constant(l.init) {
+                continue;
+            }
+            let mut body = Vec::new();
+            g.cx.flow.as_ref().unwrap().store_let(lw, &g.cx, l, span, &mut body)?;
+            if !body.is_empty() {
+                for p in info.around(Owner::Let(k as u32)).into_iter().rev() {
+                    let inner = std::mem::take(&mut body);
+                    Replicas::all(info, p, l.span)?.each(&mut body, span, inner);
+                }
+                g.stmts.extend(body);
+            }
+        }
     }
     g.flow().now.sample_rate = sr.clone();
-    g.flow().push_scope(s.clone());
     if info.stored(Kept::SampleRate) {
         let f = sfield(lw, info, &s, FieldOf::SampleRate, span)?;
         assign(&mut g.stmts, &f, sr.clone())?;

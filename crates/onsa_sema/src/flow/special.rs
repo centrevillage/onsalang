@@ -523,7 +523,7 @@ pub(super) fn build(
     m.diag
 }
 
-/// M11-06 Cd. Require one evaluation per statement. The roots
+/// M11-06 Ce. Require one evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
 fn pending_inner(
     info: &FlowInfo,
@@ -565,7 +565,8 @@ fn pending_inner(
         }
         conditions.extend(node.chain.iter().filter_map(|m| m.cond));
     }
-    // Hoists may move independent expressions, but not a statement.
+    // Only init/param values can enclose statements here. Their
+    // evaluations are checked separately against the root below.
     let mut allowed = HashSet::default();
     // A check in a sibling branch has its own work, like an independent hoist.
     let checks = info.checks.iter().map(|(&e, &s)| (e, s));
@@ -574,7 +575,7 @@ fn pending_inner(
         let span = ast.expr(e).span;
         let independent = (hoist::GUARDED.contains(&s) || s.slow_tick() || matches!(s, ClockStage::Event(_)))
             && !info.late.contains(&e)
-            && !info.contains_statement(span);
+            && (!info.contains_statement(span) || hoist::GUARDED.contains(&s) && !info.checks.contains_key(&e));
         if !conditions.contains(&e) && !independent {
             closed.insert(k);
         }

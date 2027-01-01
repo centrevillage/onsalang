@@ -104,7 +104,11 @@ impl FlowLowerCx<'_> {
                     dst = index(dst, i.clone(), &lw.m.tys)?;
                     marked = index(marked, i, &lw.m.tys)?;
                 }
-                assign(out, &dst, x.clone())?;
+                let probe = match lw.clock_locals.get(&(cx.def, v.0)) {
+                    Some(c) => super::constants::local(lw, cx, c.clone())?,
+                    None => x.clone(),
+                };
+                assign(out, &dst, probe)?;
                 assign(out, &marked, lit(Types::BOOL, mark_at, Lit::Bool(true)))?;
             }
             let scope = self.now.scopes.last().expect("flow state");
@@ -152,8 +156,7 @@ pub(super) fn around(info: &FlowInfo, owner: Owner, span: Span) -> R<Vec<(NodeId
 fn replicas(lw: &Lowerer, cx: &FnCx, id: NodeId, state: &Expr, span: Span) -> R<(Replicas, Expr)> {
     let f = cx.flow.as_ref().expect("flow context");
     let (info, pinned) = (f.info, f.now.pinned.contains(&id));
-    let (var, from, count) = range(info, id, span)?;
-    let r = Replicas { var, from, count, pinned };
+    let r = Replicas { pinned, ..Replicas::all(info, id, span)? };
     let own = FieldOf::Node(id, Part::Own);
     let elem = match info.field_at(own) {
         Some(_) => index(sfield(lw, info, state, own, span)?, r.index(cx, span), &lw.m.tys)?,
@@ -230,6 +233,11 @@ fn read_as(c: ChildMut<'_>, (from, to): (LocalId, LocalId)) {
 }
 
 impl Replicas {
+    pub(super) fn all(info: &FlowInfo, id: NodeId, span: Span) -> R<Self> {
+        let (var, from, count) = range(info, id, span)?;
+        Ok(Self { var, from, count, pinned: false })
+    }
+
     /// The one way the work of the body of the `par` `id` is lowered of each
     /// of its replicas, including first-replica writes to outer scopes
     /// (§11.3, §11.5, S-1582): `body` of

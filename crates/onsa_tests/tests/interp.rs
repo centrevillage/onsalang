@@ -1150,3 +1150,106 @@ test "statement" {
 }"#);
     assert_eq!(tests, [("statement".into(), Some("division by zero".into()))]);
 }
+
+#[test]
+fn inner_let_in_a_hoisted_operand() {
+    all_pass(
+        r#"flow f(x: I32 at sample, p: I32 at param, k: I32 at init) -> I32 at sample {
+  let y = x * (p + ({ let a = k * 2
+    a }))
+  y + (if ({ let c = p * 2
+    c > 0 }) { 1 - ({ let t = p * 2
+      t * t }) } else { 0 })
+}
+test "operand" {
+  let xs: [I32; 2] = [2, 3]
+  var s = f.init(f.Config { k: 4 }, 8.0)
+  var ys: [I32; 2] = [0, 0]
+  f.process(inout s, f.Params { p: 2 }, xs.slice(0, 1), inout ys.slice(0, 1))
+  f.process(inout s, f.Params { p: -2 }, xs.slice(1, 2), inout ys.slice(1, 2))
+  assert ys[0] == 5 && ys[1] == 18
+}"#,
+    );
+}
+
+#[test]
+fn inner_let_read_by_an_event_argument_and_at_sample() {
+    all_pass(
+        r#"struct Msg { vel: I32 }
+impl Default for Msg { rt fn default() -> Msg { Msg { vel: 1 } } }
+flow cnt(m: I32 at event) -> I32 at sample {
+  let n: I32 = prev~(^n) + (m at sample)
+  n
+}
+flow f(p: I32 at param, m: Msg at event) -> I32 at sample {
+  { let c = p * 2
+    cnt~(m.vel + c) + c }
+}
+test "held" {
+  let es: [f.Event; 1] = [f.Event.m(0, Msg { vel: 5 })]
+  var ys: [I32; 2] = [0, 0]
+  var s = f.init(8.0)
+  f.process(inout s, f.Params { p: 3 }, es.slice(0, 1), inout ys.slice(0, 2))
+  assert ys[0] == 17 && ys[1] == 28
+}"#,
+    );
+}
+
+#[test]
+fn inner_let_unread_by_the_argument_runs_only_on_the_chosen_sample() {
+    for arg in ["let _ = dv(p)\n 3", "let _ = dv(p)\n p", "let a = dv(p + 1)\n let _ = dv(p)\n a"] {
+        let src = r#"rt fn dv(n: I32) -> I32 { 100 / n }
+flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample { x + c }
+flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if x > 0 { pp~(x, { ARG }) } else { x }
+}
+test "empty" {
+  let xs: [I32; 1] = [1]
+  var ys: [I32; 1] = [7]
+  var s = f.init(8.0)
+  f.process(inout s, f.Params { p: 0 }, xs.slice(0, 0), inout ys.slice(0, 0))
+  assert ys[0] == 7
+}
+test "negative" {
+  let xs: [I32; 2] = [-1, 0]
+  let y = f.render(f.Params { p: 0 }, xs, 8.0)
+  assert y.out[0] == -1 && y.out[1] == 0
+}
+test "positive" {
+  let xs: [I32; 1] = [1]
+  let _ = f.render(f.Params { p: 0 }, xs, 8.0)
+}"#
+        .replace("ARG", arg);
+        let (tests, _) = run(&src);
+        assert_eq!(
+            tests,
+            [("empty".into(), None), ("negative".into(), None), ("positive".into(), Some("division by zero".into()))],
+            "{arg}"
+        );
+        if arg.contains("let a") {
+            let (tests, _) = run(&src.replace("p: 0", "p: -1"));
+            assert_eq!(tests[0], ("empty".into(), Some("division by zero".into())));
+        }
+    }
+}
+
+#[test]
+fn inner_let_unread_by_the_argument_keeps_the_arguments_own_condition() {
+    let (tests, _) = run(r#"flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample { x + c }
+flow f(x: I32 at sample, p: I32 at param, q: I32 at param) -> I32 at sample {
+  if x > 0 {
+    pp~(x, if q == 0 { let _ = 100 / p
+      p } else { 3 })
+  } else { x }
+}
+test "other branch" {
+  let xs: [I32; 1] = [1]
+  let y = f.render(f.Params { p: 0, q: 1 }, xs, 8.0)
+  assert y.out[0] == 4
+}
+test "selected" {
+  let xs: [I32; 1] = [1]
+  let _ = f.render(f.Params { p: 0, q: 0 }, xs, 8.0)
+}"#);
+    assert_eq!(tests, [("other branch".into(), None), ("selected".into(), Some("division by zero".into()))]);
+}
