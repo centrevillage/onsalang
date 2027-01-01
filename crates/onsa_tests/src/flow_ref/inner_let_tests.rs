@@ -52,6 +52,7 @@ fn the_tests_of_the_cases_hold_on_the_evaluator() {
             ("forms", 13),
             ("eval", 14),
             ("condition_at", 4),
+            ("later_c", 9),
             ("part_arms", 14),
             ("part_replicas", 12),
             ("part_inputs", 10),
@@ -205,36 +206,17 @@ fn the_lets_of_later_units_are_unavailable() {
     let flow = |body: &str| {
         format!("flow f(x: F32 at sample, p: F32 at param, e: F32 at event) -> F32 at sample {{\n{body}\n}}\n")
     };
-    // A delay that saves a let, a `^name`, `default`, a let of a faster stage than its block, a loop.
+    // A delay that saves a let, a `^name`, `default`, a loop.
     for body in [
         "  let y = {\n    let a = x\n    prev~(a)\n  }\n  y",
         "  let y: F32 = x + prev~({\n    let a = 0.5 * ^y\n    a\n  })\n  y",
         "  let y: F32 = prev~(^y) + ({\n    let a = x\n    a\n  })\n  y",
         "  let y = {\n    let a default 0.5 = e\n    a + x\n  }\n  y",
-        "  let y = {\n    let _ = x\n    p\n  }\n  y",
     ] {
         with_checked(&flow(body), false, move |a| {
             let plans = Plans::default();
             let got = Inst::planned(View::new(a), def_named(a, "f"), &Stages::default(), &plans).map(drop);
             assert_eq!(got.map_err(|stop| stop.fault), Err(LATER), "{body}");
-        });
-    }
-}
-
-#[test]
-fn a_part_of_a_stage_before_that_reads_a_let_of_its_block_is_unavailable() {
-    // §11.3 makes these at `param`, where the evaluator has no value of `a`: a later unit (the value would be the same, the stage of a panic a guess). A computed part, and the parts under a condition that is a let of the block.
-    for body in [
-        "  let y = {\n    let a = p + 1.0\n    a * 2.0 + x\n  }\n  y",
-        "  let y = {\n    let k = p > 0.0\n    if k { p * 2.0 + x } else { x }\n  }\n  y",
-    ] {
-        let src = format!("flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {{\n{body}\n}}\n");
-        with_checked(&src, false, move |a| {
-            let got = Instance::init(View::new(a), def_named(a, "f"), 8.0, &[], None).and_then(|mut me| {
-                let p = [("p", Value::F32(1.0))];
-                me.process(&p, &[("x", &[Value::F32(0.0)])], 1, None)
-            });
-            assert_eq!(got.map(drop).map_err(|stop| stop.fault), Err(LATER), "{body}");
         });
     }
 }

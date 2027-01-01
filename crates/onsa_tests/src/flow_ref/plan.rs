@@ -14,18 +14,19 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use onsa_sema::LocalId;
-use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, MatchArm, StmtKind};
+use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, MatchArm, PatId, StmtKind};
 
 use super::events::{chosen_bindings, reads_late};
 use super::flow::{Asked, Clock, Known};
+use super::hoist::field_of;
 use super::never::{Lets, Never, fold};
 use super::rate::{Chain, args_of, chain_of};
 use super::reread::stages_of;
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, input_clock};
 use super::stage::{
-    Way, after, arm_clocks, atom, cond_clock_in, const_part, early_ok, has_state, kept, kids_in, made_at, operands,
-    reads_block_let, seen_of_in, stage_in, with_index,
+    Way, after, arm_clocks, cond_clock_in, const_part, early_ok, has_state, holds_lets, kept, kids_in, made_at,
+    operands, reads_outer, seen_of_in, stage_in, with_index,
 };
 
 /// A path: the last node of the steps on the way to an item, or none (nothing chooses it).
@@ -150,6 +151,12 @@ pub(super) enum Item {
         path: Path,
         body: Rc<[Item]>,
     },
+    /// The names of a let of a block, for the items after it: made by its parts before, or read where it is a name (`Frame::bind`).
+    Bind {
+        pat: PatId,
+        init: ExprId,
+        path: Path,
+    },
     /// The reads of the bindings of the arms of the `match` `m` (`arm_reads`), after its object is decided.
     Arms {
         m: ExprId,
@@ -189,13 +196,14 @@ pub(super) fn stage_plan(
         chosen,
         event_args: Vec::new(),
         event_guard: None,
+        closed: Vec::new(),
         ways: Vec::new(),
         shared: None,
         lets: Lets::new(),
     };
     let known = reg.enter(known, root, top)?;
     if source {
-        reg.source(&known, top, None, &mut out)?;
+        reg.source(&known, top, true, None, &mut out)?;
     } else {
         reg.walk(&known, top, Clock::Const, None, &mut out)?;
     }
@@ -218,6 +226,8 @@ struct Reg<'a> {
     /// The arguments and conditions of the calls in branches that the part reads at an event, and, while one is walked, all the choosing sides around it (S-1571 (c)).
     event_args: Vec<ExprId>,
     event_guard: Option<Clock>,
+    /// The names of the lets of blocks that the arguments of a part may not read at this stage (`block_let`).
+    closed: Vec<LocalId>,
 }
 
 impl Reg<'_> {
@@ -271,13 +281,21 @@ impl Reg<'_> {
         }
     }
 
-    /// The parts of a call (an argument and the like) that the stage of its events makes where it meets the call, in the order of the kids.
-    fn source(&mut self, known: &Known, e: ExprId, path: Path, out: &mut Vec<Item>) -> Result<(), Fault> {
+    /// The parts of a call (an argument and the like) that the stage of its events makes where it meets the call, in the order of the kids. `lets` is false where the walk of `e` that follows (`visit`) goes through the lets of its blocks, so
+    /// that the parts and the calls in them are met once.
+    fn source(&mut self, known: &Known, e: ExprId, lets: bool, path: Path, out: &mut Vec<Item>) -> Result<(), Fault> {
         for kid in kids_in(&mut self.asked, &self.body, known, self.root, e, Clock::Const)? {
-            if stage_in(&mut self.asked, &self.body, &kid.known, self.root, kid.expr)? == self.here {
+            // A block, or a conditional form with lets (their places are under its conditions).
+            let blocks = block_with_lets(&self.body, kid.expr)
+                || (conditional(&self.body, kid.expr) && holds_lets(&self.body, kid.expr));
+            if blocks {
+                if lets {
+                    self.descend(&kid.known, kid.expr, Clock::Const, path, out)?;
+                }
+            } else if stage_in(&mut self.asked, &self.body, &kid.known, self.root, kid.expr)? == self.here {
                 self.walk(&kid.known, kid.expr, kid.guard, path, out)?;
             } else {
-                self.source(&kid.known, kid.expr, path, out)?;
+                self.source(&kid.known, kid.expr, lets, path, out)?;
             }
         }
         Ok(())
@@ -295,6 +313,10 @@ impl Reg<'_> {
             }
         }
         if clock == Clock::Const && guard == Clock::Const {
+            // The lets of a block of a constant value are each of their own stage (§11.3).
+            if holds_lets(&self.body, e) {
+                self.descend(known, e, guard, path, out)?;
+            }
             // A part of the constant clock inside a bigger expression is evaluated at compile time, once, where the conditions on the way to it (all constants, S-888 (c')) take it (§11.3): the `Init` stage is the one the evaluator has for it.
             if self.here == Clock::Init && const_part(&self.body, known, self.root, e)? {
                 let late = self.late(path) || self.is_late(e);
@@ -303,17 +325,17 @@ impl Reg<'_> {
             return Ok(());
         }
         let made = made_at(&self.body, e, (clock, guard));
-        // A part that this stage makes and that reads a let of a block around it would need the let made here (a later unit).
-        if made == self.here && !atom(&self.body, e) && reads_block_let(&self.body, known, e, e) {
-            return Err(Fault::Unavailable("a let of a block of a later unit"));
-        }
         if made < self.here {
-            if matches!(self.here, Clock::Event(_)) && has_state(&self.body, e) {
-                self.source(known, e, path, out)?;
+            if matches!(self.here, Clock::Event(_)) && has_state(&self.body, e) && !block_with_lets(&self.body, e) {
+                self.source(known, e, false, path, out)?;
             }
             return self.visit(known, e, guard, path, out);
         }
         if made == self.here && kept(&self.body, known, e)? {
+            // The lets of the blocks in it are made first, each in its place, so that each has its own value for the stages after (a value of a slow tick is not computed again).
+            if holds_lets(&self.body, e) && !self.works(e) {
+                self.descend(known, e, guard, path, out)?;
+            }
             let late = self.late(path) || self.is_late(e);
             out.push(Item::Part { e, path, late, known: self.rc(known) });
             return Ok(());
@@ -334,13 +356,13 @@ impl Reg<'_> {
         Ok(())
     }
 
-    /// The work of the calls in `e`, a part that a stage before made (they take no condition).
+    /// The work of the calls and the lets of the blocks in `e`, a part that a stage before made (the calls take no condition).
     fn visit(&mut self, known: &Known, e: ExprId, guard: Clock, path: Path, out: &mut Vec<Item>) -> Result<(), Fault> {
-        if !has_state(&self.body, e) {
+        if !has_state(&self.body, e) && !holds_lets(&self.body, e) {
             return Ok(());
         }
-        // The calls of a branch are under the steps that choose it here too.
-        if matches!(self.body.ast.expr(e).kind, ExprKind::If { .. } | ExprKind::Match { .. }) {
+        // The calls and the lets of a branch are under the steps that choose it here too.
+        if block_with_lets(&self.body, e) || conditional(&self.body, e) {
             return self.descend(known, e, guard, path, out);
         }
         if let ExprKind::Par { var, body: inner, .. } = &self.body.ast.expr(e).kind {
@@ -391,15 +413,6 @@ impl Reg<'_> {
         out.extend(under);
     }
 
-    /// Does the condition `c` read a let of a block around it (bound where the block is evaluated, not in this stage)? The stage cannot decide it: with nothing to make under it there is nothing to decide, else the form is of a later unit.
-    fn reads_let_of_block(&self, known: &Known, c: ExprId, under: &[Item]) -> Result<bool, Fault> {
-        let reads = reads_block_let(&self.body, known, c, c);
-        if reads && acts(under) {
-            return Err(Fault::Unavailable("a let of a block of a later unit"));
-        }
-        Ok(reads)
-    }
-
     /// Does the stage run the parts whose choice it does not read (§11.5)? A tick does not: the slower ticks of a part in a branch are run in the `sample` of the part (`rate::branch_level`).
     fn runs_later_sides(&self) -> bool {
         matches!(self.here, Clock::Init | Clock::Param | Clock::Event(_))
@@ -413,6 +426,9 @@ impl Reg<'_> {
             return Ok(Vec::new());
         }
         let read = early_reads(&mut self.asked, &body, known, root, e)?;
+        if read.iter().any(|(x, at)| *at == self.here && reads_outer(&body, *x, &|l| self.closed.contains(&l))) {
+            return Err(Fault::Unavailable("a let of a block of a later unit"));
+        }
         self.event_args.extend(read.iter().filter(|(_, at)| matches!(at, Clock::Event(_))).map(|(x, _)| *x));
         let below = |(x, at): (ExprId, Clock)| {
             let steps = std::iter::successors(path, |i| self.ways[*i].up).map(|i| &self.ways[i]);
@@ -454,9 +470,7 @@ impl Reg<'_> {
                     self.mark(p, Never::If { cond: side.clone(), want });
                     self.walk(known, x, g, p, &mut under)?;
                 }
-                if g > self.here || !self.reads_let_of_block(known, *cond, &under)? {
-                    self.decide((Site::Cond(*cond), path, late), (cc, g), under, out);
-                }
+                self.decide((Site::Cond(*cond), path, late), (cc, g), under, out);
             }
             K::Binary { op: op @ (BinOp::And | BinOp::Or), lhs, rhs, .. } => {
                 self.walk(known, *lhs, guard, path, out)?;
@@ -464,9 +478,7 @@ impl Reg<'_> {
                 let (g, late, mut under) = (after(guard, cc), self.is_late(*lhs), Vec::new());
                 let p = self.step(path, Way::Short { lhs: *lhs, want: *op == BinOp::And }, late, (cc, g));
                 self.walk(known, *rhs, g, p, &mut under)?;
-                if g > self.here || !self.reads_let_of_block(known, *lhs, &under)? {
-                    self.decide((Site::Cond(*lhs), path, late), (cc, g), under, out);
-                }
+                self.decide((Site::Cond(*lhs), path, late), (cc, g), under, out);
             }
             K::Match { scrutinee, arms, .. } => self.match_arms(known, (e, scrutinee, arms), guard, path, out)?,
             K::Par { var, body: inner, .. } => {
@@ -478,8 +490,8 @@ impl Reg<'_> {
             }
             K::Block(b) => {
                 for s in &b.stmts {
-                    if let StmtKind::Let { init, .. } = &body.ast.stmt(*s).kind {
-                        self.walk(known, *init, guard, path, out)?;
+                    if let StmtKind::Let { pat, init, .. } = &body.ast.stmt(*s).kind {
+                        self.block_let(known, (*pat, *init), guard, path, out)?;
                     }
                 }
                 if let Some(t) = b.tail {
@@ -523,6 +535,33 @@ impl Reg<'_> {
         Ok(())
     }
 
+    /// What the stage does at a let of a block: the parts of its right side, then its names for the later items of the stage. The arguments of a part may not read the names of a let whose side is chosen later than the stage (C1), nor, of a
+    /// computation of an event under a side of `param`, one that §11.5 lets the arguments alone make ("引数の一部としてだけ評価する"), which the evaluator has not.
+    fn block_let(
+        &mut self,
+        known: &Known,
+        (pat, init): (PatId, ExprId),
+        guard: Clock,
+        path: Path,
+        out: &mut Vec<Item>,
+    ) -> Result<(), Fault> {
+        let body = self.body;
+        self.walk(known, init, guard, path, out)?;
+        let stage = seen_of_in(&mut self.asked, &body, known, self.root, init)?.stage;
+        if stage > self.here {
+            return Ok(());
+        }
+        let taken = body.names(init) || field_of(&body, init).is_some();
+        let of_an_event = matches!(stage, Clock::Event(_)) && !taken && !has_state(&body, init);
+        if guard > self.here || (of_an_event && guard == Clock::Param) {
+            self.closed.extend(body.pat_locals(pat)?);
+        }
+        if guard <= self.here {
+            out.push(Item::Bind { pat, init, path });
+        }
+        Ok(())
+    }
+
     /// What the stage does at a `match`: the object, then each arm's pattern, guard and body under the steps that choose them.
     fn match_arms(
         &mut self,
@@ -540,8 +579,6 @@ impl Reg<'_> {
         // The clock of what chooses an arm, the sides around left out (`Node::cc`).
         let (mut own, object) = (cc, late);
         let (side, mut guards) = (fold((&body, known, root), &mut self.lets, &[], *scrutinee)?, Vec::new());
-        // The choosing sides that this stage decides: one that reads a let of a block is made where the block is.
-        let mut decided_here = Vec::new();
         for (n, arm) in arms.iter().enumerate() {
             let mut inner = known.clone();
             let binds = body.pat_locals(arm.pat)?;
@@ -554,9 +591,6 @@ impl Reg<'_> {
                 self.walk(&inner, g, acc, decided, &mut under)?;
                 let gc = cond_clock_in(&mut self.asked, &body, &inner, root, g)?;
                 (at_body, own) = (after(acc, gc), after(own, gc));
-                if at_body <= self.here {
-                    decided_here.push(g);
-                }
                 if at_body > self.here && !self.runs_later_sides() {
                     break;
                 }
@@ -571,18 +605,6 @@ impl Reg<'_> {
             acc = at_body;
         }
         let g = after(guard, cc);
-        if g <= self.here {
-            decided_here.push(*scrutinee);
-        }
-        for c in decided_here {
-            if self.reads_let_of_block(known, c, &under)? {
-                // Its object is read at each event where it has field reads (`arm_reads`).
-                if matches!(self.here, Clock::Event(_)) && sc.stage == self.here {
-                    return Err(Fault::Unavailable("a let of a block of a later unit"));
-                }
-                return Ok(());
-            }
-        }
         let used = cc != Clock::Const || has_part(&under) || has_call(&under);
         if used && g <= self.here {
             if !object && !self.late(path) {
@@ -597,13 +619,15 @@ impl Reg<'_> {
     }
 }
 
-/// Is there anything but decisions in `items`, in a `par` body too?
-fn acts(items: &[Item]) -> bool {
-    items.iter().any(|i| match i {
-        Item::Decide { .. } => false,
-        Item::Par { body, .. } => acts(body),
-        _ => true,
-    })
+/// Is `e` itself a block with lets?
+fn block_with_lets(body: &Body, e: ExprId) -> bool {
+    matches!(&body.ast.expr(e).kind, ExprKind::Block(b) if !b.stmts.is_empty())
+}
+
+/// Is `e` a form that chooses what of it is evaluated?
+fn conditional(body: &Body, e: ExprId) -> bool {
+    let kind = &body.ast.expr(e).kind;
+    matches!(kind, ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Binary { op: BinOp::And | BinOp::Or, .. })
 }
 
 /// Is there the work of a call in `items`, in a `par` body too?

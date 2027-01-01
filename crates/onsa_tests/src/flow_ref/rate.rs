@@ -15,7 +15,7 @@ use super::flow::{Asked, Clock, Ctx, Inst, Keys, Known, Plans, Seen, Step, clock
 use super::reread::{Stages, reads_rewritten, stages_of};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage, View, input_ratio, output_stage};
-use super::stage::{arm_clocks, feedback, in_branch, kids, later_read, stage_of};
+use super::stage::{arm_clocks, feedback, in_branch, kids, later_read, reads_block_let, stage_of};
 use super::value::Value;
 use onsa_sema::def::FlowDef;
 
@@ -660,11 +660,8 @@ fn visit(
     for c in chain.iter().flat_map(Chain::conds).chain(chain.iter().filter(delay).map(|c| c.head)) {
         out.1.insert(c, clock(c).map_err(here)?);
     }
-    let conds: Vec<ExprId> = chain.iter().flat_map(Chain::conds).collect();
     let later = Fault::Unavailable("a let of a block of a later unit");
-    if matches!(body.called(call), Ok(Called::Builtin(FlowBuiltin::Delay(_))))
-        && later_read(body, &seen, root, (call, &conds, true, false)).map_err(here)?
-    {
+    if matches!(body.called(call), Ok(Called::Builtin(FlowBuiltin::Delay(_)))) && later_read(body, &seen, call) {
         return Err(here(later));
     }
     if let Ok(Called::Flow(def)) = body.called(call) {
@@ -673,11 +670,12 @@ fn visit(
         let body_ticks = Inst::planned(view, def, &stages, plans)?.slow;
         let branched = in_branch(body, call).map_err(here)?;
         let parts = levels(decl, (&body_ticks, &stages), bounds, &clock, branched).map_err(here)?;
-        let slow: Vec<i32> = parts[parts.len() - 1].stages.iter().copied().filter(|s| *s < 0).collect();
-        if later_read(body, &seen, root, (call, &conds, false, !slow.is_empty())).map_err(here)? {
+        let ports = port_exprs(args_of(body, call), &parts);
+        let mut gathered = parts.iter().flat_map(|l| &l.gathers).filter_map(|n| ports.get(*n));
+        if gathered.any(|x| reads_block_let(body, &seen, *x, *x)) {
             return Err(here(later));
         }
-        out.0.extend(slow);
+        out.0.extend(parts[parts.len() - 1].stages.iter().copied().filter(|s| *s < 0));
         out.2.insert(call, stages);
     }
     // The arms of a `match` see their bindings with the clocks the object and the guards give them (§11.5): a condition of a modifier that reads one is of that clock (`stage::kids`).

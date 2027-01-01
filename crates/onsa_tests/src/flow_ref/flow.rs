@@ -290,7 +290,7 @@ pub(super) struct Step {
     pub(super) clock: Clock,
     /// The clocks of the locals of the body (`hoist::pre` reads the clocks of the parts of `init` by them; a `^name` reads one below the step).
     pub(super) known: Rc<Known>,
-    /// Does `init` hold a call of an instance or a delay: the work they have in a stage that is not the step's is done where they are written (S-1233).
+    /// Does `init` hold a call of an instance or a delay, or a let of a block: the work and the lets they have in a stage that is not the step's are done where they are written (S-1233, S-1513).
     pub(super) calls: bool,
     /// The output of a flow that gives events: its value is an `Option` and a `Some` is an event it gives (`events::emit`).
     pub(super) emits: bool,
@@ -505,7 +505,13 @@ pub(super) fn stage(f: &mut Frame, steps: &[Step], out: &mut Value, at: Stage) -
         // Where a call that an expression of the step reads is written (`read_call` makes the arguments the call gathers there).
         f.run.iter_mut().for_each(|run| run.step = Some((s.known.clone(), s.init)));
         if s.clock.runs_at(at) {
-            if matches!(at, Stage::Event(_)) && source_clock(&f.body, s.init) == Some(s.clock) {
+            // S-1513: the calls in a let of a faster stage than the value of its block have work here that the evaluation of the value does not reach.
+            // A step that gives the events of the stage has the walk of its arguments for that (`source`).
+            let source = matches!(at, Stage::Event(_)) && source_clock(&f.body, s.init) == Some(s.clock);
+            if s.calls && !source && at != Stage::Sample && holds_lets(&f.body, s.init) {
+                pre(f, &s.known, s.init, s.init, at)?;
+            }
+            if source {
                 run_plan(f, &s.known, (s.init, s.init), (s.clock, true))?;
             }
             match s.pat {
@@ -711,7 +717,7 @@ impl Inst {
                 init: *init,
                 clock: clock.stage,
                 known: Rc::default(),
-                calls: has_state(body, *init),
+                calls: has_state(body, *init) || holds_lets(body, *init),
                 emits: false,
             });
         }
@@ -734,7 +740,8 @@ impl Inst {
         // Every step has the clocks of all the locals: a `^name` in the first argument of a delay reads one below it (S-1244); a name is read of the ones before it alone (the check sees to it).
         let every = Rc::new(known);
         steps.iter_mut().for_each(|s| s.known = every.clone());
-        steps.push(Step { pat: None, init: tail, clock, known: every, calls: has_state(body, tail), emits });
+        let calls = has_state(body, tail) || holds_lets(body, tail);
+        steps.push(Step { pat: None, init: tail, clock, known: every, calls, emits });
         Ok(steps.into())
     }
 

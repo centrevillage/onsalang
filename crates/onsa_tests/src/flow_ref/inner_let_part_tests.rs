@@ -1,5 +1,5 @@
 //! The parts and delays in the lets of nested blocks on the evaluator (M11-06 Ba, S-1513), by hand from §11.2, §11.3, §11.5, §9.2 and §3.5 of the approved text; the checker still stops such a flow at the E0200 of the feature. The values
-//! and states of the cases `flow_inner_let_part_*.onsa` are asserted by `inner_let_tests`; here the panics of their host steps, the sides of a choice that a let makes, and the forms of later units (Bb, C, D), which are `Unavailable`.
+//! and states of the cases `flow_inner_let_part_*.onsa` are asserted by `inner_let_tests`; here the panics of their host steps, the sides of a choice that a let makes, and the forms of later units (Bb, D), which are `Unavailable`.
 
 use onsa_diag::Span;
 
@@ -204,15 +204,16 @@ fn a_part_with_a_slow_tick_in_a_let_of_a_block_gives_its_output_to_the_block() {
     assert_eq!(run(&src, &[], vec![("x", i32s(&[1, 2, 3, 4]))]), Ok(vec![11, 12, 23, 24]));
 }
 
-/// `init` and a `process` of one frame of `top`: its fault, if it stops.
+/// `init` and a `process` of one frame of `top` with an event at it: its fault, if it stops.
 fn ran(body: &str) -> Result<(), Fault> {
     let src = format!(
-        "{ACCU}flow mk(x: I32 at sample) -> I32 at event {{\n  Some(x)\n}}\nflow ev(x: I32 at sample, v: I32 at event) -> I32 at sample {{\n  let y: I32 = x + prev~(^y)\n  y + (v at sample)\n}}\nflow top(x: I32 at sample, p: I32 at param, m: I32 at event, g: Bool at sample) -> I32 at sample {{\n{body}\n}}\n"
+        "{ACCU}flow pairs(x: I32 at (sample * 2)) -> I32 at sample {{\n  x[0] + x[1]\n}}\nflow mk(x: I32 at sample) -> I32 at event {{\n  Some(x)\n}}\nflow ev(x: I32 at sample, v: I32 at event) -> I32 at sample {{\n  let y: I32 = x + prev~(^y)\n  y + (v at sample)\n}}\nflow top(x: I32 at sample, p: I32 at param, m: I32 at event, g: Bool at sample) -> I32 at sample {{\n{body}\n}}\n"
     );
     with_checked(&src, false, move |a| {
         let made = Instance::init(View::new(a), def_named(a, "top"), 8.0, &[], None).and_then(|mut me| {
             let (x, g) = (i32s(&[1]), bools(&[1]));
-            me.process(&[("p", Value::int(IntKind::I32, 1))], &[("x", &x), ("g", &g)], 1, None)
+            let given = [(0, "m".to_string(), Value::int(IntKind::I32, 2))];
+            me.process_events(&[("p", Value::int(IntKind::I32, 1))], &[("x", &x), ("g", &g)], 1, &given, None)
         });
         made.map(drop).map_err(|stop| stop.fault)
     })
@@ -241,31 +242,28 @@ fn a_delay_that_reads_a_let_of_a_block_in_what_it_saves_is_of_a_later_unit() {
 }
 
 #[test]
-fn a_part_that_reads_a_let_of_a_block_from_another_stage_is_of_a_later_unit() {
+fn a_part_that_reads_a_let_of_a_side_chosen_after_its_argument_is_of_a_later_unit() {
+    // §11.5: the arguments of a part that its `init`, `param` or event stage reads, and a let of a side of the block that those stages have not decided (C1, and the lets that the arguments alone read).
     for body in [
-        // C: an argument of `param` (and of a constant, which the part reads at `init`), and the `init` of a delay.
-        "  {\n    let c = p * 2\n    scaled~(x, c)\n  }",
-        "  {\n    let k = 3\n    accu~(k)\n  }",
-        "  {\n    let k = 3\n    prev~(x, k)\n  }",
-        "  match p {\n    0 => {\n      let c = p * 2\n      scaled~(x, c)\n    },\n    _ => x,\n  }",
-        // D: the same under a side of `sample` (closed in this version by C1).
         "  if g {\n    let c = p * 2\n    scaled~(x, c)\n  } else {\n    x\n  }",
-        // A side of `param` that a let of the block makes, and an event argument made out of the block that reads it.
-        "  {\n    let k = p > 0\n    if k { accu~(x) } else { 0 }\n  }",
-        "  {\n    let v = m + 1\n    ev~(x, v)\n  }",
-        // A part with a tick slower than `sample` that reads a let: the evaluator reads its argument at the slow stage, which it does not make the let at.
-        "  {\n    let t = ticks~().down~(2)\n    accu~(t).down~(2) at sample\n  }",
-        // A let that gives events of its own.
-        "  {\n    let e = mk~(x)\n    (e at sample) + x\n  }",
+        "  if g {\n    let c = p * 2\n    let d = c + 1\n    scaled~(x, d)\n  } else {\n    x\n  }",
+        "  if g {\n    let c = 3\n    scaled~(x, {\n      c\n    })\n  } else {\n    x\n  }",
+        // A computation of an event under a side of `param`, which only the argument may make.
+        "  if p > 0 {\n    let n = m + 1\n    ev~(x, n)\n  } else {\n    x\n  }",
+        // What a boundary gathers is stored at the end of the stage.
+        "  {\n    let a = x * 2\n    pairs~(a).down~(2) at sample\n  }",
     ] {
         assert_eq!(ran(body), Err(LATER), "{body}");
     }
-    // The same parts where what they read is made in the block.
+    // The same parts where what they read is decided by their stage.
     for body in [
+        "  {\n    let c = p * 2\n    scaled~(x, c)\n  }",
+        "  match p {\n    0 => {\n      let c = p * 2\n      scaled~(x, c)\n    },\n    _ => x,\n  }",
+        "  if p > 0 {\n    let v = m\n    ev~(x, v)\n  } else {\n    x\n  }",
         "  scaled~(x, {\n    let c = p * 2\n    c\n  })",
-        "  ev~(x, {\n    let v = m + 1\n    v\n  })",
+        "  {\n    let v = m + 1\n    ev~(x, v)\n  }",
+        "  {\n    let k = 3\n    prev~(x, k)\n  }",
         "  {\n    let t = x * x\n    accu~(t)\n  }",
-        "  {\n    let t = ticks~().down~(2)\n    (t at sample) + x\n  }",
     ] {
         assert_eq!(ran(body), Ok(()), "{body}");
     }

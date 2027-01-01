@@ -20,7 +20,8 @@ use onsa_syntax::{FloatWidth, float_value};
 use super::flow::Clock;
 use super::host::FnHost;
 use super::scalar::{Bin, Fault, Un, binary, cast, unary};
-use super::sema_view::Body;
+use super::sema_view::{Body, Stage};
+use super::stage::stage_of;
 use super::state::Run;
 use super::value::{Scalar, Value};
 
@@ -325,9 +326,27 @@ impl<'a> Frame<'a> {
             let StmtKind::Let { pat, init, .. } = &ast.stmt(*s).kind else {
                 return Err(here(Fault::Internal("a statement that is not a `let`")));
             };
-            self.bind(*pat, *init)?;
+            if self.let_due(*pat, *init)? {
+                self.bind(*pat, *init)?;
+            }
         }
         b.tail.map_or(Ok(Value::Unit), |tail| self.eval(tail))
+    }
+
+    /// Is the let `pat = init` of a block made by the stage the instance is in? §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として…評価する": a block evaluated by an earlier stage than one of its lets (its value does not read it) leaves it to
+    /// that stage. Outside a stage of a flow (a function, a constant, the saves at the end of a stage) every let is.
+    pub(super) fn let_due(&self, pat: PatId, init: ExprId) -> Result<bool, Stop> {
+        let Some((stage, Some((known, root)))) = self.run.as_ref().map(|r| (r.stage, &r.step)) else { return Ok(true) };
+        if stage == Stage::Sample {
+            return Ok(true);
+        }
+        let here = |fault| Stop { fault, at: self.body.ast.expr(init).span };
+        let bound = self.body.pat_locals(pat).map_err(here)?.first().and_then(|l| known.get(l)).map(|s| s.stage);
+        let of = match bound {
+            Some(clock) => clock,
+            None => stage_of(&self.body, known, *root, init).map_err(here)?.rooted(),
+        };
+        Ok(of <= Clock::from(stage))
     }
 
     /// A `let`: the value of `init`, taken apart by `pat` into its locals (§11.2).

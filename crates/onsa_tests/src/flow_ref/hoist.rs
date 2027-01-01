@@ -21,7 +21,7 @@ use std::rc::Rc;
 use onsa_diag::Span;
 use onsa_sema::flow_names::{Delay, FlowBuiltin};
 use onsa_sema::{LocalId, Target, Ty};
-use onsa_syntax::ast::{ExprId, ExprKind, MatchArm, StmtKind};
+use onsa_syntax::ast::{BinOp, ExprId, ExprKind, MatchArm, StmtKind};
 
 use super::arm_reads;
 use super::events::{chosen_bindings, reads_late};
@@ -32,7 +32,8 @@ use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
 use super::stage::{
-    Kid, Way, arm_clocks, cond_clock_in, const_part, has_state, kept, kids, operands, stage_of, with_index,
+    Kid, Way, arm_clocks, cond_clock_in, const_part, has_state, holds_lets, kept, kids, operands, seen_of, stage_of,
+    with_index,
 };
 use super::state::NodeKey;
 use super::value::Value;
@@ -65,7 +66,7 @@ pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> 
     let mut sides = Vec::new();
     loop {
         let clock = stage_of(body, &known, root, e)?;
-        if clock == Clock::Const && guard == Clock::Const {
+        if clock == Clock::Const && guard == Clock::Const && !holds_lets(body, e) {
             // The `init` plan goes down into the parts of `param` too, so such a part is of `init` whatever is around it.
             return Ok(if const_part(body, &known, root, e)? { Some(Clock::Init) } else { found });
         }
@@ -85,6 +86,12 @@ pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> 
         };
         if way.is_some() {
             sides.push(g);
+        }
+        // A let of a block is an expression of its own stage, whatever the value of the block is of (§11.3).
+        if let ExprKind::Block(b) = &body.ast.expr(e).kind {
+            if b.tail != Some(x) {
+                found = Some(seen_of(body, &k, root, x)?.stage.max(g));
+            }
         }
         // An argument of an event needs no change: `stage_at` reads its clock as `sample` whatever the sides are.
         let early = reads.iter().find(|(y, at)| *y == x && matches!(at, Clock::Init | Clock::Param));
@@ -199,10 +206,10 @@ pub(super) fn forget_early(f: &mut Frame, early: Vec<ExprId>) {
     }
 }
 
-/// The calls in a part that a stage before made and a faster one reads (its value kept, `Frame::eval`): each does the work it has in the stage this one is in, in the order they are written (S-1233), the part not made again.
+/// The calls and the lets of blocks in a part that a stage before made and a faster one reads (its value kept, `Frame::eval`): each does the work it has in the stage this one is in, in the order they are written (S-1233), the part not made again.
 pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
     let body = f.body;
-    if !has_state(&body, e) {
+    if !has_state(&body, e) && !holds_lets(&body, e) {
         return Ok(());
     }
     if f.low_stack() {
@@ -210,14 +217,16 @@ pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
     }
     match &body.ast.expr(e).kind {
         ExprKind::Par { body: inner, .. } => return f.replicate(e, |_: &()| 0, |f| hoisted_calls(f, *inner)).map(drop),
-        // The calls of the lets and the tail of a block that read none of what the block binds do their work as any other; one that reads a name of the block is reached where the block is evaluated.
+        // The lets of the stage are made where the block is written (§11.3), those before it read again for their names.
         ExprKind::Block(b) => {
-            let inits = b.stmts.iter().filter_map(|s| match &body.ast.stmt(*s).kind {
-                StmtKind::Let { init, .. } => Some(*init),
-                _ => None,
-            });
-            let inits: Vec<ExprId> = inits.chain(b.tail).filter(|x| !reads_bound_within(&body, *x, e)).collect();
-            return inits.into_iter().try_for_each(|x| hoisted_calls(f, x));
+            for s in &b.stmts {
+                if let StmtKind::Let { pat, init, .. } = &body.ast.stmt(*s).kind {
+                    if f.let_due(*pat, *init)? {
+                        f.bind(*pat, *init)?;
+                    }
+                }
+            }
+            return b.tail.map_or(Ok(()), |t| hoisted_calls(f, t));
         }
         // The calls of the branch taken do their work here (`chosen_branch`); what an event of another source would choose is reached where it is evaluated.
         ExprKind::If { .. } | ExprKind::Match { .. } => {
@@ -231,6 +240,14 @@ pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
                 Some(Stage::Tick(_) | Stage::Event(_)) if f.choice_read(e)? => f.chosen_branch(e, hoisted_calls),
                 _ => Ok(()),
             };
+        }
+        // The lets of a right side are made where it is taken (§11.3); it holds no call (E0806).
+        ExprKind::Binary { op: op @ (BinOp::And | BinOp::Or), lhs, rhs, .. } => {
+            hoisted_calls(f, *lhs)?;
+            let ticks = matches!(f.run.as_ref().map(|r| r.stage), Some(Stage::Tick(_) | Stage::Event(_)));
+            let at = body.ast.expr(*lhs).span;
+            let taken = ticks && holds_lets(&body, *rhs) && f.truth(*lhs, at)? == (*op == BinOp::And);
+            return if taken { hoisted_calls(f, *rhs) } else { Ok(()) };
         }
         _ => {}
     }
@@ -248,12 +265,6 @@ pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
         }
         _ => Ok(()),
     }
-}
-
-/// Does `x` read a name that is bound inside `within`?
-fn reads_bound_within(body: &Body, x: ExprId, within: ExprId) -> bool {
-    matches!(body.target(x), Ok(Target::Local(l)) if body.names(x) && body.bound_within(*l, within))
-        || body.ast.work_exprs(x).into_iter().any(|y| reads_bound_within(body, y, within))
 }
 
 /// The parts of the arguments that the chain at `key` gathers that `here` makes, once in a stage (`Run::gathered`): where the call is written, before its work in the stage (S-1233), and `read_call` does it for a call that an expression reads.
@@ -357,10 +368,25 @@ impl<'a> Frame<'a> {
     }
 
     /// The items in order. Each is under its steps (`under`; `base` is the one that all of them are under already: the `par` they are the body of), and the operands that `Keep` kept are taken away at `Forget` or at the end.
+    /// The names the lets of blocks are bound to here are given back after: a run of a stage inside another (`Frame::fire`) leaves the values of the block that is being evaluated.
     fn items(&mut self, plan: &Rc<StagePlan>, at: (ExprId, Clock), base: Path, items: &[Item]) -> Result<(), Stop> {
+        let mut was = Vec::new();
+        for item in items {
+            if let Item::Bind { pat, init, .. } = item {
+                let stop = |fault| Stop { fault, at: self.body.ast.expr(*init).span };
+                let names = self.body.pat_locals(*pat).map_err(stop)?;
+                was.extend(names.into_iter().map(|l| (l, self.locals.get(&l).cloned())));
+            }
+        }
         let mut kept = Vec::new();
         let done = self.run_items(plan, at, base, items, &mut kept);
         forget_early(self, kept.into_iter().map(|(_, x)| x).collect());
+        for (l, v) in was {
+            match v {
+                Some(v) => drop(self.locals.insert(l, v)),
+                None => drop(self.locals.remove(&l)),
+            }
+        }
         done
     }
 
@@ -381,6 +407,7 @@ impl<'a> Frame<'a> {
                 Item::Decide { path, .. }
                 | Item::Work { path, .. }
                 | Item::Arms { path, .. }
+                | Item::Bind { path, .. }
                 | Item::Keep { path, .. }
                     if first(*path) != *path => {}
                 Item::Part { e, path, late: false, .. } => self.under(plan, base, *path, &mut |f| f.make(*e, here))?,
@@ -390,6 +417,7 @@ impl<'a> Frame<'a> {
                     self.under(plan, base, first(*path), &mut |f| f.defer_part(*e, here, known, Some(late.clone())))?;
                 }
                 Item::Decide { site, path } => self.under(plan, base, *path, &mut |f| f.decide(*site))?,
+                Item::Bind { pat, init, path } => self.under(plan, base, *path, &mut |f| f.bind(*pat, *init))?,
                 Item::Work { call, path, known } => {
                     self.under(plan, base, *path, &mut |f| f.work_of(*call, here, Some((&**known, root))))?
                 }
