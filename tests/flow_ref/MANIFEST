@@ -123,6 +123,7 @@ file flow_inner_let_forms.tsv rows=78 tests=13 evaluated=12 unavailable=0 skippe
 file flow_inner_let_held_clocks.tsv rows=84 tests=13 evaluated=13 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_held_run.tsv rows=28 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_held_values.tsv rows=95 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
+file flow_inner_let_hoisted.tsv rows=243 tests=27 evaluated=27 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_later_c.tsv rows=38 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_part_arms.tsv rows=73 tests=14 evaluated=14 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_part_inputs.tsv rows=131 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
@@ -335,4 +336,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=336 rows=13763 tests=2456 evaluated=2364 unavailable=3 skipped=89 waiting=0
+total files=337 rows=14006 tests=2483 evaluated=2391 unavailable=3 skipped=89 waiting=0

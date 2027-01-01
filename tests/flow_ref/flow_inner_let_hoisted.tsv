@@ -1,0 +1,243 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_hoisted.onsa tests=27 evaluated=27 unavailable=0 skipped=0 waiting=0
+@ a block with a let inside a hoisted product at the events
+render flow_inner_let_hoisted.split_nested sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[30 60 126 168]
+render flow_inner_let_hoisted.direct_nested sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[30 60 126 168]
+@ two blocks with chains of lets as the operands of one hoisted sum
+render flow_inner_let_hoisted.split_chain sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[-85 -84 -131 -130]
+render flow_inner_let_hoisted.direct_chain sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[-85 -84 -131 -130]
+@ a par whose body ends in a let at the events, in a hoisted expression and in replicas of a faster one
+render flow_inner_let_hoisted.split_par_index sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[16 32 66 88]
+render flow_inner_let_hoisted.direct_par_index sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[16 32 66 88]
+render flow_inner_let_hoisted.split_par_sum sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[18 36 72 96]
+render flow_inner_let_hoisted.direct_par_sum sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[18 36 72 96]
+render flow_inner_let_hoisted.split_par_replicas sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out[0]=[10 20 42 56]
+out[1]=[12 24 48 64]
+render flow_inner_let_hoisted.direct_par_replicas sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out[0]=[10 20 42 56]
+out[1]=[12 24 48 64]
+@ lets of the branches and the arms chosen at the events, in a hoisted expression
+render flow_inner_let_hoisted.split_branches sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[6 12 42 56]
+render flow_inner_let_hoisted.direct_branches sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[6 12 42 56]
+render flow_inner_let_hoisted.split_arms sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=6]
+out=[2006 2007 603 604]
+render flow_inner_let_hoisted.direct_arms sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=6]
+out=[2006 2007 603 604]
+@ statements of the block at init, param and the events
+render flow_inner_let_hoisted.split_statements sr=0x41000000 cfg n=1 params p=1 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[11 22 45 60]
+render flow_inner_let_hoisted.direct_statements sr=0x41000000 cfg n=1 params p=1 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[11 22 45 60]
+render flow_inner_let_hoisted.split_statement_in_operand sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[10 20 42 56]
+render flow_inner_let_hoisted.direct_statement_in_operand sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[10 20 42 56]
+@ the statement at the events panics at the event, split
+init 0 flow_inner_let_hoisted.split_statement_in_operand sr=0x41000000
+process 0 frames=2 in x=[1 2] events=[0:m=5]
+out=[10 20]
+process 0 frames=2 in x=[3 4] events=[0:m=-1]
+panic sample 0
+@ the statement at the events panics at the event, direct
+init 0 flow_inner_let_hoisted.direct_statement_in_operand sr=0x41000000
+process 0 frames=2 in x=[1 2] events=[0:m=5]
+out=[10 20]
+process 0 frames=2 in x=[3 4] events=[0:m=-1]
+panic sample 0
+@ the lets of a hoisted block at init, param and the events, and the param between events
+init 0 flow_inner_let_hoisted.split_first_stage sr=0x41000000 cfg n=2
+init 1 flow_inner_let_hoisted.direct_first_stage sr=0x41000000 cfg n=2
+process 0 params p=4 frames=2 in x=[1 2] events=[0:m=4]
+out=[96 192]
+process 1 params p=4 frames=2 in x=[1 2] events=[0:m=4]
+out=[96 192]
+process 0 params p=10 frames=2 in x=[3 4]
+out=[288 384]
+process 1 params p=10 frames=2 in x=[3 4]
+out=[288 384]
+process 0 params p=10 frames=2 in x=[5 6] events=[0:m=4]
+out=[405 486]
+process 1 params p=10 frames=2 in x=[5 6] events=[0:m=4]
+out=[405 486]
+@ the let at init of a hoisted block panics at init
+init 0 flow_inner_let_hoisted.split_first_stage sr=0x41000000 cfg n=0
+panic init
+@ the let at param of a hoisted block panics in a call of 0 frames
+init 0 flow_inner_let_hoisted.split_first_stage sr=0x41000000 cfg n=2
+process 0 params p=0 frames=0 in x=[]
+panic param
+@ a let of a branch chosen at the events is only evaluated when the branch is taken
+render flow_inner_let_hoisted.split_guarded sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=0]
+out=[20 40 -3 -4]
+render flow_inner_let_hoisted.direct_guarded sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=0]
+out=[20 40 -3 -4]
+@ a delay at the events in a let of a hoisted block, and reset
+init 0 flow_inner_let_hoisted.split_previous_event sr=0x41000000
+init 1 flow_inner_let_hoisted.direct_previous_event sr=0x41000000
+process 0 frames=4 in x=[1 2 3 4] events=[0:m=5 2:m=7 2:m=9]
+out=[101 202 24 32]
+process 1 frames=4 in x=[1 2 3 4] events=[0:m=5 2:m=7 2:m=9]
+out=[101 202 24 32]
+reset 0
+reset 1
+process 0 frames=4 in x=[1 2 3 4] events=[0:m=5 2:m=7 2:m=9]
+out=[101 202 24 32]
+process 1 frames=4 in x=[1 2 3 4] events=[0:m=5 2:m=7 2:m=9]
+out=[101 202 24 32]
+@ a computed subexpression at sample / 2 holds blocks with lets
+render flow_inner_let_hoisted.split_slow_part sr=0x41000000 in x=[10 20 30 40 50 60]
+out=[16 26 42 52 68 78]
+render flow_inner_let_hoisted.direct_slow_part sr=0x41000000 in x=[10 20 30 40 50 60]
+out=[16 26 42 52 68 78]
+render flow_inner_let_hoisted.split_slow_branches sr=0x41000000 in x=[10 20 30 40 50 60]
+out=[111 121 50 60 80 90]
+render flow_inner_let_hoisted.direct_slow_branches sr=0x41000000 in x=[10 20 30 40 50 60]
+out=[111 121 50 60 80 90]
+render flow_inner_let_hoisted.split_slow_replicas sr=0x41000000 in x=[10 20 30 40 50 60]
+out=[12 22 34 44 56 66]
+render flow_inner_let_hoisted.direct_slow_replicas sr=0x41000000 in x=[10 20 30 40 50 60]
+out=[12 22 34 44 56 66]
+@ a computed subexpression at sample / 4 with a param, over calls and reset
+init 0 flow_inner_let_hoisted.split_slow_param sr=0x41000000
+init 1 flow_inner_let_hoisted.direct_slow_param sr=0x41000000
+process 0 params p=1 frames=2 in x=[100 200]
+out=[112 212]
+process 0 params p=2 frames=2 in x=[300 400]
+out=[312 412]
+process 0 params p=3 frames=2 in x=[500 600]
+out=[533 633]
+process 1 params p=1 frames=2 in x=[100 200]
+out=[112 212]
+process 1 params p=2 frames=2 in x=[300 400]
+out=[312 412]
+process 1 params p=3 frames=2 in x=[500 600]
+out=[533 633]
+reset 0
+reset 1
+process 0 params p=3 frames=2 in x=[100 200]
+out=[132 232]
+process 1 params p=3 frames=2 in x=[100 200]
+out=[132 232]
+@ a let of a replica next to a vdelay~ with a distance at param or init
+render flow_inner_let_hoisted.split_replicas_gain sr=0x41000000 params d=0x40000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out[0]=[0x00000000 0x00000000 0x3f800000 0x40000000 0x40800000 0x41000000]
+out[1]=[0x00000000 0x00000000 0x40000000 0x40800000 0x41000000 0x41800000]
+render flow_inner_let_hoisted.direct_replicas_gain sr=0x41000000 params d=0x40000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out[0]=[0x00000000 0x00000000 0x3f800000 0x40000000 0x40800000 0x41000000]
+out[1]=[0x00000000 0x00000000 0x40000000 0x40800000 0x41000000 0x41800000]
+render flow_inner_let_hoisted.split_init_replicas sr=0x41000000 cfg n=0x40000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out[0]=[0x00000000 0x00000000 0x3f800000 0x40000000 0x40800000 0x41000000]
+out[1]=[0x00000000 0x00000000 0x40000000 0x40800000 0x41000000 0x41800000]
+render flow_inner_let_hoisted.direct_init_replicas sr=0x41000000 cfg n=0x40000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out[0]=[0x00000000 0x00000000 0x3f800000 0x40000000 0x40800000 0x41000000]
+out[1]=[0x00000000 0x00000000 0x40000000 0x40800000 0x41000000 0x41800000]
+@ a let in the expression of a distance, fractional, over calls and reset
+init 0 flow_inner_let_hoisted.split_distance_let sr=0x41000000
+init 1 flow_inner_let_hoisted.direct_distance_let sr=0x41000000
+process 0 params d=0x40000000 frames=3 in x=[0x3f800000 0x40000000 0x40800000]
+out=[0x00000000 0x3f000000 0x3fc00000]
+process 0 params d=0x41100000 frames=0 in x=[]
+out=[]
+process 0 params d=0x40800000 frames=3 in x=[0x41000000 0x41800000 0x42000000]
+out=[0x3fc00000 0x40400000 0x40c00000]
+process 1 params d=0x40000000 frames=3 in x=[0x3f800000 0x40000000 0x40800000]
+out=[0x00000000 0x3f000000 0x3fc00000]
+process 1 params d=0x40800000 frames=3 in x=[0x41000000 0x41800000 0x42000000]
+out=[0x3fc00000 0x40400000 0x40c00000]
+reset 0
+process 0 params d=0x40000000 frames=3 in x=[0x3f800000 0x40000000 0x40800000]
+out=[0x00000000 0x3f000000 0x3fc00000]
+render flow_inner_let_hoisted.split_distance_let sr=0x41000000 params d=0x40000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f000000 0x3fc00000 0x40400000 0x40c00000 0x41400000]
+@ lets before a vdelay~ that give its distance
+render flow_inner_let_hoisted.split_earlier_binding sr=0x41000000 params d=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x40200000 0x40200000 0x40400000 0x40800000 0x40b00000 0x41080000]
+render flow_inner_let_hoisted.direct_earlier_binding sr=0x41000000 params d=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x40200000 0x40200000 0x40400000 0x40800000 0x40b00000 0x41080000]
+@ each replica has the distance of its own let
+render flow_inner_let_hoisted.split_replica_distance sr=0x41000000 params d=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out[0]=[0x00000000 0x3f000000 0x3fc00000 0x40400000 0x40c00000 0x41400000]
+out[1]=[0x00000000 0x00000000 0x3f000000 0x3fc00000 0x40400000 0x40c00000]
+out[2]=[0x00000000 0x00000000 0x00000000 0x3f000000 0x3fc00000 0x40400000]
+render flow_inner_let_hoisted.direct_replica_distance sr=0x41000000 params d=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out[0]=[0x00000000 0x3f000000 0x3fc00000 0x40400000 0x40c00000 0x41400000]
+out[1]=[0x00000000 0x00000000 0x3f000000 0x3fc00000 0x40400000 0x40c00000]
+out[2]=[0x00000000 0x00000000 0x00000000 0x3f000000 0x3fc00000 0x40400000]
+@ a distance at init from a let, and reset
+init 0 flow_inner_let_hoisted.split_init_distance sr=0x41000000 cfg n=0x40000000
+init 1 flow_inner_let_hoisted.direct_init_distance sr=0x41000000 cfg n=0x40000000
+process 0 frames=6 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x00000000 0x40400000 0x40e00000 0x41600000 0x41e00000]
+process 1 frames=6 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x00000000 0x40400000 0x40e00000 0x41600000 0x41e00000]
+reset 0
+process 0 frames=6 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x00000000 0x40400000 0x40e00000 0x41600000 0x41e00000]
+render flow_inner_let_hoisted.split_init_distance sr=0x41000000 cfg n=0x40000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x00000000 0x40400000 0x40e00000 0x41600000 0x41e00000]
+@ a distance from a let is saturated
+render flow_inner_let_hoisted.split_saturate sr=0x41000000 params p=0x42c80000 q=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x00000000 0x00000000 0x00000000 0x3f800000 0x40000000]
+render flow_inner_let_hoisted.split_saturate sr=0x41000000 params p=0xc0400000 q=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000]
+render flow_inner_let_hoisted.split_saturate sr=0x41000000 params p=0x00000000 q=0x00000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000]
+render flow_inner_let_hoisted.direct_saturate sr=0x41000000 params p=0x42c80000 q=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x00000000 0x00000000 0x00000000 0x3f800000 0x40000000]
+render flow_inner_let_hoisted.direct_saturate sr=0x41000000 params p=0xc0400000 q=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000]
+render flow_inner_let_hoisted.direct_saturate sr=0x41000000 params p=0x00000000 q=0x00000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000]
+@ a distance from a branch chosen at param with lets
+render flow_inner_let_hoisted.split_distance_branches sr=0x41000000 params d=0x40200000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x3f800000]
+render flow_inner_let_hoisted.direct_distance_branches sr=0x41000000 params d=0x40200000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x00000000 0x00000000 0x00000000 0x00000000 0x3f800000]
+render flow_inner_let_hoisted.split_distance_branches sr=0x41000000 params d=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f000000 0x3fc00000 0x40400000 0x40c00000 0x41400000]
+render flow_inner_let_hoisted.direct_distance_branches sr=0x41000000 params d=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f000000 0x3fc00000 0x40400000 0x40c00000 0x41400000]
+@ a vdelay~ as the value of a let, and two distances at two stages in one block
+render flow_inner_let_hoisted.split_in_a_let sr=0x41000000 params d=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x3f800000 0x40400000 0x41000000 0x41c00000 0x42a00000 0x43900000]
+render flow_inner_let_hoisted.direct_in_a_let sr=0x41000000 params d=0x3f800000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x3f800000 0x40400000 0x41000000 0x41c00000 0x42a00000 0x43900000]
+render flow_inner_let_hoisted.split_two_stages sr=0x41000000 cfg n=0x3f800000 params d=0x40000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f800000 0x42cc0000 0x434c0000 0x43cc0000 0x444c0000]
+render flow_inner_let_hoisted.direct_two_stages sr=0x41000000 cfg n=0x3f800000 params d=0x40000000 in x=[0x3f800000 0x40000000 0x40800000 0x41000000 0x41800000 0x42000000]
+out=[0x00000000 0x3f800000 0x42cc0000 0x434c0000 0x43cc0000 0x444c0000]
+@ a panic of a distance from a let is in a call of 0 frames
+init 0 flow_inner_let_hoisted.split_panic_distance sr=0x41000000
+process 0 params n=50 frames=4 in x=[0x3f800000 0x40000000 0x40800000 0x41000000]
+out=[0x00000000 0x00000000 0x3f800000 0x40000000]
+process 0 params n=0 frames=0 in x=[]
+panic param
+@ a panic of a distance written in place is in a call of 0 frames
+init 0 flow_inner_let_hoisted.direct_panic_distance sr=0x41000000
+process 0 params n=50 frames=4 in x=[0x3f800000 0x40000000 0x40800000 0x41000000]
+out=[0x00000000 0x00000000 0x3f800000 0x40000000]
+process 0 params n=0 frames=0 in x=[]
+panic param
+@ a condition of when~ with a statement of the events and a value of sample / 2
+render flow_inner_let_hoisted.split_when_slow_tick sr=0x41000000 in x=[1 2 3 4 5 6] events=[0:e=5]
+out=[0 0 3 7 12 18]
+render flow_inner_let_hoisted.direct_when_slow_tick sr=0x41000000 in x=[1 2 3 4 5 6] events=[0:e=5]
+out=[0 0 3 7 12 18]
+@ the statement of the events in the condition of when~ panics at the event, split
+init 0 flow_inner_let_hoisted.split_when_slow_tick sr=0x41000000
+process 0 frames=2 in x=[1 2] events=[0:e=1]
+panic sample 0
+@ the statement of the events in the condition of when~ panics at the event, direct
+init 0 flow_inner_let_hoisted.direct_when_slow_tick sr=0x41000000
+process 0 frames=2 in x=[1 2] events=[0:e=1]
+panic sample 0

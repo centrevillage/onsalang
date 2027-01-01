@@ -1,6 +1,6 @@
 //! A flow plan is identified by its declaration and the stages of its inputs.
 
-use super::reads::Reason;
+use super::reads::{Reason, by};
 use super::*;
 
 /// The plan of a flow. Zero is the declaration as written.
@@ -533,22 +533,16 @@ pub(super) fn build(
 }
 
 // A whole modifier condition has its own evaluation, even at stage end.
-// A check or tick in a sibling branch does not enclose the statement.
+// A check in a sibling branch does not enclose the statement.
 fn pending_work(info: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, s: ClockStage) -> Option<Reason> {
-    let guarded = hoist::GUARDED.contains(&s);
-    if !(guarded || s.slow_tick() || matches!(s, ClockStage::Event(_))) {
+    if !(hoist::GUARDED.contains(&s) || s.slow_tick() || matches!(s, ClockStage::Event(_))) {
         return Some(Reason::UnsupportedStage);
     }
     if info.late.contains(&e) {
         return Some(Reason::LateWork);
     }
-    if info.contains_statement(ast.expr(e).span) {
-        if info.checks.contains_key(&e) {
-            return Some(Reason::Check);
-        }
-        if !guarded {
-            return Some(Reason::TickUnit);
-        }
+    if info.checks.contains_key(&e) && info.contains_statement(ast.expr(e).span) {
+        return Some(Reason::Check);
     }
     None
 }
@@ -633,7 +627,6 @@ fn pending_inner(
                 if omitted.contains(&p.root) {
                     return Some((l.span, Reason::Gone));
                 }
-                let by = |s, at| s == at || reads::earlier(s, at);
                 l.stage.stage().is_some_and(|s| by(s, p.at))
                     && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| by(p.at, at))))
             }

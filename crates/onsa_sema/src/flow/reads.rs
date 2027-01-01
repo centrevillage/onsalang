@@ -48,11 +48,11 @@ fn position(rows: &Positions, init: ExprId) -> Option<&Position> {
     rows.get(&(init, UseId::Position))?.as_ref()
 }
 
-/// Earlier for an inner statement (§11.3). Distinct event sources have no order.
-pub(super) fn earlier(s: ClockStage, at: ClockStage) -> bool {
+/// At or before this stage (§11.3). Distinct event sources have no order.
+pub(super) fn by(s: ClockStage, at: ClockStage) -> bool {
     match s {
-        ClockStage::Init | ClockStage::Param => s < at,
-        _ => s.stored_slower_than(at),
+        ClockStage::Init | ClockStage::Param => s <= at,
+        _ => s == at || s.stored_slower_than(at),
     }
 }
 
@@ -99,7 +99,6 @@ impl FlowInfo {
 /// an inconsistency rather than a known limitation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Reason {
-    VdelayKeep,
     Feedback,
     Saved,
     Revisited,
@@ -113,7 +112,6 @@ pub(super) enum Reason {
     Gone,
     LateWork,
     Check,
-    TickUnit,
     UnsupportedStage,
     Unplaced,
 }
@@ -811,7 +809,6 @@ impl Marker<'_> {
                             }
                             if let PlanKind::Vdelay { d, split: VdelaySplit::Keep(s), .. } = node.kind {
                                 self.out.work.insert((self.consumer as u32, s));
-                                self.out.blocked.entry(self.consumer).or_insert(Reason::VdelayKeep);
                                 self.mark_late(d);
                             }
                             node.args.as_slice()
@@ -1323,12 +1320,12 @@ impl Marker<'_> {
         for (k, end) in uses.iter().enumerate() {
             let init = self.info.let_at(k).init;
             let scope = position(&self.out.positions, init);
-            // S-1513. A chain ending only in discards must not run after
-            // the unit making the value. Event sources have no order.
+            // S-1513. A chain ending only in discards must run at or
+            // before the stage of the unit making the value.
             if !end.value
                 && self.out.later.is_none()
                 && let Some(p) = scope.filter(|p| p.runs())
-                && self.units[&init].1.is_none_or(|s| earlier(s, p.at))
+                && self.units[&init].1.is_none_or(|s| !by(p.at, s))
             {
                 self.out.later = Some(self.info.let_at(k).span);
             }

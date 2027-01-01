@@ -1,0 +1,841 @@
+// onsa.toml
+// [package]
+// name = "flow_inner_let_hoisted"
+// edition = "2026"
+//
+// [export]
+// prefix = "filh_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.4", "§11.5", "§11.9", "§11.11", "§9.2"]
+//
+// # The host sequences are the parts that `--backends all` does not compare (only rendered outputs are): a change of `param` between calls, `reset`, and where a panic is.
+// [[test.host]]
+// name = "c: a let at the events keeps its value while the param changes"
+// target = "host"
+// flow = "flow_inner_let_hoisted.split_first_stage"
+// steps = [
+//   { call = "init", config = { n = 2 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 4 }, frames = 2, events = [[0, "m", 4]], input = [1, 2], status = 0, output = [96, 192] },
+//   { call = "process", params = { p = 10 }, frames = 2, input = [3, 4], status = 0, output = [288, 384] },
+//   { call = "process", params = { p = 10 }, frames = 2, events = [[0, "m", 4]], input = [5, 6], status = 0, output = [405, 486] },
+//   { call = "process", params = { p = 10 }, frames = 2, events = [[1, "m", -1]], input = [1, 2], status = 1, output = [0, 0], panic_line = 337 },
+//   { call = "reset" },
+//   { call = "process", params = { p = 0 }, frames = 0, input = [], status = 1, output = [], panic_line = 336 },
+//   { call = "init", config = { n = 0 }, sample_rate = 8.0, status = 1, panic_line = 335 },
+// ]
+// [[test.host]]
+// name = "c: a delay at the events in a let of a hoisted block, and reset"
+// target = "host"
+// flow = "flow_inner_let_hoisted.split_previous_event"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, events = [[0, "m", 5], [2, "m", 7], [2, "m", 9]], input = [1, 2, 3, 4], status = 0, output = [101, 202, 24, 32] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, events = [[0, "m", 5], [2, "m", 7], [2, "m", 9]], input = [1, 2, 3, 4], status = 0, output = [101, 202, 24, 32] },
+// ]
+// [[test.host]]
+// name = "c: a let at sample / 4 keeps its value while the param changes between the ticks"
+// target = "host"
+// flow = "flow_inner_let_hoisted.split_slow_param"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 2, input = [100, 200], status = 0, output = [112, 212] },
+//   { call = "process", params = { p = 2 }, frames = 2, input = [300, 400], status = 0, output = [312, 412] },
+//   { call = "process", params = { p = 3 }, frames = 2, input = [500, 600], status = 0, output = [533, 633] },
+//   { call = "reset" },
+//   { call = "process", params = { p = 3 }, frames = 2, input = [100, 200], status = 0, output = [132, 232] },
+// ]
+// [[test.host]]
+// name = "c: a distance at param in a let, across calls"
+// target = "host"
+// flow = "flow_inner_let_hoisted.split_distance_let"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { d = 2.0 }, frames = 3, input = [1.0, 2.0, 4.0], status = 0, output = [0.0, 0.5, 1.5] },
+//   { call = "process", params = { d = 9.0 }, frames = 0, input = [], status = 0, output = [] },
+//   { call = "process", params = { d = 4.0 }, frames = 3, input = [8.0, 16.0, 32.0], status = 0, output = [1.5, 3.0, 6.0] },
+//   { call = "reset" },
+//   { call = "process", params = { d = 2.0 }, frames = 3, input = [1.0, 2.0, 4.0], status = 0, output = [0.0, 0.5, 1.5] },
+// ]
+// [[test.host]]
+// name = "c: a distance at init in a let keeps its integer and fraction over reset"
+// target = "host"
+// flow = "flow_inner_let_hoisted.split_init_distance"
+// steps = [
+//   { call = "init", config = { n = 2.0 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 6, input = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0], status = 0, output = [0.0, 0.0, 3.0, 7.0, 14.0, 28.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 6, input = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0], status = 0, output = [0.0, 0.0, 3.0, 7.0, 14.0, 28.0] },
+// ]
+// [[test.host]]
+// name = "c: a panic of a distance at param is in a call of 0 frames"
+// target = "host"
+// flow = "flow_inner_let_hoisted.split_panic_distance"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { n = 50 }, frames = 4, input = [1.0, 2.0, 4.0, 8.0], status = 0, output = [0.0, 0.0, 1.0, 2.0] },
+//   { call = "process", params = { n = 0 }, frames = 0, input = [], status = 1, output = [], panic_line = 771 },
+// ]
+
+// M11-06 Cf1/t, S-1513: two forms of the lets of nested blocks that are written in hoisted expressions and next to held distances. Part 1: a computed subexpression at the events or at a slower tick, in a faster
+// expression, holds a block with lets. Part 2: a `vdelay~` whose distance is at `init` or `param` shares a let of the body or the output with a block with lets. In pairs: `split_X` writes the lets, `direct_X` writes the
+// values where they are read (or in lets of the body), and both have the values derived by hand from the direct form. No value is read before the first event.
+// §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する"; "段が刻みの計算した部分式は、より速い式の中でもその刻みで評価し、値を隠れたフィールドに置く";
+// "より速い式の条件の位置の中では、その位置を選ぶ条件が全て定数・`init`・その式と同じ刻みで決まるときだけ書け、その刻みで条件が成り立つときだけ評価する"; "値は `let` に分けても分けなくても同じである".
+// §11.4: "`vdelay~` の `d` … `d` の段 … が `init` か `param` なら、その段で次の `dc`・`k`・`f` を計算し … この `k` と `f` は刻まない値なので、`reset`・`reset_if~` で戻さない". §11.11: "イベントの値と刻まない値だけの式は、イベントの段の式なので、
+// `param` の値が変わっても次のイベントまで計算し直さない". §11.5: "`par` では複製ごと". A divisor that reads an event value is `m + 1`, so that the value computed before the first event (m = 0, §11.11) divides by no zero.
+
+use std.math.sum
+
+pub flow ticks() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  n
+}
+
+pub flow ticks_u() -> U32 at sample {
+  let n: U32 = prev~(^n) + 1
+  n
+}
+
+// ---------------------------------------------------------------- part 1: blocks with lets in a computed subexpression at the events
+
+pub flow split_nested(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * (({
+    let v = m * 2
+    v
+  }) * 3)
+}
+
+pub flow direct_nested(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * ((m * 2) * 3)
+}
+
+test "a block with a let inside a hoisted product at the events" {
+  let es: [split_nested.Event; 2] = [split_nested.Event.m(0, 5), split_nested.Event.m(2, 7)]
+  let fs: [direct_nested.Event; 2] = [direct_nested.Event.m(0, 5), direct_nested.Event.m(2, 7)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let a = split_nested.render(es, xs, 8.0)
+  let b = direct_nested.render(fs, xs, 8.0)
+  assert a.out[0] == 30 && a.out[1] == 60 && a.out[2] == 126 && a.out[3] == 168
+  assert b.out[0] == 30 && b.out[1] == 60 && b.out[2] == 126 && b.out[3] == 168
+}
+
+pub flow split_chain(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x - (({
+    let a = m + 1
+    let b = a * a
+    b
+  }) + ({
+    let c = m * 10
+    c
+  }))
+}
+
+pub flow direct_chain(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x - ((m + 1) * (m + 1) + m * 10)
+}
+
+test "two blocks with chains of lets as the operands of one hoisted sum" {
+  let es: [split_chain.Event; 2] = [split_chain.Event.m(0, 5), split_chain.Event.m(2, 7)]
+  let fs: [direct_chain.Event; 2] = [direct_chain.Event.m(0, 5), direct_chain.Event.m(2, 7)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let a = split_chain.render(es, xs, 8.0)
+  let b = direct_chain.render(fs, xs, 8.0)
+  assert a.out[0] == -85 && a.out[1] == -84 && a.out[2] == -131 && a.out[3] == -130
+  assert b.out[0] == -85 && b.out[1] == -84 && b.out[2] == -131 && b.out[3] == -130
+}
+
+pub flow split_par_index(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  x * ((par i in 0 ..< 3 {
+    let v = m * (i + 1)
+    v
+  })[2] + 1)
+}
+
+pub flow direct_par_index(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  x * ((par i in 0 ..< 3 { m * (i + 1) })[2] + 1)
+}
+
+pub flow split_par_sum(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  sum(par i in 0 ..< 3 {
+    let v = m + i
+    v
+  }) * x
+}
+
+pub flow direct_par_sum(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  sum(par i in 0 ..< 3 { m + i }) * x
+}
+
+pub flow split_par_replicas(x: U32 at sample, m: U32 at event) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    x * (({
+      let v = m + i
+      v
+    }) * 2)
+  }
+}
+
+pub flow direct_par_replicas(x: U32 at sample, m: U32 at event) -> [U32; 2] at sample {
+  par i in 0 ..< 2 { x * ((m + i) * 2) }
+}
+
+test "a par whose body ends in a let at the events, in a hoisted expression and in replicas of a faster one" {
+  let es: [split_par_index.Event; 2] = [split_par_index.Event.m(0, 5), split_par_index.Event.m(2, 7)]
+  let fs: [direct_par_index.Event; 2] = [direct_par_index.Event.m(0, 5), direct_par_index.Event.m(2, 7)]
+  let gs: [split_par_sum.Event; 2] = [split_par_sum.Event.m(0, 5), split_par_sum.Event.m(2, 7)]
+  let hs: [direct_par_sum.Event; 2] = [direct_par_sum.Event.m(0, 5), direct_par_sum.Event.m(2, 7)]
+  let is_: [split_par_replicas.Event; 2] = [split_par_replicas.Event.m(0, 5), split_par_replicas.Event.m(2, 7)]
+  let js: [direct_par_replicas.Event; 2] = [direct_par_replicas.Event.m(0, 5), direct_par_replicas.Event.m(2, 7)]
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let a = split_par_index.render(es, xs, 8.0)
+  let b = direct_par_index.render(fs, xs, 8.0)
+  assert a.out[0] == 16 && a.out[1] == 32 && a.out[2] == 66 && a.out[3] == 88
+  assert b.out[0] == 16 && b.out[1] == 32 && b.out[2] == 66 && b.out[3] == 88
+  let c = split_par_sum.render(gs, xs, 8.0)
+  let d = direct_par_sum.render(hs, xs, 8.0)
+  assert c.out[0] == 18 && c.out[1] == 36 && c.out[2] == 72 && c.out[3] == 96
+  assert d.out[0] == 18 && d.out[1] == 36 && d.out[2] == 72 && d.out[3] == 96
+  let e = split_par_replicas.render(is_, xs, 8.0)
+  let g = direct_par_replicas.render(js, xs, 8.0)
+  assert e.out[0][0] == 10 && e.out[0][1] == 20 && e.out[0][2] == 42 && e.out[0][3] == 56
+  assert e.out[1][0] == 12 && e.out[1][1] == 24 && e.out[1][2] == 48 && e.out[1][3] == 64
+  assert g.out[0][0] == 10 && g.out[0][3] == 56 && g.out[1][0] == 12 && g.out[1][3] == 64
+}
+
+pub flow split_branches(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * (if m > 5 {
+    let v = m * 2
+    v
+  } else {
+    let w = m + 1
+    w
+  })
+}
+
+pub flow direct_branches(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * (if m > 5 { m * 2 } else { m + 1 })
+}
+
+pub flow split_arms(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x + (match m % 3 {
+    0 => {
+      let a = m * 100
+      a
+    },
+    r => {
+      let b = r * 1000 + m
+      b
+    },
+  })
+}
+
+pub flow direct_arms(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x + (match m % 3 { 0 => m * 100, r => r * 1000 + m })
+}
+
+test "lets of the branches and the arms chosen at the events, in a hoisted expression" {
+  let es: [split_branches.Event; 2] = [split_branches.Event.m(0, 5), split_branches.Event.m(2, 7)]
+  let fs: [direct_branches.Event; 2] = [direct_branches.Event.m(0, 5), direct_branches.Event.m(2, 7)]
+  let gs: [split_arms.Event; 2] = [split_arms.Event.m(0, 5), split_arms.Event.m(2, 6)]
+  let hs: [direct_arms.Event; 2] = [direct_arms.Event.m(0, 5), direct_arms.Event.m(2, 6)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let a = split_branches.render(es, xs, 8.0)
+  let b = direct_branches.render(fs, xs, 8.0)
+  assert a.out[0] == 6 && a.out[1] == 12 && a.out[2] == 42 && a.out[3] == 56
+  assert b.out[0] == 6 && b.out[1] == 12 && b.out[2] == 42 && b.out[3] == 56
+  let c = split_arms.render(gs, xs, 8.0)
+  let d = direct_arms.render(hs, xs, 8.0)
+  assert c.out[0] == 2006 && c.out[1] == 2007 && c.out[2] == 603 && c.out[3] == 604
+  assert d.out[0] == 2006 && d.out[1] == 2007 && d.out[2] == 603 && d.out[3] == 604
+}
+
+// Statements of the block whose stage is before that of the block value (`init` and `param` before the events), or the same (the events).
+pub flow split_statements(x: I32 at sample, n: I32 at init, p: I32 at param, m: I32 at event) -> I32 at sample {
+  x * (({
+    let _ = 100 / n
+    let _ = 100 / p
+    let _ = 100 / (m + 1)
+    let v = m * 2
+    v
+  }) + 1)
+}
+
+pub flow direct_statements(x: I32 at sample, n: I32 at init, p: I32 at param, m: I32 at event) -> I32 at sample {
+  let _ = 100 / n
+  let _ = 100 / p
+  let _ = 100 / (m + 1)
+  x * ((m * 2) + 1)
+}
+
+// The block is the operand of the faster product: only its value is hoisted, and the statement at the events is not faster than the unit.
+pub flow split_statement_in_operand(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * ({
+    let _ = 100 / (m + 1)
+    m * 2
+  })
+}
+
+pub flow direct_statement_in_operand(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  let _ = 100 / (m + 1)
+  x * (m * 2)
+}
+
+test "statements of the block at init, param and the events" {
+  let es: [split_statements.Event; 2] = [split_statements.Event.m(0, 5), split_statements.Event.m(2, 7)]
+  let fs: [direct_statements.Event; 2] = [direct_statements.Event.m(0, 5), direct_statements.Event.m(2, 7)]
+  let gs: [split_statement_in_operand.Event; 2] = [split_statement_in_operand.Event.m(0, 5), split_statement_in_operand.Event.m(2, 7)]
+  let hs: [direct_statement_in_operand.Event; 2] = [direct_statement_in_operand.Event.m(0, 5), direct_statement_in_operand.Event.m(2, 7)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let a = split_statements.render(split_statements.Config { n: 1 }, split_statements.Params { p: 1 }, es, xs, 8.0)
+  let b = direct_statements.render(direct_statements.Config { n: 1 }, direct_statements.Params { p: 1 }, fs, xs, 8.0)
+  assert a.out[0] == 11 && a.out[1] == 22 && a.out[2] == 45 && a.out[3] == 60
+  assert b.out[0] == 11 && b.out[1] == 22 && b.out[2] == 45 && b.out[3] == 60
+  let c = split_statement_in_operand.render(gs, xs, 8.0)
+  let d = direct_statement_in_operand.render(hs, xs, 8.0)
+  assert c.out[0] == 10 && c.out[1] == 20 && c.out[2] == 42 && c.out[3] == 56
+  assert d.out[0] == 10 && d.out[1] == 20 && d.out[2] == 42 && d.out[3] == 56
+}
+
+test "the statement at the events panics at the event, split" {
+  let es: [split_statement_in_operand.Event; 1] = [split_statement_in_operand.Event.m(0, 5)]
+  let z: [split_statement_in_operand.Event; 1] = [split_statement_in_operand.Event.m(0, -1)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  var out: [I32; 4] = [0; 4]
+  var st = split_statement_in_operand.init(8.0)
+  split_statement_in_operand.process(inout st, es, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 10 && out[1] == 20
+  split_statement_in_operand.process(inout st, z, xs.slice(2, 4), inout out.slice(2, 4)) //~ PANIC "the statement at the events panics at the event, split"
+}
+
+test "the statement at the events panics at the event, direct" {
+  let es: [direct_statement_in_operand.Event; 1] = [direct_statement_in_operand.Event.m(0, 5)]
+  let z: [direct_statement_in_operand.Event; 1] = [direct_statement_in_operand.Event.m(0, -1)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  var out: [I32; 4] = [0; 4]
+  var st = direct_statement_in_operand.init(8.0)
+  direct_statement_in_operand.process(inout st, es, xs.slice(0, 2), inout out.slice(0, 2))
+  assert out[0] == 10 && out[1] == 20
+  direct_statement_in_operand.process(inout st, z, xs.slice(2, 4), inout out.slice(2, 4)) //~ PANIC "the statement at the events panics at the event, direct"
+}
+
+// The three lets are at the three stages; each panic is at its own stage. The value held for the events keeps the `b` of the last event.
+@export
+pub flow split_first_stage(x: I32 at sample, n: I32 at init, @param(min: -1000, max: 1000, default: 1) p: I32 at param, m: I32 at event) -> I32 at sample {
+  x * (({
+    let a = 100 / n
+    let b = 100 / p
+    let c = 100 / (m + 1)
+    a + b + c
+  }) + 1)
+}
+
+pub flow direct_first_stage(x: I32 at sample, n: I32 at init, p: I32 at param, m: I32 at event) -> I32 at sample {
+  x * ((100 / n + 100 / p + 100 / (m + 1)) + 1)
+}
+
+test "the lets of a hoisted block at init, param and the events, and the param between events" {
+  let es: [split_first_stage.Event; 1] = [split_first_stage.Event.m(0, 4)]
+  let fs: [direct_first_stage.Event; 1] = [direct_first_stage.Event.m(0, 4)]
+  let none: [split_first_stage.Event; 0] = []
+  let none2: [direct_first_stage.Event; 0] = []
+  let xs: [I32; 6] = [1, 2, 3, 4, 5, 6]
+  var out: [I32; 6] = [0; 6]
+  var out2: [I32; 6] = [0; 6]
+  var st = split_first_stage.init(split_first_stage.Config { n: 2 }, 8.0)
+  var su = direct_first_stage.init(direct_first_stage.Config { n: 2 }, 8.0)
+  split_first_stage.process(inout st, split_first_stage.Params { p: 4 }, es, xs.slice(0, 2), inout out.slice(0, 2))
+  direct_first_stage.process(inout su, direct_first_stage.Params { p: 4 }, fs, xs.slice(0, 2), inout out2.slice(0, 2))
+  assert out[0] == 96 && out[1] == 192
+  assert out2[0] == 96 && out2[1] == 192
+  // `p` changes without an event: the value of the events stays 96.
+  split_first_stage.process(inout st, split_first_stage.Params { p: 10 }, none, xs.slice(2, 4), inout out.slice(2, 4))
+  direct_first_stage.process(inout su, direct_first_stage.Params { p: 10 }, none2, xs.slice(2, 4), inout out2.slice(2, 4))
+  assert out[2] == 288 && out[3] == 384
+  assert out2[2] == 288 && out2[3] == 384
+  // The next event reads the new `p`: 50 + 10 + 20 + 1.
+  split_first_stage.process(inout st, split_first_stage.Params { p: 10 }, es, xs.slice(4, 6), inout out.slice(4, 6))
+  direct_first_stage.process(inout su, direct_first_stage.Params { p: 10 }, fs, xs.slice(4, 6), inout out2.slice(4, 6))
+  assert out[4] == 405 && out[5] == 486
+  assert out2[4] == 405 && out2[5] == 486
+}
+
+test "the let at init of a hoisted block panics at init" {
+  let _ = split_first_stage.init(split_first_stage.Config { n: 0 }, 8.0) //~ PANIC "the let at init of a hoisted block panics at init"
+}
+
+test "the let at param of a hoisted block panics in a call of 0 frames" {
+  let none: [split_first_stage.Event; 0] = []
+  let xs: [I32; 1] = [1]
+  var out: [I32; 1] = [0]
+  var st = split_first_stage.init(split_first_stage.Config { n: 2 }, 8.0)
+  split_first_stage.process(inout st, split_first_stage.Params { p: 0 }, none, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "the let at param of a hoisted block panics in a call of 0 frames"
+}
+
+// The guard of the branch is chosen at the events: the division is only in the taken branch.
+pub flow split_guarded(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * (if m != 0 {
+    let v = 100 / m
+    v
+  } else {
+    -1
+  })
+}
+
+pub flow direct_guarded(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * (if m != 0 { 100 / m } else { -1 })
+}
+
+test "a let of a branch chosen at the events is only evaluated when the branch is taken" {
+  let es: [split_guarded.Event; 2] = [split_guarded.Event.m(0, 5), split_guarded.Event.m(2, 0)]
+  let fs: [direct_guarded.Event; 2] = [direct_guarded.Event.m(0, 5), direct_guarded.Event.m(2, 0)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let a = split_guarded.render(es, xs, 8.0)
+  let b = direct_guarded.render(fs, xs, 8.0)
+  assert a.out[0] == 20 && a.out[1] == 40 && a.out[2] == -3 && a.out[3] == -4
+  assert b.out[0] == 20 && b.out[1] == 40 && b.out[2] == -3 && b.out[3] == -4
+}
+
+// `prev~` of the events in a let: one step per event, also two at one position; its `init` 100 is the value at the first event.
+@export
+pub flow split_previous_event(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * (({
+    let old = prev~(m, 100)
+    old
+  }) + 1)
+}
+
+pub flow direct_previous_event(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  x * (prev~(m, 100) + 1)
+}
+
+test "a delay at the events in a let of a hoisted block, and reset" {
+  let es: [split_previous_event.Event; 3] = [split_previous_event.Event.m(0, 5), split_previous_event.Event.m(2, 7), split_previous_event.Event.m(2, 9)]
+  let fs: [direct_previous_event.Event; 3] = [direct_previous_event.Event.m(0, 5), direct_previous_event.Event.m(2, 7), direct_previous_event.Event.m(2, 9)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  var out: [I32; 4] = [0; 4]
+  var out2: [I32; 4] = [0; 4]
+  var st = split_previous_event.init(8.0)
+  var su = direct_previous_event.init(8.0)
+  split_previous_event.process(inout st, es, xs, inout out)
+  direct_previous_event.process(inout su, fs, xs, inout out2)
+  assert out[0] == 101 && out[1] == 202 && out[2] == 24 && out[3] == 32
+  assert out2[0] == 101 && out2[1] == 202 && out2[2] == 24 && out2[3] == 32
+  split_previous_event.reset(inout st)
+  direct_previous_event.reset(inout su)
+  split_previous_event.process(inout st, es, xs, inout out)
+  direct_previous_event.process(inout su, fs, xs, inout out2)
+  assert out[0] == 101 && out[1] == 202 && out[2] == 24 && out[3] == 32
+  assert out2[0] == 101 && out2[1] == 202 && out2[2] == 24 && out2[3] == 32
+}
+
+// ---------------------------------------------------------------- part 1, at the ticks of sample / 2 and sample / 4
+
+// t = ticks~().down~(2) is 1 1 2 2 3 3 at the samples 0 .. 5.
+pub flow split_slow_part(x: I32 at sample) -> I32 at sample {
+  x + ((({
+    let v = ticks~().down~(2) * 2
+    v
+  }) * 3) at sample)
+}
+
+pub flow direct_slow_part(x: I32 at sample) -> I32 at sample {
+  x + (((ticks~().down~(2) * 2) * 3) at sample)
+}
+
+pub flow split_slow_branches(x: I32 at sample) -> I32 at sample {
+  let t = ticks~().down~(2)
+  x + ((if t > 1 {
+    let v = t * 10
+    v
+  } else {
+    let w = t + 100
+    w
+  }) at sample)
+}
+
+pub flow direct_slow_branches(x: I32 at sample) -> I32 at sample {
+  let t = ticks~().down~(2)
+  x + ((if t > 1 { t * 10 } else { t + 100 }) at sample)
+}
+
+pub flow split_slow_replicas(x: U32 at sample) -> U32 at sample {
+  let t = ticks_u~().down~(2)
+  x + ((par i in 0 ..< 2 {
+    let v = t * (i + 1)
+    v
+  })[1] at sample)
+}
+
+pub flow direct_slow_replicas(x: U32 at sample) -> U32 at sample {
+  let t = ticks_u~().down~(2)
+  x + ((par i in 0 ..< 2 { t * (i + 1) })[1] at sample)
+}
+
+test "a computed subexpression at sample / 2 holds blocks with lets" {
+  let xs: [I32; 6] = [10, 20, 30, 40, 50, 60]
+  let a = split_slow_part.render(xs, 8.0)
+  let b = direct_slow_part.render(xs, 8.0)
+  assert a.out[0] == 16 && a.out[1] == 26 && a.out[2] == 42 && a.out[3] == 52 && a.out[4] == 68 && a.out[5] == 78
+  assert b.out[0] == 16 && b.out[1] == 26 && b.out[2] == 42 && b.out[3] == 52 && b.out[4] == 68 && b.out[5] == 78
+  let c = split_slow_branches.render(xs, 8.0)
+  let d = direct_slow_branches.render(xs, 8.0)
+  assert c.out[0] == 111 && c.out[1] == 121 && c.out[2] == 50 && c.out[3] == 60 && c.out[4] == 80 && c.out[5] == 90
+  assert d.out[0] == 111 && d.out[1] == 121 && d.out[2] == 50 && d.out[3] == 60 && d.out[4] == 80 && d.out[5] == 90
+  let us: [U32; 6] = [10, 20, 30, 40, 50, 60]
+  let e = split_slow_replicas.render(us, 8.0)
+  let g = direct_slow_replicas.render(us, 8.0)
+  assert e.out[0] == 12 && e.out[1] == 22 && e.out[2] == 34 && e.out[3] == 44 && e.out[4] == 56 && e.out[5] == 66
+  assert g.out[0] == 12 && g.out[1] == 22 && g.out[2] == 34 && g.out[3] == 44 && g.out[4] == 56 && g.out[5] == 66
+}
+
+// The let at param and the let at sample / 4 in a block at sample / 4: the value is computed at the ticks only, with the `p` of that call.
+@export
+pub flow split_slow_param(x: I32 at sample, @param(min: -1000, max: 1000, default: 1) p: I32 at param) -> I32 at sample {
+  let t = ticks~().down~(4)
+  x + ((({
+    let w = p * 10
+    let v = t + w
+    v
+  }) + 1) at sample)
+}
+
+pub flow direct_slow_param(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let t = ticks~().down~(4)
+  x + (((t + p * 10) + 1) at sample)
+}
+
+test "a computed subexpression at sample / 4 with a param, over calls and reset" {
+  let xs: [I32; 6] = [100, 200, 300, 400, 500, 600]
+  var out: [I32; 6] = [0; 6]
+  var out2: [I32; 6] = [0; 6]
+  var st = split_slow_param.init(8.0)
+  var su = direct_slow_param.init(8.0)
+  split_slow_param.process(inout st, split_slow_param.Params { p: 1 }, xs.slice(0, 2), inout out.slice(0, 2))
+  split_slow_param.process(inout st, split_slow_param.Params { p: 2 }, xs.slice(2, 4), inout out.slice(2, 4))
+  split_slow_param.process(inout st, split_slow_param.Params { p: 3 }, xs.slice(4, 6), inout out.slice(4, 6))
+  direct_slow_param.process(inout su, direct_slow_param.Params { p: 1 }, xs.slice(0, 2), inout out2.slice(0, 2))
+  direct_slow_param.process(inout su, direct_slow_param.Params { p: 2 }, xs.slice(2, 4), inout out2.slice(2, 4))
+  direct_slow_param.process(inout su, direct_slow_param.Params { p: 3 }, xs.slice(4, 6), inout out2.slice(4, 6))
+  assert out[0] == 112 && out[1] == 212 && out[2] == 312 && out[3] == 412 && out[4] == 533 && out[5] == 633
+  assert out2[0] == 112 && out2[1] == 212 && out2[2] == 312 && out2[3] == 412 && out2[4] == 533 && out2[5] == 633
+  split_slow_param.reset(inout st)
+  direct_slow_param.reset(inout su)
+  split_slow_param.process(inout st, split_slow_param.Params { p: 3 }, xs.slice(0, 2), inout out.slice(0, 2))
+  direct_slow_param.process(inout su, direct_slow_param.Params { p: 3 }, xs.slice(0, 2), inout out2.slice(0, 2))
+  assert out[0] == 132 && out[1] == 232
+  assert out2[0] == 132 && out2[1] == 232
+}
+
+// ---------------------------------------------------------------- part 2: a `vdelay~` with a distance at init or param, next to lets of blocks
+
+const XS: [F32; 6] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
+
+pub flow split_replicas_gain(x: F32 at sample, d: F32 at param) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    let g = F32.from(i) + 1.0
+    vdelay~(x, d, 8) * g
+  }
+}
+
+pub flow direct_replicas_gain(x: F32 at sample, d: F32 at param) -> [F32; 2] at sample {
+  par i in 0 ..< 2 { vdelay~(x, d, 8) * (F32.from(i) + 1.0) }
+}
+
+pub flow split_init_replicas(x: F32 at sample, n: F32 at init) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    let g = F32.from(i) + 1.0
+    vdelay~(x, n, 8) * g
+  }
+}
+
+pub flow direct_init_replicas(x: F32 at sample, n: F32 at init) -> [F32; 2] at sample {
+  par i in 0 ..< 2 { vdelay~(x, n, 8) * (F32.from(i) + 1.0) }
+}
+
+test "a let of a replica next to a vdelay~ with a distance at param or init" {
+  let a = split_replicas_gain.render(split_replicas_gain.Params { d: 2.0 }, XS, 8.0)
+  let b = direct_replicas_gain.render(direct_replicas_gain.Params { d: 2.0 }, XS, 8.0)
+  assert a.out[0][0] == 0.0 && a.out[0][1] == 0.0 && a.out[0][2] == 1.0 && a.out[0][3] == 2.0 && a.out[0][4] == 4.0 && a.out[0][5] == 8.0
+  assert a.out[1][0] == 0.0 && a.out[1][1] == 0.0 && a.out[1][2] == 2.0 && a.out[1][3] == 4.0 && a.out[1][4] == 8.0 && a.out[1][5] == 16.0
+  assert b.out[0][2] == 1.0 && b.out[0][5] == 8.0 && b.out[1][2] == 2.0 && b.out[1][5] == 16.0
+  let c = split_init_replicas.render(split_init_replicas.Config { n: 2.0 }, XS, 8.0)
+  let e = direct_init_replicas.render(direct_init_replicas.Config { n: 2.0 }, XS, 8.0)
+  assert c.out[0][2] == 1.0 && c.out[0][5] == 8.0 && c.out[1][2] == 2.0 && c.out[1][5] == 16.0
+  assert e.out[0][2] == 1.0 && e.out[0][5] == 8.0 && e.out[1][2] == 2.0 && e.out[1][5] == 16.0
+}
+
+// The let in the expression of the distance.
+@export
+pub flow split_distance_let(x: F32 at sample, @param(min: -100.0, max: 100.0, default: 1.0) d: F32 at param) -> F32 at sample {
+  vdelay~(x, {
+    let a = d + 1.0
+    a * 0.5
+  }, 8)
+}
+
+pub flow direct_distance_let(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  vdelay~(x, (d + 1.0) * 0.5, 8)
+}
+
+test "a let in the expression of a distance, fractional, over calls and reset" {
+  var out: [F32; 6] = [0.0; 6]
+  var out2: [F32; 6] = [0.0; 6]
+  var st = split_distance_let.init(8.0)
+  var su = direct_distance_let.init(8.0)
+  split_distance_let.process(inout st, split_distance_let.Params { d: 2.0 }, XS.slice(0, 3), inout out.slice(0, 3))
+  split_distance_let.process(inout st, split_distance_let.Params { d: 9.0 }, XS.slice(3, 3), inout out.slice(3, 3))
+  split_distance_let.process(inout st, split_distance_let.Params { d: 4.0 }, XS.slice(3, 6), inout out.slice(3, 6))
+  direct_distance_let.process(inout su, direct_distance_let.Params { d: 2.0 }, XS.slice(0, 3), inout out2.slice(0, 3))
+  direct_distance_let.process(inout su, direct_distance_let.Params { d: 4.0 }, XS.slice(3, 6), inout out2.slice(3, 6))
+  assert out[0] == 0.0 && out[1] == 0.5 && out[2] == 1.5 && out[3] == 1.5 && out[4] == 3.0 && out[5] == 6.0
+  assert out2[0] == 0.0 && out2[1] == 0.5 && out2[2] == 1.5 && out2[3] == 1.5 && out2[4] == 3.0 && out2[5] == 6.0
+  split_distance_let.reset(inout st)
+  split_distance_let.process(inout st, split_distance_let.Params { d: 2.0 }, XS.slice(0, 3), inout out.slice(0, 3))
+  assert out[0] == 0.0 && out[1] == 0.5 && out[2] == 1.5
+  let r = split_distance_let.render(split_distance_let.Params { d: 2.0 }, XS, 8.0)
+  assert r.out[0] == 0.0 && r.out[1] == 0.5 && r.out[2] == 1.5 && r.out[3] == 3.0 && r.out[4] == 6.0 && r.out[5] == 12.0
+}
+
+// Lets before the `vdelay~` that its distance reads, one of them also read next to it.
+pub flow split_earlier_binding(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  {
+    let a = d * 2.0
+    let b = a + 0.5
+    vdelay~(x, b, 8) + b
+  }
+}
+
+pub flow direct_earlier_binding(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  vdelay~(x, d * 2.0 + 0.5, 8) + (d * 2.0 + 0.5)
+}
+
+test "lets before a vdelay~ that give its distance" {
+  let a = split_earlier_binding.render(split_earlier_binding.Params { d: 1.0 }, XS, 8.0)
+  let b = direct_earlier_binding.render(direct_earlier_binding.Params { d: 1.0 }, XS, 8.0)
+  assert a.out[0] == 2.5 && a.out[1] == 2.5 && a.out[2] == 3.0 && a.out[3] == 4.0 && a.out[4] == 5.5 && a.out[5] == 8.5
+  assert b.out[0] == 2.5 && b.out[1] == 2.5 && b.out[2] == 3.0 && b.out[3] == 4.0 && b.out[4] == 5.5 && b.out[5] == 8.5
+}
+
+// Each replica has its own distance, from a let of the replica that reads the index.
+pub flow split_replica_distance(x: F32 at sample, d: F32 at param) -> [F32; 3] at sample {
+  par i in 0 ..< 3 {
+    let off = F32.from(i) + 0.5
+    vdelay~(x, d + off, 8)
+  }
+}
+
+pub flow direct_replica_distance(x: F32 at sample, d: F32 at param) -> [F32; 3] at sample {
+  par i in 0 ..< 3 { vdelay~(x, d + (F32.from(i) + 0.5), 8) }
+}
+
+test "each replica has the distance of its own let" {
+  let a = split_replica_distance.render(split_replica_distance.Params { d: 1.0 }, XS, 8.0)
+  let b = direct_replica_distance.render(direct_replica_distance.Params { d: 1.0 }, XS, 8.0)
+  assert a.out[0][0] == 0.0 && a.out[0][1] == 0.5 && a.out[0][2] == 1.5 && a.out[0][3] == 3.0 && a.out[0][4] == 6.0 && a.out[0][5] == 12.0
+  assert a.out[1][0] == 0.0 && a.out[1][1] == 0.0 && a.out[1][2] == 0.5 && a.out[1][3] == 1.5 && a.out[1][4] == 3.0 && a.out[1][5] == 6.0
+  assert a.out[2][0] == 0.0 && a.out[2][2] == 0.0 && a.out[2][3] == 0.5 && a.out[2][4] == 1.5 && a.out[2][5] == 3.0
+  assert b.out[0][5] == 12.0 && b.out[1][5] == 6.0 && b.out[2][5] == 3.0 && b.out[1][2] == 0.5 && b.out[2][3] == 0.5
+}
+
+// A distance at init: its integer and fraction stay over `reset` and the buffer is cleared.
+@export
+pub flow split_init_distance(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  {
+    let a = n + 0.25
+    vdelay~(x, a, 8) * 4.0
+  }
+}
+
+pub flow direct_init_distance(x: F32 at sample, n: F32 at init) -> F32 at sample {
+  vdelay~(x, n + 0.25, 8) * 4.0
+}
+
+test "a distance at init from a let, and reset" {
+  var out: [F32; 6] = [0.0; 6]
+  var out2: [F32; 6] = [0.0; 6]
+  var st = split_init_distance.init(split_init_distance.Config { n: 2.0 }, 8.0)
+  var su = direct_init_distance.init(direct_init_distance.Config { n: 2.0 }, 8.0)
+  split_init_distance.process(inout st, XS, inout out)
+  direct_init_distance.process(inout su, XS, inout out2)
+  assert out[0] == 0.0 && out[1] == 0.0 && out[2] == 3.0 && out[3] == 7.0 && out[4] == 14.0 && out[5] == 28.0
+  assert out2[2] == 3.0 && out2[3] == 7.0 && out2[4] == 14.0 && out2[5] == 28.0
+  split_init_distance.reset(inout st)
+  split_init_distance.process(inout st, XS, inout out)
+  assert out[0] == 0.0 && out[1] == 0.0 && out[2] == 3.0 && out[3] == 7.0 && out[4] == 14.0 && out[5] == 28.0
+  let r = split_init_distance.render(split_init_distance.Config { n: 2.0 }, XS, 8.0)
+  assert r.out[2] == 3.0 && r.out[5] == 28.0
+}
+
+// Saturation at [1, 4], and NaN as 1.
+pub flow split_saturate(x: F32 at sample, p: F32 at param, q: F32 at param) -> F32 at sample {
+  vdelay~(x, {
+    let a = p / q
+    a
+  }, 4)
+}
+
+pub flow direct_saturate(x: F32 at sample, p: F32 at param, q: F32 at param) -> F32 at sample {
+  vdelay~(x, p / q, 4)
+}
+
+test "a distance from a let is saturated" {
+  let a = split_saturate.render(split_saturate.Params { p: 100.0, q: 1.0 }, XS, 8.0)
+  let b = split_saturate.render(split_saturate.Params { p: -3.0, q: 1.0 }, XS, 8.0)
+  let c = split_saturate.render(split_saturate.Params { p: 0.0, q: 0.0 }, XS, 8.0)
+  let d = direct_saturate.render(direct_saturate.Params { p: 100.0, q: 1.0 }, XS, 8.0)
+  let e = direct_saturate.render(direct_saturate.Params { p: -3.0, q: 1.0 }, XS, 8.0)
+  let g = direct_saturate.render(direct_saturate.Params { p: 0.0, q: 0.0 }, XS, 8.0)
+  assert a.out[3] == 0.0 && a.out[4] == 1.0 && a.out[5] == 2.0
+  assert d.out[3] == 0.0 && d.out[4] == 1.0 && d.out[5] == 2.0
+  assert b.out[0] == 0.0 && b.out[1] == 1.0 && b.out[5] == 16.0
+  assert e.out[0] == 0.0 && e.out[1] == 1.0 && e.out[5] == 16.0
+  assert c.out[0] == 0.0 && c.out[1] == 1.0 && c.out[5] == 16.0
+  assert g.out[0] == 0.0 && g.out[1] == 1.0 && g.out[5] == 16.0
+}
+
+// The distance is a branch chosen at param, with a let in each branch.
+pub flow split_distance_branches(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  vdelay~(x, if d > 2.0 {
+    let a = d * 2.0
+    a
+  } else {
+    let b = d + 0.5
+    b
+  }, 8)
+}
+
+pub flow direct_distance_branches(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  vdelay~(x, if d > 2.0 { d * 2.0 } else { d + 0.5 }, 8)
+}
+
+test "a distance from a branch chosen at param with lets" {
+  let a = split_distance_branches.render(split_distance_branches.Params { d: 2.5 }, XS, 8.0)
+  let b = direct_distance_branches.render(direct_distance_branches.Params { d: 2.5 }, XS, 8.0)
+  assert a.out[4] == 0.0 && a.out[5] == 1.0 && b.out[4] == 0.0 && b.out[5] == 1.0
+  let c = split_distance_branches.render(split_distance_branches.Params { d: 1.0 }, XS, 8.0)
+  let e = direct_distance_branches.render(direct_distance_branches.Params { d: 1.0 }, XS, 8.0)
+  assert c.out[1] == 0.5 && c.out[2] == 1.5 && c.out[5] == 12.0
+  assert e.out[1] == 0.5 && e.out[2] == 1.5 && e.out[5] == 12.0
+}
+
+// The `vdelay~` is the value of a let of a plain block; and two in one block, one at init and one at param.
+pub flow split_in_a_let(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  x + ({
+    let y = vdelay~(x, d, 8)
+    y * y
+  })
+}
+
+pub flow direct_in_a_let(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  let y = vdelay~(x, d, 8)
+  x + y * y
+}
+
+pub flow split_two_stages(x: F32 at sample, n: F32 at init, d: F32 at param) -> F32 at sample {
+  {
+    let a = n + 0.0
+    let b = d + 0.0
+    vdelay~(x, a, 8) + vdelay~(x, b, 8) * 100.0
+  }
+}
+
+pub flow direct_two_stages(x: F32 at sample, n: F32 at init, d: F32 at param) -> F32 at sample {
+  vdelay~(x, n + 0.0, 8) + vdelay~(x, d + 0.0, 8) * 100.0
+}
+
+test "a vdelay~ as the value of a let, and two distances at two stages in one block" {
+  let a = split_in_a_let.render(split_in_a_let.Params { d: 1.0 }, XS, 8.0)
+  let b = direct_in_a_let.render(direct_in_a_let.Params { d: 1.0 }, XS, 8.0)
+  assert a.out[0] == 1.0 && a.out[1] == 3.0 && a.out[2] == 8.0 && a.out[3] == 24.0 && a.out[4] == 80.0 && a.out[5] == 288.0
+  assert b.out[0] == 1.0 && b.out[1] == 3.0 && b.out[2] == 8.0 && b.out[3] == 24.0 && b.out[4] == 80.0 && b.out[5] == 288.0
+  let c = split_two_stages.render(split_two_stages.Config { n: 1.0 }, split_two_stages.Params { d: 2.0 }, XS, 8.0)
+  let e = direct_two_stages.render(direct_two_stages.Config { n: 1.0 }, direct_two_stages.Params { d: 2.0 }, XS, 8.0)
+  assert c.out[0] == 0.0 && c.out[1] == 1.0 && c.out[2] == 102.0 && c.out[3] == 204.0 && c.out[4] == 408.0 && c.out[5] == 816.0
+  assert e.out[0] == 0.0 && e.out[1] == 1.0 && e.out[2] == 102.0 && e.out[3] == 204.0 && e.out[4] == 408.0 && e.out[5] == 816.0
+}
+
+// A panic in the expression of a distance is at the stage of the distance: param, in a call of 0 frames.
+@export
+pub flow split_panic_distance(x: F32 at sample, @param(min: 0, max: 1000, default: 50) n: U32 at param) -> F32 at sample {
+  vdelay~(x, {
+    let a = F32.from(100 / n)
+    a
+  }, 8)
+}
+
+pub flow direct_panic_distance(x: F32 at sample, n: U32 at param) -> F32 at sample {
+  vdelay~(x, F32.from(100 / n), 8)
+}
+
+test "a panic of a distance from a let is in a call of 0 frames" {
+  var out: [F32; 4] = [0.0; 4]
+  var st = split_panic_distance.init(8.0)
+  split_panic_distance.process(inout st, split_panic_distance.Params { n: 50 }, XS.slice(0, 4), inout out)
+  assert out[0] == 0.0 && out[1] == 0.0 && out[2] == 1.0 && out[3] == 2.0
+  split_panic_distance.process(inout st, split_panic_distance.Params { n: 0 }, XS.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a panic of a distance from a let is in a call of 0 frames"
+}
+
+test "a panic of a distance written in place is in a call of 0 frames" {
+  var out: [F32; 4] = [0.0; 4]
+  var st = direct_panic_distance.init(8.0)
+  direct_panic_distance.process(inout st, direct_panic_distance.Params { n: 50 }, XS.slice(0, 4), inout out)
+  assert out[0] == 0.0 && out[1] == 0.0 && out[2] == 1.0 && out[3] == 2.0
+  direct_panic_distance.process(inout st, direct_panic_distance.Params { n: 0 }, XS.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a panic of a distance written in place is in a call of 0 frames"
+}
+
+// ---------------------------------------------------------------- part 1: a statement of the events in the condition of `when~`, next to a value of `sample / 2`
+
+// The events are before the ticks of `sample / 2` in the order of the stages (§11.3), so the statement is of a stage before that of its unit. The condition is `3 t > 5` for t = 1 1 2 2 3 3: the part is stopped at the
+// samples 0 and 1, with the output `T.default()` as it has not run yet (§11.10).
+pub flow accu(x: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n
+}
+
+pub flow split_when_slow_tick(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  accu~(x).when~(({
+    let _ = 100 / (e - 1)
+    ticks~().down~(2)
+  }) * 3 > 5)
+}
+
+pub flow direct_when_slow_tick(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  let _ = 100 / (e - 1)
+  accu~(x).when~(ticks~().down~(2) * 3 > 5)
+}
+
+test "a condition of when~ with a statement of the events and a value of sample / 2" {
+  let es: [split_when_slow_tick.Event; 1] = [split_when_slow_tick.Event.e(0, 5)]
+  let fs: [direct_when_slow_tick.Event; 1] = [direct_when_slow_tick.Event.e(0, 5)]
+  let xs: [I32; 6] = [1, 2, 3, 4, 5, 6]
+  let a = split_when_slow_tick.render(es, xs, 8.0)
+  let b = direct_when_slow_tick.render(fs, xs, 8.0)
+  assert a.out[0] == 0 && a.out[1] == 0 && a.out[2] == 3 && a.out[3] == 7 && a.out[4] == 12 && a.out[5] == 18
+  assert b.out[0] == 0 && b.out[1] == 0 && b.out[2] == 3 && b.out[3] == 7 && b.out[4] == 12 && b.out[5] == 18
+}
+
+test "the statement of the events in the condition of when~ panics at the event, split" {
+  let es: [split_when_slow_tick.Event; 1] = [split_when_slow_tick.Event.e(0, 1)]
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [0; 2]
+  var st = split_when_slow_tick.init(8.0)
+  split_when_slow_tick.process(inout st, es, xs, inout out) //~ PANIC "the statement of the events in the condition of when~ panics at the event, split"
+}
+
+test "the statement of the events in the condition of when~ panics at the event, direct" {
+  let es: [direct_when_slow_tick.Event; 1] = [direct_when_slow_tick.Event.e(0, 1)]
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [0; 2]
+  var st = direct_when_slow_tick.init(8.0)
+  direct_when_slow_tick.process(inout st, es, xs, inout out) //~ PANIC "the statement of the events in the condition of when~ panics at the event, direct"
+}

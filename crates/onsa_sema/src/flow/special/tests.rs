@@ -954,7 +954,6 @@ thread_local! {
 fn inner_let_reasons() {
     use Reason::*;
     let expected = [
-        ("kept", VdelayKeep),
         ("feedback", Feedback),
         ("saved_statement", Saved),
         ("saved_read", Saved),
@@ -966,8 +965,6 @@ fn inner_let_reasons() {
         ("stateful", Loop),
         ("omitted", Gone),
         ("late", Feedback),
-        ("event_operand", TickUnit),
-        ("slow_operand", TickUnit),
         ("param_check", Check),
         ("event_check", Check),
         ("branch_in_value", TwoEvaluations),
@@ -991,12 +988,39 @@ fn inner_let_reasons() {
 }
 
 #[test]
+fn inner_let_in_kept_distance_roots_and_tick_operands() {
+    good(
+        "flow ticks() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  n
+}
+
+pub flow kept(x: F32 at sample, d: F32 at param) -> F32 at sample {
+  { let a = x * 2.0
+    a + vdelay~(x, d, 8) }
+}
+
+pub flow event_operand(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  { let w = x + 1
+    w + (({ let v = m + 1
+            v }) * 3) }
+}
+
+pub flow slow_operand(x: I32 at sample) -> I32 at sample {
+  let t = ticks~().down~(2)
+  x + ((({ let a = t + 1
+           a }) * 3) at sample)
+}",
+    );
+}
+
+#[test]
 fn inner_let_event_sources_have_no_order() {
     for inputs in ["e1: I32 at event, e2: I32 at event", "e2: I32 at event, e1: I32 at event"] {
         let head = format!("pub flow t(p: I32 at param, k: I32 at init, {inputs}) -> I32 at sample");
         let body = "{ let _ = 100 / (e1 - 1)\n e2 + 1 }";
-        good(&format!("{head} {{ let g = {body}\n g }}"));
-        good(&format!("{head} {{ let g = if k > 0 {body} else {{ 0 }}\n g }}"));
+        later_statement(&format!("{head} {{ let g = {body}\n g }}"), "let _");
+        later_statement(&format!("{head} {{ let g = if k > 0 {body} else {{ 0 }}\n g }}"), "let _");
         later_statement(&format!("{head} {{ let g = if p > 0 {body} else {{ 0 }}\n g }}"), "let _");
     }
 }

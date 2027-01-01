@@ -200,3 +200,46 @@ pub flow hoisted_operation_in_a_par(x: U32 at sample, p: U32 at param) -> [U32; 
     }) * 3)
   }
 }
+
+// ---------------------------------------------------------------- a statement that does not run at the stage of the unit or before: another event source
+
+// S-1513 (amended, M11-06 Cf1/t): a statement that the value does not read is E0200 unless it runs at the stage of its unit or before. The events of another input are
+// neither. A divisor is `e - 1`, which is not zero before the first event (§11.11).
+
+// `let` of the events of `e2`, statement of the events of `e1`.
+pub flow value_of_another_event(x: I32 at sample, p: I32 at param, e1: I32 at event, e2: I32 at event) -> I32 at sample {
+  let g = if p > 0 {
+    let _ = 100 / (e1 - 1)                          //~ E0200
+    e2 + 1
+  } else {
+    0
+  }
+  x + g
+}
+
+// The same with the inputs declared in the other order.
+pub flow value_of_another_event_declared_first(x: I32 at sample, p: I32 at param, e2: I32 at event, e1: I32 at event) -> I32 at sample {
+  let g = if p > 0 {
+    let _ = 100 / (e1 - 1)                          //~ E0200
+    e2 + 1
+  } else {
+    0
+  }
+  x + g
+}
+
+// A hoisted operation at the events of `e2` that holds the block as its operand.
+pub flow hoisted_operation_of_another_event(x: I32 at sample, e1: I32 at event, e2: I32 at event) -> I32 at sample {
+  x * (({
+    let _ = 100 / (e1 - 1)                          //~ E0200
+    e2 * 2
+  }) + 1)
+}
+
+// The condition of a modifier holds the block as a part: its value is of the events of `e2`.
+pub flow condition_of_when_of_another_event(x: I32 at sample, e1: I32 at event, e2: I32 at event) -> I32 at sample {
+  accu~(x).when~(({
+    let _ = 100 / (e1 - 1)                          //~ E0200
+    e2
+  }) * 3 > 5)
+}
