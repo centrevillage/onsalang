@@ -1,0 +1,10 @@
+rt fn first()->I32 {panic("first")}
+rt fn second()->I32 {panic("second")}
+flow pass(x:I32 at sample)->I32 at sample {x}
+pub flow f(x:I32 at sample,p:I32 at param)->I32 at sample {
+ if p>0 { pass~(x).when~(((first() +
+ second()))>0) } else { x }
+}
+test "v" { let xs:[I32;2]=[3,4]
+ let r=f.render(f.Params {p:1},xs.slice(0,0),8.0)
+ assert r.out.len()==0 }

@@ -367,8 +367,11 @@ pub fn with_probes(
                 rows.push(row);
             }
             if let Some((s, flows)) = &meta {
-                let signals =
-                    if replica.is_some() { vec![] } else { probes::signals(s, module, &types, flows[&id], &placed) };
+                let signals = if replica.is_some() {
+                    vec![]
+                } else {
+                    probes::signals(s, module, &types, flows[&id], &placed, ast)
+                };
                 table.push(probes::ProbeBody::new(signals, &rows));
             }
             let tokens = src.tokens(&mut rows);

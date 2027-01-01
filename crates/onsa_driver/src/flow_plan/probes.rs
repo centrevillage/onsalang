@@ -2,7 +2,9 @@
 use super::*;
 use onsa_core::{FloatKind, FlowMeta, IntKind, TypeDefKind, target::PlacedField};
 use onsa_diag::SourceMap;
-use onsa_sema::Clock;
+use onsa_sema::{Clock, flow::HoistId};
+use onsa_syntax::ast::Ast;
+use std::collections::HashSet;
 
 #[derive(Debug, Serialize)]
 pub struct ProbeBody {
@@ -132,15 +134,43 @@ pub(super) fn signals(
     types: &StateTypes,
     f: &FlowMeta,
     placed: &[PlacedField],
+    ast: &Ast,
 ) -> Vec<Signal> {
     let info = types.a.plan(f.fns.flow).expect("lowered flow");
+    // A shared hoist writes the probes of statements run with it only in
+    // the first replica (§11.3). Earlier stages have their own writes.
+    let mut shared = HashSet::new();
+    let lets = info.all_lets();
+    for (i, h) in info.hoists.iter().enumerate() {
+        let skipped = info.first_only(ast, HoistId(i as u32));
+        if skipped.is_empty() {
+            continue;
+        }
+        let start = lets.partition_point(|l| l.span.start < h.span.start);
+        for l in lets[start..].iter().take_while(|l| h.span.contains(l.span.start)) {
+            if info.inner_stage(l.init) == Some(h.stage) {
+                for &p in &skipped {
+                    shared.extend(l.locals.iter().map(|&v| (v, p)));
+                }
+            }
+        }
+    }
     f.probes
         .iter()
         .flat_map(|(v, pair)| {
-            let mut paths = vec![v.names[0].clone()];
+            let mut paths = vec![(v.names[0].clone(), 0)];
             for (p, suffix) in info.signal_replicas(v.local).into_iter().zip(&v.names[1..]) {
-                let PlanKind::Par { count, .. } = info.node(p).kind else { unreachable!() };
-                paths = paths.into_iter().flat_map(|p| (0..count).map(move |i| format!("{p}.{i}.{suffix}"))).collect();
+                let PlanKind::Par { count, state, .. } = info.node(p).kind else { unreachable!() };
+                let first = !state && shared.contains(&(v.local, p));
+                paths = paths
+                    .into_iter()
+                    .flat_map(|(path, base)| {
+                        (0..count).map(move |i| {
+                            let index = base * count + if first { 0 } else { i };
+                            (format!("{path}.{i}.{suffix}"), index)
+                        })
+                    })
+                    .collect();
             }
             let storage = match *pair {
                 Ok((value, mark, burst)) => {
@@ -169,12 +199,12 @@ pub(super) fn signals(
                 span: onsa_diag::json_span(s, v.span).into_owned(),
                 storage,
             };
-            paths.into_iter().enumerate().map(move |(i, name)| {
+            paths.into_iter().map(move |(name, i)| {
                 let mut s = signal.clone();
                 s.names = vec![name];
                 if let Storage::Saved { offset, size, mark, .. } = &mut s.storage {
-                    *offset += i as u32 * *size;
-                    *mark += i as u32;
+                    *offset += i * *size;
+                    *mark += i;
                 }
                 s
             })

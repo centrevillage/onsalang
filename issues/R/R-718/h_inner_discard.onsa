@@ -1,0 +1,4 @@
+pub flow f(x: I32 at sample) -> I32 at sample {
+  x +% (if x > 8 { let _: I32 = panic("no")
+    2 } else { 1 })
+}

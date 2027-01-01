@@ -1,0 +1,9 @@
+flow pp(x:I32 at sample,p:I32 at param)->I32 at sample {x+p}
+pub flow f(x:I32 at sample,k:I32 at init,p:I32 at param)->I32 at sample {
+if x>0 && false {pp~(x,100/k+p)} else {x}
+}
+test "v" {
+ let xs:[I32;2]=[3,4]
+ let r=f.render(f.Config {k:0},f.Params {p:1},xs,8.0)
+ assert r.out[0]==3 && r.out[1]==4
+}

@@ -1,0 +1,4 @@
+pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  x +% prev~(if ({ let c = p > 0
+    c }) { x } else { 2 }, 0)
+}

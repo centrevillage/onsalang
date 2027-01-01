@@ -1,0 +1,4 @@
+pub flow f(x: I32 at sample) -> I32 at sample {
+  let _: I32 = panic("no")
+  x
+}

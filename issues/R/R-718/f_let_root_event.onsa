@@ -1,0 +1,4 @@
+pub flow f(x: I32 at sample, m: I32 at event) -> I32 at sample {
+  let g: I32 = match m % 10 { 9 => panic("no"), n => n *% 2 }
+  x +% g
+}
