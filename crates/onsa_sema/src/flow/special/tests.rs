@@ -786,6 +786,8 @@ flow acc(x: I32 at sample) -> I32 at sample { x }
 flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
 flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
     for body in [
+        "prev~({ let t = x + 1\n t })",
+        "delay~({ let t = acc~(x)\n t }, 4)",
         "{ let t = 2 * 3\n prev~(x * t) }",
         "{ let t = x * (p + 1)\n prev~(t) }",
         "{ let t = x + 1\n prev~(t) }",
@@ -813,10 +815,9 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
     for body in [
         "if x > 0 { let t = 2 * 3\n scale~(x, t) } else { x }",
         "if x > 0 { let t = p * 2\n scale~(x, t) } else { x }",
+        "prev~({ let t = x + 1\n acc~({ let _ = 100 / t\n x }) + t })",
         "{ let a = prev~(x + ^b)\n let b: I32 = 3\n a + b }",
         "{ let t = ticks~().down~(2)\n let a = prev~(^b)\n let b = t\n x + (a at sample) + (b at sample) }",
-        "prev~({ let t = x + 1\n t })",
-        "delay~({ let t = acc~(x)\n t }, 4)",
         "if x > 0 { let t = p * 2\n let u = t\n scale~(x, u) } else { x }",
         "{ let t default 0 = mk~(x)\n (t at sample) + x }",
     ] {
@@ -963,7 +964,8 @@ thread_local! {
 fn inner_let_reasons() {
     use Reason::*;
     let expected = [
-        ("saved_statement", Saved),
+        ("saved_part", SavedPart),
+        ("saved_stage", SavedStage),
         ("cut", OutOfScope),
         ("cut_alias", OutOfScope),
         ("argument", ArgumentOnly),

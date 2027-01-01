@@ -34,6 +34,7 @@ pub(super) struct Position {
     pub(super) place: Place,
     pub(super) guard: Cond,
     arg: UseId,
+    saving: Option<ExprId>,
     path: Vec<(FlowStep, ExprId)>,
     pub(super) pars: Vec<NodeId>,
     pub(super) at: ClockStage,
@@ -70,6 +71,11 @@ impl FlowInfo {
     /// The stage function that binds this inner statement (§11.3).
     pub fn inner_stage(&self, init: ExprId) -> Option<ClockStage> {
         self.position(init).filter(|p| p.runs()).map(|p| self.run_stage(p.at))
+    }
+
+    /// A statement in the stored value is bound by the store (§11.3).
+    pub fn inner_saved(&self, init: ExprId) -> bool {
+        self.position(init).is_some_and(|p| p.saving.is_some())
     }
 
     /// Replicas at the definition, not the (possibly deeper) delay.
@@ -113,7 +119,8 @@ impl FlowInfo {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Reason {
     Feedback,
-    Saved,
+    SavedPart,
+    SavedStage,
     Revisited,
     OutOfScope,
     GuardedField,
@@ -280,7 +287,8 @@ struct Marker<'a> {
     /// Arguments evaluated separately, and refusals at an inner initializer's position.
     part_args: HashMap<ExprId, lets::Argument>,
     arg: UseId,
-    saving: bool,
+    saving: Option<(ExprId, ClockStage)>,
+    early: HashSet<ExprId>,
     local_reads: HashSet<ExprId>,
     conditional: Vec<(usize, Diagnostic)>,
     def: DefId,
@@ -389,7 +397,8 @@ pub(super) fn mark_all(
         part_bindings: info.uses.part_bindings(info.all_lets()),
         part_args: HashMap::default(),
         arg: UseId::Position,
-        saving: false,
+        saving: None,
+        early: HashSet::default(),
         local_reads: HashSet::default(),
         conditional: Vec::new(),
         def: id,
@@ -539,9 +548,6 @@ impl Marker<'_> {
 
     /// Record the actual evaluation, including a discard, before checking its uses.
     fn evaluation(&self, block: ExprId, at: ClockStage, place: Place, guard: Cond) -> Option<Position> {
-        if self.saving {
-            return None;
-        }
         self.info.clocks.stage(block)?;
         let at = match place {
             Place::Here | Place::Const | Place::Alias => at,
@@ -553,6 +559,7 @@ impl Marker<'_> {
             guard,
             at,
             arg: self.arg,
+            saving: self.saving.map(|(x, _)| x),
             path: self.path.clone(),
             pars: self.pars.clone(),
             root: self.consumer,
@@ -623,17 +630,16 @@ impl Marker<'_> {
         if let Some(l) = inner
             && let Some(s) = l.stage.stage()
         {
-            if matches!(s, ClockStage::Init | ClockStage::Param) {
+            alias = (self.saving.is_some() || s.slow_tick() || matches!(s, ClockStage::Event(_))) && self.alias(l, s);
+            if alias {
+                at = s;
+            } else if matches!(s, ClockStage::Init | ClockStage::Param) {
                 at = g.tickless(s).unwrap_or(at);
-            } else {
-                alias = (s.slow_tick() || matches!(s, ClockStage::Event(_))) && self.alias(l, s);
-                if alias
-                    || g.admits(s)
-                    || s == ClockStage::SAMPLE
-                    || matches!(s, ClockStage::Event(_)) && self.choose.nodes.contains_key(&e)
-                {
-                    at = s;
-                }
+            } else if g.admits(s)
+                || s == ClockStage::SAMPLE
+                || matches!(s, ClockStage::Event(_)) && self.choose.nodes.contains_key(&e)
+            {
+                at = s;
             }
         }
         let (place, g) = match self.konst {
@@ -655,8 +661,10 @@ impl Marker<'_> {
             {
                 return;
             }
-            if self.saving {
-                self.out.statements.entry(e).or_insert(Reason::Saved);
+            if let Some((_, stage)) = self.saving
+                && row.as_ref().is_some_and(|p| p.runs() && p.at != stage)
+            {
+                self.out.statements.entry(e).or_insert(Reason::SavedStage);
             }
             self.out
                 .positions
@@ -805,9 +813,10 @@ impl Marker<'_> {
                     } else {
                         id
                     };
-                    if self.saving
+                    if let Some((arg, _)) = self.saving
                         && let Some(&k) = self.info.let_of_local().get(&id)
                         && !self.info.scopes.direct(self.info.let_at(k).block)
+                        && position(&self.out.positions, self.info.let_at(k).init).is_none_or(|p| p.saving != Some(arg))
                         && (self.info.let_at(k).stage != Clock::Const || matches!(expr.kind, ExprKind::Feedback(_)))
                     {
                         // An ordinary alias reads its original name. A forward
@@ -838,7 +847,13 @@ impl Marker<'_> {
                     let args = match (node, self.missing) {
                         (Some(node), _) => {
                             if matches!(node.kind, PlanKind::Instance { .. }) {
+                                if self.saving.is_some() {
+                                    self.early.extend(node.args.iter().map(|r| r.expr));
+                                    self.early.extend(self.conds.iter().map(|c| c.expr));
+                                }
                                 self.read_guards(node);
+                            } else if self.saving.is_some() {
+                                self.early.extend(node.chain.iter().filter_map(|m| m.cond));
                             }
                             if let PlanKind::Vdelay { d, split: VdelaySplit::Keep(s), .. } = node.kind {
                                 self.out.work.insert((self.consumer as u32, s));
@@ -869,7 +884,9 @@ impl Marker<'_> {
                                 s
                             };
                             let (arg, saving) = (self.arg, self.saving);
-                            self.saving |= self.firsts.contains(&r.expr);
+                            if self.firsts.contains(&r.expr) {
+                                self.saving = Some((r.expr, s));
+                            }
                             if s != ClockStage::SAMPLE {
                                 self.arg = UseId::Part(r.expr);
                             }
@@ -961,16 +978,7 @@ impl Marker<'_> {
     // restricted the guard path. No walk back through chains of aliases.
     fn local_read(&mut self, e: ExprId, id: LocalId, at: ClockStage) {
         let Some(&k) = self.info.let_of_local().get(&id) else { return };
-        if self.saving {
-            // A read inside a saved statement still closes its whole
-            // root, keeping the diagnostic at the first inner binding.
-            if let Some(j) = self.info.innermost_let(e)
-                && self.out.statements.get(&self.info.let_at(j).init) == Some(&Reason::Saved)
-                && (matches!(self.ast.expr(e).kind, ExprKind::Feedback(_))
-                    || position(&self.out.positions, self.info.let_at(k).init).is_some())
-            {
-                self.out.blocked.entry(self.consumer).or_insert(Reason::Saved);
-            }
+        if self.saving.is_some() {
             self.local_reads.insert(e);
             return;
         }
@@ -1356,18 +1364,52 @@ impl Marker<'_> {
         }
     }
 
+    // S-1513 K2. A part reads its arguments and choices where written.
+    // Follow each operand once, including reads in discarded statements
+    // of the argument. A nested delay reads its stored value separately.
+    fn check_saved_parts(&mut self) {
+        let mut todo: Vec<_> = self.early.iter().copied().collect();
+        while let Some(e) = todo.pop() {
+            if let Some(Target::Local(id)) = self.body.targets.get(&e)
+                && let Some(&k) = self.info.let_of_local().get(id)
+            {
+                let init = self.info.let_at(k).init;
+                if let Some(p) = position(&self.out.positions, init)
+                    && p.saving.is_some()
+                {
+                    if p.runs() {
+                        self.out.statements.entry(init).or_insert(Reason::SavedPart);
+                    }
+                    if self.early.insert(init) {
+                        todo.push(init);
+                    }
+                }
+            }
+            todo.extend(
+                self.ast.work_exprs(e).into_iter().filter(|x| !self.firsts.contains(x) && self.early.insert(*x)),
+            );
+        }
+    }
+
     fn check_conditional(&mut self) {
+        self.check_saved_parts();
         // Direct bindings are still in scope. Other stages already read
         // fields. A forward alias or constant has no local to save.
-        self.out.saved.retain(|&(id, at)| {
-            let k = self.info.let_of_local()[&id];
-            let Some(p) = position(&self.out.positions, self.info.let_at(k).init) else { return false };
+        for (mut id, at) in std::mem::take(&mut self.out.saved) {
+            if matches!(self.info.clocks.own_stage(id), Some(ClockStage::SAMPLE | ClockStage::Init | ClockStage::Param))
+                && let Some((root, _)) = self.out.aliases.get(&id)
+                && let Target::Local(v) = self.body.targets[root]
+            {
+                id = v;
+            }
+            let Some(&k) = self.info.let_of_local().get(&id) else { continue };
+            let Some(p) = position(&self.out.positions, self.info.let_at(k).init) else { continue };
             if matches!(p.place, Place::Alias | Place::Const) {
                 self.out.blocked.entry(p.root).or_insert(Reason::Feedback);
-                return false;
+            } else if p.at == at {
+                self.out.saved.insert((id, at));
             }
-            p.at == at
-        });
+        }
         let uses = self.info.uses.terminals(self.ast, self.info, &self.part_args, &self.local_reads);
         for (k, end) in uses.iter().enumerate() {
             let init = self.info.let_at(k).init;

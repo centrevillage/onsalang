@@ -111,7 +111,7 @@ fn work_of(
     let flow = &cx.flow.as_ref().expect("flow context").now;
     let (saving, guards) = (flow.saving, flow.guards);
     let now = info.late.contains(&e) == saving;
-    if !saving && guards != Some(false) && info.inner_stage(e) == Some(s) {
+    if guards != Some(false) && info.inner_stage(e) == Some(s) && info.inner_saved(e) == saving {
         let k = info.innermost_let(e).expect("inner statement");
         return super::super::body::lower_stmt(lw, cx, info.let_at(k).stmt, out);
     }

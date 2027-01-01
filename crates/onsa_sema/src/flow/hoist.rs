@@ -603,6 +603,7 @@ impl Walk<'_> {
         // The event of a call in a branch already implies that branch.
         if !self.path.is_empty()
             && let Some(s @ ClockStage::Event(_)) = info.inner_stage(e)
+            && !info.inner_saved(e)
         {
             parts.push(s);
         }
@@ -805,7 +806,7 @@ fn part_write(info: &FlowInfo, e: ExprId, g: Guards) -> Vec<ClockStage> {
 /// [`FlowInfo::late`].
 fn write(info: &FlowInfo, e: ExprId) -> Option<(ClockStage, bool)> {
     if let Some(s) = info.inner_stage(e) {
-        return Some((s, false));
+        return Some((s, info.inner_saved(e)));
     }
     let guarded = info.hoist_of(e).map(|h| info.hoist(h)).filter(|h| h.written() == Written::Guarded);
     guarded.map(|h| h.stage).or(info.check_of(e)).map(|s| (s, info.late.contains(&e)))

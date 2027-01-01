@@ -1837,37 +1837,6 @@ fn nested_plan(src: &str, name: &str) -> FlowInfo {
     f.clone()
 }
 
-// Bb still stops before planning. Retain the layout checks for the delay argument.
-fn pending_plan(src: &str, name: &str) -> FlowInfo {
-    use crate::flow::clocks::WALKED;
-
-    let pkg = crate::tests::pkg(&[("main", src)]);
-    let ast = &pkg.modules[0].parsed.ast;
-    assert!(pkg.modules[0].parsed.diagnostics.is_empty());
-    WALKED.with(|w| w.borrow_mut().clear());
-    let mut a = crate::tests::analyze(&pkg);
-    assert!(a.diagnostics.iter().all(onsa_diag::unsupported::is_unsupported), "{:?}", a.diagnostics);
-    let id = crate::tests::own_def(&a, name);
-    let key = crate::FlowId::decl(id);
-    let (_, mut w, complete) = WALKED.with(|w| w.borrow_mut().drain(..).find(|(d, ..)| *d == id)).unwrap();
-    assert!(!complete && w.diag.is_none());
-    let mut f = a.plan(key).unwrap().clone();
-    super::record(&mut f, std::mem::take(&mut w.recorded), &mut w);
-    f.complete = true;
-    f.out_stage = Some(ClockStage::SAMPLE);
-    f.edges = std::sync::Arc::new(w.edges);
-    // Replay stage assignment too: literal delay initializers are constants.
-    let diag = super::super::special::build(&a, id, &pkg.modules[0], &mut f, None, None).unwrap();
-    assert!(onsa_diag::unsupported::is_unsupported(&diag), "{diag:?}");
-    f.complete = true;
-    super::build(&mut f, ast, vec![]);
-    let lp = crate::FlowId::decl(crate::tests::own_def(&a, "lp"));
-    let mut plans = [(lp, a.plan(lp).unwrap().clone()), (key, f)];
-    super::entries::reclose(&pkg, &mut a, &mut plans);
-    let [_, (_, f)] = plans;
-    f
-}
-
 // §12.4. Check both directions of the index in the containing struct.
 fn layout(f: &FlowInfo, owner: Owner) -> Vec<&str> {
     f.fields_of(owner)
@@ -1912,7 +1881,7 @@ fn nested_let_fields_and_store_order() {
 
 #[test]
 fn nested_let_collisions() {
-    let f = pending_plan(INNER_NAMES_BB, "same_names");
+    let f = nested_plan(INNER_NAMES_BB, "same_names");
     assert_eq!(
         layout(&f, Owner::Output),
         ["v.d#2", "v.d#3.lp_0", "v.d#3.prev_0", "s.prev_0#2", "s.prev_0", "line.buf", "line.w", "line.buf#2",]

@@ -15,6 +15,16 @@ pub flow saved_statement(x: I32 at sample) -> I32 at sample {
           t })
 }
 
+pub flow saved_part(x: I32 at sample) -> I32 at sample {
+  prev~({ let t = x + 1
+          acc~(t) })
+}
+
+pub flow saved_stage(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  prev~({ let t = p + 1
+          t * x })
+}
+
 pub flow saved_read(x: I32 at sample) -> I32 at sample {
   { let t = x + 1
     prev~(t) }

@@ -1179,6 +1179,62 @@ test "operand" {
 }
 
 #[test]
+fn inner_let_forward_extractions_at_sample_init_and_param() {
+    all_pass(
+        r#"flow f(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  { let a = prev~(^u + ^v + ^w)
+    let u = x
+    let v = n
+    let w = p
+    a }
+}
+flow g(x: I32 at sample) -> I32 at sample {
+  prev~({ let a = prev~(^b)
+          let b = x
+          a })
+}
+test "forward names" {
+  let xs: [I32; 3] = [2, 3, 5]
+  let r = f.render(f.Config { n: 10 }, f.Params { p: 100 }, xs, 8.0)
+  assert r.out[0] == 0 && r.out[1] == 112 && r.out[2] == 113
+  let t = g.render(xs, 8.0)
+  assert t.out[0] == 0 && t.out[1] == 0 && t.out[2] == 2
+}"#,
+    );
+}
+
+#[test]
+fn inner_let_delay_reads_each_replica_at_slow_and_event_ticks_and_both_tuple_names() {
+    all_pass(
+        r#"flow count() -> U32 at sample {
+  let n: U32 = prev~(^n) + 1
+  n
+}
+flow f(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  let slow = par i in 1 ..< 3 {
+    let t = count~().down~(2) * i
+    prev~(t)
+  }
+  let ev = par i in 1 ..< 3 {
+    let t = m * i
+    prev~(t) + t
+  }
+  let pair = par i in 2 ..< 4 {
+    let (a, b) = (x + i, x * i)
+    prev~(a * 100 + b)
+  }
+  ((slow[0] + slow[1]) at sample) * 1000000 + ((ev[0] + ev[1]) at sample) * 10000 + pair[0] + pair[1]
+}
+test "saved names" {
+  let es: [f.Event; 3] = [f.Event.m(0, 5), f.Event.m(2, 7), f.Event.m(2, 2)]
+  let r = f.render(es, [1, 2, 7, 4, 11], 8.0)
+  assert r.out[0] == 150000 && r.out[1] == 150705
+  assert r.out[2] == 3270910 && r.out[3] == 3271935 && r.out[4] == 6271320
+}"#,
+    );
+}
+
+#[test]
 fn inner_let_read_by_an_event_argument_and_at_sample() {
     all_pass(
         r#"struct Msg { vel: I32 }

@@ -1,5 +1,6 @@
 // onsa.toml
 // [test]
+// golden = ["interface"]
 // spec = ["§11.6", "§12.4", "§18.1"]
 
 // M11-06 Ba/t2, S-1513 (tasks/inner_let/spec_approved.diff): the names of the state of the parts and delays of the lets of nested blocks, the order of the fields, and their vertices. Derived by hand from:

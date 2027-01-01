@@ -163,7 +163,6 @@ pub flow offset(n: F32 at init, x: F32 at sample) -> F32 at sample { x + n }
         ("let y: F32 = x + prev~({ let a = ^y\n lp(a) })\n y", E0811, 0),
         ("let y: F32 = x + prev~({ let a = { let _ = ^y\n x }\n lp~(a) })\n y", E0801, 0),
         ("let y: F32 = x + prev~({ let a = prev~(^y)\n lp~(a) })\n y", E0200, 0),
-        ("let y: F32 = x + prev~({ let a = prev~(^b)\n let b = x\n a })\n y", E0200, 0),
         ("if x > 0.0 { let v = x\n prev~(v) } else { x }", E0811, 0),
         ("if x > 0.0 { let v = prev~(x)\n v } else { x }", E0811, 1),
         ("if x > 0.0 && ({ let v = lp~(x)\n v > 0.0 }) { x } else { p }", E0806, 1),

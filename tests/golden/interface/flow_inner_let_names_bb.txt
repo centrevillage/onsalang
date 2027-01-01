@@ -1,0 +1,41 @@
+package flow_inner_let_names_bb
+
+module flow_inner_let_names_bb
+
+pub flow lp(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct lp.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    y.prev_0: prev[F32]  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct lp.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn lp.init(sample_rate: F32) -> lp.State
+  pub rt fn lp.reset(inout s: lp.State)
+  pub rt fn lp.process(inout s: lp.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn lp.process_inplace(inout s: lp.State, inout output: Span[F32])
+  pub fn lp.render(input: Span[F32], sample_rate: F32) -> lp.Rendered uses {Alloc}
+
+pub flow same_names(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct same_names.State  // Affine; size 56, bulk 0, align 4, bulk align 1
+    v.d#2: lp.State  // offset 0, size 8
+    v.d#3.lp_0: lp.State  // offset 8, size 8
+    v.d#3.prev_0: prev[F32]  // offset 16, size 4
+    s.prev_0#2: prev[F32]  // offset 20, size 4
+    s.prev_0: prev[F32]  // offset 24, size 4
+    line: delay[F32, 4]
+      line.buf: [F32; 4]  // offset 28, size 16
+      line.w: U32  // offset 44, size 4
+    line.buf#2: prev[F32]  // offset 48, size 4
+    _poisoned: Bool  // implicit; offset 52, size 1
+    _initialized: Bool  // implicit; offset 53, size 1
+  pub struct same_names.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn same_names.init(sample_rate: F32) -> same_names.State
+  pub rt fn same_names.reset(inout s: same_names.State)
+  pub rt fn same_names.process(inout s: same_names.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn same_names.process_inplace(inout s: same_names.State, inout output: Span[F32])
+  pub fn same_names.render(input: Span[F32], sample_rate: F32) -> same_names.Rendered uses {Alloc}

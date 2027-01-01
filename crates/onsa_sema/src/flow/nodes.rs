@@ -87,7 +87,11 @@ impl NodeBuilder {
             Owner::Par(_) => onsa_diag::internal::bug(None, "a `par` as the owner of a `let`"),
         };
         self.owners.push(owner);
-        let lookback = self.readers.last().is_some_and(|r| r.1);
+        // A statement has its own vertex. Inherit the enclosing read
+        // through replicas, which have no argument clock of their own.
+        let lookback = self.readers.iter().rev().find(|(v, _)| {
+            !matches!(v, Vertex::Node(id) if matches!(self.nodes[id.0 as usize].kind, PlanKind::Par { .. }))
+        }).is_some_and(|r| r.1);
         self.readers.push((reader, lookback));
     }
 
