@@ -101,11 +101,20 @@ fn stands_for(body: &Body, root: ExprId, x: ExprId) -> Result<Option<(ExprId, Ex
             }
         }
     }
-    Ok(object_of(body, *l, top)?.map(|object| (object, root)))
+    Ok(bound_to(body, *l, top)?.map(|value| (value, root)))
 }
 
-/// The object of the `match` in `e` that has an arm whose pattern is the name `l` alone.
-fn object_of(body: &Body, l: LocalId, e: ExprId) -> Result<Option<ExprId>, Fault> {
+/// The value of the `let` of a nested block of `e`, or the object of the `match` in it that has an arm, whose pattern is the name `l` alone.
+fn bound_to(body: &Body, l: LocalId, e: ExprId) -> Result<Option<ExprId>, Fault> {
+    if let ExprKind::Block(b) = &body.ast.expr(e).kind {
+        for s in &b.stmts {
+            if let StmtKind::Let { pat, init, .. } = &body.ast.stmt(*s).kind {
+                if matches!(body.ast.pat(*pat).kind, PatKind::Bind(_)) && body.pat_local(*pat)? == l {
+                    return Ok(Some(*init));
+                }
+            }
+        }
+    }
     if let ExprKind::Match { scrutinee, arms, .. } = &body.ast.expr(e).kind {
         for arm in arms {
             if matches!(body.ast.pat(arm.pat).kind, PatKind::Bind(_)) && body.pat_local(arm.pat)? == l {
@@ -114,8 +123,8 @@ fn object_of(body: &Body, l: LocalId, e: ExprId) -> Result<Option<ExprId>, Fault
         }
     }
     for x in body.ast.work_exprs(e) {
-        if let Some(object) = object_of(body, l, x)? {
-            return Ok(Some(object));
+        if let Some(value) = bound_to(body, l, x)? {
+            return Ok(Some(value));
         }
     }
     Ok(None)

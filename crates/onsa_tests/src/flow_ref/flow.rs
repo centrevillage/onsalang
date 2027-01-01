@@ -680,7 +680,7 @@ impl Inst {
                 if looped && holds_lets(body, init) {
                     return Err(at(init)(Fault::Unavailable("a let of a block of a later unit")));
                 }
-                block_lets(body, &mut known, init, init).map_err(at(init))?;
+                block_lets(body, &mut known, init, init, Clock::Const).map_err(at(init))?;
             }
             let ring = if looped {
                 ring_clock(body, &mut known, &lets, &members).map_err(at(lets[members[0]].1))?
@@ -717,7 +717,7 @@ impl Inst {
         }
         // The names of the lets of the blocks, with the clocks of all the lets of the body.
         for root in lets.iter().map(|l| l.1).chain([tail]) {
-            block_lets(body, &mut known, root, root).map_err(at(root))?;
+            block_lets(body, &mut known, root, root, Clock::Const).map_err(at(root))?;
         }
         let out = seen_of(body, &known, tail, tail).map_err(at(tail))?;
         let ambient = stage_of(body, &known, tail, tail).map_err(at(tail))? == Clock::AMBIENT;

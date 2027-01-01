@@ -46,14 +46,28 @@ fn the_tests_of_the_cases_hold_on_the_evaluator() {
         let (cases, errors) = case::all();
         assert!(errors.is_empty(), "{errors:?}");
         let wrappers = Wrappers::default();
-        // The one test that is not run takes the events a flow gives (a `Span`, W10-07): `the_events_of_blocks_with_lets`.
-        for (name, tests) in [("values", 12), ("forms", 13), ("eval", 14), ("condition_at", 4)] {
+        // The tests that are not run: the one of the events a flow gives (a `Span`, W10-07: `the_events_of_blocks_with_lets`), and, while the checker stops the package, the one with a generic function, which the evaluator hands to the host, which has no
+        // Core of it then.
+        for (name, tests) in [
+            ("values", 12),
+            ("forms", 13),
+            ("eval", 14),
+            ("condition_at", 4),
+            ("part_arms", 14),
+            ("part_replicas", 12),
+            ("part_inputs", 10),
+            ("part_run", 7),
+        ] {
             let path = format!("tests/spec/flow/flow_inner_let_{name}.onsa");
             let case = cases.iter().find(|c| c.path == path).unwrap_or_else(|| panic!("{path}: no such case"));
             let setup = case.setup.as_ref().unwrap_or_else(|e| panic!("{path}: {e}"));
             let run = run_case(setup.input.clone(), &wrappers).unwrap_or_else(|e| panic!("{path}: {e}"));
             assert_eq!(run.tests.len(), tests, "{path}");
             for t in run.tests {
+                let generic = name == "part_arms" && t.name == "a let of a generic function read by a part";
+                if generic && t.verdict == Verdict::Unavailable("a case with no Core") {
+                    continue;
+                }
                 let skipped = name == "forms" && t.name == "a let in the expression of an output of events";
                 let want = if skipped { Verdict::Skipped(Skip::Layout) } else { Verdict::Ok };
                 assert_eq!(t.verdict, want, "{path}: {}", t.name);
@@ -196,9 +210,8 @@ fn the_lets_of_later_units_are_unavailable() {
     let flow = |body: &str| {
         format!("flow f(x: F32 at sample, p: F32 at param, e: F32 at event) -> F32 at sample {{\n{body}\n}}\n")
     };
-    // A part, a `^name`, `default`, a let of a faster stage than its block, a loop.
+    // A delay that saves a let, a `^name`, `default`, a let of a faster stage than its block, a loop.
     for body in [
-        "  let y = {\n    let a = prev~(x)\n    a\n  }\n  y",
         "  let y = {\n    let a = x\n    prev~(a)\n  }\n  y",
         "  let y: F32 = x + prev~({\n    let a = 0.5 * ^y\n    a\n  })\n  y",
         "  let y: F32 = prev~(^y) + ({\n    let a = x\n    a\n  })\n  y",

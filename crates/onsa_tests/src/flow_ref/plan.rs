@@ -454,7 +454,7 @@ impl Reg<'_> {
                     self.mark(p, Never::If { cond: side.clone(), want });
                     self.walk(known, x, g, p, &mut under)?;
                 }
-                if !self.reads_let_of_block(known, *cond, &under)? {
+                if g > self.here || !self.reads_let_of_block(known, *cond, &under)? {
                     self.decide((Site::Cond(*cond), path, late), (cc, g), under, out);
                 }
             }
@@ -464,7 +464,7 @@ impl Reg<'_> {
                 let (g, late, mut under) = (after(guard, cc), self.is_late(*lhs), Vec::new());
                 let p = self.step(path, Way::Short { lhs: *lhs, want: *op == BinOp::And }, late, (cc, g));
                 self.walk(known, *rhs, g, p, &mut under)?;
-                if !self.reads_let_of_block(known, *lhs, &under)? {
+                if g > self.here || !self.reads_let_of_block(known, *lhs, &under)? {
                     self.decide((Site::Cond(*lhs), path, late), (cc, g), under, out);
                 }
             }
@@ -540,6 +540,8 @@ impl Reg<'_> {
         // The clock of what chooses an arm, the sides around left out (`Node::cc`).
         let (mut own, object) = (cc, late);
         let (side, mut guards) = (fold((&body, known, root), &mut self.lets, &[], *scrutinee)?, Vec::new());
+        // The choosing sides that this stage decides: one that reads a let of a block is made where the block is.
+        let mut decided_here = Vec::new();
         for (n, arm) in arms.iter().enumerate() {
             let mut inner = known.clone();
             let binds = body.pat_locals(arm.pat)?;
@@ -552,6 +554,9 @@ impl Reg<'_> {
                 self.walk(&inner, g, acc, decided, &mut under)?;
                 let gc = cond_clock_in(&mut self.asked, &body, &inner, root, g)?;
                 (at_body, own) = (after(acc, gc), after(own, gc));
+                if at_body <= self.here {
+                    decided_here.push(g);
+                }
                 if at_body > self.here && !self.runs_later_sides() {
                     break;
                 }
@@ -566,8 +571,10 @@ impl Reg<'_> {
             acc = at_body;
         }
         let g = after(guard, cc);
-        let choosers = std::iter::once(*scrutinee).chain(arms.iter().filter_map(|a| a.guard));
-        for c in choosers {
+        if g <= self.here {
+            decided_here.push(*scrutinee);
+        }
+        for c in decided_here {
             if self.reads_let_of_block(known, c, &under)? {
                 // Its object is read at each event where it has field reads (`arm_reads`).
                 if matches!(self.here, Clock::Event(_)) && sc.stage == self.here {

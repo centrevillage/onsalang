@@ -312,8 +312,12 @@ pub(super) fn arm_clocks(
         let (s, t) = (body.ast.expr(x).span, body.ast.expr(call).span);
         s.file == t.file && s.start <= t.start && t.end <= s.end
     }
-    let (mut known, mut e, mut guard) = (known.clone(), root, Clock::Const);
+    let (mut known, mut e, mut guard, mut raised) = (known.clone(), root, Clock::Const, false);
     while e != call {
+        // A let that reads a raised binding has its clock (§11.5: "中の `let` を通して読むものを含む").
+        if raised && matches!(body.ast.expr(e).kind, ExprKind::Block(_)) {
+            block_lets(body, &mut known, root, e, guard)?;
+        }
         let kids = kids_in(asked, body, &known, root, e, guard)?;
         let Some(kid) = kids.into_iter().find(|k| holds(body, k.expr, call)) else { break };
         let mut inner = kid.known;
@@ -322,6 +326,7 @@ pub(super) fn arm_clocks(
             for l in body.pat_locals(arms[n].pat)? {
                 if inner.get(&l).is_some_and(|s| kid.guard > s.stage) {
                     inner.insert(l, Seen::both(kid.guard));
+                    raised = true;
                 }
             }
         }
@@ -359,16 +364,18 @@ pub(super) struct Kid {
     pub(super) way: Option<Way>,
 }
 
-/// Puts in `known` the clocks of the names of the lets of the blocks in `e` (a part of `root`). §11.3: "ブロックの式のクロックと段の数え方は、最後の値の式で決まる", so what reads such a name asks its right side. The evaluator
-/// has the lets that are a local binding where their block is evaluated (M11-06 A, S-1513). The others are `Unavailable`, not a guess: a block with lets that holds a part, a `^name` in a let, `default` and `@mem` on one, and
-/// a let of a faster stage than the value of its block (a part of another stage that reads a let is refused by the plan, [`reads_block_let`]).
-pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId) -> Result<(), Fault> {
+/// Puts in `known` the clocks of the names of the lets of the blocks in `e` (a part of `root`, under the guard `guard`). §11.3: "ブロックの式のクロックと段の数え方は、最後の値の式で決まる", so what reads such a name asks its right side. The evaluator
+/// has the lets that are made where their block is evaluated, parts and delays too (M11-06 A and Ba, S-1513). The others are `Unavailable`, not a guess: a `^name` in a block with lets, `default` and `@mem` on a let, a let that gives events of its own, and
+/// a let of a faster stage than its block is evaluated at. What reads a name of a let from another stage is refused where it is met ([`later_read`], [`reads_block_let`]).
+pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId, guard: Clock) -> Result<(), Fault> {
     // Nothing is asked of an expression with no such let (the object of a `match` may read a `^name` of a loop).
     if !holds_lets(body, e) {
         return Ok(());
     }
     let later = Fault::Unavailable("a let of a block of a later unit");
     let merge = |known: &mut Known, inner: Known| known.extend(inner.into_iter().filter(|(_, s)| s.in_block));
+    let chosen =
+        |known: &Known, c| cond_clock_in(&mut Asked::default(), body, known, root, c).map(|cc| after(guard, cc));
     match &body.ast.expr(e).kind {
         ExprKind::Block(b) => {
             let mut fastest = Clock::Const;
@@ -376,39 +383,92 @@ pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId
                 let StmtKind::Let { attrs, pat, default, init, .. } = &body.ast.stmt(*s).kind else {
                     return Err(later);
                 };
-                if !attrs.is_empty() || default.is_some() || feedback(body, *init) {
+                if !attrs.is_empty() || default.is_some() {
                     return Err(later);
                 }
-                block_lets(body, known, root, *init)?;
+                block_lets(body, known, root, *init, guard)?;
                 let seen = Seen { in_block: true, ..seen_of(body, known, root, *init)? };
+                if matches!(seen.stage, Clock::Event(_)) && has_state(body, *init) {
+                    return Err(later);
+                }
                 fastest = fastest.max(seen.stage);
                 known.extend(body.pat_locals(*pat)?.into_iter().map(|l| (l, seen)));
             }
             if let Some(t) = b.tail {
-                block_lets(body, known, root, t)?;
+                block_lets(body, known, root, t, guard)?;
             }
-            if !b.stmts.is_empty() && (has_state(body, e) || fastest > stage_of(body, known, root, e)?) {
+            if !b.stmts.is_empty() && (loops(body, e) || fastest > stage_of(body, known, root, e)?.max(guard)) {
                 return Err(later);
             }
         }
+        ExprKind::If { cond, then, else_, .. } => {
+            block_lets(body, known, root, *cond, guard)?;
+            let g = chosen(known, *cond)?;
+            std::iter::once(*then).chain(*else_).try_for_each(|x| block_lets(body, known, root, x, g))?;
+        }
+        ExprKind::Binary { op: BinOp::And | BinOp::Or, lhs, rhs, .. } => {
+            block_lets(body, known, root, *lhs, guard)?;
+            let g = chosen(known, *lhs)?;
+            block_lets(body, known, root, *rhs, g)?;
+        }
         ExprKind::Match { scrutinee, arms, .. } => {
-            block_lets(body, known, root, *scrutinee)?;
+            block_lets(body, known, root, *scrutinee, guard)?;
             let object = seen_of(body, known, root, *scrutinee)?;
+            let mut acc = chosen(known, *scrutinee)?;
             for arm in arms {
                 let mut inner = known.clone();
                 inner.extend(body.pat_locals(arm.pat)?.into_iter().map(|l| (l, object)));
-                arm.guard.into_iter().chain([arm.body]).try_for_each(|x| block_lets(body, &mut inner, root, x))?;
+                if let Some(g) = arm.guard {
+                    block_lets(body, &mut inner, root, g, acc)?;
+                    acc = after(acc, cond_clock_in(&mut Asked::default(), body, &inner, root, g)?);
+                }
+                block_lets(body, &mut inner, root, arm.body, acc)?;
                 merge(known, inner);
             }
         }
         ExprKind::Par { var, body: each, .. } => {
             let mut inner = with_index(body, known, var.span)?;
-            block_lets(body, &mut inner, root, *each)?;
+            block_lets(body, &mut inner, root, *each, guard)?;
             merge(known, inner);
         }
-        _ => body.ast.work_exprs(e).into_iter().try_for_each(|x| block_lets(body, known, root, x))?,
+        _ => body.ast.work_exprs(e).into_iter().try_for_each(|x| block_lets(body, known, root, x, guard))?,
     }
     Ok(())
+}
+
+/// Is there a block with lets in `e` that has state in it?
+fn state_in_lets(body: &Body, e: ExprId) -> bool {
+    matches!(&body.ast.expr(e).kind, ExprKind::Block(b) if !b.stmts.is_empty() && has_state(body, e))
+        || body.ast.work_exprs(e).into_iter().any(|x| state_in_lets(body, x))
+}
+
+/// Is there a `^name` anywhere in `e`, the statements of its blocks too?
+fn loops(body: &Body, e: ExprId) -> bool {
+    matches!(body.ast.expr(e).kind, ExprKind::Feedback(_)) || body.ast.work_exprs(e).into_iter().any(|x| loops(body, x))
+}
+
+/// Does the call `call` (a delay when `delay`), with the conditions `conds` of its modifiers, read a name of a let of a block from a place that the evaluator has no value for (a later unit)? What is read at a tick of the block is read where the call
+/// is written. A delay reads its first argument at the end of the stage (so no name of a let from outside it, and no part in a block with lets in it); an argument or a condition of another stage is read by that stage; and a call with ticks slower than
+/// `sample` (`slow`) reads them before the block is evaluated.
+pub(super) fn later_read(
+    body: &Body,
+    known: &Known,
+    root: ExprId,
+    (call, conds, delay, slow): (ExprId, &[ExprId], bool, bool),
+) -> Result<bool, Fault> {
+    let mut args = args_of(body, call);
+    if delay && args.len() > Delay::SAVED {
+        let first = args.remove(Delay::SAVED);
+        if reads_block_let(body, known, first, first) || state_in_lets(body, first) {
+            return Ok(true);
+        }
+    }
+    for x in args.into_iter().chain(conds.iter().copied()) {
+        if reads_block_let(body, known, x, x) && (slow || !matches!(stage_of(body, known, root, x)?, Clock::Tick(_))) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Is there a let in a block in `e` (or `e` itself)?
