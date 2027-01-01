@@ -1,5 +1,5 @@
 //! Whether a branch is never taken (§11.5, S-1555, S-1561, S-1564): of each
-//! part in a branch of `if` / `match`, and of each constant and hoisted field
+//! part in a branch of `if` / `match`, and of each constant, hoist and `init` statement
 //! in its arguments and in the conditions of its modifiers, the fold of the constant parts of
 //! what chooses the branches around it, the rest unknown. The lowering makes
 //! a constant of each fold, runs no stage of a part whose fold is `true` and
@@ -38,7 +38,7 @@ pub enum Never {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Folds {
     pub nodes: Vec<Never>,
-    /// Of a part in a branch and of a constant and a hoisted field in its
+    /// Of a part in a branch and of a constant, hoist or `init` statement in its
     /// arguments and in the conditions of its modifiers, the root of the fold
     /// of the branches around it; none where no leaf is in it.
     pub of: HashMap<ExprId, u32>,
@@ -74,7 +74,7 @@ impl FlowInfo {
         inside
     }
 
-    /// The root of the fold of the part or the constant `e` ([`Folds::of`]).
+    /// The root of the fold of `e` ([`Folds::of`]).
     pub fn never_of(&self, e: ExprId) -> Option<u32> {
         self.folds.of.get(&e).copied()
     }
@@ -145,7 +145,11 @@ impl Build<'_> {
     fn walk(&mut self, e: ExprId, mut part: bool) {
         let instance = self.info.node_of.get(&e).map(|&id| &self.info.node(id).kind);
         let instance = matches!(instance, Some(PlanKind::Instance { .. }));
-        if (instance || part && (self.konsts.contains_key(&e) || self.info.hoist_of(e).is_some()))
+        if (instance
+            || part
+                && (self.konsts.contains_key(&e)
+                    || self.info.hoist_of(e).is_some()
+                    || self.info.inner_stage(e) == Some(ClockStage::Init)))
             && let Some(f) = self.here()
         {
             self.out.of.insert(e, f);

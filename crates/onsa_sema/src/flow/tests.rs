@@ -34,6 +34,32 @@ fn held(src: &str, flow: &str) -> (Vec<(onsa_diag::Code, onsa_diag::Stage)>, boo
 
 const HEAD: &str = "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {\n";
 
+/// R-718: align the bodies so the comparison includes the pattern, note and edits (§7, §18.1).
+#[test]
+fn diverging_flow_let_matches_fn() {
+    for (body, fixes) in [
+        ("let a: I32 = panic(\"no\")\n x +% a", 1),
+        ("let _ = panic(\"no\")\n x", 1),
+        ("if x > 8 { let _: I32 = panic(\"no\")\n 2 } else { 1 }", 1),
+        ("x +% ({ let a: I32 = panic(\"no\")\n a })", 0),
+        ("x *% (match m % 10 { 9 => { let a: I32 = panic(\"no\")\n a }, n => n *% 2 })", 1),
+    ] {
+        let (flow, function) = if body.contains("match") {
+            ("pub flow f(x: I32 at sample, m: I32 at event) -> I32 at sample", "fn f(x: I32, m: I32) -> I32")
+        } else {
+            ("pub flow f(x: I32 at sample) -> I32 at sample", "fn f(x: I32) -> I32")
+        };
+        let check = |head: &str| crate::tests::check(&format!("{head:width$} {{\n {body}\n}}", width = flow.len()));
+        let want = check(function);
+        assert!(
+            matches!(want.diagnostics.as_slice(), [d] if d.code == onsa_diag::Code::E0503 && d.fixes.len() == fixes),
+            "{body}: {:?}",
+            want.diagnostics
+        );
+        assert_eq!(check(flow).diagnostics, want.diagnostics, "{body}");
+    }
+}
+
 #[test]
 fn a_held_flow_error_is_reported_by_position_with_the_walk_and_a_type_error_wins() {
     use onsa_diag::{Code, Stage};

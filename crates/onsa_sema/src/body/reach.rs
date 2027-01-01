@@ -165,7 +165,10 @@ impl<'a> Checker<'a> {
 
     /// E0503 at `binding`, of the `let` or `var` the open block is at, whose
     /// whole initializer `init` diverges (§7, S-268).
-    pub(super) fn never_bound(&mut self, binding: Span, init: ExprId) -> Stop {
+    pub(crate) fn check_binding_reached(&mut self, binding: Span, init: ExprId) -> R<()> {
+        if !self.info.diverging.expr(init) {
+            return Ok(());
+        }
         let (id, b, i) = self.open_block();
         let value = self.ast.expr(init).span;
         let msg = "this is never bound: its initializer does not come back (§7)";
@@ -178,7 +181,7 @@ impl<'a> Checker<'a> {
             let patch = Patch::Block(id, Block { stmts: b.stmts[..i].to_vec(), tail: Some(init) });
             tries.push(Try { fix: Fix::new("keep the initializer as a statement", edits), patch });
         }
-        self.stop_with(d, tries)
+        Err(self.stop_with(d, tries))
     }
 
     /// A `return` with no value, of the function that returns `ret`: E0401

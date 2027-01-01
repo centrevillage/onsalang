@@ -82,7 +82,8 @@ impl FlowInfo {
     /// What `init` writes of the field `of` (R-92, V-17): `Set`, but
     /// `Later` of one first written before it is read at a later stage, or
     /// at `init` under conditions: of `param` an input, a `let` and a
-    /// hoisted field; a field hoisted to `init` and written under the
+    /// hoisted field; an inner `let` under a condition or a part's fold;
+    /// a field hoisted to `init` and written under the
     /// conditions on its path, in the first replica only, or by arms ([`Hoist::written`]); `_ran`,
     /// which the entry of each tick writes first, and `_latency`; the state of
     /// an instance whose `init` runs under the conditions of a branch (§11.5,
@@ -94,11 +95,13 @@ impl FlowInfo {
             |s: Option<ClockStage>| if s == Some(ClockStage::Param) { FieldInit::Later } else { FieldInit::Set };
         match of {
             FieldOf::Let(l)
-                if self
-                    .let_of_local()
-                    .get(&l)
-                    .and_then(|&k| self.position(self.let_at(k).init))
-                    .is_some_and(|p| p.at == ClockStage::Init && p.guard != super::super::hoist::Cond::None) =>
+                if self.let_of_local().get(&l).is_some_and(|&k| {
+                    let init = self.let_at(k).init;
+                    self.position(init).is_some_and(|p| {
+                        p.at == ClockStage::Init
+                            && (p.guard != super::super::hoist::Cond::None || self.never_of(init).is_some())
+                    })
+                }) =>
             {
                 FieldInit::Later
             }

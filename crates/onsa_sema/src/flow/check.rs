@@ -175,6 +175,7 @@ impl<'a> Checker<'a> {
         // sample`, §11.3).
         let expected = self.fcx().pending[k].annotation;
         let it = self.check_expr(init, expected)?;
+        self.check_binding_reached(self.ast.pat(pat).span, init)?;
         self.flow_unify_pat(pat, it)
     }
 

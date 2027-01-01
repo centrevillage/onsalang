@@ -904,6 +904,58 @@ test "multiline" { assert multiline.render(multiline.Params { d: 7 }, [1], 8.0).
         }
     }
 
+    /// R-716: a part's fold controls the init of an inner let in its argument, per replica (§11.3, §11.5).
+    #[test]
+    fn folded_part_inner_let_at_init() {
+        let src = r#"flow add(x: I32 at sample, g: I32 at param) -> I32 at sample { x + g }
+pub flow live(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  if x > 0 && true { add~(x, { let a = 100 / k
+    a + p }) } else { x }
+}
+pub flow partial(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let y = par i in 0..<2 { if x > 0 && i == 0 { add~(x, { let a = 100 / k
+    a + p }) } else { x } }
+  y[1]
+}
+test "values" {
+  let b = live.render(live.Config { k: 2 }, live.Params { p: 1 }, [3, 4], 8.0)
+  assert b.out[0] == 54 && b.out[1] == 55
+  let c = partial.render(partial.Config { k: 2 }, partial.Params { p: 1 }, [3, 4], 8.0)
+  assert c.out[0] == 3 && c.out[1] == 4
+}
+test "init" { let _ = partial.init(partial.Config { k: 0 }, 8.0) }
+"#;
+        let (sources, m) = lower(&[("dsp.onsa", src)]);
+        let TestRun::Ran(r) = run_tests(&sources, &m, &TestOptions::default()).unwrap() else { panic!() };
+        assert_eq!((r.passed(), r.failed()), (1, 1), "{}", r.render_text(&sources));
+        let failure = r.tests.iter().find(|t| t.name == "init").unwrap().failure.as_ref().unwrap();
+        assert_eq!(failure.message, "division by zero");
+        assert_eq!(failure.span.text_in(src), "100 / k");
+    }
+
+    /// R-716: exercise the first lowering, before replanning removes the whole part (Gone).
+    #[test]
+    fn folded_part_inner_let_before_removal() {
+        let src = r#"flow add(x: I32 at sample, g: I32 at param) -> I32 at sample { x + g }
+pub flow off(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  if x > 0 && false { add~(x, { let a = 100 / k
+    a + p }) } else { x }
+}
+test "off" {
+  let a = off.render(off.Config { k: 0 }, off.Params { p: 1 }, [3, 4], 8.0)
+  assert a.out[0] == 3 && a.out[1] == 4
+}
+"#;
+        let (sources, a) = analyze(&[("dsp.onsa", src)]);
+        let mut inputs = onsa_sema::ConstInputs::default();
+        let checked = crate::lower_round(&a, Purpose::TestFlows, &mut inputs).unwrap();
+        assert_eq!(inputs.never.len(), 1);
+        let TestRun::Ran(r) = run_tests(&sources, checked.core().unwrap(), &TestOptions::default()).unwrap() else {
+            panic!()
+        };
+        assert_eq!((r.passed(), r.failed()), (1, 0), "{}", r.render_text(&sources));
+    }
+
     /// M11-10 U6b1, S-1555, S-1570: of a part a fold rules out and one that runs whatever is chosen, in the order of
     /// the text, the `param` stage of the first does not run, so the panic and its note are of the second.
     #[test]
