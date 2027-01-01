@@ -1,0 +1,6 @@
+pub flow f(x: U32 at sample) -> U32 at sample {
+  let a = prev~(c +% d)
+  let c = x +% a
+  let d = x
+  a +% c +% d
+}

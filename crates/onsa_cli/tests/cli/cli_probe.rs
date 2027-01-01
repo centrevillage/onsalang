@@ -973,11 +973,9 @@ fn inner_let_constant_probe_selects_the_replica() {
 /// A shared hoist runs once (§11.3), but its inner binding has a path in every replica (§11.6, R-714).
 #[test]
 fn inner_let_probes_in_shared_and_indexed_hoists() {
-    let d = single(
-        "probe_inner_hoists",
-        "pub flow f(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+    let src = "pub flow f(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
   let ys = par i in 0 ..< 2 {
-    x + (({ let a = k + 1
+    SAMPLE + (({ let a = k + 1
             a }) * 3) +
         (({ let b = p + 1
             b }) * 3) +
@@ -987,13 +985,15 @@ fn inner_let_probes_in_shared_and_indexed_hoists() {
             d }) * 3)
   }
   ys[0] + ys[1]
-}",
-    );
+}";
     let args = ["--set", "k=2", "--set", "p=5", "--in", "x=1", "--seconds", SHORT];
-    for (name, values) in [("a", ["3", "3"]), ("b", ["6", "6"]), ("c", ["3", "4"]), ("d", ["6", "7"])] {
-        for (i, want) in values.into_iter().enumerate() {
-            let path = format!("f.ys.par_0.{i}.{name}");
-            assert_eq!(csv(&d, &path, &path, &args), repeat(want, 12), "{path}");
+    for (sample, prefix) in [("x", "f.ys.par_0"), ("prev~(x)", "f.ys")] {
+        let d = single("probe_inner_hoists", &src.replace("SAMPLE", sample));
+        for (name, values) in [("a", ["3", "3"]), ("b", ["6", "6"]), ("c", ["3", "4"]), ("d", ["6", "7"])] {
+            for (i, want) in values.into_iter().enumerate() {
+                let path = format!("{prefix}.{i}.{name}");
+                assert_eq!(csv(&d, &path, &path, &args), repeat(want, 12), "{path}");
+            }
         }
     }
 }

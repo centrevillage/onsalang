@@ -904,6 +904,35 @@ test "multiline" { assert multiline.render(multiline.Params { d: 7 }, [1], 8.0).
         }
     }
 
+    /// R-719 (§11.5): even the test for reaching a later arm must skip an untaken branch.
+    #[test]
+    fn folded_match_in_part_argument() {
+        let src = r#"const ON: Bool = false
+flow pass(x: I32 at sample) -> I32 at sample { x }
+pub flow f(x: I32 at sample) -> I32 at sample {
+  pass~(if x > 0 && false { match !ON { true => x, false => 1 +% 2 } } else { x })
+}
+test "skipped" {
+  let y = f.render([4, -1], 8.0)
+  assert y.out[0] == 4 && y.out[1] == -1
+}
+"#;
+        let (sources, m) = lower(&[("dsp.onsa", src)]);
+        let TestRun::Ran(r) = run_tests(&sources, &m, &TestOptions::default()).unwrap() else { panic!() };
+        assert_eq!((r.passed(), r.failed()), (1, 0), "{}", r.render_text(&sources));
+    }
+
+    /// S-1513: a chain of whole blocks still supplies the constant value (§11.3).
+    #[test]
+    fn nested_whole_constant_blocks() {
+        let src = "pub flow f(x: I32 at sample) -> I32 at sample {
+  let g = { { let a = 1 +% 2
+              a } }
+  x * g
+}";
+        lower(&[("dsp.onsa", src)]);
+    }
+
     /// R-716: a part's fold controls the init of an inner let in its argument, per replica (§11.3, §11.5).
     #[test]
     fn folded_part_inner_let_at_init() {

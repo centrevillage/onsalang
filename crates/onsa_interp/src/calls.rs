@@ -58,6 +58,12 @@ impl<'m> Interp<'m> {
         match &*self.consts[id.0 as usize].borrow() {
             ConstState::Done(s) => return Ok(s.clone()),
             ConstState::Deferred(p) => return crate::panic_from(p.origin, p.span, &p.message),
+            // A shared match prefix can read a subject skipped by an outer fold
+            // (§11.5, R-719). Propagate Untaken as for a missing replica. A
+            // synthetic fold leaf skipped on a limit has no clock expression.
+            ConstState::Skipped if self.m.const_(id).clock_expr.is_some() => {
+                return crate::panic_from(onsa_core::PanicOrigin::Untaken, self.m.const_(id).span, "unreachable");
+            }
             ConstState::Skipped => internal(self.m.const_(id).span, "read of a constant without a value"),
             ConstState::Failed => return Err(Signal::Fail(Box::new(Failure::Upstream(self.m.const_(id).span)))),
             ConstState::Unevaluated if self.steps.get().is_some() => {

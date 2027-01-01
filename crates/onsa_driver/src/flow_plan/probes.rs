@@ -160,8 +160,8 @@ pub(super) fn signals(
         .flat_map(|(v, pair)| {
             let mut paths = vec![(v.names[0].clone(), 0)];
             for (p, suffix) in info.signal_replicas(v.local).into_iter().zip(&v.names[1..]) {
-                let PlanKind::Par { count, state, .. } = info.node(p).kind else { unreachable!() };
-                let first = !state && shared.contains(&(v.local, p));
+                let PlanKind::Par { count, .. } = info.node(p).kind else { unreachable!() };
+                let first = shared.contains(&(v.local, p));
                 paths = paths
                     .into_iter()
                     .flat_map(|(path, base)| {

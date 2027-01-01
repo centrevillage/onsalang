@@ -264,6 +264,30 @@ pub flow big(x: F32 at sample) -> F32 at sample {
 }
 
 #[test]
+fn shared_param_hoist_keeps_per_replica_init_probes() {
+    use onsa_driver::flow_plan::probes::resolve;
+    let src = "pub flow f(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let ys = par i in 0 ..< 2 {
+    x + (({ let a = k + 1
+            let b = a + p
+            b }) * 3)
+  }
+  ys[0] + ys[1]
+}";
+    let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).unwrap();
+    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    let out = onsa_driver::audition_with_probes(&loaded, &a, "f", onsa_driver::AuditionForm::Wasm, true).unwrap();
+    let (_, table) =
+        onsa_driver::flow_plan::with_probes(&a, &out.module, out.plan.flows[0].flow, Some(&loaded.sources)).unwrap();
+    for (name, step) in [("a", 1), ("b", 0)] {
+        let first = resolve(&table, &format!("ys.par_0.0.{name}")).unwrap();
+        let second = resolve(&table, &format!("ys.par_0.1.{name}")).unwrap();
+        assert_eq!(second.offset, first.offset + 4 * step, "{name}");
+        assert_eq!(second.mark, first.mark + step, "{name}");
+    }
+}
+
+#[test]
 fn inner_let_probe_replicas() {
     use onsa_driver::flow_plan::probes::resolve;
     let src = "pub flow f(x: F32 at sample) -> F32 at sample {
