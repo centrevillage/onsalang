@@ -68,8 +68,9 @@ BUDGET_WORK = 300  # seconds of the items of a work check before the warning (M-
 BUDGET_SWEEP = 300  # seconds of the items of a sweep before the warning
 BASES_KEPT = 8  # the base binaries kept in target/base (M-3; 8 for the narrowed fuzzing of the worktrees, X-1 U4)
 # The size of the main tree's `target/debug` past which a run of the main tree warns: cargo keeps the
-# outputs of the builds before (about 5 times a build from nothing, 1.6 GB on 2026-10-16).
-DEBUG_DIR_LIMIT = 8 * 2**30
+# outputs of the builds before (about 5 times a build from nothing, 1.6 GB on 2026-10-16), and the
+# cache of the incremental builds (X-38) about 8 GB more (10 to 15 GB in all on 2027-01-01).
+DEBUG_DIR_LIMIT = 16 * 2**30
 PARENT = 3  # the exit of an item whose findings wait for the parent (M-5): not 1, not CANNOT_RUN
 # The tools of the narrowable items: the note of a work check whose diff touches them names them.
 FUZZ_TOOLS = ("tools/fuzz.py", "tools/batch.py", "tools/narrowing.py")
