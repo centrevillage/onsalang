@@ -1,0 +1,4 @@
+pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  x + prev~((p *
+    2.0))
+}

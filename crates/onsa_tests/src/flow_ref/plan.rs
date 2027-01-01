@@ -10,7 +10,7 @@
 //! `hoist::free` and `arm_reads` (the field reads that are made at each tick whatever the conditions say) are no part of a plan: they stay as they are.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use onsa_sema::LocalId;
@@ -26,7 +26,7 @@ use super::scalar::Fault;
 use super::sema_view::{Body, Called, input_clock};
 use super::stage::{
     Way, after, arm_clocks, cond_clock_in, const_part, early_ok, has_state, holds_lets, kept, kids_in, made_at,
-    operands, reads_outer, seen_of_in, stage_in, with_index,
+    operands, reads_outer, seen_of_in, stage_in, unread_lets, with_index,
 };
 
 /// A path: the last node of the steps on the way to an item, or none (nothing chooses it).
@@ -197,10 +197,13 @@ pub(super) fn stage_plan(
         event_args: Vec::new(),
         event_guard: None,
         closed: Vec::new(),
+        unread: HashSet::new(),
+        floor: Clock::Const,
         ways: Vec::new(),
         shared: None,
         lets: Lets::new(),
     };
+    unread_lets(body, root, &mut reg.unread);
     let known = reg.enter(known, root, top)?;
     if source {
         reg.source(&known, top, true, None, &mut out)?;
@@ -228,6 +231,9 @@ struct Reg<'a> {
     event_guard: Option<Clock>,
     /// The names of the lets of blocks that the arguments of a part may not read at this stage (`block_let`).
     closed: Vec<LocalId>,
+    /// The lets of the arguments of parts that the values do not read (`stage::unread_lets`), and the guard of the calls around the argument that is walked, which they are under.
+    unread: HashSet<ExprId>,
+    floor: Clock,
 }
 
 impl Reg<'_> {
@@ -510,10 +516,11 @@ impl Reg<'_> {
                 let guards = self.read_guards(&seen, e, path)?;
                 let known = &seen;
                 for (i, x) in ops.iter().enumerate() {
-                    let outer_event = self.event_guard;
+                    let (outer_event, outer_floor) = (self.event_guard, self.floor);
                     // S-1571 (c): what the part reads at an event is under all the sides around its call, the arguments of the calls inside it too (their guard of an event leaves out the sides it does not read); what a part reads at
                     // `init` or `param` is under the guard of that stage (§11.5), and the rest stays under what holds it. A chain of modifiers is a call of its head (`works`).
                     if self.works(e) {
+                        self.floor = self.floor.max(guard);
                         if self.event_args.contains(x) {
                             self.event_guard = Some(after(guard, outer_event.unwrap_or(Clock::Const)));
                         } else if guards.iter().any(|(y, _)| y == x) {
@@ -522,7 +529,7 @@ impl Reg<'_> {
                     }
                     let guard = guards.iter().find(|(y, _)| y == x).map_or(guard, |(_, g)| *g);
                     self.walk(known, *x, guard, path, out)?;
-                    self.event_guard = outer_event;
+                    (self.event_guard, self.floor) = (outer_event, outer_floor);
                     if early_ok(&body, known, root, *x, (self.here, guard))? {
                         out.push(Item::Keep { call: e, ops: ops.clone(), i, path });
                     }
@@ -546,6 +553,8 @@ impl Reg<'_> {
         out: &mut Vec<Item>,
     ) -> Result<(), Fault> {
         let body = self.body;
+        // §11.5: a let that the argument of a part does not read is made where it is written, under the sides around the call.
+        let guard = if self.unread.contains(&init) { guard.max(self.floor) } else { guard };
         self.walk(known, init, guard, path, out)?;
         let stage = seen_of_in(&mut self.asked, &body, known, self.root, init)?.stage;
         if stage > self.here {

@@ -8,7 +8,7 @@
 //! other forms (the forms of a flow) are [`Fault::Unavailable`] until the units that have them.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use onsa_diag::Span;
@@ -21,7 +21,7 @@ use super::flow::Clock;
 use super::host::FnHost;
 use super::scalar::{Bin, Fault, Un, binary, cast, unary};
 use super::sema_view::{Body, Stage};
-use super::stage::stage_of;
+use super::stage::{stage_of, unread_lets};
 use super::state::Run;
 use super::value::{Scalar, Value};
 
@@ -341,6 +341,14 @@ impl<'a> Frame<'a> {
             return Ok(true);
         }
         let here = |fault| Stop { fault, at: self.body.ast.expr(init).span };
+        // At `init`, `param` and an event, the value of an argument of a part is made without the lets it does not read (§11.5): the walk of the stage makes them where they are written.
+        if matches!(stage, Stage::Init | Stage::Param | Stage::Event(_)) {
+            let mut unread = HashSet::new();
+            unread_lets(&self.body, *root, &mut unread);
+            if unread.contains(&init) {
+                return Ok(false);
+            }
+        }
         let bound = self.body.pat_locals(pat).map_err(here)?.first().and_then(|l| known.get(l)).map(|s| s.stage);
         let of = match bound {
             Some(clock) => clock,

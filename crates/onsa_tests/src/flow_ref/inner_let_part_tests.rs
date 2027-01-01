@@ -268,3 +268,59 @@ fn a_part_that_reads_a_let_of_a_side_chosen_after_its_argument_is_of_a_later_uni
         assert_eq!(ran(body), Ok(()), "{body}");
     }
 }
+
+#[test]
+fn a_let_of_an_argument_that_its_value_does_not_read_is_made_only_where_it_is_written() {
+    // §11.5: "引数と条件の値が読まない `let` は、引数の一部に数えない": `100 / p` of such a let is made under `x > 0` at `sample` (§11.3), not in the `param` stage of the part with the rest of the argument.
+    let dv = |inputs: &str, body: &str| format!("fn dv(n: I32) -> I32 {{ 100 / n }}\n{}", top(inputs, body));
+    let sided = |arg: &str| {
+        dv(
+            "x: I32 at sample, p: I32 at param",
+            &format!("  if x > 0 {{\n    scaled~(x, {arg})\n  }} else {{\n    x\n  }}"),
+        )
+    };
+    let go = |src: &str, p: i32, x: &[i32]| run(src, &[("p", p)], vec![("x", i32s(x))]);
+    let stops = Err((PanicAt::Sample(0), 1));
+    // A constant value, a value of `param`, and one let that the value reads beside one that it does not.
+    for (arg, p, out) in [
+        ("{\n      let _ = dv(p)\n      3\n    }", 5, [3, 9]),
+        ("{\n      let _ = dv(p)\n      p\n    }", 5, [5, 15]),
+        ("{\n      let a = dv(p + 1)\n      let _ = dv(p)\n      a\n    }", 4, [20, 60]),
+    ] {
+        let src = sided(arg);
+        assert_eq!(go(&src, 0, &[]), Ok(vec![]), "{arg}");
+        assert_eq!(go(&src, 0, &[-1]), Ok(vec![-1]), "{arg}");
+        assert_eq!(go(&src, 0, &[1]), stops, "{arg}");
+        assert_eq!(go(&src, p, &[1, 2]), Ok(out.to_vec()), "{arg}");
+    }
+    // The let that the value reads is a part of the argument too: made in the `param` stage whatever is chosen.
+    let mix = sided("{\n      let a = dv(p + 1)\n      let _ = dv(p)\n      a\n    }");
+    assert_eq!(go(&mix, -1, &[-1]), Err((PanicAt::Param, 1)));
+    // The argument of a part inside such a let reads the let above it, which is then a part of that argument.
+    let inner = sided("{\n      let c = p + 1\n      let _ = accu~(c)\n      3\n    }");
+    assert_eq!(go(&inner, 0, &[-1]), Ok(vec![-1]));
+    assert_eq!(go(&inner, 0, &[1, 1]), Ok(vec![3, 6]));
+    // The same for an argument read at `init` or at an event, and for the condition of a modifier read at an event.
+    let head = "flow held(x: I32 at sample, c: I32 at init) -> I32 at sample { x + c }\nflow ev(x: I32 at sample, v: I32 at event) -> I32 at sample { x + (v at sample) }\n";
+    for call in [
+        "held~(x, {\n      let _ = dv(k)\n      k\n    })",
+        "ev~(x, {\n      let _ = dv(k)\n      m\n    })",
+        "scaled~(x, 3).reset_if~({\n      let _ = dv(k)\n      m > 5\n    })",
+    ] {
+        let body = format!("  if x > 0 {{\n    {call}\n  }} else {{\n    x\n  }}");
+        let src = format!("{head}{}", dv("x: I32 at sample, k: I32 at init, m: I32 at event", &body));
+        with_checked(&src, false, move |a| {
+            let mut me =
+                Instance::init(View::new(a), def_named(a, "top"), 8.0, &[("k", Value::int(IntKind::I32, 0))], None)
+                    .expect("init");
+            let x = i32s(&[-1]);
+            let out = me.process(&[], &[("x", &x)], 1, None).expect("x <= 0");
+            assert_eq!(ints(&out), [-1], "{call}");
+            let x = i32s(&[1]);
+            match me.process_outcome(&[], &[("x", &x)], 1, None).expect("x > 0") {
+                Outcome::Panic { at: PanicAt::Sample(0), .. } => {}
+                other => panic!("{call}: {other:?}"),
+            }
+        });
+    }
+}

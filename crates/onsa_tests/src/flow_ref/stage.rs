@@ -1,10 +1,12 @@
 //! The stage a part is made at, and the children of an expression (§11.3, S-1196, S-1157): the judgments that `plan.rs` (which parts a stage makes, and where) and `hoist.rs` (which runs the plan) both ask, so neither uses the other.
 //! The stage of an expression ([`stage_of`]), the guard under a condition ([`cond_clock_in`], [`after`], [`made_at`]), the children of an expression with the way each is chosen ([`kids`], [`Way`]), and whether a part is kept ([`kept`]).
 
+use std::collections::HashSet;
+
 use onsa_diag::Span;
 use onsa_sema::flow_names::{Delay, FlowBuiltin};
 use onsa_sema::{LocalId, Target};
-use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, StmtKind};
+use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, PatId, StmtKind};
 
 use super::flow::{Asked, Clock, Known, Seen, clock_in, join, seen_local};
 use super::rate::{args_of, chain_of};
@@ -428,6 +430,43 @@ pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId
         _ => body.ast.work_exprs(e).into_iter().try_for_each(|x| block_lets(body, known, root, x, guard))?,
     }
     Ok(())
+}
+
+/// The values of the lets of the blocks in the arguments and conditions of the parts in `e` that no argument or condition of a part reads (§11.5: "引数と条件の値が読まない `let` は、引数の一部に数えない"): each is made only where it is written.
+pub(super) fn unread_lets(body: &Body, e: ExprId, out: &mut HashSet<ExprId>) {
+    let (mut read, mut left) = (HashSet::new(), Vec::new());
+    part_reads(body, e, &mut read, &mut left);
+    while let Some(i) =
+        left.iter().position(|(pat, _)| body.pat_locals(*pat).is_ok_and(|l| l.iter().any(|l| read.contains(l))))
+    {
+        let (_, init) = left.swap_remove(i);
+        value_reads(body, init, &mut read, &mut left);
+    }
+    out.extend(left.into_iter().map(|(_, init)| init));
+}
+
+/// [`value_reads`] of the arguments and conditions of each part in `e`.
+fn part_reads(body: &Body, e: ExprId, read: &mut HashSet<LocalId>, left: &mut Vec<(PatId, ExprId)>) {
+    let head = chain_of(body, e).ok().flatten().map_or(e, |c| c.head);
+    if matches!(body.ast.expr(head).kind, ExprKind::Call { .. }) && matches!(body.called(head), Ok(Called::Flow(_))) {
+        operands(body, e).into_iter().for_each(|x| value_reads(body, x, read, left));
+    }
+    body.ast.work_exprs(e).into_iter().for_each(|x| part_reads(body, x, read, left));
+}
+
+/// Puts in `read` the locals that the value of `e` reads itself, and in `left` the lets of the blocks of that value.
+fn value_reads(body: &Body, e: ExprId, read: &mut HashSet<LocalId>, left: &mut Vec<(PatId, ExprId)>) {
+    let ExprKind::Block(b) = &body.ast.expr(e).kind else {
+        if let Ok(Target::Local(l)) = body.target(e) {
+            read.insert(*l);
+        }
+        return body.ast.work_exprs(e).into_iter().for_each(|x| value_reads(body, x, read, left));
+    };
+    left.extend(b.stmts.iter().filter_map(|s| match &body.ast.stmt(*s).kind {
+        StmtKind::Let { pat, init, .. } => Some((*pat, *init)),
+        _ => None,
+    }));
+    b.tail.into_iter().for_each(|t| value_reads(body, t, read, left));
 }
 
 /// Is there a block with lets in `e` that has state in it?
