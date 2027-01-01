@@ -1,0 +1,389 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.5", "§11.10"]
+
+// M11-06 Ba/t1, S-1513 (tasks/inner_let/spec_approved.diff): parts in the lets of the arms of `if` and `match`, chosen at sample, in pairs. `split_X` writes the lets, `direct_X` is the same flow with the values written
+// where they are read, and both have the values derived by hand. §11.3: "値は `let` に分けても分けなくても同じである（`let` は名前を付けるだけ）"; "中のブロックの `let` の値は、その `let` を書いた位置の式として…評価する" (a let and its use
+// are in the same block here, so the condition position does not change). §11.5: "枝の中の部品は、選ぶ側がその枝を指す間だけ動く…状態は保ち、選び直すと続きから動く".
+// `accu` is the running sum of the values it gets, so its state stops and resumes with the branch.
+
+use std.math.sum
+
+flow accu(x: I32 at sample) -> I32 at sample {
+  let y: I32 = x + prev~(^y)
+  y
+}
+
+flow accu_u(x: U32 at sample) -> U32 at sample {
+  let y: U32 = x + prev~(^y)
+  y
+}
+
+flow ticks() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  n
+}
+
+pub rt fn pick[T: Copy](a: T, b: T, first: Bool) -> T {
+  if first { a } else { b }
+}
+
+const XS: [I32; 6] = [1, 2, 3, 4, 5, 6]
+
+const G: [Bool; 6] = [true, true, false, true, false, true]
+
+// ---------------------------------------------------------------- a part in one arm of `if`
+
+pub flow split_then(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let t = accu~(x)
+    t * 10 + x
+  } else {
+    -x
+  }
+}
+
+pub flow direct_then(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(x) * 10 + x } else { -x }
+}
+
+test "a part in a let of the then arm stops while the arm is not chosen" {
+  // The part sums 1, 2, 4, 6 at the frames 0, 1, 3, 5: 1 3 7 13.
+  let s = split_then.render(split_then.In { x: XS, g: G }, 8.0)
+  let d = direct_then.render(direct_then.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 11 && s.out[1] == 32 && s.out[2] == -3 && s.out[3] == 74 && s.out[4] == -5 && s.out[5] == 136
+  assert d.out[0] == 11 && d.out[1] == 32 && d.out[2] == -3 && d.out[3] == 74 && d.out[4] == -5 && d.out[5] == 136
+}
+
+// ---------------------------------------------------------------- a part in both arms, with the same name: two states
+
+pub flow split_both_arms(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let a = accu~(x)
+    a
+  } else {
+    let a = accu~(x * 100)
+    a
+  }
+}
+
+pub flow direct_both_arms(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(x) } else { accu~(x * 100) }
+}
+
+test "the parts of the two arms keep their own states" {
+  let s = split_both_arms.render(split_both_arms.In { x: XS, g: G }, 8.0)
+  let d = direct_both_arms.render(direct_both_arms.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 300 && s.out[3] == 7 && s.out[4] == 800 && s.out[5] == 13
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 300 && d.out[3] == 7 && d.out[4] == 800 && d.out[5] == 13
+}
+
+// ---------------------------------------------------------------- an arm of `match` with a guard: the part reads the arm binding
+
+pub flow split_guarded_arm(x: I32 at sample) -> I32 at sample {
+  match x {
+    v if v > 0 => {
+      let t = accu~(v)
+      t
+    },
+    _ => x,
+  }
+}
+
+pub flow direct_guarded_arm(x: I32 at sample) -> I32 at sample {
+  match x {
+    v if v > 0 => accu~(v),
+    _ => x,
+  }
+}
+
+test "a part in a guarded arm of match runs on the values that choose the arm" {
+  // 2, 3 and 4 choose the arm: the part gives 2 5 9.
+  let xs: [I32; 6] = [2, -1, 3, 0, 4, -2]
+  let s = split_guarded_arm.render(xs, 8.0)
+  let d = direct_guarded_arm.render(xs, 8.0)
+  assert s.out[0] == 2 && s.out[1] == -1 && s.out[2] == 5 && s.out[3] == 0 && s.out[4] == 9 && s.out[5] == -2
+  assert d.out[0] == 2 && d.out[1] == -1 && d.out[2] == 5 && d.out[3] == 0 && d.out[4] == 9 && d.out[5] == -2
+}
+
+// ---------------------------------------------------------------- the arm binding read through two lets
+
+pub flow split_binding_through_let(x: I32 at sample) -> I32 at sample {
+  match x {
+    0 => 0,
+    v => {
+      let w = v * 2
+      let t = accu~(w)
+      t
+    },
+  }
+}
+
+pub flow direct_binding_through_let(x: I32 at sample) -> I32 at sample {
+  match x {
+    0 => 0,
+    v => accu~(v * 2),
+  }
+}
+
+test "a part reads the arm binding through a let of the arm" {
+  let xs: [I32; 6] = [1, 0, 2, 0, 3, 4]
+  let s = split_binding_through_let.render(xs, 8.0)
+  let d = direct_binding_through_let.render(xs, 8.0)
+  assert s.out[0] == 2 && s.out[1] == 0 && s.out[2] == 6 && s.out[3] == 0 && s.out[4] == 12 && s.out[5] == 20
+  assert d.out[0] == 2 && d.out[1] == 0 && d.out[2] == 6 && d.out[3] == 0 && d.out[4] == 12 && d.out[5] == 20
+}
+
+// ---------------------------------------------------------------- nested arms
+
+pub flow split_nested_arms(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    if x > 2 {
+      let t = accu~(x)
+      t * 2
+    } else {
+      let u = accu~(x * 10)
+      u
+    }
+  } else {
+    0
+  }
+}
+
+pub flow direct_nested_arms(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    if x > 2 { accu~(x) * 2 } else { accu~(x * 10) }
+  } else {
+    0
+  }
+}
+
+test "a part in an inner arm runs while both arms are chosen" {
+  // The inner `else` is chosen at the frames 0 and 1 (10, 30), the inner `then` at 3 and 5 (4, 10, doubled).
+  let s = split_nested_arms.render(split_nested_arms.In { x: XS, g: G }, 8.0)
+  let d = direct_nested_arms.render(direct_nested_arms.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 10 && s.out[1] == 30 && s.out[2] == 0 && s.out[3] == 8 && s.out[4] == 0 && s.out[5] == 20
+  assert d.out[0] == 10 && d.out[1] == 30 && d.out[2] == 0 && d.out[3] == 8 && d.out[4] == 0 && d.out[5] == 20
+}
+
+// ---------------------------------------------------------------- the arm is the value of a let of the body
+
+pub flow split_let_of_body(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  let y = if g {
+    let t = accu~(x)
+    t + 1
+  } else {
+    0
+  }
+  y * 2
+}
+
+pub flow direct_let_of_body(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  let y = if g { accu~(x) + 1 } else { 0 }
+  y * 2
+}
+
+test "a part in a let of an arm whose value is a let of the body" {
+  let s = split_let_of_body.render(split_let_of_body.In { x: XS, g: G }, 8.0)
+  let d = direct_let_of_body.render(direct_let_of_body.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 4 && s.out[1] == 8 && s.out[2] == 0 && s.out[3] == 16 && s.out[4] == 0 && s.out[5] == 28
+  assert d.out[0] == 4 && d.out[1] == 8 && d.out[2] == 0 && d.out[3] == 16 && d.out[4] == 0 && d.out[5] == 28
+}
+
+// ---------------------------------------------------------------- a part reads the let of another part
+
+pub flow split_part_of_part(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let a = accu~(x)
+    let b = accu~(a)
+    let c = b * 1000 + a
+    c
+  } else {
+    0
+  }
+}
+
+// Two parts with the same input have the same values, so the second `accu~(x)` stands for `a`.
+pub flow direct_part_of_part(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(accu~(x)) * 1000 + accu~(x) } else { 0 }
+}
+
+test "a part reads the let of another part of the arm" {
+  // a = 1 3 7 13 and b, the sum of a, = 1 4 11 24 at the chosen frames.
+  let s = split_part_of_part.render(split_part_of_part.In { x: XS, g: G }, 8.0)
+  let d = direct_part_of_part.render(direct_part_of_part.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 1001 && s.out[1] == 4003 && s.out[2] == 0 && s.out[3] == 11007 && s.out[4] == 0 && s.out[5] == 24013
+  assert d.out[0] == 1001 && d.out[1] == 4003 && d.out[2] == 0 && d.out[3] == 11007 && d.out[4] == 0 && d.out[5] == 24013
+}
+
+// ---------------------------------------------------------------- a part with no input
+
+pub flow split_no_input(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let n = ticks~()
+    n * 10 + x
+  } else {
+    x
+  }
+}
+
+pub flow direct_no_input(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { ticks~() * 10 + x } else { x }
+}
+
+test "a part with no input counts the samples on which its arm is chosen" {
+  let s = split_no_input.render(split_no_input.In { x: XS, g: G }, 8.0)
+  let d = direct_no_input.render(direct_no_input.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 11 && s.out[1] == 22 && s.out[2] == 3 && s.out[3] == 34 && s.out[4] == 5 && s.out[5] == 46
+  assert d.out[0] == 11 && d.out[1] == 22 && d.out[2] == 3 && d.out[3] == 34 && d.out[4] == 5 && d.out[5] == 46
+}
+
+// ---------------------------------------------------------------- a chain of `else if`, one name in all the arms
+
+pub flow split_else_if_parts(x: I32 at sample) -> I32 at sample {
+  if x < 3 {
+    let t = accu~(x)
+    t
+  } else if x < 5 {
+    let t = accu~(x)
+    t * 10
+  } else {
+    let t = accu~(x)
+    t * 100
+  }
+}
+
+pub flow direct_else_if_parts(x: I32 at sample) -> I32 at sample {
+  if x < 3 { accu~(x) } else if x < 5 { accu~(x) * 10 } else { accu~(x) * 100 }
+}
+
+test "the parts of the arms of a chain of else if keep their own states" {
+  // 1 and 2 go to the first part (1 3), 3 and 4 to the second (3 7), 5 and 6 to the third (5 11).
+  let xs: [I32; 6] = [1, 3, 5, 2, 4, 6]
+  let s = split_else_if_parts.render(xs, 8.0)
+  let d = direct_else_if_parts.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 30 && s.out[2] == 500 && s.out[3] == 3 && s.out[4] == 70 && s.out[5] == 1100
+  assert d.out[0] == 1 && d.out[1] == 30 && d.out[2] == 500 && d.out[3] == 3 && d.out[4] == 70 && d.out[5] == 1100
+}
+
+// ---------------------------------------------------------------- a modifier chain on the part of a let
+
+pub flow split_when(x: I32 at sample, g: Bool at sample, h: Bool at sample) -> I32 at sample {
+  if g {
+    let t = accu~(x).when~(h)
+    t
+  } else {
+    -1
+  }
+}
+
+pub flow direct_when(x: I32 at sample, g: Bool at sample, h: Bool at sample) -> I32 at sample {
+  if g { accu~(x).when~(h) } else { -1 }
+}
+
+test "a part with when~ in a let of an arm runs when the arm and the condition hold" {
+  // It runs at the frames 0 and 3 (1, 5); at 1 and 5 the arm is chosen and it is stopped, so the held output.
+  let h: [Bool; 6] = [true, false, true, true, true, false]
+  let s = split_when.render(split_when.In { x: XS, g: G, h: h }, 8.0)
+  let d = direct_when.render(direct_when.In { x: XS, g: G, h: h }, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 1 && s.out[2] == -1 && s.out[3] == 5 && s.out[4] == -1 && s.out[5] == 5
+  assert d.out[0] == 1 && d.out[1] == 1 && d.out[2] == -1 && d.out[3] == 5 && d.out[4] == -1 && d.out[5] == 5
+}
+
+// ---------------------------------------------------------------- a `par` with parts in an arm
+
+pub flow split_par_in_arm(x: U32 at sample, g: Bool at sample) -> [U32; 2] at sample {
+  if g {
+    let p = par i in 0 ..< 2 {
+      let t = accu_u~(x)
+      t + i
+    }
+    p
+  } else {
+    [0, 0]
+  }
+}
+
+pub flow direct_par_in_arm(x: U32 at sample, g: Bool at sample) -> [U32; 2] at sample {
+  if g { par i in 0 ..< 2 { accu_u~(x) + i } } else { [0, 0] }
+}
+
+test "a par with parts in a let of an arm stops with the arm" {
+  let xs: [U32; 6] = [1, 2, 3, 4, 5, 6]
+  let s = split_par_in_arm.render(split_par_in_arm.In { x: xs, g: G }, 8.0)
+  let d = direct_par_in_arm.render(direct_par_in_arm.In { x: xs, g: G }, 8.0)
+  assert s.out[0][0] == 1 && s.out[0][1] == 3 && s.out[0][2] == 0 && s.out[0][3] == 7 && s.out[0][5] == 13
+  assert s.out[1][0] == 2 && s.out[1][1] == 4 && s.out[1][2] == 0 && s.out[1][3] == 8 && s.out[1][5] == 14
+  assert d.out[0][0] == 1 && d.out[0][1] == 3 && d.out[0][2] == 0 && d.out[0][3] == 7 && d.out[0][5] == 13
+  assert d.out[1][0] == 2 && d.out[1][1] == 4 && d.out[1][2] == 0 && d.out[1][3] == 8 && d.out[1][5] == 14
+}
+
+// ---------------------------------------------------------------- a plain block in an arm
+
+pub flow split_block_in_arm(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let r = {
+      let t = accu~(x)
+      t * 3
+    }
+    r + 1
+  } else {
+    0
+  }
+}
+
+pub flow direct_block_in_arm(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(x) * 3 + 1 } else { 0 }
+}
+
+test "a part in a let of a plain block of an arm" {
+  let s = split_block_in_arm.render(split_block_in_arm.In { x: XS, g: G }, 8.0)
+  let d = direct_block_in_arm.render(direct_block_in_arm.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 4 && s.out[1] == 10 && s.out[2] == 0 && s.out[3] == 22 && s.out[4] == 0 && s.out[5] == 40
+  assert d.out[0] == 4 && d.out[1] == 10 && d.out[2] == 0 && d.out[3] == 22 && d.out[4] == 0 && d.out[5] == 40
+}
+
+// ---------------------------------------------------------------- a generic function before the part, and a generic function of a module over a `par`
+
+pub flow split_generic(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let t = pick(x, x * 10, x > 3)
+    let u = accu~(t)
+    u
+  } else {
+    0
+  }
+}
+
+pub flow direct_generic(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(pick(x, x * 10, x > 3)) } else { 0 }
+}
+
+test "a let of a generic function read by a part" {
+  // pick gives 10, 20, 4, 6 at the chosen frames.
+  let s = split_generic.render(split_generic.In { x: XS, g: G }, 8.0)
+  let d = direct_generic.render(direct_generic.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 10 && s.out[1] == 30 && s.out[2] == 0 && s.out[3] == 34 && s.out[4] == 0 && s.out[5] == 40
+  assert d.out[0] == 10 && d.out[1] == 30 && d.out[2] == 0 && d.out[3] == 34 && d.out[4] == 0 && d.out[5] == 40
+}
+
+pub flow split_module_sum(x: U32 at sample) -> U32 at sample {
+  let r = par i in 0 ..< 3 {
+    let t = accu_u~(x * (i + 1))
+    t
+  }
+  sum(r)
+}
+
+pub flow direct_module_sum(x: U32 at sample) -> U32 at sample {
+  sum(par i in 0 ..< 3 { accu_u~(x * (i + 1)) })
+}
+
+test "the replicas of a par with lets, summed by a function of std.math" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let s = split_module_sum.render(xs, 8.0)
+  let d = direct_module_sum.render(xs, 8.0)
+  assert s.out[0] == 6 && s.out[1] == 18 && s.out[2] == 36
+  assert d.out[0] == 6 && d.out[1] == 18 && d.out[2] == 36
+}

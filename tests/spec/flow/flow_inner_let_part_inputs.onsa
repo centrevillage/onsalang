@@ -1,0 +1,309 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.10", "§11.11"]
+
+// M11-06 Ba/t1, S-1513 (tasks/inner_let/spec_approved.diff): a let of a nested block read by an input of a part, and lets of a block in an argument or in the condition of a modifier, in pairs (`split_X` writes the lets,
+// `direct_X` writes the values where they are read). The values are derived by hand. §11.5: "部品が `init`・`param`・イベントの段で読む引数と、イベントの段で読む修飾子の条件の値が、条件の位置にある中の `let` を…読むときは、
+// その `let` の値を…引数の一部としても同じに評価する" (the blocks here that are in an argument stay in the stage of the argument); §11.10: "`r` が真の刻みで、その刻みに続く x の段の前に x の状態を初期値に戻す".
+
+flow accu(x: I32 at sample) -> I32 at sample {
+  let y: I32 = x + prev~(^y)
+  y
+}
+
+flow scaled(x: I32 at sample, c: I32 at param) -> I32 at sample {
+  let y: I32 = x * c + prev~(^y)
+  y
+}
+
+flow primed(x: I32 at sample, g: I32 at init) -> I32 at sample {
+  let y: I32 = x * g + prev~(^y)
+  y
+}
+
+// A running sum of `x`, with the last value of the events of `v` (§11.11) in the two low digits.
+flow evp(x: U32 at sample, v: U32 at event) -> U32 at sample {
+  let y: U32 = x + prev~(^y)
+  y * 100 + (v at sample)
+}
+
+flow ticks() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  n
+}
+
+const XS: [I32; 6] = [1, 2, 3, 4, 5, 6]
+
+const G: [Bool; 6] = [true, true, false, true, false, true]
+
+// ---------------------------------------------------------------- a let of an arm read by the input of a part
+
+pub flow split_input_in_arm(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let t = x * x
+    accu~(t)
+  } else {
+    x
+  }
+}
+
+pub flow direct_input_in_arm(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(x * x) } else { x }
+}
+
+test "a let of an arm read by the input of a part of the arm" {
+  // 1 4 16 36 are summed at the chosen frames.
+  let s = split_input_in_arm.render(split_input_in_arm.In { x: XS, g: G }, 8.0)
+  let d = direct_input_in_arm.render(direct_input_in_arm.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 5 && s.out[2] == 3 && s.out[3] == 21 && s.out[4] == 5 && s.out[5] == 57
+  assert d.out[0] == 1 && d.out[1] == 5 && d.out[2] == 3 && d.out[3] == 21 && d.out[4] == 5 && d.out[5] == 57
+}
+
+pub flow split_two_lets_to_input(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let t = x + 1
+    let u = t * t
+    accu~(u - t)
+  } else {
+    0
+  }
+}
+
+pub flow direct_two_lets_to_input(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~((x + 1) * (x + 1) - (x + 1)) } else { 0 }
+}
+
+test "a chain of lets read by the input of a part" {
+  let s = split_two_lets_to_input.render(split_two_lets_to_input.In { x: XS, g: G }, 8.0)
+  let d = direct_two_lets_to_input.render(direct_two_lets_to_input.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 2 && s.out[1] == 8 && s.out[2] == 0 && s.out[3] == 28 && s.out[4] == 0 && s.out[5] == 70
+  assert d.out[0] == 2 && d.out[1] == 8 && d.out[2] == 0 && d.out[3] == 28 && d.out[4] == 0 && d.out[5] == 70
+}
+
+pub flow split_shared_let(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    let t = x * 2
+    accu~(t) * 1000 + accu~(t + 1) * 100 + t
+  } else {
+    0
+  }
+}
+
+pub flow direct_shared_let(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(x * 2) * 1000 + accu~(x * 2 + 1) * 100 + x * 2 } else { 0 }
+}
+
+test "one let read by two parts and by the value of the arm" {
+  let s = split_shared_let.render(split_shared_let.In { x: XS, g: G }, 8.0)
+  let d = direct_shared_let.render(direct_shared_let.In { x: XS, g: G }, 8.0)
+  assert s.out[0] == 2302 && s.out[1] == 6804 && s.out[2] == 0 && s.out[3] == 15708 && s.out[4] == 0 && s.out[5] == 29012
+  assert d.out[0] == 2302 && d.out[1] == 6804 && d.out[2] == 0 && d.out[3] == 15708 && d.out[4] == 0 && d.out[5] == 29012
+}
+
+// ---------------------------------------------------------------- a block with lets that is an argument, at sample
+
+pub flow split_block_argument(x: I32 at sample) -> I32 at sample {
+  accu~({
+    let t = x * x
+    t
+  })
+}
+
+pub flow direct_block_argument(x: I32 at sample) -> I32 at sample {
+  accu~(x * x)
+}
+
+pub flow split_block_argument_in_arm(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    accu~({
+      let t = x * x
+      t + 1
+    })
+  } else {
+    0
+  }
+}
+
+pub flow direct_block_argument_in_arm(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(x * x + 1) } else { 0 }
+}
+
+test "a block with lets that is the argument of a part" {
+  let s = split_block_argument.render(XS, 8.0)
+  let d = direct_block_argument.render(XS, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 5 && s.out[2] == 14 && s.out[3] == 30
+  assert d.out[0] == 1 && d.out[1] == 5 && d.out[2] == 14 && d.out[3] == 30
+  let t = split_block_argument_in_arm.render(split_block_argument_in_arm.In { x: XS, g: G }, 8.0)
+  let e = direct_block_argument_in_arm.render(direct_block_argument_in_arm.In { x: XS, g: G }, 8.0)
+  assert t.out[0] == 2 && t.out[1] == 7 && t.out[2] == 0 && t.out[3] == 24 && t.out[4] == 0 && t.out[5] == 61
+  assert e.out[0] == 2 && e.out[1] == 7 && e.out[2] == 0 && e.out[3] == 24 && e.out[4] == 0 && e.out[5] == 61
+}
+
+// ---------------------------------------------------------------- a block with lets that is an argument at `param`, at `init` and at the events
+
+pub flow split_param_argument(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  scaled~(x, {
+    let a = p + 1
+    let c = a * 2
+    c
+  })
+}
+
+pub flow direct_param_argument(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  scaled~(x, (p + 1) * 2)
+}
+
+pub flow split_init_argument(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  primed~(x, {
+    let c = k * 2
+    c + 1
+  })
+}
+
+pub flow direct_init_argument(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  primed~(x, k * 2 + 1)
+}
+
+test "a block with lets in an argument at param and at init" {
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let s = split_param_argument.render(split_param_argument.Params { p: 2 }, xs, 8.0)
+  let d = direct_param_argument.render(direct_param_argument.Params { p: 2 }, xs, 8.0)
+  assert s.out[0] == 6 && s.out[1] == 18 && s.out[2] == 36 && s.out[3] == 60
+  assert d.out[0] == 6 && d.out[1] == 18 && d.out[2] == 36 && d.out[3] == 60
+  let t = split_init_argument.render(split_init_argument.Config { k: 3 }, xs, 8.0)
+  let e = direct_init_argument.render(direct_init_argument.Config { k: 3 }, xs, 8.0)
+  assert t.out[0] == 7 && t.out[1] == 21 && t.out[2] == 42 && t.out[3] == 70
+  assert e.out[0] == 7 && e.out[1] == 21 && e.out[2] == 42 && e.out[3] == 70
+}
+
+pub flow split_event_argument(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  evp~(x, {
+    let w = m + 1
+    w
+  })
+}
+
+pub flow direct_event_argument(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  evp~(x, m + 1)
+}
+
+test "a block with lets in an argument at the events" {
+  // Events 5 at position 0 and 7 at position 3 give w = 6 and 8; the sums of x are 1 3 6 10 15. An event comes before the sample of its position.
+  let xs: [U32; 5] = [1, 2, 3, 4, 5]
+  let es: [split_event_argument.Event; 2] = [split_event_argument.Event.m(0, 5), split_event_argument.Event.m(3, 7)]
+  let fs: [direct_event_argument.Event; 2] = [direct_event_argument.Event.m(0, 5), direct_event_argument.Event.m(3, 7)]
+  let s = split_event_argument.render(es, xs, 8.0)
+  let d = direct_event_argument.render(fs, xs, 8.0)
+  assert s.out[0] == 106 && s.out[1] == 306 && s.out[2] == 606 && s.out[3] == 1008 && s.out[4] == 1508
+  assert d.out[0] == 106 && d.out[1] == 306 && d.out[2] == 606 && d.out[3] == 1008 && d.out[4] == 1508
+}
+
+// ---------------------------------------------------------------- lets in a condition of `when~`
+
+pub flow split_when_condition(x: I32 at sample) -> I32 at sample {
+  accu~(x).when~({
+    let a = x > 0
+    a
+  })
+}
+
+pub flow direct_when_condition(x: I32 at sample) -> I32 at sample {
+  accu~(x).when~(x > 0)
+}
+
+pub flow split_when_condition_in_arm(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g {
+    accu~(x).when~({
+      let a = x > 1
+      a
+    })
+  } else {
+    -1
+  }
+}
+
+pub flow direct_when_condition_in_arm(x: I32 at sample, g: Bool at sample) -> I32 at sample {
+  if g { accu~(x).when~(x > 1) } else { -1 }
+}
+
+test "a condition of when~ that is a block with lets" {
+  let xs: [I32; 6] = [1, -2, 3, -4, 5, 6]
+  let s = split_when_condition.render(xs, 8.0)
+  let d = direct_when_condition.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 1 && s.out[2] == 4 && s.out[3] == 4 && s.out[4] == 9 && s.out[5] == 15
+  assert d.out[0] == 1 && d.out[1] == 1 && d.out[2] == 4 && d.out[3] == 4 && d.out[4] == 9 && d.out[5] == 15
+  // In the arm: the part does not run at the frame 0 (1 > 1 is false), so T.default().
+  let t = split_when_condition_in_arm.render(split_when_condition_in_arm.In { x: XS, g: G }, 8.0)
+  let e = direct_when_condition_in_arm.render(direct_when_condition_in_arm.In { x: XS, g: G }, 8.0)
+  assert t.out[0] == 0 && t.out[1] == 2 && t.out[2] == -1 && t.out[3] == 6 && t.out[4] == -1 && t.out[5] == 12
+  assert e.out[0] == 0 && e.out[1] == 2 && e.out[2] == -1 && e.out[3] == 6 && e.out[4] == -1 && e.out[5] == 12
+}
+
+// ---------------------------------------------------------------- lets in a condition of `reset_if~`, at sample, at the events and at `sample / 4`
+
+pub flow split_reset_condition(x: I32 at sample) -> I32 at sample {
+  accu~(x).reset_if~({
+    let a = x > 3
+    let b = x < 5
+    a && b
+  })
+}
+
+pub flow direct_reset_condition(x: I32 at sample) -> I32 at sample {
+  accu~(x).reset_if~(x > 3 && x < 5)
+}
+
+test "a condition of reset_if~ that is a block with lets" {
+  // Only x = 4, at the frame 2, initializes the part.
+  let xs: [I32; 6] = [1, 2, 4, 3, 5, 6]
+  let s = split_reset_condition.render(xs, 8.0)
+  let d = direct_reset_condition.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 4 && s.out[3] == 7 && s.out[4] == 12 && s.out[5] == 18
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 4 && d.out[3] == 7 && d.out[4] == 12 && d.out[5] == 18
+}
+
+pub flow split_event_reset(x: I32 at sample, m: U32 at event) -> I32 at sample {
+  accu~(x).reset_if~({
+    let r = m > 5
+    r
+  })
+}
+
+pub flow direct_event_reset(x: I32 at sample, m: U32 at event) -> I32 at sample {
+  accu~(x).reset_if~(m > 5)
+}
+
+test "a condition of reset_if~ at the events that is a block with lets" {
+  // The event 9 at position 3 initializes the part before the frame 3; the event 3 at position 1 does not.
+  let xs: [I32; 5] = [1, 2, 3, 4, 5]
+  let es: [split_event_reset.Event; 2] = [split_event_reset.Event.m(1, 3), split_event_reset.Event.m(3, 9)]
+  let fs: [direct_event_reset.Event; 2] = [direct_event_reset.Event.m(1, 3), direct_event_reset.Event.m(3, 9)]
+  let s = split_event_reset.render(es, xs, 8.0)
+  let d = direct_event_reset.render(fs, xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 6 && s.out[3] == 4 && s.out[4] == 9
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 6 && d.out[3] == 4 && d.out[4] == 9
+}
+
+pub flow split_slow_reset(p: F32 at param) -> I32 at sample {
+  ticks~().reset_if~({
+    let a = p at (sample / 4)
+    a > 0.0
+  })
+}
+
+pub flow direct_slow_reset(p: F32 at param) -> I32 at sample {
+  ticks~().reset_if~((p at (sample / 4)) > 0.0)
+}
+
+test "a condition of reset_if~ at sample / 4 that is a block with lets" {
+  // The ticks of sample / 4 are at the positions 0, 4, 8.
+  let s = split_slow_reset.render(split_slow_reset.Params { p: 1.0 }, 10, 8.0)
+  let d = direct_slow_reset.render(direct_slow_reset.Params { p: 1.0 }, 10, 8.0)
+  assert s.out[0] == 1 && s.out[3] == 4 && s.out[4] == 1 && s.out[7] == 4 && s.out[8] == 1 && s.out[9] == 2
+  assert d.out[0] == 1 && d.out[3] == 4 && d.out[4] == 1 && d.out[7] == 4 && d.out[8] == 1 && d.out[9] == 2
+  let t = split_slow_reset.render(split_slow_reset.Params { p: 0.0 }, 10, 8.0)
+  let e = direct_slow_reset.render(direct_slow_reset.Params { p: 0.0 }, 10, 8.0)
+  assert t.out[0] == 1 && t.out[4] == 5 && t.out[8] == 9 && t.out[9] == 10
+  assert e.out[0] == 1 && e.out[4] == 5 && e.out[8] == 9 && e.out[9] == 10
+}

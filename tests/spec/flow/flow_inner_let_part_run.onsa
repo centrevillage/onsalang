@@ -1,0 +1,293 @@
+// onsa.toml
+// [package]
+// name = "flow_inner_let_part_run"
+// edition = "2026"
+//
+// [export]
+// prefix = "filpr_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.10", "§11.3", "§3.5", "§9.2"]
+//
+// # The order of the parts and lets of a nested block, seen as the panic that is reported first. §11.3 (the table of one stage): "中のブロックは、そのブロックの式を評価する所で…`let` を上から", "引数と修飾子の条件を字面の順に評価してから",
+// # "`par` は複製ごとに本体をこの順でたどる", and §3.5 ("panic しうる式が複数あるときは、この順で最初に panic する式が報告される"). The line of a panic is that of the expression that divides by zero.
+//
+// # x = 35: x % 7 and x % 5 are 0; x = 7: only x % 7; x = 5: only x % 5; x = 1: neither (a = 100, 200 and b = 100).
+// [[test.host]]
+// name = "c: the argument of a part in a let is evaluated before a let below it"
+// target = "host"
+// flow = "flow_inner_let_part_run.part_above"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [200, 300] },
+//   { call = "process", params = {}, frames = 2, input = [1, 35], status = 1, output = [0, 0], panic_line = 73 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 5], status = 1, output = [0, 0], panic_line = 74 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 7], status = 1, output = [0, 0], panic_line = 73 },
+// ]
+// [[test.host]]
+// name = "c: the lets of the argument of a part are evaluated before the lets of its condition"
+// target = "host"
+// flow = "flow_inner_let_part_run.argument_then_condition"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [100, 200] },
+//   { call = "process", params = {}, frames = 2, input = [1, 35], status = 1, output = [0, 0], panic_line = 84 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 5], status = 1, output = [0, 0], panic_line = 87 },
+// ]
+// # The replicas are walked one by one: x = 15 divides by zero in the let `b` of the replica 0 (x % 5 = 0) and would divide by zero in the let `a` of the replica 1 (x % 3 = 0); x = 3 only in the let `a` of the replica 1.
+// [[test.host]]
+// name = "c: the lets of one replica are evaluated before the parts of the next"
+// target = "host"
+// flow = "flow_inner_let_part_run.replicas_in_order"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [300, 450] },
+//   { call = "process", params = {}, frames = 2, input = [1, 15], status = 1, output = [0, 0], panic_line = 96 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 3], status = 1, output = [0, 0], panic_line = 95 },
+// ]
+
+// M11-06 Ba/t1, S-1513 (tasks/inner_let/spec_approved.diff): how the parts in the lets of nested blocks run. §11.5: "枝の中の部品は、選ぶ側がその枝を指す間だけ動く。指さない間は、…引数も修飾子の条件も評価せず、部品のどの段も動かず…状態は保ち、
+// 選び直すと続きから動く" and "外の部品に付けた `reset_if~` と生成する `reset` は、止まっている部品の状態も戻す". §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する".
+// `accu` is the running sum of the values it gets.
+
+flow accu(x: U32 at sample) -> U32 at sample {
+  let y: U32 = x + prev~(^y)
+  y
+}
+
+@export
+pub flow part_above(x: U32 at sample) -> U32 at sample {
+  if x != 0 {
+    let a = accu~(100 / (x % 7))
+    let b = 100 / (x % 5)
+    a + b
+  } else {
+    0
+  }
+}
+
+@export
+pub flow argument_then_condition(x: U32 at sample) -> U32 at sample {
+  accu~({
+    let q = 100 / (x % 7)
+    q
+  }).when~({
+    let c = 100 / (x % 5)
+    c > 0
+  })
+}
+
+@export
+pub flow replicas_in_order(x: U32 at sample) -> U32 at sample {
+  let r = par i in 0 ..< 2 {
+    let a = accu~(100 / ((x % 3) + 1 - i))
+    let b = 100 / ((x % 5) + i)
+    a + b
+  }
+  r[0] + r[1]
+}
+
+// ---------------------------------------------------------------- a let of an outer arm runs while its arm is chosen, whether the inner arm reads it or not
+
+pub flow outer_let(x: U32 at sample, g: Bool at sample, h: Bool at sample) -> U32 at sample {
+  if g {
+    let t = accu~(x)
+    if h { t } else { 0 }
+  } else {
+    9
+  }
+}
+
+pub flow inner_let(x: U32 at sample, g: Bool at sample, h: Bool at sample) -> U32 at sample {
+  if g {
+    if h {
+      let t = accu~(x)
+      t
+    } else {
+      0
+    }
+  } else {
+    9
+  }
+}
+
+test "a part in a let of an outer arm runs when the inner arm does not read it, a part in a let of the inner arm does not" {
+  let xs: [U32; 5] = [1, 2, 3, 4, 5]
+  let g: [Bool; 5] = [true, true, false, true, true]
+  let h: [Bool; 5] = [true, false, true, true, false]
+  let o = outer_let.render(outer_let.In { x: xs, g: g, h: h }, 8.0)
+  let i = inner_let.render(inner_let.In { x: xs, g: g, h: h }, 8.0)
+  assert o.out[0] == 1 && o.out[1] == 0 && o.out[2] == 9 && o.out[3] == 7 && o.out[4] == 0
+  assert i.out[0] == 1 && i.out[1] == 0 && i.out[2] == 9 && i.out[3] == 5 && i.out[4] == 0
+}
+
+// ---------------------------------------------------------------- the state of a part in a let is kept across calls and put back by `reset`
+
+pub flow in_arm(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g {
+    let t = accu~(x)
+    t
+  } else {
+    9
+  }
+}
+
+test "the part of a let of an arm goes on across the calls of process, and reset starts it again" {
+  var st = in_arm.init(8.0)
+  var a: [U32; 2] = [0; 2]
+  var b: [U32; 2] = [0; 2]
+  var c: [U32; 1] = [0; 1]
+  let x1: [U32; 2] = [1, 2]
+  let x2: [U32; 2] = [3, 4]
+  let x3: [U32; 1] = [10]
+  let g1: [Bool; 2] = [true, false]
+  let g2: [Bool; 2] = [false, true]
+  let g3: [Bool; 1] = [true]
+  in_arm.process(inout st, in_arm.In { x: x1, g: g1 }, inout a)
+  in_arm.process(inout st, in_arm.In { x: x2, g: g2 }, inout b)
+  in_arm.reset(inout st)
+  in_arm.process(inout st, in_arm.In { x: x3, g: g3 }, inout c)
+  assert a == [1, 9]
+  assert b == [9, 5]
+  assert c == [10]
+}
+
+// ---------------------------------------------------------------- `reset_if~` of an outer part and `reset_if~` in the let
+
+pub flow reset_outside(x: U32 at sample, g: Bool at sample, r: Bool at sample) -> U32 at sample {
+  in_arm~(x, g).reset_if~(r)
+}
+
+pub flow reset_inside(x: U32 at sample, g: Bool at sample, r: Bool at sample) -> U32 at sample {
+  if g {
+    let t = accu~(x).reset_if~(r)
+    t
+  } else {
+    9
+  }
+}
+
+const XS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+
+const G: [Bool; 6] = [true, true, false, false, true, true]
+
+const NONE: [Bool; 6] = [false; 6]
+
+const AT3: [Bool; 6] = [false, false, false, true, false, false]
+
+const AT4: [Bool; 6] = [false, false, false, false, true, false]
+
+test "reset_if~ around the flow puts back the state of the part of the arm that is stopped" {
+  // The arm is not chosen at the frames 2 and 3; r is true at the frame 3.
+  let n = reset_outside.render(reset_outside.In { x: XS, g: G, r: NONE }, 8.0)
+  let o = reset_outside.render(reset_outside.In { x: XS, g: G, r: AT3 }, 8.0)
+  assert n.out[0] == 1 && n.out[1] == 3 && n.out[2] == 9 && n.out[3] == 9 && n.out[4] == 8 && n.out[5] == 14
+  assert o.out[0] == 1 && o.out[1] == 3 && o.out[2] == 9 && o.out[3] == 9 && o.out[4] == 5 && o.out[5] == 11
+}
+
+test "reset_if~ in a let of an arm is not read while the arm is not chosen" {
+  let a = reset_inside.render(reset_inside.In { x: XS, g: G, r: AT3 }, 8.0)
+  let b = reset_inside.render(reset_inside.In { x: XS, g: G, r: AT4 }, 8.0)
+  assert a.out[0] == 1 && a.out[1] == 3 && a.out[2] == 9 && a.out[3] == 9 && a.out[4] == 8 && a.out[5] == 14
+  assert b.out[0] == 1 && b.out[1] == 3 && b.out[2] == 9 && b.out[3] == 9 && b.out[4] == 5 && b.out[5] == 11
+}
+
+flow blocky(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let t = accu~(x)
+    let d = prev~(x)
+    t * 100 + d
+  }
+  y
+}
+
+pub flow reset_blocky(x: U32 at sample, r: Bool at sample) -> U32 at sample {
+  blocky~(x).reset_if~(r)
+}
+
+flow reps(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    let t = accu~(x + i)
+    t
+  }
+}
+
+pub flow reset_reps(x: U32 at sample, r: Bool at sample) -> [U32; 2] at sample {
+  reps~(x).reset_if~(r)
+}
+
+test "reset_if~ puts back the part and the delay of the lets of a block" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let r: [Bool; 4] = [false, false, true, false]
+  let no: [Bool; 4] = [false; 4]
+  let n = reset_blocky.render(reset_blocky.In { x: xs, r: no }, 8.0)
+  let o = reset_blocky.render(reset_blocky.In { x: xs, r: r }, 8.0)
+  assert n.out[0] == 100 && n.out[1] == 301 && n.out[2] == 602 && n.out[3] == 1003
+  assert o.out[0] == 100 && o.out[1] == 301 && o.out[2] == 300 && o.out[3] == 703
+}
+
+test "reset_if~ puts back the parts of the lets of every replica" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let r: [Bool; 3] = [false, true, false]
+  let o = reset_reps.render(reset_reps.In { x: xs, r: r }, 8.0)
+  assert o.out[0][0] == 1 && o.out[0][1] == 2 && o.out[0][2] == 5
+  assert o.out[1][0] == 2 && o.out[1][1] == 3 && o.out[1][2] == 7
+}
+
+// ---------------------------------------------------------------- the arguments and conditions of the parts of an arm not chosen are not evaluated
+
+pub flow let_of_arm(x: U32 at sample, d: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    let q = 100 / d
+    accu~(q)
+  } else {
+    x
+  }
+}
+
+pub flow let_of_argument(x: U32 at sample, d: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    accu~({
+      let q = 100 / d
+      q
+    })
+  } else {
+    x
+  }
+}
+
+pub flow let_of_condition(x: U32 at sample, d: U32 at sample) -> U32 at sample {
+  if d != 0 {
+    let t = accu~(x).when~({
+      let a = 100 / d > 30
+      a
+    })
+    t
+  } else {
+    9
+  }
+}
+
+test "a let read by the argument or the condition of a part of an arm not chosen is not evaluated" {
+  // d is 0 at the frame 1. q gives 100, 50, 20; the condition of `let_of_condition` is true, true, false at the frames 0, 2, 3.
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let d: [U32; 4] = [1, 0, 2, 5]
+  let a = let_of_arm.render(let_of_arm.In { x: xs, d: d }, 8.0)
+  let b = let_of_argument.render(let_of_argument.In { x: xs, d: d }, 8.0)
+  let c = let_of_condition.render(let_of_condition.In { x: xs, d: d }, 8.0)
+  assert a.out[0] == 100 && a.out[1] == 2 && a.out[2] == 150 && a.out[3] == 170
+  assert b.out[0] == 100 && b.out[1] == 2 && b.out[2] == 150 && b.out[3] == 170
+  assert c.out[0] == 1 && c.out[1] == 9 && c.out[2] == 4 && c.out[3] == 4
+}

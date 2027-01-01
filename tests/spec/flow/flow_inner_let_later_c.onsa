@@ -1,0 +1,152 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.4", "§11.5"]
+
+// M11-06 Ba/t2, S-1513 (tasks/inner_let/spec_approved.diff): forms that are correct programs in the final text and are outside of the slice Ba, with their values derived by hand. The input of most flows is the count
+// `n` = 1, 2, 3, 4 (`prev~` starts at 0, §11.4).
+// - The slice C: a let of a nested block whose value is held for a faster stage, and a let in a branch chosen at `init` or `param` that a slow input of a part reads. §11.5: the part in a branch whose choice is all decided by
+//   its stage runs its `param` stage and its arguments only when the branch is taken.
+
+// ---------------------------------------------------------------- C: values held for a faster stage, and branches chosen at init or param
+
+pub flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample {
+  x + c
+}
+
+pub flow pq(x: I32 at sample, c: I32 at init) -> I32 at sample {
+  x + c
+}
+
+pub flow held_in_a_param_branch(p: I32 at param, mode: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  if mode > 0 {
+    let g = p * 2
+    n * g
+  } else { n }
+}
+
+pub flow held_in_a_plain_block(p: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  let z = {
+    let g = p * 2
+    n * g
+  }
+  z
+}
+
+pub flow held_init_in_a_replica(k: I32 at init) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  let ys = par i in 0 ..< 2 {
+    let g = k * 10
+    n * g + (if i == 0 { 1 } else { 2 })
+  }
+  ys[0] + ys[1]
+}
+
+pub flow held_init_read_at_param(k: I32 at init, p: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  let z = {
+    let a = k * 2
+    a + p
+  }
+  n * z
+}
+
+pub flow part_in_a_param_branch(p: I32 at param, mode: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  if mode > 0 {
+    let c = p * 2
+    pp~(n, c)
+  } else { n }
+}
+
+pub flow part_in_a_param_arm(p: I32 at param, mode: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  match mode {
+    0 => {
+      let c = p * 2
+      pp~(n, c)
+    },
+    _ => n,
+  }
+}
+
+pub flow part_and_sample_read(p: I32 at param, mode: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  if mode > 0 {
+    let c = p * 2
+    pp~(n, c) + c
+  } else { n }
+}
+
+pub flow part_in_a_param_branch_divides(p: I32 at param, mode: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  if mode > 0 {
+    let c = 100 / p
+    pp~(n, c)
+  } else { n }
+}
+
+pub flow part_in_an_init_branch(k: I32 at init) -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  if k > 0 {
+    let c = k * 3
+    pq~(n, c)
+  } else { n }
+}
+
+test "a let of a branch chosen at param is held for the sample stage" {
+  let a = held_in_a_param_branch.render(held_in_a_param_branch.Params { p: 3, mode: 1 }, 4, 8.0)
+  let b = held_in_a_param_branch.render(held_in_a_param_branch.Params { p: 3, mode: 0 }, 4, 8.0)
+  assert a.out[0] == 6 && a.out[1] == 12 && a.out[2] == 18 && a.out[3] == 24
+  assert b.out[0] == 1 && b.out[3] == 4
+}
+
+test "a let at param of a plain block of sample is held" {
+  let o = held_in_a_plain_block.render(held_in_a_plain_block.Params { p: 3 }, 4, 8.0)
+  assert o.out[0] == 6 && o.out[1] == 12 && o.out[2] == 18 && o.out[3] == 24
+}
+
+test "a let at init in the body of a par is held" {
+  let o = held_init_in_a_replica.render(held_init_in_a_replica.Config { k: 1 }, 4, 8.0)
+  assert o.out[0] == 23 && o.out[1] == 43 && o.out[2] == 63 && o.out[3] == 83
+}
+
+test "a let at init read at param is held" {
+  let o = held_init_read_at_param.render(held_init_read_at_param.Config { k: 1 }, held_init_read_at_param.Params { p: 3 }, 4, 8.0)
+  assert o.out[0] == 5 && o.out[1] == 10 && o.out[2] == 15 && o.out[3] == 20
+}
+
+test "a slow input of a part reads a let of a branch chosen at param" {
+  let a = part_in_a_param_branch.render(part_in_a_param_branch.Params { p: 5, mode: 1 }, 4, 8.0)
+  let b = part_in_a_param_branch.render(part_in_a_param_branch.Params { p: 5, mode: 0 }, 4, 8.0)
+  assert a.out[0] == 11 && a.out[1] == 12 && a.out[2] == 13 && a.out[3] == 14
+  assert b.out[0] == 1 && b.out[3] == 4
+}
+
+test "a slow input of a part reads a let of an arm of a match at param" {
+  let a = part_in_a_param_arm.render(part_in_a_param_arm.Params { p: 5, mode: 0 }, 4, 8.0)
+  let b = part_in_a_param_arm.render(part_in_a_param_arm.Params { p: 5, mode: 1 }, 4, 8.0)
+  assert a.out[0] == 11 && a.out[3] == 14
+  assert b.out[0] == 1 && b.out[3] == 4
+}
+
+test "a let that a part and the sample stage both read" {
+  let a = part_and_sample_read.render(part_and_sample_read.Params { p: 5, mode: 1 }, 4, 8.0)
+  assert a.out[0] == 21 && a.out[1] == 22 && a.out[2] == 23 && a.out[3] == 24
+}
+
+test "the let and the argument of a branch not taken at param are not evaluated" {
+  let a = part_in_a_param_branch_divides.render(part_in_a_param_branch_divides.Params { p: 0, mode: 0 }, 4, 8.0)
+  let b = part_in_a_param_branch_divides.render(part_in_a_param_branch_divides.Params { p: 5, mode: 1 }, 4, 8.0)
+  assert a.out[0] == 1 && a.out[3] == 4
+  assert b.out[0] == 21 && b.out[3] == 24
+}
+
+test "an init input of a part reads a let of a branch chosen at init" {
+  let a = part_in_an_init_branch.render(part_in_an_init_branch.Config { k: 2 }, 4, 8.0)
+  let b = part_in_an_init_branch.render(part_in_an_init_branch.Config { k: 0 }, 4, 8.0)
+  assert a.out[0] == 7 && a.out[3] == 10
+  assert b.out[0] == 1 && b.out[3] == 4
+}

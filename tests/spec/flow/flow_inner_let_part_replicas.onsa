@@ -1,0 +1,343 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.4", "§11.5"]
+
+// M11-06 Ba/t1, S-1513 (tasks/inner_let/spec_approved.diff): the parts and delays in the lets of the body of a `par` and of a plain block, and `let _` and patterns, in pairs (`split_X` writes the lets, `direct_X` writes the
+// values where they are read). The values are derived by hand. §11.5: "本体（中の `let` の値を含む）に状態を持つもの…がある `par` は状態を持つもの"; "`e` の中の flow 呼び出しは、複製ごとに別のインスタンスになる". §11.4: a delay starts with
+// `T.default()` or its `init`. §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する".
+// `accu` is the running sum of the values it gets.
+
+flow accu(x: U32 at sample) -> U32 at sample {
+  let y: U32 = x + prev~(^y)
+  y
+}
+
+const XS: [U32; 4] = [1, 2, 3, 4]
+
+// ---------------------------------------------------------------- each replica has its own state
+
+pub flow split_replica_parts(x: U32 at sample) -> [U32; 3] at sample {
+  par i in 0 ..< 3 {
+    let t = accu~(x + i)
+    t * 10 + i
+  }
+}
+
+pub flow direct_replica_parts(x: U32 at sample) -> [U32; 3] at sample {
+  par i in 0 ..< 3 { accu~(x + i) * 10 + i }
+}
+
+test "a part in a let of the body of a par is one instance per replica" {
+  let s = split_replica_parts.render(XS, 8.0)
+  let d = direct_replica_parts.render(XS, 8.0)
+  assert s.out[0][0] == 10 && s.out[0][1] == 30 && s.out[0][2] == 60 && s.out[0][3] == 100
+  assert s.out[1][0] == 21 && s.out[1][1] == 51 && s.out[1][2] == 91 && s.out[1][3] == 141
+  assert s.out[2][0] == 32 && s.out[2][1] == 72 && s.out[2][2] == 122 && s.out[2][3] == 182
+  assert d.out[0][0] == 10 && d.out[0][1] == 30 && d.out[0][2] == 60 && d.out[0][3] == 100
+  assert d.out[1][0] == 21 && d.out[1][1] == 51 && d.out[1][2] == 91 && d.out[1][3] == 141
+  assert d.out[2][0] == 32 && d.out[2][1] == 72 && d.out[2][2] == 122 && d.out[2][3] == 182
+}
+
+pub flow split_replica_chain(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    let a = accu~(x)
+    let b = accu~(a + i)
+    b
+  }
+}
+
+pub flow direct_replica_chain(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 { accu~(accu~(x) + i) }
+}
+
+test "a part of a replica reads the let of another part of the replica" {
+  let s = split_replica_chain.render(XS, 8.0)
+  let d = direct_replica_chain.render(XS, 8.0)
+  assert s.out[0][0] == 1 && s.out[0][1] == 4 && s.out[0][2] == 10 && s.out[0][3] == 20
+  assert s.out[1][0] == 2 && s.out[1][1] == 6 && s.out[1][2] == 13 && s.out[1][3] == 24
+  assert d.out[0][0] == 1 && d.out[0][1] == 4 && d.out[0][2] == 10 && d.out[0][3] == 20
+  assert d.out[1][0] == 2 && d.out[1][1] == 6 && d.out[1][2] == 13 && d.out[1][3] == 24
+}
+
+// ---------------------------------------------------------------- a delay in a let of the body of a par
+
+pub flow split_replica_delay(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    let d = prev~(x + i)
+    d * 10 + i
+  }
+}
+
+pub flow direct_replica_delay(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 { prev~(x + i) * 10 + i }
+}
+
+test "a delay in a let of the body of a par is one per replica" {
+  let s = split_replica_delay.render(XS, 8.0)
+  let d = direct_replica_delay.render(XS, 8.0)
+  assert s.out[0][0] == 0 && s.out[0][1] == 10 && s.out[0][2] == 20 && s.out[0][3] == 30
+  assert s.out[1][0] == 1 && s.out[1][1] == 21 && s.out[1][2] == 31 && s.out[1][3] == 41
+  assert d.out[0][0] == 0 && d.out[0][1] == 10 && d.out[0][2] == 20 && d.out[0][3] == 30
+  assert d.out[1][0] == 1 && d.out[1][1] == 21 && d.out[1][2] == 31 && d.out[1][3] == 41
+}
+
+// ---------------------------------------------------------------- a par in a par
+
+pub flow split_nested_par(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    let r = par j in 0 ..< 2 {
+      let t = accu~(x + i * 10 + j)
+      t
+    }
+    r[0] * 1000 + r[1]
+  }
+}
+
+pub flow direct_nested_par(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 { accu~(x + i * 10) * 1000 + accu~(x + i * 10 + 1) }
+}
+
+test "parts in the lets of a par inside a par with a let" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let s = split_nested_par.render(xs, 8.0)
+  let d = direct_nested_par.render(xs, 8.0)
+  assert s.out[0][0] == 1002 && s.out[0][1] == 3005 && s.out[0][2] == 6009
+  assert s.out[1][0] == 11012 && s.out[1][1] == 23025 && s.out[1][2] == 36039
+  assert d.out[0][0] == 1002 && d.out[0][1] == 3005 && d.out[0][2] == 6009
+  assert d.out[1][0] == 11012 && d.out[1][1] == 23025 && d.out[1][2] == 36039
+}
+
+// ---------------------------------------------------------------- delays in a plain block
+
+pub flow split_block_delays(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let d = delay~(x, 8)
+    d + prev~(x)
+  }
+  y
+}
+
+pub flow direct_block_delays(x: U32 at sample) -> U32 at sample {
+  delay~(x, 8) + prev~(x)
+}
+
+test "a delay in a let of a plain block and a delay in its value" {
+  let xs: [U32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  let s = split_block_delays.render(xs, 8.0)
+  let d = direct_block_delays.render(xs, 8.0)
+  assert s.out[0] == 0 && s.out[1] == 1 && s.out[2] == 2 && s.out[3] == 3 && s.out[4] == 4
+  assert s.out[5] == 5 && s.out[6] == 6 && s.out[7] == 7 && s.out[8] == 9 && s.out[9] == 11
+  assert d.out[0] == 0 && d.out[1] == 1 && d.out[2] == 2 && d.out[3] == 3 && d.out[4] == 4
+  assert d.out[5] == 5 && d.out[6] == 6 && d.out[7] == 7 && d.out[8] == 9 && d.out[9] == 11
+}
+
+pub flow split_block_init(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let d = prev~(x, 100)
+    let e = delay~(x, 2, 50)
+    d * 10 + e
+  }
+  y
+}
+
+pub flow direct_block_init(x: U32 at sample) -> U32 at sample {
+  prev~(x, 100) * 10 + delay~(x, 2, 50)
+}
+
+test "the delays of the lets of a block start with their init" {
+  let s = split_block_init.render(XS, 8.0)
+  let d = direct_block_init.render(XS, 8.0)
+  assert s.out[0] == 1050 && s.out[1] == 60 && s.out[2] == 21 && s.out[3] == 32
+  assert d.out[0] == 1050 && d.out[1] == 60 && d.out[2] == 21 && d.out[3] == 32
+}
+
+// §11.4: `vdelay~` of F32, with the length read at sample: 1 1 2 2.5 3 1 gives 0 1 1 1.5 2 5.
+pub flow split_block_vdelay(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  let y = {
+    let v = vdelay~(x, d, 4)
+    v * 2.0
+  }
+  y
+}
+
+pub flow direct_block_vdelay(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, 4) * 2.0
+}
+
+test "a vdelay~ in a let of a plain block" {
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let ds: [F32; 6] = [1.0, 1.0, 2.0, 2.5, 3.0, 1.0]
+  let s = split_block_vdelay.render(split_block_vdelay.In { x: xs, d: ds }, 8.0)
+  let e = direct_block_vdelay.render(direct_block_vdelay.In { x: xs, d: ds }, 8.0)
+  assert s.out[0] == 0.0 && s.out[1] == 2.0 && s.out[2] == 2.0 && s.out[3] == 3.0 && s.out[4] == 4.0 && s.out[5] == 10.0
+  assert e.out[0] == 0.0 && e.out[1] == 2.0 && e.out[2] == 2.0 && e.out[3] == 3.0 && e.out[4] == 4.0 && e.out[5] == 10.0
+}
+
+pub flow split_nested_blocks(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let a = {
+      let d = prev~(x)
+      d + x
+    }
+    a * 10
+  }
+  y
+}
+
+pub flow direct_nested_blocks(x: U32 at sample) -> U32 at sample {
+  (prev~(x) + x) * 10
+}
+
+test "a delay in a let of a block inside a let of a block" {
+  let s = split_nested_blocks.render(XS, 8.0)
+  let d = direct_nested_blocks.render(XS, 8.0)
+  assert s.out[0] == 10 && s.out[1] == 30 && s.out[2] == 50 && s.out[3] == 70
+  assert d.out[0] == 10 && d.out[1] == 30 && d.out[2] == 50 && d.out[3] == 70
+}
+
+// A stateful `par` of delays in a let of a block.
+pub flow split_par_of_delays(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let ys = par i in 0 ..< 2 { prev~(x + i) }
+    ys[0] * 100 + ys[1]
+  }
+  y
+}
+
+pub flow direct_par_of_delays(x: U32 at sample) -> U32 at sample {
+  prev~(x) * 100 + prev~(x + 1)
+}
+
+test "a par of delays in a let of a block" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let s = split_par_of_delays.render(xs, 8.0)
+  let d = direct_par_of_delays.render(xs, 8.0)
+  assert s.out[0] == 0 && s.out[1] == 102 && s.out[2] == 203
+  assert d.out[0] == 0 && d.out[1] == 102 && d.out[2] == 203
+}
+
+// ---------------------------------------------------------------- `let _` of a part and of a delay
+
+pub flow split_discard_in_block(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let _ = prev~(x)
+    prev~(x) + x
+  }
+  y
+}
+
+pub flow direct_discard_in_block(x: U32 at sample) -> U32 at sample {
+  prev~(x) + x
+}
+
+pub flow split_discard_in_arm(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g {
+    let _ = accu~(x)
+    accu~(x)
+  } else {
+    0
+  }
+}
+
+pub flow direct_discard_in_arm(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g { accu~(x) } else { 0 }
+}
+
+pub flow split_discard_in_replica(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    let _ = prev~(x)
+    x + i
+  }
+}
+
+test "a let _ of a part or of a delay changes no value" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let g: [Bool; 3] = [true, false, true]
+  let s = split_discard_in_block.render(xs, 8.0)
+  let d = direct_discard_in_block.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 5
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 5
+  let t = split_discard_in_arm.render(split_discard_in_arm.In { x: xs, g: g }, 8.0)
+  let e = direct_discard_in_arm.render(direct_discard_in_arm.In { x: xs, g: g }, 8.0)
+  assert t.out[0] == 1 && t.out[1] == 0 && t.out[2] == 4
+  assert e.out[0] == 1 && e.out[1] == 0 && e.out[2] == 4
+  let u = split_discard_in_replica.render(xs, 8.0)
+  assert u.out[0][0] == 1 && u.out[0][1] == 2 && u.out[0][2] == 3
+  assert u.out[1][0] == 2 && u.out[1][1] == 3 && u.out[1][2] == 4
+}
+
+// ---------------------------------------------------------------- a pattern takes a part or delays apart
+
+pub flow split_pattern_part(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let (a, b) = (accu~(x), x)
+    a * 100 + b
+  }
+  y
+}
+
+pub flow direct_pattern_part(x: U32 at sample) -> U32 at sample {
+  accu~(x) * 100 + x
+}
+
+pub flow split_pattern_in_arm(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g {
+    let (a, b) = (accu~(x), x)
+    a * 100 + b
+  } else {
+    x
+  }
+}
+
+pub flow direct_pattern_in_arm(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g { accu~(x) * 100 + x } else { x }
+}
+
+pub flow split_pattern_delays(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let (p, q) = (prev~(x), delay~(x, 2))
+    p * 100 + q
+  }
+  y
+}
+
+pub flow direct_pattern_delays(x: U32 at sample) -> U32 at sample {
+  prev~(x) * 100 + delay~(x, 2)
+}
+
+test "a pattern of a let of a nested block" {
+  let s = split_pattern_part.render(XS, 8.0)
+  let d = direct_pattern_part.render(XS, 8.0)
+  assert s.out[0] == 101 && s.out[1] == 302 && s.out[2] == 603 && s.out[3] == 1004
+  assert d.out[0] == 101 && d.out[1] == 302 && d.out[2] == 603 && d.out[3] == 1004
+  let g: [Bool; 4] = [true, false, true, true]
+  let t = split_pattern_in_arm.render(split_pattern_in_arm.In { x: XS, g: g }, 8.0)
+  let e = direct_pattern_in_arm.render(direct_pattern_in_arm.In { x: XS, g: g }, 8.0)
+  assert t.out[0] == 101 && t.out[1] == 2 && t.out[2] == 403 && t.out[3] == 804
+  assert e.out[0] == 101 && e.out[1] == 2 && e.out[2] == 403 && e.out[3] == 804
+  let u = split_pattern_delays.render(XS, 8.0)
+  let f = direct_pattern_delays.render(XS, 8.0)
+  assert u.out[0] == 0 && u.out[1] == 100 && u.out[2] == 201 && u.out[3] == 302
+  assert f.out[0] == 0 && f.out[1] == 100 && f.out[2] == 201 && f.out[3] == 302
+}
+
+// ---------------------------------------------------------------- a delay in a block of an argument of a part
+
+pub flow split_delay_in_argument(x: U32 at sample) -> U32 at sample {
+  accu~({
+    let d = prev~(x)
+    d * 2
+  })
+}
+
+pub flow direct_delay_in_argument(x: U32 at sample) -> U32 at sample {
+  accu~(prev~(x) * 2)
+}
+
+test "a delay in a let of a block that is an argument of a part" {
+  let s = split_delay_in_argument.render(XS, 8.0)
+  let d = direct_delay_in_argument.render(XS, 8.0)
+  assert s.out[0] == 0 && s.out[1] == 2 && s.out[2] == 6 && s.out[3] == 12
+  assert d.out[0] == 0 && d.out[1] == 2 && d.out[2] == 6 && d.out[3] == 12
+}

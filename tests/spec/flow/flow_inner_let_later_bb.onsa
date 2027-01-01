@@ -1,0 +1,79 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.4", "§11.5"]
+
+// M11-06 Ba/t2, S-1513 (tasks/inner_let/spec_approved.diff): forms that are correct programs in the final text and are outside of the slice Ba, with their values derived by hand. The input of most flows is the count
+// `n` = 1, 2, 3, 4 (`prev~` starts at 0, §11.4).
+// - The slice Bb: `^name` and feedback through a let of a nested block, and a let inside the first argument of a delay. §11.2: "`^名前` が指すのは、同じブロックか外側のブロックの、まだ定義していない `let` である。`par` の本体の `let` を指すと、同じ番号の複製の値を読む".
+
+// ---------------------------------------------------------------- Bb: `^name` and the first argument of a delay
+
+pub flow caret_in_a_let_of_the_delay_argument() -> I32 at sample {
+  let y: I32 = 1 + prev~({
+    let a = 2 * ^y
+    a
+  })
+  y
+}
+
+pub flow let_in_the_argument_of_prev() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  let y = prev~({
+    let a = n * 10
+    a + 1
+  })
+  y
+}
+
+pub flow let_in_the_argument_of_delay() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  let y = delay~({
+    let a = n * 10
+    a
+  }, 2)
+  y
+}
+
+pub flow caret_from_a_block_to_a_later_let_of_the_body() -> I32 at sample {
+  let z = {
+    let q: I32 = prev~(^t) + 1
+    q
+  }
+  let t: I32 = z * 2
+  t
+}
+
+pub flow caret_to_a_later_let_of_the_replica() -> I32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a: I32 = prev~(^b) + (if i == 0 { 1 } else { 10 })
+    let b = a
+    b
+  }
+  ys[0] * 1000 + ys[1]
+}
+
+test "a let in the first argument of a delay reads ^name" {
+  let o = caret_in_a_let_of_the_delay_argument.render(4, 8.0)
+  assert o.out[0] == 1 && o.out[1] == 3 && o.out[2] == 7 && o.out[3] == 15
+}
+
+test "a let in the first argument of prev" {
+  let o = let_in_the_argument_of_prev.render(4, 8.0)
+  assert o.out[0] == 0 && o.out[1] == 11 && o.out[2] == 21 && o.out[3] == 31
+}
+
+test "a let in the first argument of delay" {
+  let o = let_in_the_argument_of_delay.render(4, 8.0)
+  assert o.out[0] == 0 && o.out[1] == 0 && o.out[2] == 10 && o.out[3] == 20
+}
+
+test "^name from a let of a block to a later let of the body" {
+  let o = caret_from_a_block_to_a_later_let_of_the_body.render(4, 8.0)
+  assert o.out[0] == 2 && o.out[1] == 6 && o.out[2] == 14 && o.out[3] == 30
+}
+
+test "^name to a later let of the body of a par reads the same replica" {
+  let o = caret_to_a_later_let_of_the_replica.render(4, 8.0)
+  assert o.out[0] == 1010 && o.out[1] == 2020 && o.out[2] == 3030 && o.out[3] == 4040
+}
