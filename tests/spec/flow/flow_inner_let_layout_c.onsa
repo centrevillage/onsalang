@@ -1,0 +1,147 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.6", "§12.4"]
+
+// M11-06 C/t2, S-1513, S-1582 (tasks/inner_let/spec_approved.diff): the names and the order of the fields of the values of the lets of nested blocks that a faster stage reads. The golden of interface is added
+// when the slice C of M11-06 opens these forms (tasks/W/M11-06.md). Derived by hand from:
+// - §11.6: "中のブロックの `let` は、それを含む一番内側の `let` の名前（`par` の本体ではその複製の名前、出力の式では `_out`）に `.` で続けて呼び"; "同じ所で同じ名前になるものは、字面で二つ目から `#2`"; "同じ名前の数えには、欄の無い `let`
+//   の名前と、部品の内訳の欄（`.buf` など、下）の名前も入り、内訳の欄と重なるときは、字面の順によらず `let` の側に `#2` が付く"; a hoisted field is qualified by the innermost `let` that holds the subexpression, "`par` の複製の外に置くものも".
+// - §11.3 (S-1582): "`par` の本体の `init`・`param` の段の部分式のフィールドは、…添字か本体の束縛を読む `par` のうち、一番内側のものの複製に置く。どれも読まなければ、`par` を含む一番内側の `let` か出力の式に一つだけ置く".
+// - §12.4: "`let` の値のフィールドは、その `let` を評価する段より速い段が読むときにだけ置く"; at the place of each `let`, its own field, then the lets of its blocks, then its nodes without a name; then the output;
+//   then the hoisted values (those of the outer `let` before those of the inner ones, by number inside one `let`, the output's last). The copies of the inputs that are read by a faster stage come before the fields of the lets.
+//
+//   init_to_param:      z.a (of init, read by z.g of param), z.g (of param, read by the sample stage).
+//   output_block:       g, then _out.h.
+//   two_arms_same_name: the copy of `cb`, z.g, z.g#2.
+//   fieldless_counts:   the first z.g is of sample and has no field; the second is z.g#2. The copy of `mode` comes first.
+//   nested:             a.b, a.c.d (a `let` is a level, a plain block is not), then a.prev_0, written before them; `c` is of sample and has no field.
+//   hoists:             c._hoist_0, a._hoist_0, a._hoist_1, a.b._hoist_0 (`p * 2.0`, written first, after the two of `a`), _out._hoist_0, _out.h._hoist_0.
+//   inner_outside:      saws.q._hoist_0 (`db(p)`, which reads no index) is one field outside the replicas.
+//   let_of_the_replica: `g` of the body of the `par` is a field of each replica.
+//   numbering_through:  saws.q._hoist_0 outside, q._hoist_1 in each replica (`db(p * F32.from(i))`).
+//   output_par:         _out.par_0.q._hoist_0 outside the replicas of the `par` of the output.
+//   constants_no_field: a constant let has no field, in a replica or in a plain block.
+//   internal_name:      the `vdelay~` of `z` has z.buf and z.w; the let `buf` of the block of its time is z.buf#2.
+
+use std.math.sum
+
+pub rt fn db(p: F32) -> F32 {
+  p * 2.0
+}
+
+pub flow init_to_param(x: F32 at sample, k: F32 at init, p: F32 at param) -> F32 at sample {
+  let z = {
+    let a = k * 2.0
+    let g = a + p
+    x * g
+  }
+  z
+}
+
+pub flow output_block(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let g = p * 2.0
+  {
+    let h = g * 3.0
+    h * x + g * x
+  }
+}
+
+pub flow two_arms_same_name(x: F32 at sample, cb: Bool at param, p: F32 at param) -> F32 at sample {
+  let z = if cb {
+    let g = p * 2.0
+    x * g
+  } else {
+    let g = p * 3.0
+    x * g
+  }
+  z
+}
+
+pub flow fieldless_counts(x: F32 at sample, p: F32 at param, mode: U32 at param) -> F32 at sample {
+  let z = match mode {
+    0 => {
+      let g = x * 2.0
+      g
+    },
+    _ => {
+      let g = p * 2.0
+      x * g
+    },
+  }
+  z
+}
+
+pub flow nested(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let a = prev~(x, 1.0) + ({
+    let b = p * 2.0
+    let c = {
+      let d = p * 3.0
+      x * d + b
+    }
+    x * b + c
+  })
+  a
+}
+
+pub flow hoists(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let c = x * (p * 5.0)
+  let a = {
+    let b = x * (p * 2.0)
+    b * (p * 3.0) + x * (p * 4.0)
+  }
+  a + c + ({
+    let h = x * (p * 7.0)
+    h * (p * 6.0)
+  })
+}
+
+pub flow inner_outside(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let saws = par i in 0 ..< 3 {
+    let q = x * db(p)
+    q + prev~(x)
+  }
+  sum(saws)
+}
+
+pub flow let_of_the_replica(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let saws = par i in 0 ..< 3 {
+    let g = db(p)
+    x * g + prev~(x)
+  }
+  sum(saws)
+}
+
+pub flow numbering_through(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let saws = par i in 0 ..< 3 {
+    let q = x * db(p) + x * db(p * F32.from(i))
+    q + prev~(x)
+  }
+  sum(saws)
+}
+
+pub flow output_par(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  sum(par i in 0 ..< 2 {
+    let q = x * db(p)
+    q + prev~(x)
+  })
+}
+
+pub flow constants_no_field(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let c = F32.from(i) * 2.0
+    x * c + prev~(x)
+  }
+  let g = {
+    let a = 2.0
+    a * 3.0
+  }
+  ys[0] + ys[1] * g
+}
+
+pub flow internal_name(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let z = vdelay~(x, {
+    let buf = p * 2.0
+    x * 0.0 + buf
+  }, 8)
+  z
+}

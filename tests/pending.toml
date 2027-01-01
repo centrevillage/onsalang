@@ -274,3 +274,52 @@ target = "tests/spec/flow/flow_inner_let_names_c.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
 note = "M11-06 Ba/t2 (313): the names of parts in a let of a nested block with a value hoisted out of the condition of a modifier (split from flow_inner_let_names.onsa); the slice C of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_held_values.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 C/t1 (313): a let of a nested block across stages (held values, event ticks, extraction, other ticks; spec_approved.diff of tasks/inner_let); the slice C of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_held_clocks.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 C/t1 (313): a let of a nested block across stages (held values, event ticks, extraction, other ticks; spec_approved.diff of tasks/inner_let); the slice C of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_held_run.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 C/t1 (313): a let of a nested block across stages (held values, event ticks, extraction, other ticks; spec_approved.diff of tasks/inner_let); the slice C of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_constants_c.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 C/t2 (313): constants, the names and the order of the fields, and @mem(bulk) of lets of nested blocks across stages; the slice C of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_layout_c.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 C/t2 (313): constants, the names and the order of the fields, and @mem(bulk) of lets of nested blocks across stages; the slice C of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_bulk_c.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 C/t2 (313): constants, the names and the order of the fields, and @mem(bulk) of lets of nested blocks across stages; the slice C of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/flow_inner_let_errors_c.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 C/t2 (313): constants, the names and the order of the fields, and @mem(bulk) of lets of nested blocks across stages; the slice C of M11-06 opens it"

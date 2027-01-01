@@ -1,0 +1,177 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§12.4", "§12.5", "§18.1"]
+
+// M11-06 C/t2, S-1513, S-1543, S-1581, S-1586 (tasks/inner_let/spec_approved.diff): the errors of the lets of nested blocks that cross a stage or are constants. One error in each flow.
+// - §11.3: "評価が panic すると E0419 である"; "`par` の添字を読む定数のクロックの式は、複製ごとに、その添字の値で評価する（E0419 は式ごとに一つで、note で、panic した最初の複製の添字の値を示す）"; what
+//   reads a constant that failed has no diagnostic of its own; "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する".
+// - §11.3 and §11.5 (S-1586): a constant over the limits of §12.5 is an expression of `init`, and one that calls a function that is not `rt` under a condition decided later than `init` is E0815.
+// - §12.4: `@mem(bulk)` moves the aggregates of the fields of the `let` and of the names it qualifies (the lets of its blocks too), without the state of a called flow and the hoisted values; a `let` with
+//   nothing to move is E0818 (the inner `let` as well as the outer one), and `hot` on a `let` is E0818.
+
+use std.math.sum
+
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+const ZERO: I32 = 0
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+rt fn make_table(k: F32) -> [F32; 8] {
+  [k, k * 2.0, k * 3.0, k * 4.0, k * 5.0, k * 6.0, k * 7.0, k * 8.0]
+}
+
+flow big(x: F32 at sample) -> [F32; 4] at sample {
+  let a = prev~([x; 4])
+  a
+}
+
+// ---------------------------------------------------------------- E0419: a constant let of a nested block
+
+pub flow past_the_end(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 {
+    let c = T[i + 1] //~ E0419
+    x * c
+  })
+}
+
+pub flow two_replicas_and_a_reader(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 {
+    let c = T[i + 2] //~ E0419
+    let d = c * 2.0
+    x * d
+  })
+}
+
+pub flow in_a_block_with_statements(x: F32 at sample) -> F32 at sample {
+  let g = {
+    let a: U32 = 0
+    let b = 10 / a //~ E0419
+    F32.from(b)
+  }
+  x * g
+}
+
+pub flow in_a_branch_of_the_index(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 3 {
+    if i != 0 {
+      let c = 100 / (i - 1) //~ E0419
+      x * F32.from(c)
+    } else {
+      x
+    }
+  })
+}
+
+pub flow discarded_and_not_read(x: F32 at sample) -> F32 at sample {
+  let g = {
+    let _ = 100 / ZERO //~ E0419
+    2.0
+  }
+  x * g
+}
+
+// ---------------------------------------------------------------- E0815: over the limits under a condition decided later than `init`
+
+pub flow over_under_sample(x: F32 at sample) -> F32 at sample {
+  if x > 0.5 {
+    let h = heavy(1100000) //~ E0815
+    x * h
+  } else {
+    x
+  }
+}
+
+pub flow over_under_param_in_an_arm(x: F32 at sample, k: U32 at param) -> F32 at sample {
+  match k {
+    0 => x,
+    _ => {
+      let h = heavy(1100000) //~ E0815
+      x * h
+    },
+  }
+}
+
+pub flow over_of_the_index_under_sample(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 {
+    if x > 0.5 {
+      let h = heavy(600000 + i) //~ E0815
+      x * h
+    } else {
+      x
+    }
+  })
+}
+
+// ---------------------------------------------------------------- E0818: a mark with nothing to move
+
+pub flow inner_mark_on_a_scalar(x: F32 at sample, k: F32 at init) -> F32 at sample {
+  let z = {
+    @mem(bulk) let g = k * 2.0 //~ E0818
+    x * g
+  }
+  z
+}
+
+pub flow inner_mark_on_an_array_of_the_tick(x: F32 at sample) -> F32 at sample {
+  let z = {
+    @mem(bulk) let a = [x; 4] //~ E0818
+    a[0]
+  }
+  z
+}
+
+pub flow inner_mark_on_a_hoist_only(x: F32 at sample, g: F32 at param, j: U32 at sample) -> F32 at sample {
+  let z = {
+    @mem(bulk) let s = make_table(g)[j % 8] //~ E0818
+    s
+  }
+  z + x
+}
+
+pub flow outer_mark_over_scalars(x: F32 at sample, k: F32 at init) -> F32 at sample {
+  @mem(bulk) let z = { //~ E0818
+    let g = k * 2.0
+    x * g
+  }
+  z
+}
+
+pub flow outer_mark_over_an_array_of_the_tick(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let z = { //~ E0818
+    let a = [x; 4]
+    a[0]
+  }
+  z
+}
+
+pub flow outer_mark_over_the_state_of_a_flow(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let z = { //~ E0818
+    let h = big~(x)
+    h[0]
+  }
+  z
+}
+
+// The outer mark has the table of `z.t` to move; the inner mark on the number has nothing.
+pub flow both_marks_and_a_scalar_inside(x: F32 at sample, k: F32 at init, j: U32 at sample) -> F32 at sample {
+  @mem(bulk) let z = {
+    @mem(bulk) let g = k * 2.0 //~ E0818
+    let t = make_table(k)
+    t[j % 8] * g
+  }
+  z + x
+}
+
+pub flow hot_on_an_inner_let(x: F32 at sample, k: F32 at init, j: U32 at sample) -> F32 at sample {
+  let z = {
+    @mem(hot) let t = make_table(k) //~ E0818
+    t[j % 8]
+  }
+  z + x
+}

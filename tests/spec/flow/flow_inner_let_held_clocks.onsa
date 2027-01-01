@@ -1,0 +1,344 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.9", "§11.11"]
+
+// M11-06 C/t1, S-1513: lets of nested blocks at the events and at slower ticks, and lets that only take a name and its fields apart. In pairs, as in flow_inner_let_held_values.onsa; `split_X` and `direct_X` have the values
+// derived by hand. An event of every flow is at the position 0, so no value is read before the first event.
+// §11.3: "段が刻みの計算した部分式は、より速い式の中でもその刻みで評価し…より速い式の条件の位置の中では、その位置を選ぶ条件が全て定数・`init`・その式と同じ刻みで決まるときだけ書け"; "名前と、そのフィールド・組の要素の連なりを取り出すだけの式…は、刻みで読んでも届いたときに読んでも同じ値で…書ける。
+// `default` の無い中の `let` の値がこの形なら、その `let` が束縛する名前の読みは、その取り出しを読む所に書いたのと同じである". §11.11: "イベントの値は…使う所の周期の刻みのクロックの刻みで、その位置までの最後の値になる". §11.5: "枝の中の部品は、選ぶ側がその枝を指す間だけ動く…状態は保ち、選び直すと続きから動く".
+
+pub struct Note: Default {
+  vel: I32,
+}
+
+pub flow ticks() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  n
+}
+
+pub flow accu(x: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n
+}
+
+// Emits 10 times the number of its steps, at the samples where x > 0.
+pub flow mk(x: I32 at sample) -> I32 at event {
+  let n: I32 = prev~(^n) + 1
+  if x > 0 { Some(n * 10) } else { None }
+}
+
+// ---------------------------------------------------------------- a computation at the events in a branch chosen at init
+
+pub flow split_event_under_init(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  if k > 0 {
+    let v = m * 2
+    let w = v + 1
+    x + w
+  } else { x }
+}
+
+pub flow direct_event_under_init(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  if k > 0 { x + (m * 2 + 1) } else { x }
+}
+
+test "a let at the events in a branch chosen at init" {
+  // The events 5 at 0 and 7 at 2: w = 11, 11, 15, 15.
+  let es: [split_event_under_init.Event; 2] = [split_event_under_init.Event.m(0, 5), split_event_under_init.Event.m(2, 7)]
+  let fs: [direct_event_under_init.Event; 2] = [direct_event_under_init.Event.m(0, 5), direct_event_under_init.Event.m(2, 7)]
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let a = split_event_under_init.render(split_event_under_init.Config { k: 1 }, es, xs, 8.0)
+  let b = split_event_under_init.render(split_event_under_init.Config { k: 0 }, es, xs, 8.0)
+  let c = direct_event_under_init.render(direct_event_under_init.Config { k: 1 }, fs, xs, 8.0)
+  assert a.out[0] == 12 && a.out[1] == 13 && a.out[2] == 18 && a.out[3] == 19
+  assert b.out[0] == 1 && b.out[3] == 4
+  assert c.out[0] == 12 && c.out[1] == 13 && c.out[2] == 18 && c.out[3] == 19
+}
+
+// ---------------------------------------------------------------- a computation at the events in a plain block, held for the samples
+
+pub flow split_event_plain(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  x + ({
+    let v = m * m
+    v
+  })
+}
+
+pub flow direct_event_plain(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  x + m * m
+}
+
+test "a let at the events of a plain block is held for the samples" {
+  let es: [split_event_plain.Event; 2] = [split_event_plain.Event.m(0, 5), split_event_plain.Event.m(2, 7)]
+  let fs: [direct_event_plain.Event; 2] = [direct_event_plain.Event.m(0, 5), direct_event_plain.Event.m(2, 7)]
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let a = split_event_plain.render(es, xs, 8.0)
+  let b = direct_event_plain.render(fs, xs, 8.0)
+  assert a.out[0] == 26 && a.out[1] == 27 && a.out[2] == 52 && a.out[3] == 53
+  assert b.out[0] == 26 && b.out[1] == 27 && b.out[2] == 52 && b.out[3] == 53
+}
+
+// ---------------------------------------------------------------- a computation at the events in the body of a `par`
+
+pub flow split_event_par(x: U32 at sample, m: U32 at event) -> [U32; 2] at sample {
+  let ys = par i in 0 ..< 2 {
+    let v = m * (i + 1)
+    x + v
+  }
+  ys
+}
+
+pub flow direct_event_par(x: U32 at sample, m: U32 at event) -> [U32; 2] at sample {
+  let ys = par i in 0 ..< 2 { x + m * (i + 1) }
+  ys
+}
+
+test "a let at the events in each replica" {
+  let es: [split_event_par.Event; 2] = [split_event_par.Event.m(0, 5), split_event_par.Event.m(2, 7)]
+  let fs: [direct_event_par.Event; 2] = [direct_event_par.Event.m(0, 5), direct_event_par.Event.m(2, 7)]
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let a = split_event_par.render(es, xs, 8.0)
+  let b = direct_event_par.render(fs, xs, 8.0)
+  assert a.out[0][0] == 6 && a.out[0][1] == 7 && a.out[0][2] == 10 && a.out[0][3] == 11
+  assert a.out[1][0] == 11 && a.out[1][1] == 12 && a.out[1][2] == 17 && a.out[1][3] == 18
+  assert b.out[0][0] == 6 && b.out[0][3] == 11 && b.out[1][0] == 11 && b.out[1][3] == 18
+}
+
+// ---------------------------------------------------------------- a part that emits events, in a let: the fast stage reads the last value and the maker runs once
+
+pub flow split_maker(x: I32 at sample) -> I32 at sample {
+  {
+    let e = mk~(x)
+    (e at sample) + x
+  }
+}
+
+pub flow direct_maker(x: I32 at sample) -> I32 at sample {
+  (mk~(x) at sample) + x
+}
+
+test "a let of a part that emits events is read as the last value" {
+  // The maker steps once per sample: n = 1 .. 5, and emits 10 n where x > 0. The events: 10, -, 30, -, 50.
+  let xs: [I32; 5] = [1, 0, 2, 0, 3]
+  let a = split_maker.render(xs, 8.0)
+  let b = direct_maker.render(xs, 8.0)
+  assert a.out[0] == 11 && a.out[1] == 10 && a.out[2] == 32 && a.out[3] == 30 && a.out[4] == 53
+  assert b.out[0] == 11 && b.out[1] == 10 && b.out[2] == 32 && b.out[3] == 30 && b.out[4] == 53
+}
+
+pub flow split_maker_read_twice(x: I32 at sample) -> I32 at sample {
+  {
+    let e = mk~(x)
+    let a = e + 0
+    a * 100 + (e at sample)
+  }
+}
+
+pub flow direct_maker_read_twice(x: I32 at sample) -> I32 at sample {
+  let e = mk~(x)
+  (e + 0) * 100 + (e at sample)
+}
+
+test "two reads of one let of a maker read one instance" {
+  let xs: [I32; 3] = [1, 0, 2]
+  let a = split_maker_read_twice.render(xs, 8.0)
+  let b = direct_maker_read_twice.render(xs, 8.0)
+  assert a.out[0] == 1010 && a.out[1] == 1010 && a.out[2] == 3030
+  assert b.out[0] == 1010 && b.out[1] == 1010 && b.out[2] == 3030
+}
+
+pub flow split_maker_in_arm(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  if gate {
+    let e = mk~(x)
+    (e at sample) + x
+  } else { x }
+}
+
+pub flow direct_maker_in_arm(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  if gate { (mk~(x) at sample) + x } else { x }
+}
+
+test "a maker in a let of an arm stops with the arm and keeps its last event" {
+  // The maker does not step at the sample 1. At the sample 2 it steps the second time (x = 0: no event, the last one is 10); at the sample 3 the third time (30).
+  let xs: [I32; 4] = [1, 1, 0, 2]
+  let gs: [Bool; 4] = [true, false, true, true]
+  let a = split_maker_in_arm.render(split_maker_in_arm.In { x: xs, gate: gs }, 8.0)
+  let b = direct_maker_in_arm.render(direct_maker_in_arm.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 11 && a.out[1] == 1 && a.out[2] == 10 && a.out[3] == 32
+  assert b.out[0] == 11 && b.out[1] == 1 && b.out[2] == 10 && b.out[3] == 32
+}
+
+// ---------------------------------------------------------------- lets that only take a name and its fields apart
+
+pub flow split_field(x: I32 at sample, gate: Bool at sample, m: Note at event) -> I32 at sample {
+  if gate {
+    let v = m.vel
+    x * v
+  } else { x }
+}
+
+pub flow direct_field(x: I32 at sample, gate: Bool at sample, m: Note at event) -> I32 at sample {
+  if gate { x * m.vel } else { x }
+}
+
+test "a let of a field shows the events of the samples on which its arm was not chosen" {
+  // The event at 1 arrives while the arm is not chosen; the sample 2 reads it.
+  let es: [split_field.Event; 3] = [split_field.Event.m(0, Note { vel: 3 }), split_field.Event.m(1, Note { vel: 5 }), split_field.Event.m(3, Note { vel: 7 })]
+  let fs: [direct_field.Event; 3] = [direct_field.Event.m(0, Note { vel: 3 }), direct_field.Event.m(1, Note { vel: 5 }), direct_field.Event.m(3, Note { vel: 7 })]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [true, false, true, true]
+  let a = split_field.render(es, split_field.In { x: xs, gate: gs }, 8.0)
+  let b = direct_field.render(fs, direct_field.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 3 && a.out[1] == 2 && a.out[2] == 15 && a.out[3] == 28
+  assert b.out[0] == 3 && b.out[1] == 2 && b.out[2] == 15 && b.out[3] == 28
+}
+
+pub flow split_alias_chain(x: I32 at sample, gate: Bool at sample, m: (I32, (I32, I32)) at event) -> I32 at sample {
+  if gate {
+    let a = m.1
+    let b = a
+    let c = b.0
+    let (_, d) = b
+    x * c + d
+  } else { x }
+}
+
+pub flow direct_alias_chain(x: I32 at sample, gate: Bool at sample, m: (I32, (I32, I32)) at event) -> I32 at sample {
+  if gate { x * m.1.0 + m.1.1 } else { x }
+}
+
+test "a chain of names and tuple elements is read where it is used" {
+  let es: [split_alias_chain.Event; 3] = [split_alias_chain.Event.m(0, (0, (3, 1))), split_alias_chain.Event.m(1, (0, (5, 2))), split_alias_chain.Event.m(3, (0, (7, 3)))]
+  let fs: [direct_alias_chain.Event; 3] = [direct_alias_chain.Event.m(0, (0, (3, 1))), direct_alias_chain.Event.m(1, (0, (5, 2))), direct_alias_chain.Event.m(3, (0, (7, 3)))]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [true, false, true, true]
+  let a = split_alias_chain.render(es, split_alias_chain.In { x: xs, gate: gs }, 8.0)
+  let b = direct_alias_chain.render(fs, direct_alias_chain.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 4 && a.out[1] == 2 && a.out[2] == 17 && a.out[3] == 31
+  assert b.out[0] == 4 && b.out[1] == 2 && b.out[2] == 17 && b.out[3] == 31
+}
+
+pub flow split_field_under_param(x: I32 at sample, m: Note at event, mode: I32 at param) -> I32 at sample {
+  match mode {
+    0 => {
+      let v = m.vel
+      x * v
+    },
+    _ => x,
+  }
+}
+
+pub flow direct_field_under_param(x: I32 at sample, m: Note at event, mode: I32 at param) -> I32 at sample {
+  match mode { 0 => x * m.vel, _ => x }
+}
+
+test "a let of a field in an arm chosen at param reads the last event of an earlier call" {
+  // The events of the first call arrive while the arm is not chosen.
+  let es: [split_field_under_param.Event; 1] = [split_field_under_param.Event.m(0, Note { vel: 5 })]
+  let fs: [direct_field_under_param.Event; 1] = [direct_field_under_param.Event.m(0, Note { vel: 5 })]
+  let none: [split_field_under_param.Event; 0] = []
+  let none2: [direct_field_under_param.Event; 0] = []
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  var s: [I32; 4] = [0; 4]
+  var d: [I32; 4] = [0; 4]
+  var a = split_field_under_param.init(8.0)
+  var b = direct_field_under_param.init(8.0)
+  split_field_under_param.process(inout a, split_field_under_param.Params { mode: 1 }, es, xs.slice(0, 2), inout s.slice(0, 2))
+  direct_field_under_param.process(inout b, direct_field_under_param.Params { mode: 1 }, fs, xs.slice(0, 2), inout d.slice(0, 2))
+  split_field_under_param.process(inout a, split_field_under_param.Params { mode: 0 }, none, xs.slice(2, 4), inout s.slice(2, 4))
+  direct_field_under_param.process(inout b, direct_field_under_param.Params { mode: 0 }, none2, xs.slice(2, 4), inout d.slice(2, 4))
+  assert s[0] == 1 && s[1] == 2 && s[2] == 15 && s[3] == 20
+  assert d[0] == 1 && d[1] == 2 && d[2] == 15 && d[3] == 20
+}
+
+// ---------------------------------------------------------------- slower ticks in a let
+
+pub flow split_down(x: I32 at sample) -> I32 at sample {
+  x + ({
+    let t = ticks~().down~(2)
+    accu~(t).down~(2) at sample
+  })
+}
+
+pub flow direct_down(x: I32 at sample) -> I32 at sample {
+  x + (accu~(ticks~().down~(2)).down~(2) at sample)
+}
+
+test "a let of a part at sample / 2 is read by a part at sample / 2" {
+  // t = 1, 2, 3, 4 at the samples 0, 2, 4, 6 and the sums 1, 3, 6, 10.
+  let xs: [I32; 8] = [0; 8]
+  let a = split_down.render(xs, 8.0)
+  let b = direct_down.render(xs, 8.0)
+  assert a.out[0] == 1 && a.out[1] == 1 && a.out[2] == 3 && a.out[3] == 3 && a.out[4] == 6 && a.out[5] == 6 && a.out[6] == 10 && a.out[7] == 10
+  assert b.out[0] == 1 && b.out[1] == 1 && b.out[2] == 3 && b.out[3] == 3 && b.out[4] == 6 && b.out[5] == 6 && b.out[6] == 10 && b.out[7] == 10
+}
+
+pub flow split_computed_slow(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  let t = ticks~().down~(4)
+  if k > 0 {
+    let q = t * 2
+    (q at sample) + x
+  } else { x }
+}
+
+pub flow direct_computed_slow(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  let t = ticks~().down~(4)
+  if k > 0 { ((t * 2) at sample) + x } else { x }
+}
+
+test "a computed let at sample / 4 in a branch chosen at init is held for the samples" {
+  // t = 1 at the samples 0 .. 3 and 2 at 4 .. 7.
+  let xs: [I32; 8] = [10, 20, 30, 40, 50, 60, 70, 80]
+  let a = split_computed_slow.render(split_computed_slow.Config { k: 1 }, xs, 8.0)
+  let b = split_computed_slow.render(split_computed_slow.Config { k: 0 }, xs, 8.0)
+  let c = direct_computed_slow.render(direct_computed_slow.Config { k: 1 }, xs, 8.0)
+  assert a.out[0] == 12 && a.out[3] == 42 && a.out[4] == 54 && a.out[7] == 84
+  assert b.out[0] == 10 && b.out[3] == 40 && b.out[4] == 50 && b.out[7] == 80
+  assert c.out[0] == 12 && c.out[3] == 42 && c.out[4] == 54 && c.out[7] == 84
+}
+
+pub flow split_slow_of_param(p: I32 at param) -> I32 at sample {
+  {
+    let q = (p at (sample / 4)) * 2
+    q at sample
+  }
+}
+
+pub flow direct_slow_of_param(p: I32 at param) -> I32 at sample {
+  ((p at (sample / 4)) * 2) at sample
+}
+
+test "a let of a value of param with an at to sample / 4 reads the param of the call" {
+  // §11.3: a value decided by values of no tick only is an expression of `param`, whatever clock `at` gives it ("刻まない値だけで決まる式は、`at` で付けたクロックによらず…"). p = 1 for the samples 0 and 1, 5 from the sample 2, and the
+  // sample 2 is not a tick of sample / 4.
+  var s: [I32; 6] = [0; 6]
+  var d: [I32; 6] = [0; 6]
+  var a = split_slow_of_param.init(8.0)
+  var b = direct_slow_of_param.init(8.0)
+  split_slow_of_param.process(inout a, split_slow_of_param.Params { p: 1 }, inout s.slice(0, 2))
+  direct_slow_of_param.process(inout b, direct_slow_of_param.Params { p: 1 }, inout d.slice(0, 2))
+  split_slow_of_param.process(inout a, split_slow_of_param.Params { p: 5 }, inout s.slice(2, 6))
+  direct_slow_of_param.process(inout b, direct_slow_of_param.Params { p: 5 }, inout d.slice(2, 6))
+  assert s[0] == 2 && s[1] == 2 && s[2] == 10 && s[3] == 10 && s[4] == 10 && s[5] == 10
+  assert d[0] == 2 && d[1] == 2 && d[2] == 10 && d[3] == 10 && d[4] == 10 && d[5] == 10
+}
+
+pub flow split_time_at_slow(x: U32 at sample) -> U32 at sample {
+  {
+    let s = sample_tick() at (sample / 4)
+    let q = s * 3
+    (q at sample) + x
+  }
+}
+
+pub flow direct_time_at_slow(x: U32 at sample) -> U32 at sample {
+  (((sample_tick() at (sample / 4)) * 3) at sample) + x
+}
+
+test "a let of sample_tick at sample / 4 keeps the time of its tick" {
+  let xs: [U32; 6] = [1, 2, 3, 4, 5, 6]
+  let a = split_time_at_slow.render(xs, 8.0)
+  let b = direct_time_at_slow.render(xs, 8.0)
+  assert a.out[0] == 1 && a.out[3] == 4 && a.out[4] == 17 && a.out[5] == 18
+  assert b.out[0] == 1 && b.out[3] == 4 && b.out[4] == 17 && b.out[5] == 18
+}

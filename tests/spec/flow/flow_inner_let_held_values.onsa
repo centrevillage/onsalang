@@ -1,0 +1,321 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+// M11-06 C/t1, S-1513, S-1582: values of a let of a nested block whose value is held for a faster stage, of branches chosen at `init` or `param`, and of work that does not belong to the stage of the block value.
+// In pairs: `split_X` writes the lets, `direct_X` is the same flow with the lets of the body or the values written where they are read, and both have the values derived by hand from the direct form.
+// §11.3: "値は `let` に分けても分けなくても同じである"; "ブロックの式のクロックと段の数え方は、最後の値の式で決まる…中の `let` は書いた位置の式として別に数える"; "条件の位置の中の `init`・`param` の式は、その位置を選ぶ条件…が全て `init`・`param` の段で決まるなら、
+// 式の段と条件の段のうち最も速い段で、条件が成り立つときだけ評価する"; "条件のどれかが…（イベント、`sample / N`、`sample`）で決まるなら巻き上げず、評価が届いたときに評価する"; "`init` の式は `init` で 1 回評価し".
+
+pub fn slow(n: I32) -> I32 {
+  100 / n
+}
+
+pub rt fn pick[T: Copy](a: T, b: T, first: Bool) -> T {
+  if first { a } else { b }
+}
+
+pub flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample {
+  x + c
+}
+
+pub flow accu(x: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n
+}
+
+// ---------------------------------------------------------------- a let of `init` read at `param`, through two blocks
+
+pub flow split_init_to_param(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  x + ({
+    let a = {
+      let b = k * 3
+      b + 1
+    }
+    let c = a * p
+    c + a
+  })
+}
+
+pub flow direct_init_to_param(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let a = k * 3 + 1
+  x + (a * p + a)
+}
+
+test "a let of init read by lets of param keeps its value over the calls" {
+  // k = 2: a = 7. The call with p = 3 gives x + 28, the call with p = 5 gives x + 42.
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  var s: [I32; 4] = [0; 4]
+  var d: [I32; 4] = [0; 4]
+  var a = split_init_to_param.init(split_init_to_param.Config { k: 2 }, 8.0)
+  var b = direct_init_to_param.init(direct_init_to_param.Config { k: 2 }, 8.0)
+  split_init_to_param.process(inout a, split_init_to_param.Params { p: 3 }, xs.slice(0, 2), inout s.slice(0, 2))
+  direct_init_to_param.process(inout b, direct_init_to_param.Params { p: 3 }, xs.slice(0, 2), inout d.slice(0, 2))
+  split_init_to_param.process(inout a, split_init_to_param.Params { p: 5 }, xs.slice(2, 4), inout s.slice(2, 4))
+  direct_init_to_param.process(inout b, direct_init_to_param.Params { p: 5 }, xs.slice(2, 4), inout d.slice(2, 4))
+  assert s[0] == 29 && s[1] == 30 && s[2] == 45 && s[3] == 46
+  assert d[0] == 29 && d[1] == 30 && d[2] == 45 && d[3] == 46
+}
+
+// ---------------------------------------------------------------- lets of `param` read at `sample`
+
+pub flow split_param_chain(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  x * ({
+    let g = p * 2
+    let h = g + 1
+    h
+  })
+}
+
+pub flow direct_param_chain(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let h = p * 2 + 1
+  x * h
+}
+
+test "lets of param read at sample follow the param of each call" {
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  var s: [I32; 4] = [0; 4]
+  var d: [I32; 4] = [0; 4]
+  var a = split_param_chain.init(8.0)
+  var b = direct_param_chain.init(8.0)
+  split_param_chain.process(inout a, split_param_chain.Params { p: 3 }, xs.slice(0, 2), inout s.slice(0, 2))
+  direct_param_chain.process(inout b, direct_param_chain.Params { p: 3 }, xs.slice(0, 2), inout d.slice(0, 2))
+  split_param_chain.process(inout a, split_param_chain.Params { p: 0 }, xs.slice(2, 4), inout s.slice(2, 4))
+  direct_param_chain.process(inout b, direct_param_chain.Params { p: 0 }, xs.slice(2, 4), inout d.slice(2, 4))
+  assert s[0] == 7 && s[1] == 14 && s[2] == 3 && s[3] == 4
+  assert d[0] == 7 && d[1] == 14 && d[2] == 3 && d[3] == 4
+}
+
+// ---------------------------------------------------------------- a function that is not `rt` in a branch chosen at `init`
+
+pub flow split_init_choice(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  if k > 0 {
+    let g = slow(k)
+    x + g
+  } else {
+    let g = slow(k + 1)
+    x - g
+  }
+}
+
+pub flow direct_init_choice(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  if k > 0 { x + slow(k) } else { x - slow(k + 1) }
+}
+
+test "a let of a branch chosen at init calls a function that is not rt" {
+  // k = 4: x + 25. k = -3: x - (100 / -2) = x + 50. k = 0: the branch of k > 0 is not taken, so 100 / 0 is not computed: x - 100.
+  let xs: [I32; 2] = [1, 2]
+  let a = split_init_choice.render(split_init_choice.Config { k: 4 }, xs, 8.0)
+  let b = split_init_choice.render(split_init_choice.Config { k: -3 }, xs, 8.0)
+  let c = split_init_choice.render(split_init_choice.Config { k: 0 }, xs, 8.0)
+  let d = direct_init_choice.render(direct_init_choice.Config { k: 4 }, xs, 8.0)
+  let e = direct_init_choice.render(direct_init_choice.Config { k: -3 }, xs, 8.0)
+  let f = direct_init_choice.render(direct_init_choice.Config { k: 0 }, xs, 8.0)
+  assert a.out[0] == 26 && a.out[1] == 27
+  assert b.out[0] == 51 && b.out[1] == 52
+  assert c.out[0] == -99 && c.out[1] == -98
+  assert d.out[0] == 26 && d.out[1] == 27
+  assert e.out[0] == 51 && e.out[1] == 52
+  assert f.out[0] == -99 && f.out[1] == -98
+}
+
+pub flow split_init_then_param(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  match k {
+    0 => x,
+    _ => {
+      let g = slow(k)
+      let h = g + p
+      x * h
+    },
+  }
+}
+
+pub flow direct_init_then_param(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  match k { 0 => x, _ => x * (slow(k) + p) }
+}
+
+test "an arm chosen at init holds a let of init and a let of param" {
+  // k = 4, p = 1: g = 25, h = 26. k = 0: the arm of `_` is not taken.
+  let xs: [I32; 2] = [1, 2]
+  let a = split_init_then_param.render(split_init_then_param.Config { k: 4 }, split_init_then_param.Params { p: 1 }, xs, 8.0)
+  let b = split_init_then_param.render(split_init_then_param.Config { k: 0 }, split_init_then_param.Params { p: 1 }, xs, 8.0)
+  let c = direct_init_then_param.render(direct_init_then_param.Config { k: 4 }, direct_init_then_param.Params { p: 1 }, xs, 8.0)
+  let d = direct_init_then_param.render(direct_init_then_param.Config { k: 0 }, direct_init_then_param.Params { p: 1 }, xs, 8.0)
+  assert a.out[0] == 26 && a.out[1] == 52
+  assert b.out[0] == 1 && b.out[1] == 2
+  assert c.out[0] == 26 && c.out[1] == 52
+  assert d.out[0] == 1 && d.out[1] == 2
+}
+
+// ---------------------------------------------------------------- the same let name in two arms of a match at `param`, each read by a part
+
+pub flow split_param_arms(x: I32 at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  match mode {
+    0 => {
+      let c = p * 2
+      pp~(x, c) + c
+    },
+    1 => {
+      let c = p + 10
+      pp~(x, c) * c
+    },
+    _ => x,
+  }
+}
+
+pub flow direct_param_arms(x: I32 at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  match mode { 0 => pp~(x, p * 2) + p * 2, 1 => pp~(x, p + 10) * (p + 10), _ => x }
+}
+
+test "the lets of two arms of a match at param, each read by a part" {
+  // p = 3. mode 0: c = 6, x + 12. mode 1: c = 13, (x + 13) * 13. mode 2: x.
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = split_param_arms.render(split_param_arms.Params { p: 3, mode: 0 }, xs, 8.0)
+  let b = split_param_arms.render(split_param_arms.Params { p: 3, mode: 1 }, xs, 8.0)
+  let c = split_param_arms.render(split_param_arms.Params { p: 3, mode: 2 }, xs, 8.0)
+  let d = direct_param_arms.render(direct_param_arms.Params { p: 3, mode: 0 }, xs, 8.0)
+  let e = direct_param_arms.render(direct_param_arms.Params { p: 3, mode: 1 }, xs, 8.0)
+  let f = direct_param_arms.render(direct_param_arms.Params { p: 3, mode: 2 }, xs, 8.0)
+  assert a.out[0] == 13 && a.out[1] == 14 && a.out[2] == 15
+  assert b.out[0] == 182 && b.out[1] == 195 && b.out[2] == 208
+  assert c.out[0] == 1 && c.out[2] == 3
+  assert d.out[0] == 13 && d.out[1] == 14 && d.out[2] == 15
+  assert e.out[0] == 182 && e.out[1] == 195 && e.out[2] == 208
+  assert f.out[0] == 1 && f.out[2] == 3
+}
+
+// ---------------------------------------------------------------- a branch of `sample` inside a branch of `param`
+
+pub flow split_sample_in_param(x: I32 at sample, gate: Bool at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  if mode > 0 {
+    let g = p * 2
+    if gate {
+      let h = g + 1
+      x * h
+    } else { x + g }
+  } else { x }
+}
+
+pub flow direct_sample_in_param(x: I32 at sample, gate: Bool at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  if mode > 0 { if gate { x * (p * 2 + 1) } else { x + p * 2 } } else { x }
+}
+
+test "a let of a branch of param is held for a branch of sample inside it" {
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [true, false, true, false]
+  let a = split_sample_in_param.render(split_sample_in_param.Params { p: 3, mode: 1 }, split_sample_in_param.In { x: xs, gate: gs }, 8.0)
+  let b = split_sample_in_param.render(split_sample_in_param.Params { p: 3, mode: 0 }, split_sample_in_param.In { x: xs, gate: gs }, 8.0)
+  let c = direct_sample_in_param.render(direct_sample_in_param.Params { p: 3, mode: 1 }, direct_sample_in_param.In { x: xs, gate: gs }, 8.0)
+  assert a.out[0] == 7 && a.out[1] == 8 && a.out[2] == 21 && a.out[3] == 10
+  assert b.out[0] == 1 && b.out[1] == 2 && b.out[2] == 3 && b.out[3] == 4
+  assert c.out[0] == 7 && c.out[1] == 8 && c.out[2] == 21 && c.out[3] == 10
+}
+
+// ---------------------------------------------------------------- the body of a `par`: a let of the index and a let without it; a generic function
+
+pub flow split_par_param(x: U32 at sample, p: U32 at param) -> [U32; 3] at sample {
+  let ys = par i in 0 ..< 3 {
+    let a = p * i
+    let b = p + 1
+    let c = a + b
+    x * c
+  }
+  ys
+}
+
+pub flow direct_par_param(x: U32 at sample, p: U32 at param) -> [U32; 3] at sample {
+  let ys = par i in 0 ..< 3 { x * (p * i + (p + 1)) }
+  ys
+}
+
+test "lets of param in the body of a par, with and without the index" {
+  // p = 2: c = 3, 5, 7.
+  let xs: [U32; 2] = [1, 2]
+  let a = split_par_param.render(split_par_param.Params { p: 2 }, xs, 8.0)
+  let b = direct_par_param.render(direct_par_param.Params { p: 2 }, xs, 8.0)
+  assert a.out[0][0] == 3 && a.out[1][0] == 5 && a.out[2][0] == 7
+  assert a.out[0][1] == 6 && a.out[1][1] == 10 && a.out[2][1] == 14
+  assert b.out[0][0] == 3 && b.out[1][0] == 5 && b.out[2][0] == 7
+  assert b.out[0][1] == 6 && b.out[1][1] == 10 && b.out[2][1] == 14
+}
+
+pub flow split_generic_param(x: I32 at sample, p: I32 at param, q: I32 at param, c: Bool at param) -> I32 at sample {
+  x * ({
+    let g = pick(p, q, c)
+    let h = g * 2
+    h
+  })
+}
+
+pub flow direct_generic_param(x: I32 at sample, p: I32 at param, q: I32 at param, c: Bool at param) -> I32 at sample {
+  x * (pick(p, q, c) * 2)
+}
+
+test "a let of param of a generic function" {
+  let xs: [I32; 2] = [1, 2]
+  let a = split_generic_param.render(split_generic_param.Params { p: 3, q: 5, c: true }, xs, 8.0)
+  let b = split_generic_param.render(split_generic_param.Params { p: 3, q: 5, c: false }, xs, 8.0)
+  let d = direct_generic_param.render(direct_generic_param.Params { p: 3, q: 5, c: true }, xs, 8.0)
+  assert a.out[0] == 6 && a.out[1] == 12
+  assert b.out[0] == 10 && b.out[1] == 20
+  assert d.out[0] == 6 && d.out[1] == 12
+}
+
+// ---------------------------------------------------------------- work that does not belong to the stage of the block value: a part in a `let _`, a block whose value is a constant
+
+pub flow split_discarded_part(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  x + ({
+    let _ = accu~(x)
+    p * 2
+  })
+}
+
+pub flow direct_discarded_part(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = accu~(x)
+  x + p * 2
+}
+
+test "a block of param with a part in a let _ gives the value of param" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = split_discarded_part.render(split_discarded_part.Params { p: 10 }, xs, 8.0)
+  let b = direct_discarded_part.render(direct_discarded_part.Params { p: 10 }, xs, 8.0)
+  assert a.out[0] == 21 && a.out[1] == 22 && a.out[2] == 23
+  assert b.out[0] == 21 && b.out[1] == 22 && b.out[2] == 23
+}
+
+pub flow split_constant_block(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  if gate {
+    let _ = accu~(x)
+    0
+  } else { x }
+}
+
+pub flow direct_constant_block(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  if gate { accu~(x) * 0 } else { x }
+}
+
+pub flow split_constant_value_of_a_let(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  x * ({
+    let _ = p * 3
+    2
+  })
+}
+
+pub flow direct_constant_value_of_a_let(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = p * 3
+  x * 2
+}
+
+test "a block whose value is a constant gives the constant" {
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [true, false, true, false]
+  let a = split_constant_block.render(split_constant_block.In { x: xs, gate: gs }, 8.0)
+  let b = direct_constant_block.render(direct_constant_block.In { x: xs, gate: gs }, 8.0)
+  let c = split_constant_value_of_a_let.render(split_constant_value_of_a_let.Params { p: 5 }, xs, 8.0)
+  let d = direct_constant_value_of_a_let.render(direct_constant_value_of_a_let.Params { p: 5 }, xs, 8.0)
+  assert a.out[0] == 0 && a.out[1] == 2 && a.out[2] == 0 && a.out[3] == 4
+  assert b.out[0] == 0 && b.out[1] == 2 && b.out[2] == 0 && b.out[3] == 4
+  assert c.out[0] == 2 && c.out[1] == 4 && c.out[3] == 8
+  assert d.out[0] == 2 && d.out[1] == 4 && d.out[3] == 8
+}

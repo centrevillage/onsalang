@@ -1,0 +1,231 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§12.5", "§9.2"]
+
+// M11-06 C/t2, S-1513, S-1581, S-1586 (tasks/inner_let/spec_approved.diff): the constant lets of nested blocks. Every value is worked out by hand.
+// - §11.3: "定数のクロックの式の評価（上）と巻き上げ（下）の単位も値の式で、中の `let` は書いた位置の式として別に数える"; "`par` の添字を読む定数のクロックの式は、複製ごとに、その添字の値で評価する";
+//   "条件が全て定数なら取られない枝は評価しない。`par` の本体では取るかを複製ごとに決める"; "条件の位置の中の定数のクロックの式は、その位置を選ぶ条件が決まる段で、条件が成り立つときだけ評価する".
+// - §11.3 (S-1586): a constant expression over the steps or the call depth of §12.5 is an expression of `init`, for all the replicas (one entry for them all); `onsa test` has no limit of the steps and
+//   keeps the depth of 128.
+//
+//   index_let:        c = i for i = 0..<4, sum 6x.
+//   index_chain:      d = 2 * T[i] + i = 2, 5, 8, 11, sum 26x.
+//   block_value:      g = 2.0 * 3.0 + 1.0 = 7.
+//   guarded_by_index: replica 0 does not take the branch (12 / 0 is not evaluated): x + 12x + 6x + 4x = 23x.
+//   in_arms_of_the_index: x + 6x + 3x = 10x.
+//   init_of_a_delay:  the delay of replica i starts with 10i: 0 + 10 * 100 + 20 * 10000 = 201000, then x0 * (1 + 100 + 10000).
+//   index_over_the_limit: 400000 + 400001 + 400002 = 1200003 iterations of one entry, over 2^20.
+
+use std.math.sum
+
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+const NONE: [F32; 0] = []
+const ONE: I32 = 1
+const ZERO: I32 = 0
+
+fn heavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+rt fn rheavy(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for _ in 0 ..< n {
+    s = s + 1.0
+  }
+  s
+}
+
+fn dive(n: U32) -> U32 {
+  if n == 0 { 0 } else { 1 + dive(n - 1) }
+}
+
+pub flow index_let(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 {
+    let c = F32.from(i)
+    x * c
+  })
+}
+
+pub flow index_chain(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 {
+    let c = T[i] * 2.0
+    let d = c + F32.from(i)
+    x * d
+  })
+}
+
+pub flow block_value(x: F32 at sample) -> F32 at sample {
+  let g = {
+    let a = 2.0
+    let b = a * 3.0
+    b + 1.0
+  }
+  x * g
+}
+
+pub flow block_with_a_sample_statement(x: F32 at sample) -> F32 at sample {
+  let g = {
+    let _ = x * 2.0
+    5.0
+  }
+  x * g
+}
+
+pub flow guarded_by_index(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 {
+    if i != 0 {
+      let c = 12 / i
+      x * F32.from(c)
+    } else {
+      x
+    }
+  })
+}
+
+pub flow in_arms_of_the_index(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 3 {
+    match i {
+      0 => x,
+      _ => {
+        let c = 6 / i
+        x * F32.from(c)
+      },
+    }
+  })
+}
+
+pub flow untaken_constant_branch(x: F32 at sample) -> F32 at sample {
+  if ONE == 1 {
+    x
+  } else {
+    let c = 100 / ZERO
+    x * F32.from(c)
+  }
+}
+
+pub flow init_of_a_delay(x: F32 at sample) -> F32 at sample {
+  let y = par i in 0 ..< 3 {
+    let z = F32.from(i) * 10.0
+    prev~(x, z)
+  }
+  y[0] + y[1] * 100.0 + y[2] * 10000.0
+}
+
+pub flow index_over_the_limit(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 3 {
+    let h = heavy(400000 + i)
+    x * h
+  })
+}
+
+pub flow over_under_init(x: F32 at sample, a: F32 at init) -> F32 at sample {
+  if a > 0.5 {
+    let h = heavy(1100000)
+    x * h
+  } else {
+    x
+  }
+}
+
+pub flow over_rt_under_sample(x: F32 at sample) -> F32 at sample {
+  if x > 0.5 {
+    let h = rheavy(1100000)
+    x * h
+  } else {
+    x
+  }
+}
+
+pub flow constant_under_param(x: F32 at sample, n: U32 at param) -> F32 at sample {
+  if n != 0 {
+    let q = 100 / ZERO
+    x + F32.from(q)
+  } else {
+    x
+  }
+}
+
+pub flow depth_of_the_index(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 2 {
+    let d = F32.from(dive(200 + i))
+    x * d
+  })
+}
+
+test "a constant of the index in a let of the body" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = index_let.render(xs, 8.0)
+  assert a.out[0] == 6.0 && a.out[1] == 12.0
+  let ys: [F32; 2] = [1.0, 0.5]
+  let b = index_chain.render(ys, 8.0)
+  assert b.out[0] == 26.0 && b.out[1] == 13.0
+}
+
+test "a block with lets whose value is a constant" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = block_value.render(xs, 8.0)
+  assert a.out[0] == 7.0 && a.out[1] == 14.0
+  let b = block_with_a_sample_statement.render(xs, 8.0)
+  assert b.out[0] == 5.0 && b.out[1] == 10.0
+}
+
+test "a let of a branch that a replica does not take is not evaluated in that replica" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = guarded_by_index.render(xs, 8.0)
+  assert a.out[0] == 23.0 && a.out[1] == 46.0
+  let b = in_arms_of_the_index.render(xs, 8.0)
+  assert b.out[0] == 10.0 && b.out[1] == 20.0
+}
+
+test "a let of a branch not taken by constant conditions is not evaluated" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = untaken_constant_branch.render(xs, 8.0)
+  assert a.out[0] == 1.0 && a.out[1] == 2.0
+}
+
+test "a constant let is the initial value of a delay of its replica" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = init_of_a_delay.render(xs, 8.0)
+  assert a.out[0] == 201000.0
+  assert a.out[1] == 10101.0
+}
+
+test "a let of the index over the steps is computed at init in every replica" {
+  let xs: [F32; 1] = [1.0]
+  let a = index_over_the_limit.render(xs, 8.0)
+  assert a.out[0] == 1200003.0
+}
+
+test "a written constant let over the steps under a condition of init" {
+  let xs: [F32; 1] = [1.0]
+  let a = over_under_init.render(over_under_init.Config { a: 1.0 }, xs, 8.0)
+  assert a.out[0] == 1100000.0
+  let b = over_under_init.render(over_under_init.Config { a: 0.0 }, xs, 8.0)
+  assert b.out[0] == 1.0
+}
+
+test "a written constant let over the steps calls an rt function under a condition of sample" {
+  let xs: [F32; 2] = [0.25, 1.0]
+  let a = over_rt_under_sample.render(xs, 8.0)
+  assert a.out[0] == 0.25
+  assert a.out[1] == 1100000.0
+}
+
+test "a constant let under a condition of param that does not hold: no panic" {
+  let xs: [F32; 1] = [0.5]
+  let a = constant_under_param.render(constant_under_param.Params { n: 0 }, xs, 8.0)
+  assert a.out[0] == 0.5
+}
+
+test "a constant let under a condition of param panics at the param stage, in a call of 0 frames" {
+  let _ = constant_under_param.render(constant_under_param.Params { n: 1 }, NONE, 8.0) //~ PANIC "a constant let under a condition of param panics at the param stage, in a call of 0 frames"
+}
+
+test "a let of the index over the depth panics at init" {
+  let _ = depth_of_the_index.init(8.0) //~ PANIC "a let of the index over the depth panics at init"
+}

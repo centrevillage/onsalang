@@ -1,0 +1,140 @@
+// onsa.toml
+// [package]
+// name = "flow_inner_let_bulk_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fib_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+//
+// [targets.host.memory]
+// bulk = true
+// fast_budget = 128
+// bulk_budget = 4096
+//
+// [test]
+// spec = ["§12.4", "§11.6"]
+// mode = "test"
+
+// M11-06 C/t2, S-1513, S-1543 (§12.4 with tasks/inner_let/spec_approved.diff): `@mem(bulk)` on a let of a nested block, on the outer let and on both. Each exported flow has a table or a delay line of 64 `F32`
+// (256 bytes) in the state, and the fast budget of 128 is less than that: a build that leaves it in fast memory is E0820. The values are by hand.
+// - "flow の本体とその中のブロックで `@mem(bulk)` を付けた `let` が束縛する名前の欄と、その `let` の修飾の名前（§11.6。中のブロックの `let` の欄を含む）が付く欄のうち、値が集成体（§12.7）のもの
+//   （`prev~` の欄は保存する値で見る）"; "外の `let` と中の `let` の両方に付けてもよい".
+
+use std.array
+
+const NONE: [U32; 0] = []
+
+fn make_table(k: F32) -> [F32; 64] {
+  array.from_fn(fn(i) { k + F32.from(i) })
+}
+
+@export
+pub flow inner_mark(k: F32 at init, j: U32 at sample) -> F32 at sample {
+  let z = {
+    @mem(bulk) let t = make_table(k)
+    t[j % 64]
+  }
+  z
+}
+
+@export
+pub flow outer_mark(k: F32 at init, j: U32 at sample) -> F32 at sample {
+  @mem(bulk) let z = {
+    let t = make_table(k)
+    t[j % 64]
+  }
+  z
+}
+
+@export
+pub flow both_marks(k: F32 at init, j: U32 at sample) -> F32 at sample {
+  @mem(bulk) let z = {
+    @mem(bulk) let t = make_table(k)
+    t[j % 64]
+  }
+  z
+}
+
+@export
+pub flow inner_mark_in_a_replica(k: F32 at init, j: U32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< 2 {
+    @mem(bulk) let t = make_table(k + 100.0 * F32.from(i))
+    t[j % 64]
+  }
+  ys[0] + ys[1]
+}
+
+@export
+pub flow inner_mark_in_a_branch(k: F32 at init, j: U32 at sample) -> F32 at sample {
+  let z = if k > 0.0 {
+    @mem(bulk) let t = make_table(k)
+    t[j % 64]
+  } else {
+    -1.0
+  }
+  z
+}
+
+@export
+pub flow inner_mark_on_a_prev_of_an_array(x: F32 at sample, j: U32 at sample) -> F32 at sample {
+  let z = {
+    @mem(bulk) let old: [F32; 64] = prev~([x; 64])
+    old[j % 64]
+  }
+  z
+}
+
+@export
+pub flow inner_mark_on_a_delay(x: F32 at sample) -> F32 at sample {
+  let z = {
+    @mem(bulk) let d = delay~(x, 64)
+    d
+  }
+  z
+}
+
+@export
+pub flow outer_mark_over_a_delay(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let z = {
+    let d = delay~(x, 64)
+    d
+  }
+  z
+}
+
+test "a table of a let of a nested block that a faster stage reads" {
+  let js: [U32; 2] = [0, 5]
+  let a = inner_mark.render(inner_mark.Config { k: 10.0 }, js, 8.0)
+  assert a.out[0] == 10.0 && a.out[1] == 15.0
+  let b = outer_mark.render(outer_mark.Config { k: 10.0 }, js, 8.0)
+  assert b.out[0] == 10.0 && b.out[1] == 15.0
+  let c = both_marks.render(both_marks.Config { k: 10.0 }, js, 8.0)
+  assert c.out[0] == 10.0 && c.out[1] == 15.0
+}
+
+test "a table in each replica and in a branch" {
+  let js: [U32; 2] = [0, 5]
+  let a = inner_mark_in_a_replica.render(inner_mark_in_a_replica.Config { k: 1.0 }, js, 8.0)
+  assert a.out[0] == 102.0 && a.out[1] == 112.0
+  let b = inner_mark_in_a_branch.render(inner_mark_in_a_branch.Config { k: 2.0 }, js, 8.0)
+  assert b.out[0] == 2.0 && b.out[1] == 7.0
+  let c = inner_mark_in_a_branch.render(inner_mark_in_a_branch.Config { k: 0.0 }, js, 8.0)
+  assert c.out[0] == -1.0 && c.out[1] == -1.0
+}
+
+test "a previous value and a delay line of a let of a nested block" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let js: [U32; 3] = [0, 63, 1]
+  let a = inner_mark_on_a_prev_of_an_array.render(inner_mark_on_a_prev_of_an_array.In { x: xs, j: js }, 8.0)
+  assert a.out[0] == 0.0 && a.out[1] == 1.0 && a.out[2] == 2.0
+  let b = inner_mark_on_a_delay.render(xs, 8.0)
+  assert b.out[0] == 0.0 && b.out[2] == 0.0
+  let c = outer_mark_over_a_delay.render(xs, 8.0)
+  assert c.out[0] == 0.0 && c.out[2] == 0.0
+}
