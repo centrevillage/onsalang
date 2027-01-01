@@ -68,14 +68,6 @@ pub flow block_value(x: F32 at sample) -> F32 at sample {
   x * g
 }
 
-pub flow block_with_a_sample_statement(x: F32 at sample) -> F32 at sample {
-  let g = {
-    let _ = x * 2.0
-    5.0
-  }
-  x * g
-}
-
 pub flow guarded_by_index(x: F32 at sample) -> F32 at sample {
   sum(par i in 0 ..< 4 {
     if i != 0 {
@@ -170,8 +162,6 @@ test "a block with lets whose value is a constant" {
   let xs: [F32; 2] = [1.0, 2.0]
   let a = block_value.render(xs, 8.0)
   assert a.out[0] == 7.0 && a.out[1] == 14.0
-  let b = block_with_a_sample_statement.render(xs, 8.0)
-  assert b.out[0] == 5.0 && b.out[1] == 10.0
 }
 
 test "a let of a branch that a replica does not take is not evaluated in that replica" {

@@ -1136,19 +1136,25 @@ test "each index" {
     );
 }
 
+fn expect_later_statement(src: &str) {
+    let (_, a) = load(src);
+    assert!(
+        matches!(&a.diagnostics[..], [d] if d.code == onsa_diag::Code::E0200 && d.span.text_in(src).starts_with("let _")),
+        "{src}: {:?}",
+        a.diagnostics
+    );
+}
+
 #[test]
-fn inner_let_statement_runs_inside_a_constant_operand() {
-    let (tests, _) = run(r#"flow f(x: I32 at sample) -> I32 at sample {
+fn inner_let_after_a_constant_operand_waits() {
+    expect_later_statement(
+        "flow f(x: I32 at sample) -> I32 at sample {
   x * (2 + ({
     let _ = 10 / x
     5
   }))
-}
-test "statement" {
-  let xs: [I32; 1] = [0]
-  let _ = f.render(xs, 8.0)
-}"#);
-    assert_eq!(tests, [("statement".into(), Some("division by zero".into()))]);
+}",
+    );
 }
 
 #[test]
@@ -1196,60 +1202,27 @@ test "held" {
 }
 
 #[test]
-fn inner_let_unread_by_the_argument_runs_only_on_the_chosen_sample() {
+fn inner_let_after_the_argument_in_a_sample_branch_waits() {
     for arg in ["let _ = dv(p)\n 3", "let _ = dv(p)\n p", "let a = dv(p + 1)\n let _ = dv(p)\n a"] {
-        let src = r#"rt fn dv(n: I32) -> I32 { 100 / n }
+        let src = "rt fn dv(n: I32) -> I32 { 100 / n }
 flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample { x + c }
 flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
   if x > 0 { pp~(x, { ARG }) } else { x }
-}
-test "empty" {
-  let xs: [I32; 1] = [1]
-  var ys: [I32; 1] = [7]
-  var s = f.init(8.0)
-  f.process(inout s, f.Params { p: 0 }, xs.slice(0, 0), inout ys.slice(0, 0))
-  assert ys[0] == 7
-}
-test "negative" {
-  let xs: [I32; 2] = [-1, 0]
-  let y = f.render(f.Params { p: 0 }, xs, 8.0)
-  assert y.out[0] == -1 && y.out[1] == 0
-}
-test "positive" {
-  let xs: [I32; 1] = [1]
-  let _ = f.render(f.Params { p: 0 }, xs, 8.0)
-}"#
+}"
         .replace("ARG", arg);
-        let (tests, _) = run(&src);
-        assert_eq!(
-            tests,
-            [("empty".into(), None), ("negative".into(), None), ("positive".into(), Some("division by zero".into()))],
-            "{arg}"
-        );
-        if arg.contains("let a") {
-            let (tests, _) = run(&src.replace("p: 0", "p: -1"));
-            assert_eq!(tests[0], ("empty".into(), Some("division by zero".into())));
-        }
+        expect_later_statement(&src);
     }
 }
 
 #[test]
-fn inner_let_unread_by_the_argument_keeps_the_arguments_own_condition() {
-    let (tests, _) = run(r#"flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample { x + c }
+fn inner_let_after_the_arguments_own_condition_waits() {
+    expect_later_statement(
+        "flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample { x + c }
 flow f(x: I32 at sample, p: I32 at param, q: I32 at param) -> I32 at sample {
   if x > 0 {
     pp~(x, if q == 0 { let _ = 100 / p
       p } else { 3 })
   } else { x }
-}
-test "other branch" {
-  let xs: [I32; 1] = [1]
-  let y = f.render(f.Params { p: 0, q: 1 }, xs, 8.0)
-  assert y.out[0] == 4
-}
-test "selected" {
-  let xs: [I32; 1] = [1]
-  let _ = f.render(f.Params { p: 0, q: 0 }, xs, 8.0)
-}"#);
-    assert_eq!(tests, [("other branch".into(), None), ("selected".into(), Some("division by zero".into()))]);
+}",
+    );
 }

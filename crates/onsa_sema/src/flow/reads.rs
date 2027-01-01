@@ -48,6 +48,12 @@ fn position(rows: &Positions, init: ExprId) -> Option<&Position> {
     rows.get(&(init, UseId::Position))?.as_ref()
 }
 
+impl Position {
+    fn runs(&self) -> bool {
+        self.place != Place::Alias && !(self.place == Place::Const && self.guard.compile_time())
+    }
+}
+
 impl FlowInfo {
     pub(super) fn position(&self, init: ExprId) -> Option<&Position> {
         position(&self.positions, init)
@@ -55,9 +61,7 @@ impl FlowInfo {
 
     /// The stage function that binds this inner statement (§11.3).
     pub fn inner_stage(&self, init: ExprId) -> Option<ClockStage> {
-        self.position(init)
-            .filter(|p| p.place != Place::Alias && !(p.place == Place::Const && p.guard.compile_time()))
-            .map(|p| self.run_stage(p.at))
+        self.position(init).filter(|p| p.runs()).map(|p| self.run_stage(p.at))
     }
 
     pub fn guarded_constant(&self, init: ExprId) -> bool {
@@ -89,6 +93,7 @@ pub(super) struct Marked {
     pub(super) aliases: HashMap<LocalId, (ExprId, Vec<Proj>)>,
     /// Direct roots requiring nonlocal evaluation or a save at stage end.
     pub(super) blocked: HashSet<usize>,
+    pub(super) later: Option<Span>,
     pub(super) read_at: HashMap<LocalId, BTreeSet<ClockStage>>,
     pub(super) sample_rate_at: Option<ClockStage>,
     /// `FlowInfo::eval_at`, `FlowInfo::time_at`, `FlowInfo::work` (of the
@@ -182,6 +187,10 @@ fn local_reads(
     reads
 }
 
+/// Expression making the value and its evaluation stage. A compile-time
+/// value (None) precedes even init.
+type ValueUnit = (ExprId, Option<ClockStage>);
+
 struct Marker<'a> {
     ast: &'a Ast,
     text: &'a str,
@@ -195,6 +204,8 @@ struct Marker<'a> {
     non_rt: &'a HashSet<ExprId>,
     /// The `let` whose initializer is marked now (its index), or the output.
     consumer: usize,
+    unit: Option<ValueUnit>,
+    units: HashMap<ExprId, ValueUnit>,
     /// The conditions on the path to the expression marked now, each with
     /// the conditions on its own path (§11.3: of an `if`, the left of `&&` /
     /// `||`, the scrutinee and the guards before of a `match`).
@@ -305,6 +316,8 @@ pub(super) fn mark_all(
         flow: id,
         non_rt: &info.non_rt,
         consumer: info.output_index(),
+        unit: None,
+        units: HashMap::default(),
         conds: Vec::new(),
         path: Vec::new(),
         cond_read: HashSet::default(),
@@ -343,6 +356,7 @@ pub(super) fn mark_all(
             positions: Positions::default(),
             aliases: HashMap::default(),
             blocked: HashSet::default(),
+            later: None,
             read_at: HashMap::default(),
             sample_rate_at: None,
             eval_at: BTreeSet::new(),
@@ -512,7 +526,15 @@ impl Marker<'_> {
         // The tail alone determines a block's value. Start each statement
         // at its own stage before choosing fields for its subexpressions.
         let binding = self.info.innermost_let(e).filter(|&k| self.info.let_at(k).init == e);
-        let outer = self.konst;
+        let outer = (self.konst, self.unit);
+        let unit = *self.unit.get_or_insert((e, Some(at)));
+        // Keep the first value walk, before restoring the choices of a
+        // discard in an argument. A guard can be read again at another stage.
+        if let Some(k) = binding
+            && !self.info.scopes.direct(self.info.let_at(k).block)
+        {
+            self.units.entry(e).or_insert(unit);
+        }
         if binding.is_some() {
             self.konst = false;
         }
@@ -547,7 +569,7 @@ impl Marker<'_> {
         } else {
             self.mark_value(e, at, g, binding);
         }
-        self.konst = outer;
+        (self.konst, self.unit) = outer;
     }
 
     fn mark_value(&mut self, e: ExprId, at: ClockStage, g: Cond, binding: Option<usize>) {
@@ -600,8 +622,12 @@ impl Marker<'_> {
                 self.read_conds(at, usize::MAX);
             }
         }
+        if binding.is_some() {
+            self.unit = Some((e, Some(at)));
+        }
         let at = match place {
             Place::Hoist(s) | Place::Field(s) | Place::Arm(s) => {
+                self.unit = Some((e, Some(s)));
                 // A part of a condition read again (`read_conds`) is in the
                 // table once.
                 if !self.seen.insert(e) {
@@ -636,6 +662,7 @@ impl Marker<'_> {
                 s
             }
             Place::Check(_) | Place::Const => {
+                self.unit = Some((e, (!g.compile_time()).then(|| g.decided(at))));
                 let first = self.seen.insert(e);
                 if !g.compile_time() && constant.is_none() {
                     if let Place::Check(s) = place {
@@ -773,7 +800,13 @@ impl Marker<'_> {
                             if s != ClockStage::SAMPLE {
                                 self.arg = UseId::Part(r.expr);
                             }
+                            let distance = node.is_some_and(|n| {
+                                matches!(n.kind,
+                                PlanKind::Vdelay { d, split: VdelaySplit::Const, .. } if d == r.expr)
+                            });
+                            let unit = self.unit.replace((r.expr, (!distance).then_some(s)));
                             self.mark_arg(r.expr, s, g, at);
+                            self.unit = unit;
                             (self.arg, self.saving) = (arg, saving);
                         }
                     }
@@ -1242,10 +1275,22 @@ impl Marker<'_> {
     }
 
     fn check_conditional(&mut self) {
-        let uses = self.info.uses.terminals(self.ast, self.info.all_lets(), &self.part_args, &self.local_reads);
+        let uses = self.info.uses.terminals(self.ast, self.info, &self.part_args, &self.local_reads);
         for (k, end) in uses.iter().enumerate() {
             let init = self.info.let_at(k).init;
             let scope = position(&self.out.positions, init);
+            // S-1513. A chain ending only in discards must not run after
+            // the unit making the value. Event sources have no order.
+            if !end.value
+                && self.out.later.is_none()
+                && let Some(p) = scope.filter(|p| p.runs())
+                && self.units[&init].1.is_none_or(|s| match s {
+                    ClockStage::Init | ClockStage::Param => s < p.at,
+                    _ => s.stored_slower_than(p.at),
+                })
+            {
+                self.out.later = Some(self.info.let_at(k).span);
+            }
             // The prefix ends at the argument's entry. Choices made inside
             // that same argument already belong to its evaluation.
             let cut =

@@ -509,7 +509,7 @@ pub(super) fn build(
     if info.complete {
         info.mark_gone(id, &a.inputs.never);
         info.checks = m.checks;
-        if let Some(span) = pending_inner(info, ast, &m.hoisted, m.blocked) {
+        if let Some(span) = pending_inner(info, ast, &m.hoisted, m.blocked, m.later) {
             info.complete = false;
             return reads::unused(a, id, ast, info)
                 .or_else(|| Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[])));
@@ -530,7 +530,11 @@ fn pending_inner(
     ast: &onsa_syntax::ast::Ast,
     hoisted: &[hoist::Marked],
     mut closed: HashSet<usize>,
+    later: Option<Span>,
 ) -> Option<Span> {
+    if later.is_some() {
+        return later;
+    }
     let inner = |l: &FlowLet| !info.scopes.direct(l.block);
     let rows = info.all_lets().iter().enumerate().filter(|(_, l)| inner(l));
     let (_, first) = rows.clone().next()?;

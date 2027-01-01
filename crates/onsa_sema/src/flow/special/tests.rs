@@ -49,11 +49,20 @@ fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
     }
     // The callees already have their final tables. Close each fresh plan
     // with those callees, without rechecking the declaration paths (E0808).
-    let original_diags = std::mem::take(&mut a.diagnostics);
+    let mut original_diags = std::mem::take(&mut a.diagnostics);
     plan::entries::reclose(&pkg, &mut a, &mut rebuilt);
     assert!(a.diagnostics.is_empty(), "{} {:?}", path.display(), a.diagnostics);
     for (id, new) in &rebuilt {
         same(a.plan(*id).unwrap(), new, path, &a.def(id.flow).name);
+    }
+    // S-1513: only specialization reads the second sample input of add at param.
+    if path.ends_with("negative/flow_inner_let_faster_statement.onsa") {
+        let m = &pkg.modules[0];
+        let arg = m.text.find("add~(x, {").unwrap();
+        let stmt = "let _ = 100 / x";
+        let start = (arg + m.text[arg..].find(stmt).unwrap()) as u32;
+        let span = Span::new(m.file, start, start + stmt.len() as u32);
+        original_diags.push(Feature::InnerLet.diagnostic(Stage::Flow, span, &[]));
     }
     let enabled = specialized(&pkg);
     assert_eq!(enabled.diagnostics, original_diags, "{}", path.display());
@@ -585,22 +594,22 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
     let a = specialized(&pkg);
     assert!(a.diagnostics.is_empty());
     let mut f = a.plan(decl(&a, "f")).unwrap().clone();
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_none());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_none());
     let y = f.let_at(1).locals[0];
     assert_eq!(f.own_stage(y), Some(ClockStage::SAMPLE));
     assert!(!f.let_at(1).state);
     f.read_at.get_mut(&y).unwrap().insert(ClockStage::Param);
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_some());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_some());
     f.read_at.get_mut(&y).unwrap().remove(&ClockStage::Param);
     let key = (f.let_at(2).init, reads::UseId::Position);
     f.positions.insert(key, None);
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_some());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_some());
     f.positions.remove(&key);
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_some());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_some());
 }
 
 #[test]
-fn inner_let_discard_runs_apart_from_the_tail() {
+fn inner_let_discard_after_the_binding_waits() {
     for (rhs, value) in [("100 / p", "a"), ("x + x", "p"), ("m + 1", "p")] {
         let a = analyze(&format!(
             "pub flow f(x: I32 at sample, p: I32 at param, a: I32 at init, m: I32 at event) -> I32 at sample {{
@@ -611,7 +620,87 @@ fn inner_let_discard_runs_apart_from_the_tail() {
   o + x
 }}"
         ));
-        assert!(a.diagnostics.is_empty(), "{rhs}: {:?}", a.diagnostics);
+        assert!(
+            matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)),
+            "{rhs}: {:?}",
+            a.diagnostics
+        );
+    }
+}
+
+fn later_statement(src: &str, first: &str) {
+    let a = analyze(src);
+    assert!(
+        matches!(&a.diagnostics[..], [d] if d.code == Code::E0200 && d.feature == Some(Feature::InnerLet)
+            && d.span.text_in(src).starts_with(first)),
+        "{src}: {:?}",
+        a.diagnostics
+    );
+}
+
+#[test]
+fn inner_let_later_than_the_value_unit() {
+    let head = "flow ev(y: I32 at event) -> I32 at sample { y }
+flow id(y: I32 at sample) -> I32 at sample { y }
+pub flow f(x: I32 at sample, p: I32 at param, k: I32 at init, m: I32 at event) -> I32 at sample";
+    for body in [
+        "let g = if p > 0 { let _ = 100 / x\n p } else { 1 }\n x + g",
+        "let g = { let _ = 100 / k\n 2 }\n x + g",
+        "x + (if p > 0 { let _ = id~(x)\n 1 } else { 2 })",
+        "let ys = par i in 0 ..< 2 { x + (({ let a = p+1\n let _ = x/a\n a }) * 3) }\n ys[0]+ys[1]",
+        "prev~(x, { let _ = 100 / p\n k })",
+        "delay~(x, 4, { let _ = 100 / k\n 3 })",
+        "let g = if ((p > 0) at (sample / 2)) { let _ = 100/x\n 1 } else { 0 }\n g at sample",
+        "let t = (m,m)\n let g = match t { v => { let _ = x+v.0\n v.1 } }\n g+x",
+        "ev~(if m > 0 { let _ = k\n m } else { 0 })",
+        "id~(if k > 0 { let _ = x+1\n k } else { 0 })",
+        "prev~(x).when~(if p > 0 { let _ = 100/x\n true } else { false })",
+    ] {
+        later_statement(&format!("{head} {{ {body} }}"), "let _");
+    }
+    later_statement(
+        "pub flow f(x: I32 at sample, k: I32 at init) -> F32 at sample {
+  vdelay~(F32.from(x), { let _ = 100/k\n 1.0 }, 8)
+}",
+        "let _",
+    );
+    let chain = "let g = if k > 0 { let a = k+1\n let b = p+1\n let _ = 100/b\n a } else { 0 }\n x+g";
+    later_statement(&format!("{head} {{ {chain} }}"), "let b");
+    let a = analyze(&format!("{head} {{ let unused = x\n {chain} }}"));
+    assert!(matches!(&a.diagnostics[..], [d] if d.code == Code::E0309), "{:?}", a.diagnostics);
+}
+
+#[test]
+fn inner_let_value_unit_changes_on_specialization() {
+    let src = "pub flow f(x: I32 at sample, y: I32 at sample) -> I32 at sample {
+  let g = { let _ = 100 / x
+    y }
+  x + g
+}";
+    good(src);
+    later_statement(&format!("{src}\npub flow call(x: I32 at sample) -> I32 at sample {{ f~(x, 1) }}"), "let _");
+}
+
+#[test]
+fn inner_let_tail_alone_moves_or_the_value_reads_the_statement() {
+    for body in [
+        "x + ({ let _ = id~(x)\n p * 2 })",
+        "x * ({ let _ = 100 / p\n 2 })",
+        "prev~(x).when~({ let _ = 100 / p\n k > 0 })",
+        "id~(x).reset_if~({ let _ = 100 / x\n p > 0 })",
+        "let g = if k > 0 { let a = m\n let _ = a\n k } else { 0 }\n x + g",
+        "let g = if p > 0 { let _ = 3\n p } else { 1 }\n x + g",
+        "let g = { let a = x+1\n let b = a+2\n mk~(b) }\n g at sample",
+        "ev~(if m > 0 { let a = k+1\n m+a } else { 0 })",
+    ] {
+        good(&format!(
+            "flow id(y: I32 at sample) -> I32 at sample {{ y }}
+flow ev(y: I32 at event) -> I32 at sample {{ y }}
+flow mk(y: I32 at sample) -> I32 at event {{ Some(y) }}
+pub flow f(x: I32 at sample, p: I32 at param, k: I32 at init, m: I32 at event) -> I32 at sample {{
+  {body}
+}}"
+        ));
     }
 }
 
@@ -799,10 +888,10 @@ pub flow f(x: I32 at sample) -> I32 at sample {
     let key = (f.let_at(1).init, reads::UseId::Position);
     // pending_inner runs before the callees add their stage work.
     f.work.clear();
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_none());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_none());
     let p = f.positions.get_mut(&key).unwrap().as_mut().unwrap();
     assert_eq!(p.pars.pop(), Some(NodeId(0)));
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default()).is_some());
+    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_some());
     let mut inputs = crate::ConstInputs::default();
     inputs.never.insert((id.flow, f.nodes[1].expr));
     let a = crate::fresh(&pkg, &inputs);

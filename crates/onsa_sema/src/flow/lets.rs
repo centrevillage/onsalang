@@ -33,6 +33,8 @@ pub(super) struct Argument {
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Terminal {
+    /// Reaches a direct initializer or the output, possibly through a part.
+    pub(super) value: bool,
     // The shortest prefix suffices for every enclosing binding, even
     // through a chain with many readers. Keep its stage as a witness.
     pub(super) part: Option<Argument>,
@@ -157,22 +159,30 @@ impl Uses {
     pub(super) fn terminals(
         &self,
         ast: &Ast,
-        lets: &[FlowLet],
+        info: &FlowInfo,
         parts: &HashMap<ExprId, Argument>,
         reads: &HashSet<ExprId>,
     ) -> Vec<Terminal> {
         if self.is_empty() {
             return Vec::new();
         }
+        let lets = info.all_lets();
         let mut out = vec![Terminal::default(); lets.len()];
         for k in value_order(lets.iter().map(|l| l.parent)).into_iter().rev() {
             for &e in &self.readers[k] {
                 let root = self.roots[&e];
                 let via = match root {
                     Root::Inner(j) => out[j],
-                    Root::Use(UseId::Part(x)) => Terminal { part: parts.get(&x).copied(), ..Terminal::default() },
-                    _ => Terminal::default(),
+                    Root::Use(UseId::Part(x)) => {
+                        // An argument contributes to the value only if the
+                        // part's result does, even when it runs separately.
+                        let value =
+                            info.innermost_let(x).is_none_or(|j| info.scopes.direct(lets[j].block) || out[j].value);
+                        Terminal { value, part: parts.get(&x).copied(), ..Terminal::default() }
+                    }
+                    Root::Use(UseId::Position) => Terminal { value: true, ..Terminal::default() },
                 };
+                out[k].value |= via.value;
                 out[k].part = out[k].part.into_iter().chain(via.part).min();
                 out[k].unplaced |= via.unplaced || !reads.contains(&e);
                 // Follow the enclosing initializer and aliases to their ordinary

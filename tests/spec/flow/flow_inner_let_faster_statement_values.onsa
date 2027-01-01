@@ -1,0 +1,369 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§9.2", "§3.5"]
+
+// M11-06 U-X/t, S-1513 (amended): the forms that stay open next to the closed ones of spec/negative/flow_inner_let_faster_statement.onsa: a statement that the block value does not read runs at the stage of the unit or at a slower one,
+// also when the block is a direct operand of a faster expression, and the same work written outside the block. In pairs: `split_X` writes the statement in the block, `direct_X` writes it as a `let` of the body; both have the values
+// and the panics derived by hand.
+// S-1513: "単位の段は、その値を読む段である（部品の引数は部品がその入力を読む段、修飾子の条件は修飾子がその条件を読む段）": a condition of `when~`, and a condition of `reset_if~` with no clock of its own, are
+// read at `sample`, so a statement of `sample` in them is open, whatever the clock of the value is.
+// §11.3: "条件の位置の中の `init`・`param` の式は、その位置を選ぶ条件…が全て `init`・`param` の段で決まるなら、式の段と条件の段のうち最も速い段で、条件が成り立つときだけ評価する"; "`param` の式の値と panic は、`process` の呼び出しごとに 1 回
+// （0 フレームの呼び出しでも、§11.6）"; "`init` の段の式の panic は `init` で起きる"; "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する".
+
+const NONE: [I32; 0] = []
+const UNONE: [U32; 0] = []
+
+// ---------------------------------------------------------------- a statement of `param` in a value of `param`
+
+// p = 2 takes the branch and 100 / (2 * 0) panics; p = 0 does not take it, so 100 / (0 * -2) is not computed.
+pub flow split_stage_of_the_unit(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let g = if p > 0 {
+    let _ = 100 / (p * (p - 2))
+    p
+  } else {
+    -1
+  }
+  x + g
+}
+
+pub flow direct_stage_of_the_unit(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = if p > 0 { 100 / (p * (p - 2)) } else { 0 }
+  let g = if p > 0 { p } else { -1 }
+  x + g
+}
+
+test "a statement of param in a value of param gives the values" {
+  let xs: [I32; 2] = [10, 20]
+  let a = split_stage_of_the_unit.render(split_stage_of_the_unit.Params { p: 1 }, xs, 8.0)
+  let b = split_stage_of_the_unit.render(split_stage_of_the_unit.Params { p: 0 }, xs, 8.0)
+  let c = split_stage_of_the_unit.render(split_stage_of_the_unit.Params { p: 5 }, xs, 8.0)
+  let d = direct_stage_of_the_unit.render(direct_stage_of_the_unit.Params { p: 1 }, xs, 8.0)
+  let e = direct_stage_of_the_unit.render(direct_stage_of_the_unit.Params { p: 0 }, xs, 8.0)
+  let f = direct_stage_of_the_unit.render(direct_stage_of_the_unit.Params { p: 5 }, xs, 8.0)
+  assert a.out[0] == 11 && a.out[1] == 21
+  assert b.out[0] == 9 && b.out[1] == 19
+  assert c.out[0] == 15 && c.out[1] == 25
+  assert d.out[0] == 11 && d.out[1] == 21
+  assert e.out[0] == 9 && e.out[1] == 19
+  assert f.out[0] == 15 && f.out[1] == 25
+}
+
+test "the statement of the block panics at the param stage" {
+  let _ = split_stage_of_the_unit.render(split_stage_of_the_unit.Params { p: 2 }, NONE, 8.0) //~ PANIC "the statement of the block panics at the param stage"
+}
+
+test "the same statement as a let of the body panics at the param stage" {
+  let _ = direct_stage_of_the_unit.render(direct_stage_of_the_unit.Params { p: 2 }, NONE, 8.0) //~ PANIC "the same statement as a let of the body panics at the param stage"
+}
+
+// ---------------------------------------------------------------- a statement of `init` in values of `param` and of `init`
+
+pub flow split_slower_than_the_unit(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let g = {
+    let _ = 100 / k
+    p + 1
+  }
+  x + g
+}
+
+pub flow direct_slower_than_the_unit(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = 100 / k
+  let g = p + 1
+  x + g
+}
+
+pub flow split_init_under_a_condition(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  let g = if k > 0 {
+    let _ = 100 / (k - 2)
+    k
+  } else {
+    let _ = 100 / (k + 4)
+    7
+  }
+  x + g
+}
+
+pub flow direct_init_under_a_condition(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  let _ = if k > 0 { 100 / (k - 2) } else { 100 / (k + 4) }
+  let g = if k > 0 { k } else { 7 }
+  x + g
+}
+
+test "statements of init in values of param and of init give the values" {
+  let xs: [I32; 2] = [10, 20]
+  let a = split_slower_than_the_unit.render(split_slower_than_the_unit.Config { k: 2 }, split_slower_than_the_unit.Params { p: 3 }, xs, 8.0)
+  let b = direct_slower_than_the_unit.render(direct_slower_than_the_unit.Config { k: 2 }, direct_slower_than_the_unit.Params { p: 3 }, xs, 8.0)
+  assert a.out[0] == 14 && a.out[1] == 24
+  assert b.out[0] == 14 && b.out[1] == 24
+  let c = split_init_under_a_condition.render(split_init_under_a_condition.Config { k: 3 }, xs, 8.0)
+  let d = split_init_under_a_condition.render(split_init_under_a_condition.Config { k: 0 }, xs, 8.0)
+  let e = direct_init_under_a_condition.render(direct_init_under_a_condition.Config { k: 3 }, xs, 8.0)
+  let f = direct_init_under_a_condition.render(direct_init_under_a_condition.Config { k: 0 }, xs, 8.0)
+  assert c.out[0] == 13 && c.out[1] == 23
+  assert d.out[0] == 17 && d.out[1] == 27
+  assert e.out[0] == 13 && e.out[1] == 23
+  assert f.out[0] == 17 && f.out[1] == 27
+}
+
+test "a statement of init in a value of param panics at init" {
+  let _ = split_slower_than_the_unit.init(split_slower_than_the_unit.Config { k: 0 }, 8.0) //~ PANIC "a statement of init in a value of param panics at init"
+}
+
+test "the let of init of the body panics at init" {
+  let _ = direct_slower_than_the_unit.init(direct_slower_than_the_unit.Config { k: 0 }, 8.0) //~ PANIC "the let of init of the body panics at init"
+}
+
+test "the statement of the branch chosen at init panics at init" {
+  let _ = split_init_under_a_condition.init(split_init_under_a_condition.Config { k: 2 }, 8.0) //~ PANIC "the statement of the branch chosen at init panics at init"
+}
+
+test "the statement of the other branch chosen at init panics at init" {
+  let _ = split_init_under_a_condition.init(split_init_under_a_condition.Config { k: -4 }, 8.0) //~ PANIC "the statement of the other branch chosen at init panics at init"
+}
+
+// ---------------------------------------------------------------- a block that is a direct operand of a sample expression, under a condition of `param`
+
+// The block is an operand of `x + …`: the unit is the sample expression, so the statement of `param` is not faster. p = 3 panics at the param stage; p = 0 does not take the branch.
+pub flow split_operand_of_a_sample_expression(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if p > 0 {
+    x + ({
+      let _ = 100 / (p - 3)
+      2
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_operand_of_a_sample_expression(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = if p > 0 { 100 / (p - 3) } else { 0 }
+  if p > 0 { x + 2 } else { x }
+}
+
+test "a block that is a direct operand under a condition of param gives the values" {
+  let xs: [I32; 2] = [10, 20]
+  let a = split_operand_of_a_sample_expression.render(split_operand_of_a_sample_expression.Params { p: 1 }, xs, 8.0)
+  let b = split_operand_of_a_sample_expression.render(split_operand_of_a_sample_expression.Params { p: 0 }, xs, 8.0)
+  let c = direct_operand_of_a_sample_expression.render(direct_operand_of_a_sample_expression.Params { p: 1 }, xs, 8.0)
+  let d = direct_operand_of_a_sample_expression.render(direct_operand_of_a_sample_expression.Params { p: 0 }, xs, 8.0)
+  assert a.out[0] == 12 && a.out[1] == 22
+  assert b.out[0] == 10 && b.out[1] == 20
+  assert c.out[0] == 12 && c.out[1] == 22
+  assert d.out[0] == 10 && d.out[1] == 20
+}
+
+test "the statement of a direct operand panics at the param stage" {
+  let _ = split_operand_of_a_sample_expression.render(split_operand_of_a_sample_expression.Params { p: 3 }, NONE, 8.0) //~ PANIC "the statement of a direct operand panics at the param stage"
+}
+
+test "the let of the body for the direct operand panics at the param stage" {
+  let _ = direct_operand_of_a_sample_expression.render(direct_operand_of_a_sample_expression.Params { p: 3 }, NONE, 8.0) //~ PANIC "the let of the body for the direct operand panics at the param stage"
+}
+
+// ---------------------------------------------------------------- a chain read only by `let _`, at the stage of the unit
+
+pub flow split_chain_of_the_stage(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let g = {
+    let t = p * 2
+    let _ = 100 / (t - 4)
+    p + 1
+  }
+  x * g
+}
+
+pub flow direct_chain_of_the_stage(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let t = p * 2
+  let _ = 100 / (t - 4)
+  x * (p + 1)
+}
+
+test "a chain of param read by let _ in a value of param gives the values" {
+  let xs: [I32; 2] = [1, 2]
+  let a = split_chain_of_the_stage.render(split_chain_of_the_stage.Params { p: 3 }, xs, 8.0)
+  let b = direct_chain_of_the_stage.render(direct_chain_of_the_stage.Params { p: 3 }, xs, 8.0)
+  assert a.out[0] == 4 && a.out[1] == 8
+  assert b.out[0] == 4 && b.out[1] == 8
+}
+
+test "the chain of the block panics at the param stage" {
+  let _ = split_chain_of_the_stage.render(split_chain_of_the_stage.Params { p: 2 }, NONE, 8.0) //~ PANIC "the chain of the block panics at the param stage"
+}
+
+test "the chain of the body panics at the param stage" {
+  let _ = direct_chain_of_the_stage.render(direct_chain_of_the_stage.Params { p: 2 }, NONE, 8.0) //~ PANIC "the chain of the body panics at the param stage"
+}
+
+// ---------------------------------------------------------------- the body of a `par`: a statement of `param` of the index in a direct operand
+
+// Replica i computes 100 / (p - i): p = 1 panics in the replica of i = 1.
+pub flow split_statement_of_the_index(x: U32 at sample, p: U32 at param) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    x + ({
+      let _ = 100 / (p - i)
+      i
+    })
+  }
+}
+
+pub flow direct_statement_of_the_index(x: U32 at sample, p: U32 at param) -> [U32; 2] at sample {
+  let _ = par i in 0 ..< 2 { 100 / (p - i) }
+  par i in 0 ..< 2 { x + i }
+}
+
+test "a statement of the index in a par gives the values" {
+  let xs: [U32; 2] = [10, 20]
+  let a = split_statement_of_the_index.render(split_statement_of_the_index.Params { p: 2 }, xs, 8.0)
+  let b = direct_statement_of_the_index.render(direct_statement_of_the_index.Params { p: 2 }, xs, 8.0)
+  assert a.out[0][0] == 10 && a.out[1][0] == 11 && a.out[0][1] == 20 && a.out[1][1] == 21
+  assert b.out[0][0] == 10 && b.out[1][0] == 11 && b.out[0][1] == 20 && b.out[1][1] == 21
+}
+
+test "the statement of the replica panics at the param stage" {
+  let _ = split_statement_of_the_index.render(split_statement_of_the_index.Params { p: 1 }, UNONE, 8.0) //~ PANIC "the statement of the replica panics at the param stage"
+}
+
+test "the par of the body panics at the param stage" {
+  let _ = direct_statement_of_the_index.render(direct_statement_of_the_index.Params { p: 1 }, UNONE, 8.0) //~ PANIC "the par of the body panics at the param stage"
+}
+
+// ---------------------------------------------------------------- the closed form written outside the block
+
+// The work of `value_of_param_in_a_branch` of the negative case: `100 / x` runs at every sample while p > 0.
+pub flow outside_the_block(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = if p > 0 { 100 / x } else { 0 }
+  let g = if p > 0 { p } else { 1 }
+  x + g
+}
+
+test "the statement moved outside the block gives the values" {
+  let xs: [I32; 2] = [1, 2]
+  let zs: [I32; 2] = [1, 0]
+  let a = outside_the_block.render(outside_the_block.Params { p: 5 }, xs, 8.0)
+  let b = outside_the_block.render(outside_the_block.Params { p: 0 }, zs, 8.0)
+  let c = outside_the_block.render(outside_the_block.Params { p: 1 }, NONE, 8.0)
+  assert a.out[0] == 6 && a.out[1] == 7
+  assert b.out[0] == 2 && b.out[1] == 1
+  assert c.out.len() == 0
+}
+
+test "the statement moved outside the block panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = outside_the_block.render(outside_the_block.Params { p: 1 }, zs, 8.0) //~ PANIC "the statement moved outside the block panics at the sample where x is 0"
+}
+
+// ---------------------------------------------------------------- the conditions of modifiers: the modifier reads them at `sample`
+
+pub flow accu(x: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n
+}
+
+// ---------------------------------------------------------------- a condition of `when~` of `param`, read at every sample (also while the part is stopped)
+
+pub flow split_condition_of_when(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  accu~(x).when~({
+    let _ = 100 / x
+    p > 0
+  })
+}
+
+pub flow direct_condition_of_when(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = 100 / x
+  accu~(x).when~(p > 0)
+}
+
+test "a statement of sample in a condition of when of param gives the values" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = split_condition_of_when.render(split_condition_of_when.Params { p: 1 }, xs, 8.0)
+  let b = split_condition_of_when.render(split_condition_of_when.Params { p: 0 }, xs, 8.0)
+  let c = direct_condition_of_when.render(direct_condition_of_when.Params { p: 1 }, xs, 8.0)
+  let d = direct_condition_of_when.render(direct_condition_of_when.Params { p: 0 }, xs, 8.0)
+  assert a.out[0] == 1 && a.out[1] == 3 && a.out[2] == 6
+  assert b.out[0] == 0 && b.out[1] == 0 && b.out[2] == 0
+  assert c.out[0] == 1 && c.out[1] == 3 && c.out[2] == 6
+  assert d.out[0] == 0 && d.out[1] == 0 && d.out[2] == 0
+}
+
+test "the statement in the condition of when panics while the part is stopped" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = split_condition_of_when.render(split_condition_of_when.Params { p: 0 }, zs, 8.0) //~ PANIC "the statement in the condition of when panics while the part is stopped"
+}
+
+test "the let of the body for the condition of when panics while the part is stopped" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = direct_condition_of_when.render(direct_condition_of_when.Params { p: 0 }, zs, 8.0) //~ PANIC "the let of the body for the condition of when panics while the part is stopped"
+}
+
+// ---------------------------------------------------------------- a condition of `when~` of an event, read at every sample as the last value
+
+pub flow split_condition_of_when_by_an_event(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  accu~(x).when~({
+    let _ = 100 / x
+    e > 0
+  })
+}
+
+pub flow direct_condition_of_when_by_an_event(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  let _ = 100 / x
+  accu~(x).when~(e > 0)
+}
+
+test "a statement of sample in a condition of when of an event gives the values" {
+  // The event 1 at the sample 1 and 0 at the sample 3: stopped before the first event, then 2, 2 + 3, and the last output is kept.
+  let es: [split_condition_of_when_by_an_event.Event; 2] = [split_condition_of_when_by_an_event.Event.e(1, 1), split_condition_of_when_by_an_event.Event.e(3, 0)]
+  let fs: [direct_condition_of_when_by_an_event.Event; 2] = [direct_condition_of_when_by_an_event.Event.e(1, 1), direct_condition_of_when_by_an_event.Event.e(3, 0)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let a = split_condition_of_when_by_an_event.render(es, xs, 8.0)
+  let b = direct_condition_of_when_by_an_event.render(fs, xs, 8.0)
+  assert a.out[0] == 0 && a.out[1] == 2 && a.out[2] == 5 && a.out[3] == 5
+  assert b.out[0] == 0 && b.out[1] == 2 && b.out[2] == 5 && b.out[3] == 5
+}
+
+test "the statement in the condition of an event panics at a sample with no event" {
+  let es: [split_condition_of_when_by_an_event.Event; 1] = [split_condition_of_when_by_an_event.Event.e(0, 1)]
+  let zs: [I32; 2] = [1, 0]
+  let _ = split_condition_of_when_by_an_event.render(es, zs, 8.0) //~ PANIC "the statement in the condition of an event panics at a sample with no event"
+}
+
+test "the let of the body for the condition of an event panics at a sample with no event" {
+  let fs: [direct_condition_of_when_by_an_event.Event; 1] = [direct_condition_of_when_by_an_event.Event.e(0, 1)]
+  let zs: [I32; 2] = [1, 0]
+  let _ = direct_condition_of_when_by_an_event.render(fs, zs, 8.0) //~ PANIC "the let of the body for the condition of an event panics at a sample with no event"
+}
+
+// ---------------------------------------------------------------- a condition of `reset_if~` of `param`, read at every sample
+
+pub flow split_condition_of_reset(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  accu~(x).reset_if~({
+    let _ = 100 / x
+    p > 0
+  })
+}
+
+pub flow direct_condition_of_reset(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = 100 / x
+  accu~(x).reset_if~(p > 0)
+}
+
+test "a statement of sample in a condition of reset of param gives the values" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let a = split_condition_of_reset.render(split_condition_of_reset.Params { p: 1 }, xs, 8.0)
+  let b = split_condition_of_reset.render(split_condition_of_reset.Params { p: 0 }, xs, 8.0)
+  let c = direct_condition_of_reset.render(direct_condition_of_reset.Params { p: 1 }, xs, 8.0)
+  let d = direct_condition_of_reset.render(direct_condition_of_reset.Params { p: 0 }, xs, 8.0)
+  assert a.out[0] == 1 && a.out[1] == 2 && a.out[2] == 3
+  assert b.out[0] == 1 && b.out[1] == 3 && b.out[2] == 6
+  assert c.out[0] == 1 && c.out[1] == 2 && c.out[2] == 3
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 6
+}
+
+test "the statement in the condition of reset panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = split_condition_of_reset.render(split_condition_of_reset.Params { p: 0 }, zs, 8.0) //~ PANIC "the statement in the condition of reset panics at the sample where x is 0"
+}
+
+test "the let of the body for the condition of reset panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = direct_condition_of_reset.render(direct_condition_of_reset.Params { p: 0 }, zs, 8.0) //~ PANIC "the let of the body for the condition of reset panics at the sample where x is 0"
+}

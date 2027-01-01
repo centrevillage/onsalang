@@ -1,0 +1,202 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§11.10", "§18.1"]
+
+// M11-06 U-X/t, S-1513 (amended): a statement of a nested block that the value of the block does not read (a `let _`, or a chain read only by `let _`) and that runs at a stage faster than the unit that evaluates the block as
+// a part of its value is E0200 in this version (Feature::InnerLet). The unit is a `let` (an inner `let` too) or the output, an argument of a part, a condition of a modifier, the initial value or the distance of a built-in delay, or the
+// hoisted or constant expression that holds the block as a part. The stage of the unit is the stage that reads its value (the stage at which the part reads the input, or the modifier reads the condition). The marker is on the first such `let` of the unit in the written order. The forms that stay open are in spec/flow/flow_inner_let_faster_statement_values.onsa.
+// §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する"; "ブロックの式のクロックと段の数え方は、最後の値の式で決まる".
+
+pub rt fn keep[T: Copy](v: T) -> T {
+  v
+}
+
+pub flow accu(x: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n
+}
+
+pub flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample {
+  x + c
+}
+
+pub flow add(x: I32 at sample, c: I32 at sample) -> I32 at sample {
+  x + c
+}
+
+pub flow ticks() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  n
+}
+
+// ---------------------------------------------------------------- the value of a `let`
+
+// `let` of `param`, statement of `sample`, under a condition.
+pub flow value_of_param_in_a_branch(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let g = if p > 0 {
+    let _ = 100 / x                                 //~ E0200
+    p
+  } else {
+    1
+  }
+  x + g
+}
+
+// `let` of `param` with no condition, a part in the statement; of the two later statements, the first is reported.
+pub flow value_of_param_with_a_part(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let g = {
+    let _ = accu~(x)                                //~ E0200
+    let _ = x * 2
+    p * 2
+  }
+  x + g
+}
+
+// `let` of `init`, statement of `param`, in an arm chosen at `init`.
+pub flow value_of_init_in_an_arm(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let g = match k {
+    0 => {
+      let _ = 100 / p                               //~ E0200
+      k + 1
+    },
+    _ => 1,
+  }
+  x + g
+}
+
+// The value of an event, statement of `sample`.
+pub flow value_of_an_event(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  let v = if e > 0 {
+    let _ = 100 / x                                 //~ E0200
+    e
+  } else {
+    0
+  }
+  x + v
+}
+
+// The value of the slower ticks of `sample / 2`, statement of `sample`.
+pub flow value_of_a_slower_tick(x: I32 at sample) -> I32 at sample {
+  let g = {
+    let _ = 100 / x                                 //~ E0200
+    ticks~().down~(2)
+  }
+  x + (g at sample)
+}
+
+// A constant value, statement of `sample`.
+pub flow block_with_a_sample_statement(x: F32 at sample) -> F32 at sample {
+  let g = {
+    let _ = x * 2.0                                 //~ E0200
+    5.0
+  }
+  x * g
+}
+
+// The unit is the inner `let` `h` of `param`, not the `let` `y` of `sample` that holds it.
+pub flow value_of_an_inner_let(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let y = {
+    let h = {
+      let _ = 100 / x                               //~ E0200
+      p
+    }
+    h + x
+  }
+  y
+}
+
+// A chain read only by `let _`: the head `t` is a later statement too, and it is written first.
+pub flow chain_read_by_an_underscore(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let g = {
+    let t = x * 2                                   //~ E0200
+    let _ = accu~(t)
+    p * 2
+  }
+  x + g
+}
+
+// The head `t` of the chain is of `param`, as the unit: the first later statement is the `let _`.
+pub flow chain_with_a_head_of_the_unit(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let g = {
+    let t = p * 2
+    let _ = accu~(x * t)                            //~ E0200
+    p + 1
+  }
+  x + g
+}
+
+// ---------------------------------------------------------------- an argument of a part, a condition of a modifier, a built-in delay
+
+// The argument of `param` of a part, a generic function in the statement, under a condition.
+pub flow argument_of_a_part(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  pp~(x, if p > 0 {
+    let _ = keep(x)                                 //~ E0200
+    p
+  } else {
+    1
+  })
+}
+
+// The argument for an input of `sample` is of `param`: the part reads the input as one of `param` (§11.3), so the unit is of `param`.
+pub flow argument_of_a_sample_input(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  add~(x, {
+    let _ = 100 / x                                 //~ E0200
+    p
+  })
+}
+
+// The condition of `reset_if~` is of an event.
+pub flow condition_of_reset_by_an_event(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  accu~(x).reset_if~({
+    let _ = 100 / x                                 //~ E0200
+    e > 0
+  })
+}
+
+// The initial value of `prev~` is of `init`, statement of `param`.
+pub flow initial_value_of_a_delay(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  prev~(x, {
+    let _ = 100 / p                                 //~ E0200
+    k
+  })
+}
+
+// The distance of `vdelay~` is of `param`, statement of `sample`.
+pub flow distance_of_a_delay(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  vdelay~(x, {
+    let _ = x * 2.0                                 //~ E0200
+    p
+  }, 8)
+}
+
+// ---------------------------------------------------------------- a hoisted expression that holds the block as a part
+
+// An `if` of `param` as an operand of a `sample` operation.
+pub flow hoisted_if_operand(x: I32 at sample, q: I32 at param) -> I32 at sample {
+  x + (if q > 0 {
+    let _ = accu~(x)                                //~ E0200
+    1
+  } else {
+    2
+  })
+}
+
+// An operation of `param` that holds the block as its operand.
+pub flow hoisted_operation(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  x + (({
+    let a = p + 1
+    let _ = x / a                                   //~ E0200
+    a
+  }) * 3)
+}
+
+// The same in the body of a `par`.
+pub flow hoisted_operation_in_a_par(x: U32 at sample, p: U32 at param) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    x + (({
+      let a = p + i + 1
+      let _ = x / a                                 //~ E0200
+      a
+    }) * 3)
+  }
+}
