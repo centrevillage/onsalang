@@ -498,6 +498,7 @@ pub(super) fn build(
     info.events = plan::sources(info);
     let m = reads::mark_all((a, id), (ast, &module.text), info, &inputs, missing.as_ref());
     info.positions = m.positions;
+    info.aliases = m.aliases;
     (info.read_at, info.sample_rate_at) = (m.read_at, m.sample_rate_at);
     (info.eval_at, info.time_at, info.work) = (m.eval_at, m.time_at, m.work);
     (info.late, info.back) = (m.late, m.back);
@@ -507,13 +508,14 @@ pub(super) fn build(
     info.lets.all_mut().iter_mut().zip(state).for_each(|(l, s)| l.state = s);
     if info.complete {
         info.mark_gone(id, &a.inputs.never);
+        info.checks = m.checks;
         if let Some(span) = pending_inner(info, ast, &m.hoisted, m.blocked) {
             info.complete = false;
             return reads::unused(a, id, ast, info)
                 .or_else(|| Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[])));
         }
         plan::build(info, ast, m.hoisted);
-        (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);
+        (info.konsts, info.decided) = (m.konsts, m.decided);
         info.fallen = m.fallen;
         info.event_arms = m.event_arms;
         info.folds = super::never::folds(info, ast);
@@ -521,7 +523,7 @@ pub(super) fn build(
     m.diag
 }
 
-/// M11-06 Cb. Require one evaluation per statement. The roots
+/// M11-06 Cc. Require one evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
 fn pending_inner(
     info: &FlowInfo,
@@ -534,11 +536,6 @@ fn pending_inner(
     let (_, first) = rows.clone().next()?;
     if rows.clone().count() != info.positions.len() {
         return Some(first.span);
-    }
-    for (k, l) in info.all_lets().iter().enumerate() {
-        if l.mem.is_some() {
-            closed.insert(info.work_root(k));
-        }
     }
     // A feedback loop may pass through an intermediate binding that
     // neither writes nor names the delay. Use the full reads (including
@@ -559,7 +556,7 @@ fn pending_inner(
         let root = info.work_root(k);
         // Keep the already supported local-only roots of a loop (A).
         let state = !matches!(node.kind, PlanKind::Par { state: false, .. });
-        if info.gone(NodeId(i as u32)) || matches!(node.clock, Clock::Event(_)) || state && loop_roots.contains(&root) {
+        if info.gone(NodeId(i as u32)) || state && loop_roots.contains(&root) {
             closed.insert(root);
         }
         conditions.extend(node.chain.iter().filter_map(|m| m.cond));
@@ -567,14 +564,18 @@ fn pending_inner(
     // Hoists may move independent expressions, but not a statement.
     let lets = info.all_lets();
     let mut allowed = HashSet::default();
-    for &(e, s, ..) in hoisted {
+    // A check in a sibling branch has its own work, like an independent hoist.
+    let checks = info.checks.iter().map(|(&e, &s)| (e, s));
+    for (e, s) in hoisted.iter().map(|&(e, s, ..)| (e, s)).chain(checks) {
         let k = info.innermost_let(e).map_or(info.output_index(), |k| info.work_root(k));
         let span = ast.expr(e).span;
         let next = lets.partition_point(|l| l.span.start < span.start);
-        let independent = (hoist::GUARDED.contains(&s) || s.slow_tick())
+        let independent = (hoist::GUARDED.contains(&s) || s.slow_tick() || matches!(s, ClockStage::Event(_)))
             && !info.late.contains(&e)
             && !lets.get(next).is_some_and(|l| span.contains(l.span.start));
-        if !conditions.contains(&e) && !independent {
+        if !conditions.contains(&e) && !independent
+            || info.checks.contains_key(&e) && info.uses.initializer(e).is_some()
+        {
             closed.insert(k);
         }
         allowed.insert((k as u32, s));
@@ -590,13 +591,10 @@ fn pending_inner(
             };
             let Some(stage) = l.stage.stage() else { return false };
             replica
-                && p.place == hoist::Place::Here
+                && matches!(p.place, hoist::Place::Here | hoist::Place::Alias)
                 && p.root == info.work_root(k)
                 && !closed.contains(&p.root)
                 && stage <= p.at
-                // A local read can occur at the event or where its value is
-                // reached (§11.3). Only a field across stages waits for Cc.
-                && (!l.state || !matches!(stage, ClockStage::Event(_)))
                 && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| at >= p.at)))
         });
         if !local {

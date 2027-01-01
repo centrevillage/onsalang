@@ -1,0 +1,22 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_bulk_c.onsa tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
+@ a table of a let of a nested block that a faster stage reads
+render flow_inner_let_bulk_c.inner_mark sr=0x41000000 cfg k=0x41200000 in j=[0 5]
+out=[0x41200000 0x41700000]
+render flow_inner_let_bulk_c.outer_mark sr=0x41000000 cfg k=0x41200000 in j=[0 5]
+out=[0x41200000 0x41700000]
+render flow_inner_let_bulk_c.both_marks sr=0x41000000 cfg k=0x41200000 in j=[0 5]
+out=[0x41200000 0x41700000]
+@ a table in each replica and in a branch
+render flow_inner_let_bulk_c.inner_mark_in_a_replica sr=0x41000000 cfg k=0x3f800000 in j=[0 5]
+out=[0x42cc0000 0x42e00000]
+render flow_inner_let_bulk_c.inner_mark_in_a_branch sr=0x41000000 cfg k=0x40000000 in j=[0 5]
+out=[0x40000000 0x40e00000]
+render flow_inner_let_bulk_c.inner_mark_in_a_branch sr=0x41000000 cfg k=0x00000000 in j=[0 5]
+out=[0xbf800000 0xbf800000]
+@ a previous value and a delay line of a let of a nested block
+render flow_inner_let_bulk_c.inner_mark_on_a_prev_of_an_array sr=0x41000000 in x=[0x3f800000 0x40000000 0x40400000] j=[0 63 1]
+out=[0x00000000 0x3f800000 0x40000000]
+render flow_inner_let_bulk_c.inner_mark_on_a_delay sr=0x41000000 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x00000000 0x00000000 0x00000000]
+render flow_inner_let_bulk_c.outer_mark_over_a_delay sr=0x41000000 in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x00000000 0x00000000 0x00000000]

@@ -12,7 +12,7 @@ fn same(old: &FlowInfo, new: &FlowInfo, path: &Path, name: &str) {
     }
     compare!(clocks, lets, nodes, hoists, hoisted, checks, konsts, fields, places, default_pars, sample_rate_at);
     compare!(eval_at, time_at, work, late, back, stages, time, out_stage, read_at);
-    compare!(events, emit, burst, out_per_frame, unticked, complete);
+    compare!(aliases, events, emit, burst, out_per_frame, unticked, complete);
 }
 
 fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
@@ -600,7 +600,7 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
 }
 
 #[test]
-fn inner_let_discard_runs_apart_from_the_tail_except_at_events() {
+fn inner_let_discard_runs_apart_from_the_tail() {
     for (rhs, value) in [("100 / p", "a"), ("x + x", "p"), ("m + 1", "p")] {
         let a = analyze(&format!(
             "pub flow f(x: I32 at sample, p: I32 at param, a: I32 at init, m: I32 at event) -> I32 at sample {{
@@ -611,13 +611,22 @@ fn inner_let_discard_runs_apart_from_the_tail_except_at_events() {
   o + x
 }}"
         ));
-        let expected = if rhs.starts_with('m') { vec![Code::E0200] } else { vec![] };
-        assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), expected, "{rhs}");
+        assert!(a.diagnostics.is_empty(), "{rhs}: {:?}", a.diagnostics);
     }
 }
 
 #[test]
-fn inner_let_pending_outer_mem() {
+fn inner_let_outer_mem_needs_an_aggregate() {
+    for caller in ["", "pub flow call(j: U32 at sample) -> U32 at sample { table~(j, 2) }"] {
+        let src = format!(
+            "pub flow table(j: U32 at sample, p: U32 at param) -> U32 at sample {{
+  {{ @mem(bulk) let t = [p, p]\n t[j % 2] }}
+}}\n{caller}"
+        );
+        good(&src);
+        let a = analyze(&src.replace("t[j % 2]", "t[0] + j"));
+        assert!(matches!(&a.diagnostics[..], [d] if d.code == Code::E0818), "{:?}", a.diagnostics);
+    }
     let a = analyze(
         "pub flow f(x: F32 at sample) -> F32 at sample {
   @mem(bulk) let o = {
@@ -627,7 +636,7 @@ fn inner_let_pending_outer_mem() {
   o
 }",
     );
-    assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0200]);
+    assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0818]);
 }
 
 #[test]
@@ -670,6 +679,7 @@ flow acc(x: I32 at sample) -> I32 at sample { x }
 flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
 flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
     for body in [
+        "{ let e = mk~(x)\n (e at sample) + x }",
         "{ let t = (p * 2) at sample\n x * t }",
         "{ let t = { p * 2 }\n x * t }",
         "{ let _ = p * 2\n x * (p + 1) }",
@@ -681,7 +691,6 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
     }
     for body in [
         "{ let t = 2 * 3\n x * t }",
-        "{ @mem(bulk) let t = [p, p]\n x * t[0] }",
         "{ let t = x * (p + 1)\n prev~(t) }",
         "if x > 0 { let t = p * 2\n scale~(x, t) } else { x }",
         "prev~({ let t = x + 1\n t })",
@@ -690,7 +699,6 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
         "{ let t = x + 1\n let u = t\n delay~(u, 4) }",
         "{ let a: I32 = prev~(^b)\n let b = x + a\n b }",
         "if x > 0 { let t = p * 2\n let u = t\n scale~(x, u) } else { x }",
-        "{ let e = mk~(x)\n (e at sample) + x }",
         "{ let t default 0 = mk~(x)\n (t at sample) + x }",
     ] {
         for caller in ["", "pub flow call(x: I32 at sample) -> I32 at sample { f~(x, 2) }"] {
@@ -704,19 +712,39 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
 }
 
 #[test]
-fn event_locals_stay_in_the_argument_or_modifier_that_evaluates_them() {
+fn event_computations_in_param_branches_wait_even_through_an_alias() {
+    for caller in ["", "pub flow call(p: I32 at param, e: I32 at event) -> I32 at sample { f~(p, e, true) }"] {
+        let a = analyze(&format!(
+            "flow ev(x: I32 at sample, m: I32 at event) -> I32 at sample {{ x + m }}
+pub flow f(x: I32 at sample, m: I32 at event, mode: Bool at param) -> I32 at sample {{
+  if mode {{ let v = m + 1\n let w = v\n ev~(x, w) }} else {{ x }}
+}}
+{caller}"
+        ));
+        assert!(matches!(&a.diagnostics[..], [d] if d.code == Code::E0200), "{:?}", a.diagnostics);
+    }
+}
+
+#[test]
+fn event_locals_and_held_values_in_declarations_and_calls() {
     let head = "flow ev(x: I32 at sample, m: I32 at event) -> I32 at sample { x + m }
 flow acc(x: I32 at sample) -> I32 at sample { x }
 pub flow f(x: I32 at sample, m: I32 at event) -> I32 at sample";
     for caller in ["", "pub flow call(p: I32 at param, e: I32 at event) -> I32 at sample { f~(p, e) }"] {
         for body in [
+            "{ let v = m + 1\n x + v }",
+            "{ let v = m + 1\n ev~(x, v) + v }",
             "ev~(x, { let v = m + 1\n v })",
             "acc~(x).reset_if~({ let r = m > 5\n r })",
             "if x > 0 { let v = m\n x + v } else { x }",
         ] {
             good(&format!("{head} {{ {body} }}\n{caller}"));
         }
-        for body in ["{ let v = m + 1\n x + v }", "{ let v = m + 1\n ev~(x, v) }"] {
+        for body in [
+            "{ let v = m + 1\n ev~(x, v) }",
+            "{ let v = m + 1\n let w = v\n ev~(x, w) }",
+            "if x > 0 { let v = 2 * 3\n x + v } else { x }",
+        ] {
             let a = analyze(&format!("{head} {{ {body} }}\n{caller}"));
             assert!(matches!(&a.diagnostics[..], [d] if d.code == Code::E0200), "{body}: {:?}", a.diagnostics);
         }

@@ -504,6 +504,11 @@ pub(super) fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut V
     match &st.kind {
         AS::Let { pat, init, .. } => {
             if let Some(f) = &cx.flow
+                && f.info.inner_alias(*init)
+            {
+                return Ok(());
+            }
+            if let Some(f) = &cx.flow
                 && f.info.inner_stage(*init).is_some_and(|s| s != f.now.stage)
             {
                 return flow::walk_work(lw, cx, *init, out);

@@ -268,6 +268,9 @@ fn bulk<'f>(
     let owners = info.node_owners();
     let locals = info.let_of_local();
     let mut kept = vec![KeptFields::default(); info.all_lets().len()];
+    for (k, l) in info.all_lets().iter().enumerate() {
+        kept[k].marked = l.mem.is_some() || l.parent.is_some_and(|p| kept[p].marked);
+    }
     for f in fields {
         let k = match f.of {
             FieldOf::Let(v) => locals[&v],
@@ -279,7 +282,7 @@ fn bulk<'f>(
             },
             _ => continue,
         };
-        if info.all_lets().get(k).is_none_or(|l| l.mem.is_none()) {
+        if kept.get(k).is_none_or(|f| !f.marked) {
             continue;
         }
         let kept = &mut kept[k];
@@ -302,6 +305,15 @@ fn bulk<'f>(
         kept.scalar |= !f.bulk;
     }
     let module = module?;
+    // Parents precede their children. Collect the reasons too, for E0818.
+    for (k, l) in info.all_lets().iter().enumerate().rev() {
+        if let Some(p) = l.parent {
+            kept[p].moved |= kept[k].moved;
+            kept[p].child |= kept[k].child;
+            kept[p].scalar |= kept[k].scalar;
+            kept[p].hoist |= kept[k].hoist;
+        }
+    }
     for (l, kept) in info.all_lets().iter().zip(kept) {
         let Some(stmt) = l.mem else { continue };
         let StmtKind::Let { attrs, .. } = &module.parsed.ast.stmt(stmt).kind else { unreachable!() };
@@ -335,6 +347,7 @@ fn bulk<'f>(
 
 #[derive(Clone, Default)]
 struct KeptFields {
+    marked: bool,
     moved: bool,
     scalar: bool,
     child: bool,

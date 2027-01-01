@@ -1,0 +1,84 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_held_clocks.onsa tests=13 evaluated=13 unavailable=0 skipped=0 waiting=0
+@ a let at the events in a branch chosen at init
+render flow_inner_let_held_clocks.split_event_under_init sr=0x41000000 cfg k=1 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[12 13 18 19]
+render flow_inner_let_held_clocks.split_event_under_init sr=0x41000000 cfg k=0 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[1 2 3 4]
+render flow_inner_let_held_clocks.direct_event_under_init sr=0x41000000 cfg k=1 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[12 13 18 19]
+@ a let at the events of a plain block is held for the samples
+render flow_inner_let_held_clocks.split_event_plain sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[26 27 52 53]
+render flow_inner_let_held_clocks.direct_event_plain sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out=[26 27 52 53]
+@ a let at the events in each replica
+render flow_inner_let_held_clocks.split_event_par sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out[0]=[6 7 10 11]
+out[1]=[11 12 17 18]
+render flow_inner_let_held_clocks.direct_event_par sr=0x41000000 in x=[1 2 3 4] events=[0:m=5 2:m=7]
+out[0]=[6 7 10 11]
+out[1]=[11 12 17 18]
+@ a let of a part that emits events is read as the last value
+render flow_inner_let_held_clocks.split_maker sr=0x41000000 in x=[1 0 2 0 3]
+out=[11 10 32 30 53]
+render flow_inner_let_held_clocks.direct_maker sr=0x41000000 in x=[1 0 2 0 3]
+out=[11 10 32 30 53]
+@ two reads of one let of a maker read one instance
+render flow_inner_let_held_clocks.split_maker_read_twice sr=0x41000000 in x=[1 0 2]
+out=[1010 1010 3030]
+render flow_inner_let_held_clocks.direct_maker_read_twice sr=0x41000000 in x=[1 0 2]
+out=[1010 1010 3030]
+@ a maker in a let of an arm stops with the arm and keeps its last event
+render flow_inner_let_held_clocks.split_maker_in_arm sr=0x41000000 in x=[1 1 0 2] gate=[true false true true]
+out=[11 1 10 32]
+render flow_inner_let_held_clocks.direct_maker_in_arm sr=0x41000000 in x=[1 1 0 2] gate=[true false true true]
+out=[11 1 10 32]
+@ a let of a field shows the events of the samples on which its arm was not chosen
+render flow_inner_let_held_clocks.split_field sr=0x41000000 in x=[1 2 3 4] gate=[true false true true] events=[0:m={3} 1:m={5} 3:m={7}]
+out=[3 2 15 28]
+render flow_inner_let_held_clocks.direct_field sr=0x41000000 in x=[1 2 3 4] gate=[true false true true] events=[0:m={3} 1:m={5} 3:m={7}]
+out=[3 2 15 28]
+@ a chain of names and tuple elements is read where it is used
+render flow_inner_let_held_clocks.split_alias_chain sr=0x41000000 in x=[1 2 3 4] gate=[true false true true] events=[0:m=(0 (3 1)) 1:m=(0 (5 2)) 3:m=(0 (7 3))]
+out=[4 2 17 31]
+render flow_inner_let_held_clocks.direct_alias_chain sr=0x41000000 in x=[1 2 3 4] gate=[true false true true] events=[0:m=(0 (3 1)) 1:m=(0 (5 2)) 3:m=(0 (7 3))]
+out=[4 2 17 31]
+@ a let of a field in an arm chosen at param reads the last event of an earlier call
+init 0 flow_inner_let_held_clocks.split_field_under_param sr=0x41000000
+init 1 flow_inner_let_held_clocks.direct_field_under_param sr=0x41000000
+process 0 params mode=1 frames=2 in x=[1 2] events=[0:m={5}]
+out=[1 2]
+process 1 params mode=1 frames=2 in x=[1 2] events=[0:m={5}]
+out=[1 2]
+process 0 params mode=0 frames=2 in x=[3 4]
+out=[15 20]
+process 1 params mode=0 frames=2 in x=[3 4]
+out=[15 20]
+@ a let of a part at sample / 2 is read by a part at sample / 2
+render flow_inner_let_held_clocks.split_down sr=0x41000000 in x=[0 0 0 0 0 0 0 0]
+out=[1 1 3 3 6 6 10 10]
+render flow_inner_let_held_clocks.direct_down sr=0x41000000 in x=[0 0 0 0 0 0 0 0]
+out=[1 1 3 3 6 6 10 10]
+@ a computed let at sample / 4 in a branch chosen at init is held for the samples
+render flow_inner_let_held_clocks.split_computed_slow sr=0x41000000 cfg k=1 in x=[10 20 30 40 50 60 70 80]
+out=[12 22 32 42 54 64 74 84]
+render flow_inner_let_held_clocks.split_computed_slow sr=0x41000000 cfg k=0 in x=[10 20 30 40 50 60 70 80]
+out=[10 20 30 40 50 60 70 80]
+render flow_inner_let_held_clocks.direct_computed_slow sr=0x41000000 cfg k=1 in x=[10 20 30 40 50 60 70 80]
+out=[12 22 32 42 54 64 74 84]
+@ a let of a value of param with an at to sample / 4 reads the param of the call
+init 0 flow_inner_let_held_clocks.split_slow_of_param sr=0x41000000
+init 1 flow_inner_let_held_clocks.direct_slow_of_param sr=0x41000000
+process 0 params p=1 frames=2
+out=[2 2]
+process 1 params p=1 frames=2
+out=[2 2]
+process 0 params p=5 frames=4
+out=[10 10 10 10]
+process 1 params p=5 frames=4
+out=[10 10 10 10]
+@ a let of sample_tick at sample / 4 keeps the time of its tick
+render flow_inner_let_held_clocks.split_time_at_slow sr=0x41000000 in x=[1 2 3 4 5 6]
+out=[1 2 3 4 17 18]
+render flow_inner_let_held_clocks.direct_time_at_slow sr=0x41000000 in x=[1 2 3 4 5 6]
+out=[1 2 3 4 17 18]

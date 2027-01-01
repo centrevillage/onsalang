@@ -1837,8 +1837,7 @@ fn nested_plan(src: &str, name: &str) -> FlowInfo {
     f.clone()
 }
 
-// Bb and C still stop before planning. Retain the layout checks for
-// the delay argument and cross-stage reads.
+// Bb still stops before planning. Retain the layout checks for the delay argument.
 fn pending_plan(src: &str, name: &str) -> FlowInfo {
     use crate::flow::clocks::WALKED;
 
@@ -1976,7 +1975,7 @@ pub flow f(x: F32 at sample, m: F32 at event) -> F32 at sample {
   }
   z
 }";
-    let f = pending_plan(src, "f");
+    let f = nested_plan(src, "f");
     assert_eq!(names(&f, f.phase_nodes(None)), ["z.e.prev_0", "z.s.lp_0", "z.d.lp_0", "z.a.par_0", "z._0.lp_0"]);
 }
 

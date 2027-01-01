@@ -174,6 +174,8 @@ impl Hoist {
 /// Where the marking evaluates an expression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Place {
+    /// §11.3. Projected at each use, with no separate write.
+    Alias,
     /// In a field written at this stage.
     Hoist(ClockStage),
     /// In a field written at each tick of this stage whatever the conditions
@@ -599,6 +601,12 @@ impl Walk<'_> {
         tests::walked(info, ast, e, g);
         let mut parts = if g.top[0].is_some() { part_write(info, e, g) } else { Vec::new() };
         self.out.4.extend(parts.iter().map(|&s| (e, s)));
+        // The event of a call in a branch already implies that branch.
+        if !self.path.is_empty()
+            && let Some(s @ ClockStage::Event(_)) = info.inner_stage(e)
+        {
+            parts.push(s);
+        }
         self.out.3.extend(GUARDED.into_iter().filter_map(|s| Some(((e, s), g.cut(s)?))));
         if par != Owner::Output {
             self.out.2.insert(e, par);

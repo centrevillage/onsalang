@@ -25,4 +25,5 @@ mod walk;
 mod write;
 
 pub(crate) use check::check_all;
-pub(crate) use place::Proj;
+pub use place::Proj;
+pub(crate) use place::{fields_of, pattern_places};

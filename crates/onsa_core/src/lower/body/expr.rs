@@ -291,6 +291,20 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
 fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty: CTy) -> R<Expr> {
     let span = cx.expr(e).span;
     if let Target::Local(l) = t
+        && let Some((root, path)) = cx.flow.as_ref().and_then(|f| f.info.aliases.get(&l))
+    {
+        use onsa_sema::flow::Proj;
+        let mut value = lower_expr(lw, cx, *root)?;
+        for step in path {
+            value = match step {
+                Proj::Field(name) => field_by_name(lw, value, name, span)?,
+                Proj::Elem(i) => field(lw, value, *i)?,
+                _ => return Err(internal(span, "a non-field step in a clock alias")),
+            };
+        }
+        return Ok(value);
+    }
+    if let Target::Local(l) = t
         // At a stage an arm still binds its own locals, including in its guard.
         && (cx.clock_bindings.is_some()
             || cx.flow.is_some() && cx.info.locals[l.0 as usize].kind != onsa_sema::body::LocalKind::MatchBind)

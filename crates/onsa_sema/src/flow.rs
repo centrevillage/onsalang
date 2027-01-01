@@ -132,6 +132,7 @@ mod nodes;
 mod plan;
 mod reads;
 mod special;
+pub use crate::modes::Proj;
 #[doc(hidden)]
 pub use special::Specialization;
 pub use special::{FlowBody, FlowId, Flows};
@@ -376,6 +377,8 @@ pub struct FlowInfo {
     pub inputs: Vec<LocalId>,
     lets: lets::Lets,
     positions: reads::Positions,
+    /// Original name and projection of each inner alias of a tick (§11.3).
+    pub aliases: HashMap<LocalId, (ExprId, Vec<Proj>)>,
     binding_paths: Vec<String>,
     signal_paths: HashMap<LocalId, String>,
     pub nodes: Vec<PlanNode>,

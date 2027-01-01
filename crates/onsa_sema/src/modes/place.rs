@@ -27,7 +27,7 @@ pub(super) struct Place {
 /// stands for the whole of the enum value (§5.2, S-796): no step follows it.
 /// A path of fields taken out is of these too ([`crate::body::Taken`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub(crate) enum Proj {
+pub enum Proj {
     Field(String),
     Elem(u32),
     Index,
@@ -99,6 +99,11 @@ pub(super) fn place_of(ast: &Ast, names: &BodyNames, e: ExprId) -> Option<Place>
     Some(Place { root: LocalId(b.0), proj })
 }
 
+pub(crate) fn fields_of(ast: &Ast, names: &BodyNames, e: ExprId) -> Option<Vec<Proj>> {
+    let place = place_of(ast, names, e)?;
+    place.fields().then_some(place.proj)
+}
+
 /// What [`pattern_places`] gives each element to.
 pub(super) type Reads<'a> = dyn FnMut(Option<LocalId>, &[Proj], PatId) + 'a;
 
@@ -108,7 +113,7 @@ pub(super) type Reads<'a> = dyn FnMut(Option<LocalId>, &[Proj], PatId) + 'a;
 /// and a variant whose value it reads whole at its position (`None`, a
 /// variant before the locals of its payload, [`Proj::Payload`]); `_` none.
 /// Each branch of a choice has its own.
-pub(super) fn pattern_places(ast: &Ast, info: &BodyInfo, p: PatId, proj: &mut Vec<Proj>, f: &mut Reads<'_>) {
+pub(crate) fn pattern_places(ast: &Ast, info: &BodyInfo, p: PatId, proj: &mut Vec<Proj>, f: &mut Reads<'_>) {
     let kind = &ast.pat(p).kind;
     if matches!(kind, PatKind::TupleStruct { .. } | PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Path(_)) {
         f(None, proj, p);

@@ -478,7 +478,7 @@ fn writes_walked(f: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, s: ClockS
     let guarded = f.hoist_of(e).map(|h| f.hoist(h)).filter(|h| h.guarded && h.arms.is_empty());
     let here = guarded.map(|h| h.stage).or(f.check_of(e));
     (here == Some(s) && f.late.contains(&e) == late)
-        || (!late && f.position(e).is_some_and(|p| f.run_stage(p.at) == s))
+        || (!late && f.inner_stage(e) == Some(s))
         || (!late && f.part_at(ast, e, s))
         || ast.work_exprs(e).into_iter().any(|x| writes_walked(f, ast, x, s, late))
 }

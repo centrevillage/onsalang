@@ -54,7 +54,11 @@ impl FlowInfo {
 
     /// The stage function that binds this inner statement (§11.3).
     pub fn inner_stage(&self, init: ExprId) -> Option<ClockStage> {
-        self.position(init).map(|p| self.run_stage(p.at))
+        self.position(init).filter(|p| p.place != Place::Alias).map(|p| self.run_stage(p.at))
+    }
+
+    pub fn inner_alias(&self, init: ExprId) -> bool {
+        self.position(init).is_some_and(|p| p.place == Place::Alias)
     }
 
     pub fn replica_of_let(&self, k: usize) -> Option<NodeId> {
@@ -69,6 +73,7 @@ impl FlowInfo {
 /// What the marking gives.
 pub(super) struct Marked {
     pub(super) positions: Positions,
+    pub(super) aliases: HashMap<LocalId, (ExprId, Vec<Proj>)>,
     /// Direct roots requiring nonlocal evaluation or a save at stage end.
     pub(super) blocked: HashSet<usize>,
     pub(super) read_at: HashMap<LocalId, BTreeSet<ClockStage>>,
@@ -281,6 +286,7 @@ pub(super) fn mark_all(
         def: id,
         out: Marked {
             positions: Positions::default(),
+            aliases: HashMap::default(),
             blocked: HashSet::default(),
             read_at: HashMap::default(),
             sample_rate_at: None,
@@ -449,7 +455,7 @@ impl Marker<'_> {
         self.info.clocks.stage(block)?;
         let place = if self.konst { Place::Const } else { place };
         let at = match place {
-            Place::Here | Place::Const => at,
+            Place::Here | Place::Const | Place::Alias => at,
             Place::Hoist(s) | Place::Field(s) | Place::Arm(s) | Place::Check(s) => s,
             Place::Refuse(_) | Place::NotCopy(_) => return None,
         };
@@ -478,13 +484,21 @@ impl Marker<'_> {
             .map(|k| self.info.let_at(k))
             .filter(|l| l.init == e && !self.info.scopes.direct(l.block));
         let mut at = at;
+        let mut alias = false;
         if let Some(l) = inner
             && let Some(s) = l.stage.stage()
         {
             if matches!(s, ClockStage::Init | ClockStage::Param) {
                 at = g.tickless(s).unwrap_or(at);
-            } else if matches!(s, ClockStage::Tick(_)) && (g.admits(s) || s == ClockStage::SAMPLE) {
-                at = s;
+            } else {
+                alias = (s.slow_tick() || matches!(s, ClockStage::Event(_))) && self.alias(l, s);
+                if alias
+                    || g.admits(s)
+                    || s == ClockStage::SAMPLE
+                    || matches!(s, ClockStage::Event(_)) && self.choose.nodes.contains_key(&e)
+                {
+                    at = s;
+                }
             }
         }
         let (place, g) = match self.konst {
@@ -495,14 +509,19 @@ impl Marker<'_> {
             },
         };
         if let Some(l) = inner {
-            let row = self.evaluation(l.block, at, place, g);
+            let row = self.evaluation(l.block, at, if alias { Place::Alias } else { place }, g);
             if let Some(p) = position(&self.out.positions, e)
                 && row.as_ref().is_some_and(|r| r.at == p.at && r.arg == p.arg && r.path == p.path && r.pars == p.pars)
             {
                 return;
             }
             self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(row);
-            if g != Cond::None && g != Cond::Late && !self.konst {
+            if alias {
+                return;
+            }
+            if let ClockStage::Event(src) = at {
+                self.read_range(at, self.event_start(src), self.path.len());
+            } else if g != Cond::None && g != Cond::Late && !self.konst {
                 self.read_conds(at, usize::MAX);
             }
         }
@@ -528,7 +547,13 @@ impl Marker<'_> {
                 self.out.work.insert((self.consumer as u32, s));
                 self.mark_late(e);
                 if guarded {
-                    self.read_conds(s, usize::MAX);
+                    if let ClockStage::Event(src) = s
+                        && !self.out.positions.is_empty()
+                    {
+                        self.read_range(s, self.event_start(src), self.path.len());
+                    } else {
+                        self.read_conds(s, usize::MAX);
+                    }
                 }
                 if s.stored_slower_than(at) {
                     self.no_default(e, s, SlowField::Part);
@@ -555,7 +580,6 @@ impl Marker<'_> {
                     return;
                 }
                 if let Place::Check(s) = place {
-                    self.out.blocked.insert(self.consumer);
                     self.out.checks.insert(e, s);
                     self.out.work.insert((self.consumer as u32, s));
                     self.mark_late(e);
@@ -564,7 +588,7 @@ impl Marker<'_> {
                 }
                 return self.konst_parts(e, at, g);
             }
-            Place::Here => at,
+            Place::Here | Place::Alias => at,
             Place::Refuse(s) => {
                 // The first that refuses it: the join of two may be decided at neither's.
                 let of = |c: &Condition| self.choose.cond_stage(c.expr, at);
@@ -588,12 +612,23 @@ impl Marker<'_> {
                     if !self.info.uses.is_empty() {
                         self.local_read(e, id, at);
                     }
+                    let mut name_at = e;
+                    let id = if let Some(&(root, _)) = self.out.aliases.get(&id) {
+                        if let Some(s) = self.info.clocks.own_stage(id) {
+                            self.out.read_at.entry(id).or_default().insert(s);
+                        }
+                        name_at = root;
+                        let Target::Local(v) = self.body.targets[&root] else { unreachable!() };
+                        v
+                    } else {
+                        id
+                    };
                     self.out.read_at.entry(id).or_default().insert(at);
                     self.read_event_arm(id, at);
                     let own = self.info.clocks.own_stage(id).filter(|s| s.stored_slower_than(at));
                     if let Some(s) = own.filter(|_| self.body.locals[id.0 as usize].kind != LocalKind::MatchBind) {
-                        let name = expr.span.text_in(self.text);
-                        self.no_default(e, s, SlowField::Name(name));
+                        let name = self.ast.expr(name_at).span.text_in(self.text);
+                        self.no_default(name_at, s, SlowField::Name(name));
                     }
                 }
                 if let ExprKind::Field { base, .. } = &expr.kind
@@ -698,6 +733,34 @@ impl Marker<'_> {
         }
     }
 
+    // Flatten a name and the projections of the initializer and pattern once.
+    fn alias(&mut self, l: &FlowLet, s: ClockStage) -> bool {
+        let Some(x) = self.choose.of_name(l.init) else { return false };
+        let Some(names) = self.choose.a.names.get(&self.def) else { return false };
+        let Some(mut path) = crate::modes::fields_of(self.ast, names, l.init) else { return false };
+        let Target::Local(v) = self.body.targets[&x] else { return false };
+        self.local_read(x, v, s);
+        self.out.read_at.entry(v).or_default().insert(s);
+        let root = if let Some((root, prefix)) = self.out.aliases.get(&v) {
+            path.splice(..0, prefix.iter().cloned());
+            *root
+        } else {
+            x
+        };
+        crate::modes::pattern_places(self.ast, self.body, l.pat, &mut path, &mut |id, steps, _| {
+            if let Some(id) = id {
+                self.out.aliases.insert(id, (root, steps.to_vec()));
+            }
+        });
+        true
+    }
+
+    fn source(&self, e: ExprId) -> Option<ExprId> {
+        let x = self.choose.of_name(e)?;
+        let Target::Local(v) = self.body.targets[&x] else { return None };
+        Some(self.out.aliases.get(&v).map_or(x, |a| a.0))
+    }
+
     // Compare each edge once at the actual read, after mark_arg has
     // restricted the guard path. No walk back through chains of aliases.
     fn local_read(&mut self, e: ExprId, id: LocalId, at: ClockStage) {
@@ -707,7 +770,6 @@ impl Marker<'_> {
         }
         let Some(scope) = position(&self.out.positions, self.info.let_at(k).init) else { return };
         if self.saving
-            || self.arg != scope.arg && matches!(at, ClockStage::Event(_))
             || !self.path.starts_with(&scope.path)
             || !self.pars.starts_with(&scope.pars)
             || scope.at > at
@@ -741,9 +803,36 @@ impl Marker<'_> {
     /// where its arm is taken is [`Place::Arm`], whatever the conditions
     /// on the path (§11.3, S-1247).
     fn place(&mut self, e: ExprId, at: ClockStage, g: Cond) -> Place {
-        match self.choose.place(e, at, g) {
+        let mut place = self.choose.place(e, at, g);
+        if place == Place::Here
+            && !self.out.aliases.is_empty()
+            && let Some(Target::Local(v)) = self.body.targets.get(&e)
+            && self.out.aliases.get(v).is_some_and(|a| !a.1.is_empty())
+            && let Some(s) = self.info.clocks.own_stage(*v).filter(|&s| s.stored_slower_than(at))
+        {
+            place = Place::Field(s);
+        }
+        match place {
             Place::Here if self.initializers.contains(&e) => Place::Const,
-            Place::Field(s) if self.choose.of_name(e).is_some_and(|x| self.in_arm(x)) => Place::Arm(s),
+            Place::Field(s) => {
+                let Some(x) = self.source(e) else { return place };
+                if self.in_arm(x) {
+                    return Place::Arm(s);
+                }
+                // A computed inner root is bound only inside its own choices.
+                if let Some(Target::Local(v)) = self.body.targets.get(&x)
+                    && let Some(&k) = self.info.let_of_local().get(v)
+                    && let Some(p) = position(&self.out.positions, self.info.let_at(k).init)
+                    && !p.path.is_empty()
+                {
+                    if !g.admits(s) && !matches!(s, ClockStage::Event(src) if self.event_start(src) == self.path.len())
+                    {
+                        self.out.blocked.insert(self.consumer);
+                    }
+                    return Place::Hoist(s);
+                }
+                place
+            }
             place => place,
         }
     }
@@ -774,7 +863,7 @@ impl Marker<'_> {
     /// outermost first; each scrutinee read at `s`, the stage of its field,
     /// under no condition (its patterns alone guard it).
     fn chain(&mut self, e: ExprId, s: ClockStage) -> Vec<(ExprId, u32)> {
-        let (mut arms, mut root) = (Vec::new(), self.choose.of_name(e));
+        let (mut arms, mut root) = (Vec::new(), self.source(e));
         while let Some(x) = root.filter(|&x| self.in_arm(x))
             && let Some(Target::Local(b)) = self.body.targets.get(&x)
             && let Some(&(m, i)) = self.arm_of.get(b)
@@ -786,7 +875,7 @@ impl Marker<'_> {
             self.mark(*scrutinee, s, Cond::None);
             self.path = path;
             self.conds = conds;
-            root = self.choose.of_name(*scrutinee);
+            root = self.source(*scrutinee);
         }
         arms.reverse();
         arms
@@ -1052,21 +1141,10 @@ impl Marker<'_> {
         self.conditional_error(e, d.with_found(found));
     }
 
-    fn conditional_error(&mut self, e: ExprId, mut d: Diagnostic) {
+    fn conditional_error(&mut self, e: ExprId, d: Diagnostic) {
         if matches!(d.code, Code::E0815 | Code::E0816)
             && let Some(k) = self.info.uses.initializer(e)
         {
-            let l = self.info.let_at(k);
-            // §11.11: a computed event initializer has its own initial
-            // value. Its cross-stage field awaits inner let support.
-            if d.code == Code::E0816
-                && e == l.init
-                && matches!(l.stage, Clock::Event(_))
-                && !self.choose.nodes.contains_key(&e)
-                && self.choose.of_name(e).is_none()
-            {
-                d = Feature::InnerLet.diagnostic(Stage::Flow, l.span, &[]);
-            }
             self.conditional.push((k, d));
         } else {
             Diagnostic::keep_first(&mut self.out.diag, d, self.ast.bare());
@@ -1082,7 +1160,12 @@ impl Marker<'_> {
             // that same argument already belong to its evaluation.
             let cut =
                 end.part.zip(scope).is_some_and(|(arg, p)| p.arg != UseId::Part(arg.expr) && arg.reach < p.path.len());
-            if end.unplaced || cut {
+            // An event calculation exclusively for another argument waits for D.
+            let argument_only = end.ordinary.is_none()
+                && end.part.zip(scope).is_some_and(|(arg, p)| {
+                    matches!(arg.at, ClockStage::Event(_)) && p.arg != UseId::Part(arg.expr) && p.place != Place::Alias
+                });
+            if end.unplaced || cut || argument_only {
                 self.out.blocked.insert(self.info.work_root(k));
             }
         }
@@ -1091,10 +1174,6 @@ impl Marker<'_> {
             d.span = match uses[k] {
                 // A part alone needs no field for the read at this position.
                 lets::Terminal { part: Some(_), ordinary: None, .. } => continue,
-                _ if onsa_diag::unsupported::is_unsupported(&d) => {
-                    Diagnostic::keep_first(&mut self.out.diag, d, self.ast.bare());
-                    continue;
-                }
                 _ if d.code == Code::E0816 => d.span,
                 lets::Terminal { ordinary: Some(span), .. } => span,
                 _ => self.ast.expr(self.info.let_at(k).init).span,

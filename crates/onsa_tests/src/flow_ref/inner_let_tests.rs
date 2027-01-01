@@ -55,6 +55,8 @@ fn the_tests_of_the_cases_hold_on_the_evaluator() {
             ("later_c", 9),
             ("held_values", 10),
             ("held_run", 5),
+            ("held_clocks", 13),
+            ("bulk_c", 3),
             ("part_arms", 14),
             ("part_replicas", 12),
             ("part_inputs", 10),

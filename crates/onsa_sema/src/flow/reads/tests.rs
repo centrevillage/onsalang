@@ -479,7 +479,7 @@ pub flow f(x: F32 at sample, gate: Bool at param, n: U32 at init) -> F32 at samp
 }
 
 #[test]
-fn an_inner_event_value_read_at_sample_waits_for_cross_stage_storage() {
+fn an_inner_event_value_needs_default_only_for_the_field_read_faster() {
     for tail in ["v.vel + x", "ev~(x, v) + v.vel", "let w = v\n    ev~(x, w) + v.vel"] {
         let src = format!(
             "pub struct Note {{ vel: F32 }}
@@ -491,7 +491,6 @@ pub flow f(x: F32 at sample, m: Note at event) -> F32 at sample {{
 }}"
         );
         let a = crate::tests::check(&src);
-        let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
-        assert_eq!(d.feature, Some(super::Feature::InnerLet), "{src}: {d:?}");
+        assert!(a.diagnostics.is_empty(), "{src}: {:?}", a.diagnostics);
     }
 }
