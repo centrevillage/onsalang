@@ -942,10 +942,21 @@ impl Marker<'_> {
         self.conditional_error(e, d.with_found(found));
     }
 
-    fn conditional_error(&mut self, e: ExprId, d: Diagnostic) {
+    fn conditional_error(&mut self, e: ExprId, mut d: Diagnostic) {
         if matches!(d.code, Code::E0815 | Code::E0816)
             && let Some(k) = self.info.uses.initializer(e)
         {
+            let l = self.info.let_at(k);
+            // §11.11: a computed event initializer has its own initial
+            // value. Its cross-stage field awaits inner let support.
+            if d.code == Code::E0816
+                && e == l.init
+                && matches!(l.stage, Clock::Event(_))
+                && !self.choose.nodes.contains_key(&e)
+                && self.choose.of_name(e).is_none()
+            {
+                d = Feature::InnerLet.diagnostic(Stage::Flow, l.span, &[]);
+            }
             self.conditional.push((k, d));
         } else {
             Diagnostic::keep_first(&mut self.out.diag, d, self.ast.bare());
@@ -958,11 +969,14 @@ impl Marker<'_> {
         }
         let uses = self.info.uses.terminals(self.ast, self.info.all_lets(), &self.part_args);
         for (k, mut d) in self.conditional.drain(..) {
-            // SPEC-GAP(S-1633): report the first ordinary read, including
-            // a read in the initializer of a name-only binding.
+            // SPEC-GAP(S-1633): report the first ordinary read through inner lets.
             d.span = match uses[k] {
                 // A part alone needs no field for the read at this position.
                 lets::Terminal { part: true, ordinary: None } => continue,
+                _ if onsa_diag::unsupported::is_unsupported(&d) => {
+                    Diagnostic::keep_first(&mut self.out.diag, d, self.ast.bare());
+                    continue;
+                }
                 _ if d.code == Code::E0816 => d.span,
                 lets::Terminal { ordinary: Some(span), .. } => span,
                 _ => self.ast.expr(self.info.let_at(k).init).span,

@@ -374,3 +374,121 @@ pub flow f(x: F32 at sample, gate: Bool at sample, n: U32 at init) -> F32 at sam
     let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
     assert_eq!(d.code, Code::E0200);
 }
+
+/// S-1636: neither a part outside the arm nor an ordinary read in it
+/// raises the binding to the sample clock of the selection.
+#[test]
+fn only_a_part_inside_the_arm_raises_its_binding() {
+    for body in [
+        "if gate { pp~(x, match E.A(p) { E.A(v) => { let z = v\n z }, _ => 0.0 }) } else { x }",
+        "match E.A(p) { E.A(v) if gate => { let y = v\n let c = y at param\n c + x }, _ => x }",
+    ] {
+        let src = format!(
+            "flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample {{ x * c }}
+enum E {{ A(F32), B }}
+pub flow f(x: F32 at sample, gate: Bool at sample, p: F32 at param) -> F32 at sample {{
+  {body}
+}}"
+        );
+        let a = crate::tests::check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
+        assert_eq!(d.feature, Some(super::Feature::InnerLet), "{body}: {d:?}");
+    }
+}
+
+#[test]
+fn the_first_ordinary_read_reports_the_branch_error() {
+    let src = "fn mk(n: U32) -> F32 { F32.from(n) }
+pub flow f(x: F32 at sample, gate: Bool at sample, n: U32 at init) -> F32 at sample {
+  if gate {
+    let c = mk(n)
+    let a = c + x
+    c + a
+  } else { x }
+}";
+    let a = crate::tests::check(src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!((d.code, d.span.text_in(src)), (Code::E0815, "c"));
+    assert_eq!(d.span.start as usize, src.find("c + x").unwrap());
+}
+
+#[test]
+fn feedback_is_an_ordinary_read_even_beside_a_part() {
+    let prev = "prev~((^y) at sample)";
+    for (delay, tail) in
+        [(prev, "pp~(x, y) + a"), (prev, "a"), (prev, "y + a"), ("delay~((^y) at sample, 4)", "pp~(x, y) + a")]
+    {
+        let src = format!(
+            "fn mk(n: U32) -> F32 {{ F32.from(n) }}
+flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample {{ x * c }}
+pub flow f(x: F32 at sample, gate: Bool at param, n: U32 at init) -> F32 at sample {{
+  let o = {{ let a = {delay}
+    let y = if gate {{ mk(n) }} else {{ 0.0 }}
+    {tail} }}
+  o
+}}"
+        );
+        let a = crate::tests::check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
+        assert_eq!((d.code, d.span.text_in(&src)), (Code::E0815, "(^y)"), "{src}");
+    }
+}
+
+#[test]
+fn a_branch_error_through_inner_lets_keeps_the_direct_read_and_message() {
+    let prev = "let a = prev~((^y) at sample)";
+    let part = "pp~(x, y) + a";
+    for (before, tail, read) in [
+        (prev, part, "(^y)"),
+        (prev, "a", "(^y)"),
+        (prev, "y + a", "(^y)"),
+        ("let a = delay~((^y) at sample, 4)", part, "(^y)"),
+        ("", "let z = y\n    pp~(x, z) + y", "y }"),
+        ("", "let z = y\n    pp~(x, z) + z", "z }"),
+        ("", "let _ = y\n    pp~(x, y)", "y\n"),
+        ("", "x", "if gate"),
+    ] {
+        let mut direct = None;
+        for value in ["mk(n)", "let q = mk(n)\n      q", "let q = mk(n)\n      let r = q\n      let s = r\n      s"] {
+            let src = format!(
+                "fn mk(n: U32) -> F32 {{ F32.from(n) }}
+flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample {{ x * c }}
+pub flow f(x: F32 at sample, gate: Bool at param, n: U32 at init) -> F32 at sample {{
+  let o = {{ {before}
+    let y = if gate {{ {value} }} else {{ 0.0 }}
+    {tail} }}
+  o
+}}"
+            );
+            let a = crate::tests::check(&src);
+            let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
+            assert_eq!(d.code, Code::E0815, "{src}");
+            assert_eq!(d.span.start as usize, src.find(read).unwrap(), "{src}");
+            let found = if read == "if gate" {
+                format!("if gate {{ {value} }} else {{ 0.0 }}")
+            } else {
+                read.split_whitespace().next().unwrap().to_owned()
+            };
+            assert_eq!(d.span.text_in(&src), found, "{src}");
+            assert_eq!(&d.message, direct.get_or_insert_with(|| d.message.clone()), "{src}");
+        }
+    }
+}
+
+#[test]
+fn an_inner_event_value_read_at_sample_waits_for_cross_stage_storage() {
+    for tail in ["v.vel + x", "ev~(x, v) + v.vel", "let w = v\n    ev~(x, w) + v.vel"] {
+        let src = format!(
+            "pub struct Note {{ vel: F32 }}
+flow ev(x: F32 at sample, m: Note at event) -> F32 at sample {{ x * m.vel }}
+pub flow f(x: F32 at sample, m: Note at event) -> F32 at sample {{
+  let o = {{ let v = Note {{ vel: m.vel }}
+    {tail} }}
+  o
+}}"
+        );
+        let a = crate::tests::check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
+        assert_eq!(d.feature, Some(super::Feature::InnerLet), "{src}: {d:?}");
+    }
+}

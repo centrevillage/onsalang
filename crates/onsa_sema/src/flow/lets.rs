@@ -53,7 +53,8 @@ impl Uses {
         }
         while let Some((e, root)) = todo.pop() {
             uses.roots.insert(e, root);
-            if heads.contains_key(&e) || matches!(ast.expr(e).kind, ExprKind::Feedback(_)) {
+            // Feedback is a read (§11.5), even though it does not order values.
+            if heads.contains_key(&e) {
                 continue;
             }
             if let ExprKind::Match { scrutinee, arms: ref branches, .. } = ast.expr(e).kind {
@@ -104,7 +105,7 @@ impl Uses {
                     let part = self.readers[k].iter().any(|&r| reached(r, &seen));
                     seen.insert(k, Some(part));
                 } else if inside(cx.pending[k].init) && !seen.contains_key(&k) {
-                    // None breaks a cycle through an erroneous self-reference.
+                    // None breaks cycles through feedback or erroneous self-references.
                     seen.insert(k, None);
                     todo.push((x, true));
                     todo.extend(self.readers[k].iter().map(|&r| (r, false)));
@@ -127,13 +128,21 @@ impl Uses {
         let mut out = vec![Terminal::default(); lets.len()];
         for k in value_order(lets.iter().map(|l| l.parent)).into_iter().rev() {
             for &e in &self.readers[k] {
-                let via = match self.roots[&e] {
+                let root = self.roots[&e];
+                let via = match root {
                     Root::Inner(j) => out[j],
                     Root::Use(UseId::Part(x)) if parts.contains(&x) => Terminal { part: true, ordinary: None },
                     _ => Terminal::default(),
                 };
                 out[k].part |= via.part;
-                let span = ast.expr(e).span;
+                // Follow the enclosing initializer and aliases to their ordinary
+                // read (or their value if unread). A sibling computation reads here.
+                let span = match root {
+                    Root::Inner(j) if lets[k].parent == Some(j) || lets[j].init == e => {
+                        via.ordinary.unwrap_or_else(|| ast.expr(lets[j].init).span)
+                    }
+                    _ => ast.expr(e).span,
+                };
                 if (!via.part || via.ordinary.is_some()) && out[k].ordinary.is_none_or(|s| span.start < s.start) {
                     out[k].ordinary = Some(span);
                 }
