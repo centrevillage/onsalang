@@ -1,0 +1,123 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§11.3", "§18.1"]
+
+// M11-06 G2/t, S-1513 (amended, R-717): an expression that is evaluated as a constant and holds a block with statements as a part is E0200 in this version (Feature::InnerLet). The marker is on the first `let` of that block
+// (as S-1638 (a) has the first later statement). One form in each flow; the form in an arm of `if` is in flow_inner_let_errors_c.onsa. The block that is the whole constant expression, a block that is not a constant and the block's `let` written before the expression stay open: their
+// values are in spec/flow/flow_inner_let_constants_c.onsa and the order of their panics in spec/flow/flow_inner_let_order_c.onsa.
+// §11.3: "定数のクロックの式（定数だけを引数にする、効果行が空の関数の呼び出しを含む。`rt` かどうかによらない）は、`const` の初期化式と同じ評価器でコンパイル時に評価する"; §3.5: "左から右に評価する".
+
+const N: U32 = 3
+
+rt fn first(n: U32) -> U32 {
+  n +% 1
+}
+
+rt fn second(n: U32) -> U32 {
+  n +% 2
+}
+
+rt fn both(a: U32, b: U32) -> U32 {
+  a +% b
+}
+
+flow accu(x: U32 at sample) -> U32 at sample {
+  let n: U32 = prev~(^n) +% x
+  n
+}
+
+flow pp(x: U32 at sample, c: U32 at param) -> U32 at sample {
+  x +% c
+}
+
+// In the value of a `let` of the body; the first of the two statements is marked.
+pub flow in_a_let_of_the_body(x: U32 at sample) -> U32 at sample {
+  let g = first(N) +% ({
+    let c = second(N) //~ E0200
+    let d = c +% 1
+    d
+  })
+  x +% g
+}
+
+// The whole condition of a modifier is a constant that holds the block as a part.
+pub flow in_a_condition_of_a_modifier(x: U32 at sample) -> U32 at sample {
+  accu~(x).when~((first(N) +% ({
+    let c = second(N) //~ E0200
+    c
+  })) > 0)
+}
+
+// Inside an expression of the events of `e`.
+pub flow in_an_expression_of_an_event(x: U32 at sample, e: U32 at event) -> U32 at sample {
+  x +% (e +% (first(N) +% ({
+    let c = second(N) //~ E0200
+    c
+  })))
+}
+
+// Inside an expression of `init`.
+pub flow in_an_expression_of_init(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  x +% (k +% (first(N) +% ({
+    let c = second(N) //~ E0200
+    c
+  })))
+}
+
+// In the argument of a `param` input of a part.
+pub flow in_an_argument_of_param(x: U32 at sample, p: U32 at param) -> U32 at sample {
+  pp~(x, p +% (first(N) +% ({
+    let c = second(N) //~ E0200
+    c
+  })))
+}
+
+// An argument of a call with constant arguments, in every replica of a `par`.
+pub flow in_the_replicas(x: U32 at sample) -> U32 at sample {
+  let y = par i in 0 ..< 2 {
+    x +% both(first(i), {
+      let c = second(i) //~ E0200
+      c
+    })
+  }
+  y[0] +% y[1]
+}
+
+// The value is not read: the constant is evaluated only for its panic.
+pub flow in_a_let_that_binds_nothing(x: U32 at sample) -> U32 at sample {
+  let _ = first(N) +% ({
+    let c = second(N) //~ E0200
+    c
+  })
+  x
+}
+
+// The blocks of the arms of a constant `if` or `match` and the body of a constant `par` are parts of the constant expression too.
+pub flow in_an_arm_of_a_constant_if(x: U32 at sample) -> U32 at sample {
+  let g = if N > 0 {
+    let c = second(N) //~ E0200
+    c
+  } else {
+    0
+  }
+  x +% g
+}
+
+pub flow in_an_arm_of_a_constant_match(x: U32 at sample) -> U32 at sample {
+  let g = match N {
+    3 => {
+      let c = second(N) //~ E0200
+      c
+    },
+    _ => 0,
+  }
+  x +% g
+}
+
+pub flow in_the_body_of_a_constant_par(x: U32 at sample) -> U32 at sample {
+  let g = par i in 0 ..< 2 {
+    let c = second(i) //~ E0200
+    c *% 10
+  }
+  x +% g[0] +% g[1]
+}

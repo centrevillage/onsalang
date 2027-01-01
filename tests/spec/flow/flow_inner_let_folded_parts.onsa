@@ -1,0 +1,338 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.5", "§11.10", "§9.2"]
+
+// M11-06 G2/t, S-1513: a `let` of a nested block in the same root (the `let` of the body or the output that holds it) as a part that the constants never take (§11.5). Each pair has the `let` in the block (`split_X`) and the same
+// flow with the value written where it is read or put in a `let` of the body (`direct_X`); both have the values derived by hand. `ON` is a `false` constant. The pairs with `&& true` and with a `par` of which only some
+// replicas are gone are in spec/flow/flow_inner_let_part_arms.onsa.
+// §11.5: "ただし、選ぶ側の定数の部分だけでその枝を取らないと決まるときは、その枝の中の部品はどの段も動かず、その引数と修飾子の条件をコンパイル時にも評価しない"; "葉は §11.3 の定数のクロックの式、つなぎは `&&`・`||`・`!`・括弧・`at` で、`let` の名前は値の式を…
+// 畳んだ結果を引き継ぐ". §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する"; "条件の位置の中の `init`・`param` の式は、…条件が成り立つときだけ評価する"; "値は `let` に分けても分けなくても同じである".
+// `accu` is the running sum of the values it gets; `pp` keeps a sum of `x` and adds its `param` input.
+
+const ON: Bool = false
+
+const XS: [I32; 6] = [1, 2, 3, 4, 5, 6]
+
+const US: [U32; 6] = [1, 2, 3, 4, 5, 6]
+
+pub rt fn keep[T: Copy](v: T) -> T {
+  v
+}
+
+flow accu(x: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n
+}
+
+flow accu_u(x: U32 at sample) -> U32 at sample {
+  let n: U32 = prev~(^n) + x
+  n
+}
+
+flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n + c
+}
+
+// ---------------------------------------------------------------- a sibling statement of the block, and a `let` in the side that is taken
+
+pub flow split_sibling(x: I32 at sample) -> I32 at sample {
+  let y = {
+    let a = x * 2
+    if ON { accu~(a) } else { a }
+  }
+  y + x
+}
+
+pub flow direct_sibling(x: I32 at sample) -> I32 at sample {
+  let a = x * 2
+  let y = if ON { accu~(a) } else { a }
+  y + x
+}
+
+test "a let of the block that holds a part never taken" {
+  let s = split_sibling.render(XS, 8.0)
+  let d = direct_sibling.render(XS, 8.0)
+  assert s.out[0] == 3 && s.out[1] == 6 && s.out[2] == 9 && s.out[3] == 12 && s.out[4] == 15 && s.out[5] == 18
+  assert d.out[0] == 3 && d.out[1] == 6 && d.out[2] == 9 && d.out[3] == 12 && d.out[4] == 15 && d.out[5] == 18
+}
+
+pub flow split_taken_side(x: I32 at sample) -> I32 at sample {
+  if ON {
+    accu~(x)
+  } else {
+    let a = keep(x) * 3
+    a + 1
+  }
+}
+
+pub flow direct_taken_side(x: I32 at sample) -> I32 at sample {
+  if ON { accu~(x) } else { keep(x) * 3 + 1 }
+}
+
+test "a let in the side that is taken, beside a side with a part that is never taken" {
+  let s = split_taken_side.render(XS, 8.0)
+  let d = direct_taken_side.render(XS, 8.0)
+  assert s.out[0] == 4 && s.out[1] == 7 && s.out[2] == 10 && s.out[3] == 13 && s.out[4] == 16 && s.out[5] == 19
+  assert d.out[0] == 4 && d.out[1] == 7 && d.out[2] == 10 && d.out[3] == 13 && d.out[4] == 16 && d.out[5] == 19
+}
+
+// A part in a side that is taken (it runs while `x > 2`: 6 8 10 12 as `a`, sums 3 7 12 18) beside a part that is never taken, in one root.
+pub flow split_live_sibling(x: I32 at sample) -> I32 at sample {
+  if x > 2 {
+    let a = x * 2
+    if ON { accu~(a) } else { a + accu~(x) }
+  } else {
+    0
+  }
+}
+
+pub flow direct_live_sibling(x: I32 at sample) -> I32 at sample {
+  if x > 2 {
+    if ON { accu~(x * 2) } else { x * 2 + accu~(x) }
+  } else {
+    0
+  }
+}
+
+test "a part that runs and a part never taken in one root" {
+  let s = split_live_sibling.render(XS, 8.0)
+  let d = direct_live_sibling.render(XS, 8.0)
+  assert s.out[0] == 0 && s.out[1] == 0 && s.out[2] == 9 && s.out[3] == 15 && s.out[4] == 22 && s.out[5] == 30
+  assert d.out[0] == 0 && d.out[1] == 0 && d.out[2] == 9 && d.out[3] == 15 && d.out[4] == 22 && d.out[5] == 30
+}
+
+// ---------------------------------------------------------------- `&& false`: the statements of a branch never taken are not evaluated
+
+pub flow split_and_false(x: I32 at sample) -> I32 at sample {
+  if x > 0 && false {
+    let _ = 100 / (x - 2)
+    let a = x * 2
+    accu~(a)
+  } else {
+    -x
+  }
+}
+
+pub flow direct_and_false(x: I32 at sample) -> I32 at sample {
+  if x > 0 && false { accu~(x * 2) } else { -x }
+}
+
+test "a condition with && false: the statements of the branch are not evaluated, even where x is 2" {
+  let s = split_and_false.render(XS, 8.0)
+  let d = direct_and_false.render(XS, 8.0)
+  assert s.out[0] == -1 && s.out[1] == -2 && s.out[2] == -3 && s.out[3] == -4 && s.out[4] == -5 && s.out[5] == -6
+  assert d.out[0] == -1 && d.out[1] == -2 && d.out[2] == -3 && d.out[3] == -4 && d.out[4] == -5 && d.out[5] == -6
+}
+
+// The fold goes through the name of a `let` of the block.
+pub flow split_folded_name(x: I32 at sample) -> I32 at sample {
+  let y = {
+    let c = x > 3 && false
+    if c { accu~(x) } else { x + 1 }
+  }
+  y
+}
+
+pub flow direct_folded_name(x: I32 at sample) -> I32 at sample {
+  if x > 3 && false { accu~(x) } else { x + 1 }
+}
+
+test "a condition that is the name of a let with && false" {
+  let s = split_folded_name.render(XS, 8.0)
+  let d = direct_folded_name.render(XS, 8.0)
+  assert s.out[0] == 2 && s.out[1] == 3 && s.out[2] == 4 && s.out[3] == 5 && s.out[4] == 6 && s.out[5] == 7
+  assert d.out[0] == 2 && d.out[1] == 3 && d.out[2] == 4 && d.out[3] == 5 && d.out[4] == 6 && d.out[5] == 7
+}
+
+// A `match` on a constant: the arm `true` is never taken.
+pub flow split_constant_match(x: I32 at sample) -> I32 at sample {
+  match ON {
+    true => {
+      let a = 100 / (x - 2)
+      accu~(a)
+    },
+    false => {
+      let b = x * 5
+      b
+    },
+  }
+}
+
+pub flow direct_constant_match(x: I32 at sample) -> I32 at sample {
+  match ON {
+    true => accu~(100 / (x - 2)),
+    false => x * 5,
+  }
+}
+
+test "an arm of a match on a constant that is never taken" {
+  let s = split_constant_match.render(XS, 8.0)
+  let d = direct_constant_match.render(XS, 8.0)
+  assert s.out[0] == 5 && s.out[1] == 10 && s.out[2] == 15 && s.out[3] == 20 && s.out[4] == 25 && s.out[5] == 30
+  assert d.out[0] == 5 && d.out[1] == 10 && d.out[2] == 15 && d.out[3] == 20 && d.out[4] == 25 && d.out[5] == 30
+}
+
+// ---------------------------------------------------------------- in an argument of a part, and with modifiers
+
+// The outer `accu` runs; its argument is 2x + 1: 3 5 7 9 11 13.
+pub flow split_in_an_argument(x: I32 at sample) -> I32 at sample {
+  accu~({
+    let a = x * 2
+    if ON { accu~(a) } else { a + 1 }
+  })
+}
+
+pub flow direct_in_an_argument(x: I32 at sample) -> I32 at sample {
+  accu~(if ON { accu~(x * 2) } else { x * 2 + 1 })
+}
+
+test "a part never taken inside the argument of a part" {
+  let s = split_in_an_argument.render(XS, 8.0)
+  let d = direct_in_an_argument.render(XS, 8.0)
+  assert s.out[0] == 3 && s.out[1] == 8 && s.out[2] == 15 && s.out[3] == 24 && s.out[4] == 35 && s.out[5] == 48
+  assert d.out[0] == 3 && d.out[1] == 8 && d.out[2] == 15 && d.out[3] == 24 && d.out[4] == 35 && d.out[5] == 48
+}
+
+pub flow split_modifier_of_a_gone_part(x: I32 at sample) -> I32 at sample {
+  if ON {
+    let a = x * 2
+    let r = a > 3
+    accu~(a).reset_if~(r)
+  } else {
+    x * 7
+  }
+}
+
+pub flow direct_modifier_of_a_gone_part(x: I32 at sample) -> I32 at sample {
+  if ON { accu~(x * 2).reset_if~(x * 2 > 3) } else { x * 7 }
+}
+
+test "a modifier on a part never taken, with lets for its condition" {
+  let s = split_modifier_of_a_gone_part.render(XS, 8.0)
+  let d = direct_modifier_of_a_gone_part.render(XS, 8.0)
+  assert s.out[0] == 7 && s.out[1] == 14 && s.out[2] == 21 && s.out[3] == 28 && s.out[4] == 35 && s.out[5] == 42
+  assert d.out[0] == 7 && d.out[1] == 14 && d.out[2] == 21 && d.out[3] == 28 && d.out[4] == 35 && d.out[5] == 42
+}
+
+// The condition of `reset_if~` is a block with a `let` and a part never taken; the part is reset at x == 4.
+pub flow split_in_a_condition(x: I32 at sample) -> I32 at sample {
+  accu~(x).reset_if~({
+    let c = x == 4
+    if ON { accu~(x) > 0 } else { c }
+  })
+}
+
+pub flow direct_in_a_condition(x: I32 at sample) -> I32 at sample {
+  let c = x == 4
+  accu~(x).reset_if~(c)
+}
+
+test "a part never taken inside the condition of a modifier" {
+  let s = split_in_a_condition.render(XS, 8.0)
+  let d = direct_in_a_condition.render(XS, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 6 && s.out[3] == 4 && s.out[4] == 9 && s.out[5] == 15
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 6 && d.out[3] == 4 && d.out[4] == 9 && d.out[5] == 15
+}
+
+// ---------------------------------------------------------------- `par`: every replica gone
+
+// No replica takes the part: the values are x, 2x, 3x.
+pub flow split_every_replica_gone(x: U32 at sample) -> U32 at sample {
+  let y = par i in 0 ..< 3 {
+    if i == 0 && ON {
+      let a = x + i
+      accu_u~(a)
+    } else {
+      let b = x * (i + 1)
+      b
+    }
+  }
+  y[0] + y[1] * 100 + y[2] * 10000
+}
+
+pub flow direct_every_replica_gone(x: U32 at sample) -> U32 at sample {
+  let y = par i in 0 ..< 3 { if i == 0 && ON { accu_u~(x + i) } else { x * (i + 1) } }
+  y[0] + y[1] * 100 + y[2] * 10000
+}
+
+test "a par of which every replica has the part never taken" {
+  let s = split_every_replica_gone.render(US, 8.0)
+  let d = direct_every_replica_gone.render(US, 8.0)
+  assert s.out[0] == 30201 && s.out[1] == 60402 && s.out[2] == 90603 && s.out[3] == 120804 && s.out[4] == 151005 && s.out[5] == 181206
+  assert d.out[0] == 30201 && d.out[1] == 60402 && d.out[2] == 90603 && d.out[3] == 120804 && d.out[4] == 151005 && d.out[5] == 181206
+}
+
+// ---------------------------------------------------------------- `init` and `param` values: held, not evaluated where the branch is never taken, panicking where it is taken
+
+// `a` and `a + 1` are values of `init` in a root that holds a part never taken: k = 5 gives 16.
+pub flow split_held(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  let g = {
+    let a = k * 3
+    if ON { accu~(a) } else { a + 1 }
+  }
+  x + g
+}
+
+pub flow direct_held(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  let a = k * 3
+  x + (if ON { accu~(a) } else { a + 1 })
+}
+
+test "values of init held beside a part never taken" {
+  let s = split_held.render(split_held.Config { k: 5 }, XS, 8.0)
+  let d = direct_held.render(direct_held.Config { k: 5 }, XS, 8.0)
+  assert s.out[0] == 17 && s.out[1] == 18 && s.out[2] == 19 && s.out[3] == 20 && s.out[4] == 21 && s.out[5] == 22
+  assert d.out[0] == 17 && d.out[1] == 18 && d.out[2] == 19 && d.out[3] == 20 && d.out[4] == 21 && d.out[5] == 22
+}
+
+// The `let` that only the part never taken reads is in its branch: p = 0 does not panic.
+pub flow split_argument_of_param(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if ON {
+    let c = 100 / p
+    pp~(x, c)
+  } else {
+    x * 2
+  }
+}
+
+pub flow direct_argument_of_param(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if ON { pp~(x, 100 / p) } else { x * 2 }
+}
+
+test "a let that the argument of a part never taken reads is not evaluated" {
+  let s = split_argument_of_param.render(split_argument_of_param.Params { p: 0 }, XS, 8.0)
+  let d = direct_argument_of_param.render(direct_argument_of_param.Params { p: 0 }, XS, 8.0)
+  assert s.out[0] == 2 && s.out[1] == 4 && s.out[2] == 6 && s.out[3] == 8 && s.out[4] == 10 && s.out[5] == 12
+  assert d.out[0] == 2 && d.out[1] == 4 && d.out[2] == 6 && d.out[3] == 8 && d.out[4] == 10 && d.out[5] == 12
+}
+
+// The `let` is in the side that is taken: it is evaluated at `init`.
+pub flow split_taken_at_init(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  if ON {
+    accu~(x)
+  } else {
+    let c = 100 / k
+    x + c
+  }
+}
+
+pub flow direct_taken_at_init(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  if ON { accu~(x) } else { x + 100 / k }
+}
+
+test "a let of init in the side that is taken beside a part never taken" {
+  let s = split_taken_at_init.render(split_taken_at_init.Config { k: 4 }, XS, 8.0)
+  let d = direct_taken_at_init.render(direct_taken_at_init.Config { k: 4 }, XS, 8.0)
+  assert s.out[0] == 26 && s.out[1] == 27 && s.out[2] == 28 && s.out[3] == 29 && s.out[4] == 30 && s.out[5] == 31
+  assert d.out[0] == 26 && d.out[1] == 27 && d.out[2] == 28 && d.out[3] == 29 && d.out[4] == 30 && d.out[5] == 31
+}
+
+test "split: a let of init in the side that is taken panics" {
+  let _ = split_taken_at_init.render(split_taken_at_init.Config { k: 0 }, XS, 8.0) //~ PANIC "split: a let of init in the side that is taken panics"
+}
+
+test "direct: a let of init in the side that is taken panics" {
+  let _ = direct_taken_at_init.render(direct_taken_at_init.Config { k: 0 }, XS, 8.0) //~ PANIC "direct: a let of init in the side that is taken panics"
+}

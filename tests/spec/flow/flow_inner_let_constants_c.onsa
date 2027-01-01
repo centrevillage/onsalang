@@ -219,3 +219,133 @@ test "a constant let under a condition of param panics at the param stage, in a 
 test "a let of the index over the depth panics at init" {
   let _ = depth_of_the_index.init(8.0) //~ PANIC "a let of the index over the depth panics at init"
 }
+
+// ---------------------------------------------------------------- M11-06 G2/t, S-1513 (amended, R-717): the forms beside the E0200 of negative/flow_inner_let_constant_block.onsa that stay open
+
+// A block with statements that is the whole constant expression, a block that is not a constant, and the block's `let` written before the expression: each with the same value written directly. first(3) = 4, second(3) = 5.
+
+const M: U32 = 3
+
+rt fn first(n: U32) -> U32 {
+  n +% 1
+}
+
+rt fn second(n: U32) -> U32 {
+  n +% 2
+}
+
+pub flow whole_block_operand(x: U32 at sample) -> U32 at sample {
+  x *% ({
+    let a = second(M)
+    a *% 2
+  })
+}
+
+pub flow direct_operand(x: U32 at sample) -> U32 at sample {
+  x *% (second(M) *% 2)
+}
+
+pub flow whole_block_of_a_let(x: U32 at sample) -> U32 at sample {
+  let g = {
+    let c = second(M)
+    first(M) +% c
+  }
+  x +% g
+}
+
+pub flow let_written_before(x: U32 at sample) -> U32 at sample {
+  let c = second(M)
+  (first(M) +% c) +% x
+}
+
+pub flow direct_sum(x: U32 at sample) -> U32 at sample {
+  (first(M) +% second(M)) +% x
+}
+
+// The block is not a constant: it reads the `init` input.
+pub flow block_of_init(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  (first(M) +% ({
+    let c = second(M)
+    c +% k
+  })) +% x
+}
+
+pub flow direct_of_init(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  (first(M) +% (second(M) +% k)) +% x
+}
+
+// The block is the whole constant expression, in an expression of `sample`.
+pub flow whole_block_beside_a_sample(x: U32 at sample) -> U32 at sample {
+  x +% ({
+    let c = second(M)
+    c
+  })
+}
+
+pub flow direct_beside_a_sample(x: U32 at sample) -> U32 at sample {
+  x +% second(M)
+}
+
+// The same in every replica: x + 20 and x + 30.
+pub flow whole_block_of_the_index(x: U32 at sample) -> U32 at sample {
+  let y = par i in 0 ..< 2 {
+    x +% ({
+      let c = second(i)
+      c *% 10
+    })
+  }
+  y[0] +% y[1] *% 1000
+}
+
+pub flow direct_of_the_index(x: U32 at sample) -> U32 at sample {
+  let y = par i in 0 ..< 2 { x +% (second(i) *% 10) }
+  y[0] +% y[1] *% 1000
+}
+
+test "a block with statements that is the whole constant expression" {
+  let xs: [U32; 2] = [1, 2]
+  let a = whole_block_operand.render(xs, 8.0)
+  let b = direct_operand.render(xs, 8.0)
+  assert a.out[0] == 10 && a.out[1] == 20 && b.out[0] == 10 && b.out[1] == 20
+  let c = whole_block_of_a_let.render(xs, 8.0)
+  let d = let_written_before.render(xs, 8.0)
+  let e = direct_sum.render(xs, 8.0)
+  assert c.out[0] == 10 && c.out[1] == 11 && d.out[0] == 10 && d.out[1] == 11 && e.out[0] == 10 && e.out[1] == 11
+  let f = whole_block_beside_a_sample.render(xs, 8.0)
+  let g = direct_beside_a_sample.render(xs, 8.0)
+  assert f.out[0] == 6 && f.out[1] == 7 && g.out[0] == 6 && g.out[1] == 7
+  let h = whole_block_of_the_index.render(xs, 8.0)
+  let i = direct_of_the_index.render(xs, 8.0)
+  assert h.out[0] == 31021 && h.out[1] == 32022 && i.out[0] == 31021 && i.out[1] == 32022
+}
+
+test "a block that is not a constant, beside a constant operand" {
+  let xs: [U32; 2] = [1, 2]
+  let a = block_of_init.render(block_of_init.Config { k: 7 }, xs, 8.0)
+  let b = direct_of_init.render(direct_of_init.Config { k: 7 }, xs, 8.0)
+  assert a.out[0] == 17 && a.out[1] == 18 && b.out[0] == 17 && b.out[1] == 18
+}
+
+// The whole condition of a modifier is the block: the block is the whole constant expression.
+flow running(x: U32 at sample) -> U32 at sample {
+  let n: U32 = prev~(^n) +% x
+  n
+}
+
+pub flow whole_block_condition(x: U32 at sample) -> U32 at sample {
+  running~(x).when~({
+    let c = M > 0
+    c
+  })
+}
+
+pub flow direct_condition(x: U32 at sample) -> U32 at sample {
+  running~(x).when~(M > 0)
+}
+
+test "a block with statements that is the whole condition of a modifier" {
+  let xs: [U32; 2] = [1, 2]
+  let a = whole_block_condition.render(xs, 8.0)
+  let b = direct_condition.render(xs, 8.0)
+  assert a.out[0] == 1 && a.out[1] == 3 && b.out[0] == 1 && b.out[1] == 3
+}

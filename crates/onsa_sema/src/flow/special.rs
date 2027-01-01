@@ -510,7 +510,7 @@ pub(super) fn build(
     if info.complete {
         info.mark_gone(id, &a.inputs.never);
         info.checks = m.checks;
-        if let Some((span, reason)) = pending_inner(info, ast, &m.hoisted, m.blocked, &m.statements, m.later) {
+        if let Some((span, reason)) = pending_inner(info, &m.hoisted, m.blocked, &m.statements, m.later) {
             #[cfg(test)]
             tests::PENDING.with(|p| p.borrow_mut().push((id, reason)));
             info.complete = false;
@@ -533,16 +533,12 @@ pub(super) fn build(
 }
 
 // A whole modifier condition has its own evaluation, even at stage end.
-// A check in a sibling branch does not enclose the statement.
-fn pending_work(info: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, s: ClockStage) -> Option<Reason> {
+fn pending_work(info: &FlowInfo, e: ExprId, s: ClockStage) -> Option<Reason> {
     if !(hoist::GUARDED.contains(&s) || s.slow_tick() || matches!(s, ClockStage::Event(_))) {
         return Some(Reason::UnsupportedStage);
     }
     if info.late.contains(&e) {
         return Some(Reason::LateWork);
-    }
-    if info.checks.contains_key(&e) && info.contains_statement(ast.expr(e).span) {
-        return Some(Reason::Check);
     }
     None
 }
@@ -551,7 +547,6 @@ fn pending_work(info: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, s: Cloc
 /// are numbered before their children, including inside replicas.
 fn pending_inner(
     info: &FlowInfo,
-    ast: &onsa_syntax::ast::Ast,
     hoisted: &[hoist::Marked],
     mut closed: HashMap<usize, Reason>,
     statements: &HashMap<ExprId, Reason>,
@@ -582,14 +577,10 @@ fn pending_inner(
     }
     let mut allowed = HashSet::default();
     let mut conditions = HashSet::default();
-    let mut omitted = HashSet::default();
-    for (i, (node, &k)) in info.nodes.iter().zip(info.node_owners()).enumerate() {
+    for (node, &k) in info.nodes.iter().zip(info.node_owners()) {
         let root = info.work_root(k);
         // Keep the already supported local-only roots of a loop (A).
         let state = !matches!(node.kind, PlanKind::Par { state: false, .. });
-        if info.gone(NodeId(i as u32)) {
-            omitted.insert(root);
-        }
         if state && loop_roots.contains(&root) {
             closed.entry(root).or_insert(Reason::Loop);
         }
@@ -602,7 +593,7 @@ fn pending_inner(
     for (e, s) in hoisted.iter().map(|&(e, s, ..)| (e, s)).chain(checks) {
         let k = info.innermost_let(e).map_or(info.output_index(), |k| info.work_root(k));
         if !conditions.contains(&e)
-            && let Some(reason) = pending_work(info, ast, e, s)
+            && let Some(reason) = pending_work(info, e, s)
         {
             closed.entry(k).or_insert(reason);
         }
@@ -624,9 +615,6 @@ fn pending_inner(
         let available = match p.place {
             hoist::Place::Const => l.stage == Clock::Const,
             hoist::Place::Here | hoist::Place::Alias => {
-                if omitted.contains(&p.root) {
-                    return Some((l.span, Reason::Gone));
-                }
                 l.stage.stage().is_some_and(|s| by(s, p.at))
                     && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| by(p.at, at))))
             }

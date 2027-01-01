@@ -85,9 +85,13 @@ impl FlowInfo {
     }
 
     pub fn contains_statement(&self, span: Span) -> bool {
+        self.first_statement(span).is_some()
+    }
+
+    fn first_statement(&self, span: Span) -> Option<&FlowLet> {
         let lets = self.all_lets();
         let next = lets.partition_point(|l| l.span.start < span.start);
-        lets.get(next).is_some_and(|l| span.contains(l.span.start))
+        lets.get(next).filter(|l| span.contains(l.span.start))
     }
 
     pub fn has_inner_lets(&self) -> bool {
@@ -109,9 +113,8 @@ pub(super) enum Reason {
     ArgumentOnly,
     UnmarkedRead,
     Loop,
-    Gone,
     LateWork,
-    Check,
+    ConstantBlock,
     UnsupportedStage,
     Unplaced,
 }
@@ -718,6 +721,18 @@ impl Marker<'_> {
                     self.konst_parts(e, at, g);
                 }
                 if first {
+                    // S-1513, R-717. Only the tail supplies the value of a
+                    // whole block. Statements inside that value would run
+                    // before even its leftmost operand.
+                    let mut value = e;
+                    while let ExprKind::Block(b) = &self.ast.expr(value).kind
+                        && let Some(tail) = b.tail
+                    {
+                        value = tail;
+                    }
+                    if let Some(l) = self.info.first_statement(self.ast.expr(value).span) {
+                        self.out.statements.entry(l.init).or_insert(Reason::ConstantBlock);
+                    }
                     let expr = match &self.ast.expr(e).kind {
                         ExprKind::Block(b) if constant.is_some() && !b.stmts.is_empty() => b.tail.unwrap_or(e),
                         _ => e,

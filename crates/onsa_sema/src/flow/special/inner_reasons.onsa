@@ -56,9 +56,10 @@ pub flow stateful(x: I32 at sample) -> I32 at sample {
   c
 }
 
-pub flow omitted(x: I32 at sample, p: I32 at param) -> I32 at sample {
-  { let a = p
-    if false { acc~(x) } else { x + a } }
+pub flow constant_operand(x: I32 at sample) -> I32 at sample {
+  let g = 1 + ({ let c = dv(N)
+                 c })
+  x + g
 }
 
 pub flow late(x: I32 at sample, p: I32 at param) -> I32 at sample {

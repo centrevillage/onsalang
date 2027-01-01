@@ -387,3 +387,51 @@ test "the replicas of a par with lets, summed by a function of std.math" {
   assert s.out[0] == 6 && s.out[1] == 18 && s.out[2] == 36
   assert d.out[0] == 6 && d.out[1] == 18 && d.out[2] == 36
 }
+
+// ---------------------------------------------------------------- M11-06 G2/t: beside the parts never taken (flow_inner_let_folded_parts.onsa), `&& true` and a `par` of which some replicas are gone
+
+const XS6: [I32; 6] = [1, 2, 3, 4, 5, 6]
+
+const US6: [U32; 6] = [1, 2, 3, 4, 5, 6]
+
+// `&& true` does not fold: the part runs while `x > 2` (6 8 10 12, sums 6 14 24 36).
+pub flow split_and_true(x: I32 at sample) -> I32 at sample {
+  if x > 2 && true {
+    let a = x * 2
+    accu~(a)
+  } else {
+    -x
+  }
+}
+
+pub flow direct_and_true(x: I32 at sample) -> I32 at sample {
+  if x > 2 && true { accu~(x * 2) } else { -x }
+}
+
+test "a condition with && true keeps the part" {
+  let s = split_and_true.render(XS6, 8.0)
+  let d = direct_and_true.render(XS6, 8.0)
+  assert s.out[0] == -1 && s.out[1] == -2 && s.out[2] == 6 && s.out[3] == 14 && s.out[4] == 24 && s.out[5] == 36
+  assert d.out[0] == -1 && d.out[1] == -2 && d.out[2] == 6 && d.out[3] == 14 && d.out[4] == 24 && d.out[5] == 36
+}
+
+// Only replica 1 has the part: it sums x + 1 (2 5 9 14 20 27); replica 0 is x and replica 2 is x + 2.
+pub flow split_one_replica_left(x: U32 at sample) -> U32 at sample {
+  let y = par i in 0 ..< 3 {
+    let a = x + i
+    if i == 1 { accu_u~(a) } else { a }
+  }
+  y[0] + y[1] * 100 + y[2] * 10000
+}
+
+pub flow direct_one_replica_left(x: U32 at sample) -> U32 at sample {
+  let y = par i in 0 ..< 3 { if i == 1 { accu_u~(x + i) } else { x + i } }
+  y[0] + y[1] * 100 + y[2] * 10000
+}
+
+test "a par of which some replicas have the part never taken" {
+  let s = split_one_replica_left.render(US6, 8.0)
+  let d = direct_one_replica_left.render(US6, 8.0)
+  assert s.out[0] == 30201 && s.out[1] == 40502 && s.out[2] == 50903 && s.out[3] == 61404 && s.out[4] == 72005 && s.out[5] == 82706
+  assert d.out[0] == 30201 && d.out[1] == 40502 && d.out[2] == 50903 && d.out[3] == 61404 && d.out[4] == 72005 && d.out[5] == 82706
+}

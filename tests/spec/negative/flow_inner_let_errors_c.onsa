@@ -175,3 +175,44 @@ pub flow hot_on_an_inner_let(x: F32 at sample, k: F32 at init, j: U32 at sample)
   }
   z + x
 }
+
+// ---------------------------------------------------------------- E0200: a constant that holds a block with statements as a part (S-1513, amended, R-717; the other forms are in flow_inner_let_constant_block.onsa)
+
+const THREE: U32 = 3
+
+rt fn first(n: U32) -> U32 {
+  n +% 1
+}
+
+rt fn second(n: U32) -> U32 {
+  n +% 2
+}
+
+// In an arm of `if`, chosen at `param`.
+pub flow in_an_arm(x: U32 at sample, m: U32 at param) -> U32 at sample {
+  if m == 0 {
+    (first(THREE) +% ({
+      let c = second(THREE) //~ E0200
+      c
+    })) +% x
+  } else {
+    x
+  }
+}
+
+// S-1640: the restriction on a `let` in a condition position that an argument of `param` of a part reads, under a condition decided later than `param`, is decided by the written form, also over a part that the constants
+// never take (§11.5).
+const OFF_PART: Bool = false
+
+flow adds(x: U32 at sample, c: U32 at param) -> U32 at sample {
+  x +% c
+}
+
+pub flow under_a_folded_sample_condition(x: U32 at sample, p: U32 at param) -> U32 at sample {
+  if x > 0 && OFF_PART {
+    let c = 100 / p //~ E0200
+    adds~(x, c)
+  } else {
+    x
+  }
+}

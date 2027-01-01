@@ -1,6 +1,6 @@
 //! An event put at the head of the body of a flow leaves a program as it was (W7-11 U3/t2; spec §11.11, §11.3, §11.4, §11.5, §11.6, §19.1 R-519). The flows are the flows of `tests/spec/flow_semantics`, `flow` and
 //! `flow_clock` that carry no mark (`//~`, `#~`) and pass `check` with no diagnostic; a seed picks 36 of them and one flow of each, and a statement that makes an event, reads it and gives nothing out is put at the head of the
-//! body of that flow, with a part that is written below the statement and a part that is written above it (the event is made in a flow of its own at the end of the file: `zzdet`, which gives `Some(x)` when `x > 0.5`, and `zzacc`,
+//! body of that flow, with a part that is written below the statement and a part that is written above it (the event is made in a flow of its own at the end of the file: `zzdet`, which gives `Some(zzx)` when `zzx > 0.5`, and `zzacc`,
 //! which adds the events).
 //!
 //! Property 1 (all 36): `check` gives no diagnostic and ends as a check does (no internal error, no abnormal exit). The insertion is a `let` whose name is not read by anything, so a reader that makes a delay of an event
@@ -24,8 +24,8 @@ const SEED: u64 = 0x0711_0002;
 const PROGRAMS: usize = 36;
 const WITH_TESTS: usize = 10;
 
-/// The flows of the insertion, at the end of the file.
-const MAKERS: &str = "\nflow zzdet(x: F32 at sample) -> F32 at event {\n  if x > 0.5 { Some(x) } else { None }\n}\n\nflow zzacc(e: F32 at event) -> F32 at sample {\n  let n = prev~(^n) + e\n  n\n}\n";
+/// The flows of the insertion, at the end of the file. Both picks exclude files containing `zz`, so use it for every binding (§5.1).
+const MAKERS: &str = "\nflow zzdet(zzx: F32 at sample) -> F32 at event {\n  if zzx > 0.5 { Some(zzx) } else { None }\n}\n\nflow zzacc(zze: F32 at event) -> F32 at sample {\n  let zzn = prev~(^zzn) + zze\n  zzn\n}\n";
 
 /// (the name of the insertion, its text): each is put at the head of a body.
 const INSERTIONS: [(&str, &str); 3] = [
