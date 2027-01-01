@@ -319,7 +319,7 @@ fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty:
     }
     if let Target::Local(l) = t
         && let Some(f) = &cx.flow
-        && let Some(v) = f.now.local_override.get(&l.0)
+        && let Some(v) = f.now.local_read(l.0)
     {
         return Ok(v.clone());
     }

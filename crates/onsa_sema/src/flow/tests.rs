@@ -138,8 +138,10 @@ fn local_inner_lets_pass_the_planning_boundary() {
 #[test]
 fn nested_flow_lets_stop_before_planning_after_the_flow_checks() {
     use onsa_diag::{Code, Stage};
+    let feedback = "{ let a = prev~(^b.l)\n let b: Pair = Pair { l: x }\n a }";
+    let src = format!("pub struct Pair {{ l: F32 }}\n{HEAD}  {feedback}\n}}\n");
+    assert_eq!(held(&src, "f"), (vec![], true));
     for (body, code, stage) in [
-        ("{ let a = prev~(^b.l)\n let b: Pair = Pair { l: x }\n a }", Code::E0200, Stage::Flow),
         ("{ let a: Bool = x\n x }", Code::E0401, Stage::Types),
         ("{ let a = prev~(p)\n a + x }", Code::E0813, Stage::Flow),
         ("{ let a = { let b = x\n b }\n let b: Bool = a\n a }", Code::E0304, Stage::Names),

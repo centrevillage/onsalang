@@ -12,7 +12,7 @@ fn same(old: &FlowInfo, new: &FlowInfo, path: &Path, name: &str) {
     }
     compare!(clocks, lets, nodes, hoists, hoisted, checks, konsts, fields, places, default_pars, sample_rate_at);
     compare!(eval_at, time_at, work, late, back, stages, time, out_stage, read_at);
-    compare!(aliases, events, emit, burst, out_per_frame, unticked, complete);
+    compare!(aliases, saved, events, emit, burst, out_per_frame, unticked, complete);
 }
 
 fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
@@ -612,7 +612,7 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
     f.checks.insert(e, ClockStage::Param);
     assert_eq!(pending(&f), None);
     f.late.insert(e);
-    assert_eq!(pending(&f), Some(Reason::LateWork));
+    assert_eq!(pending(&f), None);
     f.checks.insert(e, ClockStage::SAMPLE);
     assert_eq!(pending(&f), Some(Reason::UnsupportedStage));
     f.late.remove(&e);
@@ -780,11 +780,24 @@ fn inner_let_pending_without_block_stage() {
 }
 
 #[test]
-fn inner_let_nonlocal_uses_wait_in_declarations_and_calls() {
+fn inner_let_nonlocal_uses_in_declarations_and_calls() {
     let helpers = "flow ticks() -> I32 at sample { let n: I32 = prev~(^n) + 1\n n }
 flow acc(x: I32 at sample) -> I32 at sample { x }
 flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
 flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
+    for body in [
+        "{ let t = 2 * 3\n prev~(x * t) }",
+        "{ let t = x * (p + 1)\n prev~(t) }",
+        "{ let t = x + 1\n prev~(t) }",
+        "{ let t = x + 1\n let u = t\n delay~(u, 4) }",
+        "{ let a: I32 = prev~(^b)\n let b = x + a\n b }",
+    ] {
+        for caller in ["", "pub flow call(x: I32 at sample) -> I32 at sample { f~(x, 2) }"] {
+            good(&format!(
+                "{helpers}\npub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {{\n {body}\n}}\n{caller}"
+            ));
+        }
+    }
     for body in [
         "{ let t = 2 * 3\n x * t }",
         "{ let e = mk~(x)\n (e at sample) + x }",
@@ -798,15 +811,12 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
         good(&format!("{helpers}\npub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {{\n {body}\n}}"));
     }
     for body in [
-        "{ let t = 2 * 3\n prev~(x * t) }",
         "if x > 0 { let t = 2 * 3\n scale~(x, t) } else { x }",
-        "{ let t = x * (p + 1)\n prev~(t) }",
         "if x > 0 { let t = p * 2\n scale~(x, t) } else { x }",
+        "{ let a = prev~(x + ^b)\n let b: I32 = 3\n a + b }",
+        "{ let t = ticks~().down~(2)\n let a = prev~(^b)\n let b = t\n x + (a at sample) + (b at sample) }",
         "prev~({ let t = x + 1\n t })",
         "delay~({ let t = acc~(x)\n t }, 4)",
-        "{ let t = x + 1\n prev~(t) }",
-        "{ let t = x + 1\n let u = t\n delay~(u, 4) }",
-        "{ let a: I32 = prev~(^b)\n let b = x + a\n b }",
         "if x > 0 { let t = p * 2\n let u = t\n scale~(x, u) } else { x }",
         "{ let t default 0 = mk~(x)\n (t at sample) + x }",
     ] {
@@ -918,14 +928,13 @@ pub flow f(x: I32 at sample) -> I32 at sample {
 }
 
 #[test]
-fn feedback_across_roots_waits_only_for_new_stateful_bindings() {
+fn feedback_across_roots_includes_stateful_bindings() {
     let head = "pub flow acc(x: I32 at sample) -> I32 at sample { x }
 pub flow f(x: I32 at sample) -> I32 at sample {
   let a: I32 = prev~(^c)";
     good(&format!("{head}\n let c = {{ let t = x + a\n t }}\n c\n}}"));
     good(&format!("{head}\n let c = x + a\n {{ let t = acc~(c)\n t }}\n}}"));
-    let a = analyze(&format!("{head}\n let b = {{ let t = acc~(a)\n t }}\n let c = x + b\n c\n}}"));
-    assert!(matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)), "{:?}", a.diagnostics);
+    good(&format!("{head}\n let b = {{ let t = acc~(a)\n t }}\n let c = x + b\n c\n}}"));
 }
 
 #[test]
@@ -954,16 +963,12 @@ thread_local! {
 fn inner_let_reasons() {
     use Reason::*;
     let expected = [
-        ("feedback", Feedback),
         ("saved_statement", Saved),
-        ("saved_read", Saved),
         ("cut", OutOfScope),
         ("cut_alias", OutOfScope),
         ("argument", ArgumentOnly),
         ("argument_alias", ArgumentOnly),
         ("later", Later),
-        ("stateful", Loop),
-        ("late", Feedback),
         ("constant_operand", ConstantBlock),
         ("param_check", ConstantBlock),
         ("event_check", ConstantBlock),

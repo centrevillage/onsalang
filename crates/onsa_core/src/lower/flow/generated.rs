@@ -392,6 +392,7 @@ impl<'b> Gen<'b> {
             now: StageCx {
                 stage,
                 local_override: HashMap::new(),
+                saved: HashMap::new(),
                 expr_override: HashMap::new(),
                 done: HashMap::new(),
                 saving: false,

@@ -377,6 +377,8 @@ pub struct FlowInfo {
     pub inputs: Vec<LocalId>,
     lets: lets::Lets,
     positions: reads::Positions,
+    /// Inner bindings needed at the end of their own stage (§11.3).
+    saved: HashSet<(LocalId, ClockStage)>,
     /// Original name and projection of each inner alias of a tick (§11.3).
     pub aliases: HashMap<LocalId, (ExprId, Vec<Proj>)>,
     binding_paths: Vec<String>,

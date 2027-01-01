@@ -1,18 +1,14 @@
 // onsa.toml
 // [test]
-// spec = ["§5.1", "§11.2", "§11.5", "§18.1"]
+// spec = ["§5.1", "§11.2", "§11.3", "§11.5", "§18.1"]
 
 // M11-06 A/t1, S-1513 (tasks/inner_let/spec_approved.diff). The forms of the blocks of a flow body that are no error, written as the pairs of the errors of negative/flow_inner_let_*.onsa: a block of `{ () }`
 // (a value of `()` is a value expression, unlike `{ }`); the same name in sibling arms, sibling `par` bodies and sibling blocks (§5.1: "兄弟のスコープ … では同じ名前を使える"); a name of an enclosing block read by a
-// deeper one; a `let _` that reads an inner `let`; `^名前` to a later `let` of the same or an enclosing block (§11.2); and the forms that do not count as `^名前` (the output of an inner delay; a branch with no state).
+// deeper one; a `let _` that reads an inner `let`; `^名前` to a later `let` of the same or an enclosing block (§11.2); and the forms that do not count as `^名前` (a branch with no state; the form with the output of an inner delay read by a part of the same argument is E0200 in this version, in negative/flow_inner_let_delay_arg_closed.onsa).
 // Only `check` is read here: the values are not this case.
 
 pub rt fn g(v: F32) -> F32 {
   v
-}
-
-pub flow lp(x: F32 at sample) -> F32 at sample {
-  x * 0.5 + prev~(x) * 0.5
 }
 
 // ---------------------------------------------------------------- a value of `()`
@@ -125,18 +121,27 @@ pub flow caret_from_a_deeper_block(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow the_output_of_an_inner_delay_is_no_caret(x: F32 at sample) -> F32 at sample {
-  let y: F32 = x + prev~({
-    let a = prev~(^y)
-    lp~(a)
-  })
-  y
-}
-
 pub flow a_caret_read_by_an_operation_of_no_state(x: F32 at sample) -> F32 at sample {
   let y: F32 = x + prev~({
     let s = ^y
     if s > 0.0 { g(s) } else { 0.0 }
   })
   y
+}
+
+// ---------------------------------------------------------------- the one error of this case: the position of the E0200 of a statement of another stage
+
+// S-1513 (amended, K3) and S-1638 (a): the marker is on the first `let` that is evaluated at another stage than the delay, not on the first `let` of the argument. `a` and `b` are of the stage of the delay and are
+// open, so this unit passes only with the slice that opens them; `u` is of `param`, in a block that is an operand.
+pub flow statement_after_an_open_let(x: I32 at sample, q: I32 at param) -> I32 at sample {
+  let y = prev~({
+    let a = x + 1
+    let b = a * ({
+      let u = ^k * 2 //~ E0200
+      u
+    })
+    b
+  })
+  let k: I32 = q + 1
+  y + k
 }

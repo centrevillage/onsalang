@@ -72,6 +72,15 @@ impl FlowInfo {
         self.position(init).filter(|p| p.runs()).map(|p| self.run_stage(p.at))
     }
 
+    /// Replicas at the definition, not the (possibly deeper) delay.
+    pub fn saved_pars(&self, l: LocalId, stage: ClockStage) -> Option<&[NodeId]> {
+        if !self.saved.contains(&(l, stage)) {
+            return None;
+        }
+        let init = self.let_at(self.let_of_local()[&l]).init;
+        Some(&self.position(init).expect("saved binding").pars)
+    }
+
     pub fn guarded_constant(&self, init: ExprId) -> bool {
         self.position(init).is_some_and(|p| p.place == Place::Const && !p.pars.is_empty() && p.guard != Cond::None)
     }
@@ -112,8 +121,6 @@ pub(super) enum Reason {
     TwoEvaluations,
     ArgumentOnly,
     UnmarkedRead,
-    Loop,
-    LateWork,
     ConstantBlock,
     UnsupportedStage,
     Unplaced,
@@ -122,6 +129,7 @@ pub(super) enum Reason {
 /// What the marking gives.
 pub(super) struct Marked {
     pub(super) positions: Positions,
+    pub(super) saved: HashSet<(LocalId, ClockStage)>,
     pub(super) aliases: HashMap<LocalId, (ExprId, Vec<Proj>)>,
     /// Direct roots requiring nonlocal evaluation or a save at stage end.
     pub(super) blocked: HashMap<usize, Reason>,
@@ -387,6 +395,7 @@ pub(super) fn mark_all(
         def: id,
         out: Marked {
             positions: Positions::default(),
+            saved: HashSet::default(),
             aliases: HashMap::default(),
             blocked: HashMap::default(),
             statements: HashMap::default(),
@@ -796,6 +805,15 @@ impl Marker<'_> {
                     } else {
                         id
                     };
+                    if self.saving
+                        && let Some(&k) = self.info.let_of_local().get(&id)
+                        && !self.info.scopes.direct(self.info.let_at(k).block)
+                        && (self.info.let_at(k).stage != Clock::Const || matches!(expr.kind, ExprKind::Feedback(_)))
+                    {
+                        // An ordinary alias reads its original name. A forward
+                        // reference has no position or alias yet.
+                        self.out.saved.insert((id, at));
+                    }
                     self.out.read_at.entry(id).or_default().insert(at);
                     self.read_event_arm(id, at);
                     let own = self.info.clocks.own_stage(id).filter(|s| s.stored_slower_than(at));
@@ -943,13 +961,21 @@ impl Marker<'_> {
     // restricted the guard path. No walk back through chains of aliases.
     fn local_read(&mut self, e: ExprId, id: LocalId, at: ClockStage) {
         let Some(&k) = self.info.let_of_local().get(&id) else { return };
-        if matches!(self.ast.expr(e).kind, ExprKind::Feedback(_)) {
-            self.out.blocked.entry(self.consumer).or_insert(Reason::Feedback);
+        if self.saving {
+            // A read inside a saved statement still closes its whole
+            // root, keeping the diagnostic at the first inner binding.
+            if let Some(j) = self.info.innermost_let(e)
+                && self.out.statements.get(&self.info.let_at(j).init) == Some(&Reason::Saved)
+                && (matches!(self.ast.expr(e).kind, ExprKind::Feedback(_))
+                    || position(&self.out.positions, self.info.let_at(k).init).is_some())
+            {
+                self.out.blocked.entry(self.consumer).or_insert(Reason::Saved);
+            }
+            self.local_reads.insert(e);
+            return;
         }
         let Some(scope) = position(&self.out.positions, self.info.let_at(k).init) else { return };
-        if self.saving {
-            self.out.blocked.entry(self.consumer).or_insert(Reason::Saved);
-        } else if !self.path.starts_with(&scope.path)
+        if !self.path.starts_with(&scope.path)
             || !self.pars.starts_with(&scope.pars)
             || scope.at > at
             || scope.root != self.consumer
@@ -1331,6 +1357,17 @@ impl Marker<'_> {
     }
 
     fn check_conditional(&mut self) {
+        // Direct bindings are still in scope. Other stages already read
+        // fields. A forward alias or constant has no local to save.
+        self.out.saved.retain(|&(id, at)| {
+            let k = self.info.let_of_local()[&id];
+            let Some(p) = position(&self.out.positions, self.info.let_at(k).init) else { return false };
+            if matches!(p.place, Place::Alias | Place::Const) {
+                self.out.blocked.entry(p.root).or_insert(Reason::Feedback);
+                return false;
+            }
+            p.at == at
+        });
         let uses = self.info.uses.terminals(self.ast, self.info, &self.part_args, &self.local_reads);
         for (k, end) in uses.iter().enumerate() {
             let init = self.info.let_at(k).init;

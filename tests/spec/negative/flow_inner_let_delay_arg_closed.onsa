@@ -1,0 +1,81 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.3", "§11.5", "§18.1"]
+
+// M11-06 Bb/t, S-1513 (amended, "Bb の範囲、C2 を狭める"): two kinds of `let` in the first argument of a built-in delay are E0200 in this version (Feature::InnerLet). (K2) a `let` that an argument of a part, a condition of a
+// modifier or a condition that chooses a part in the same first argument reads, also through other lets; (K3) a statement that is evaluated at another stage than the delay. The marker is on the first such `let` of the unit in the
+// written order (S-1638 (a); the form with an open let before that one is at the end of
+// spec/flow/flow_inner_let_accepted.onsa, because it needs the slice that opens the first). The forms that stay open are in spec/flow/flow_inner_let_delay_arg.onsa. One error per flow (§18.1).
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+pub flow accu(x: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n
+}
+
+// ---------------------------------------------------------------- K2: read by a part in the same argument
+
+// Moved from flow_inner_let_accepted.onsa: the output of the inner delay does not count as `^名前` (no E0801), and `lp` reads the let of the same argument.
+pub flow the_output_of_an_inner_delay_is_no_caret(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~({
+    let a = prev~(^y)                               //~ E0200
+    lp~(a)
+  })
+  y
+}
+
+pub flow argument_of_a_part_through_two_lets(x: I32 at sample) -> I32 at sample {
+  prev~({
+    let t = x + 1                                   //~ E0200
+    let u = t * 2
+    accu~(u)
+  })
+}
+
+pub flow condition_of_a_modifier(x: I32 at sample) -> I32 at sample {
+  prev~({
+    let on = x > 0                                  //~ E0200
+    accu~(x).when~(on)
+  })
+}
+
+pub flow subject_that_chooses_a_part(x: I32 at sample) -> I32 at sample {
+  prev~({
+    let s = x % 2                                   //~ E0200
+    match s {
+      0 => accu~(x),
+      _ => 0,
+    }
+  })
+}
+
+// ---------------------------------------------------------------- K3: a statement of another stage than the delay
+
+pub flow statement_of_param(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let y: F32 = prev~({
+    let c = p * 2.0                                 //~ E0200
+    x * c + ^y
+  })
+  y
+}
+
+pub flow caret_of_a_param_value(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  let y = prev~({
+    let u = ^k * 2                                  //~ E0200
+    x * u
+  })
+  let k: I32 = g + 1
+  y + k
+}
+
+pub flow statement_in_a_condition(x: I32 at sample, g: I32 at param) -> I32 at sample {
+  let y = prev~(if ({
+    let c = ^v > 0                                  //~ E0200
+    c
+  }) { x } else { 0 })
+  let v: I32 = g - 1
+  y + v
+}

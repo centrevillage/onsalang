@@ -200,6 +200,13 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 
 [[pending]]
 kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_delay_arg.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 Bb/t (314): statements of the stage of a delay inside its first argument (C2, narrowed by K2 and K3); Bb2 opens them"
+
+[[pending]]
+kind = "test-case"
 target = "tests/spec/flow/flow_inner_let_accepted.onsa"
 reasons = ["S-1513"]
 until = "M11-06"

@@ -542,7 +542,9 @@ pub(super) fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut V
             if let Some(f) = &cx.flow
                 && let Some(k) = f.info.innermost_let(*init)
             {
-                f.store_let(lw, cx, f.info.let_at(k), span, out)?;
+                let l = f.info.let_at(k);
+                f.store_let(lw, cx, l, span, out)?;
+                flow::save_inner(lw, cx, l, out)?;
             }
             super::drops::let_end(lw, cx, mark, out)
         }

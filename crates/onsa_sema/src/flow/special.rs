@@ -500,6 +500,7 @@ pub(super) fn build(
     let m = reads::mark_all((a, id), (ast, &module.text), info, &inputs, missing.as_ref());
     info.positions = m.positions;
     info.aliases = m.aliases;
+    info.saved = m.saved;
     (info.read_at, info.sample_rate_at) = (m.read_at, m.sample_rate_at);
     (info.eval_at, info.time_at, info.work) = (m.eval_at, m.time_at, m.work);
     (info.late, info.back) = (m.late, m.back);
@@ -532,17 +533,6 @@ pub(super) fn build(
     m.diag
 }
 
-// A whole modifier condition has its own evaluation, even at stage end.
-fn pending_work(info: &FlowInfo, e: ExprId, s: ClockStage) -> Option<Reason> {
-    if !(hoist::GUARDED.contains(&s) || s.slow_tick() || matches!(s, ClockStage::Event(_))) {
-        return Some(Reason::UnsupportedStage);
-    }
-    if info.late.contains(&e) {
-        return Some(Reason::LateWork);
-    }
-    None
-}
-
 /// Require one evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
 fn pending_inner(
@@ -561,29 +551,10 @@ fn pending_inner(
     if rows.clone().count() != info.positions.len() {
         return Some((first.span, Reason::Unplaced));
     }
-    // A feedback loop may pass through an intermediate binding that
-    // neither writes nor names the delay. Use the full reads (including
-    // arguments beyond clock cuts), once, only for bodies with lookback.
-    let mut loop_roots = HashSet::default();
-    if info.edges.iter().any(|e| e.lookback) {
-        let locals = info.let_of_local();
-        let deps: Vec<_> = reads::deps(info, locals)
-            .into_iter()
-            .map(|reads| reads.into_iter().map(|v| locals[&v]).collect())
-            .collect();
-        for c in loops::components(&deps).into_iter().filter(|c| c.looped) {
-            loop_roots.extend(c.lets.into_iter().map(|k| info.work_root(k)));
-        }
-    }
     let mut allowed = HashSet::default();
     let mut conditions = HashSet::default();
     for (node, &k) in info.nodes.iter().zip(info.node_owners()) {
         let root = info.work_root(k);
-        // Keep the already supported local-only roots of a loop (A).
-        let state = !matches!(node.kind, PlanKind::Par { state: false, .. });
-        if state && loop_roots.contains(&root) {
-            closed.entry(root).or_insert(Reason::Loop);
-        }
         if let PlanKind::Vdelay { split: VdelaySplit::Keep(s), .. } = node.kind {
             allowed.insert((root as u32, s));
         }
@@ -592,10 +563,12 @@ fn pending_inner(
     let checks = info.checks.iter().map(|(&e, &s)| (e, s));
     for (e, s) in hoisted.iter().map(|&(e, s, ..)| (e, s)).chain(checks) {
         let k = info.innermost_let(e).map_or(info.output_index(), |k| info.work_root(k));
-        if !conditions.contains(&e)
-            && let Some(reason) = pending_work(info, e, s)
+        if !(conditions.contains(&e)
+            || hoist::GUARDED.contains(&s)
+            || s.slow_tick()
+            || matches!(s, ClockStage::Event(_)))
         {
-            closed.entry(k).or_insert(reason);
+            closed.entry(k).or_insert(Reason::UnsupportedStage);
         }
         allowed.insert((k as u32, s));
     }

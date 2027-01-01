@@ -294,10 +294,11 @@ fn saved_read(
 /// before, the element of the replica of a local of the function.
 fn keep(cx: &mut FnCx, out: &mut Vec<Stmt>, (name, owner): (&str, Owner), v: Expr, tys: &mut Types) -> R<Expr> {
     let f = cx.flow.as_ref().expect("flow context");
-    if f.info.around(owner).is_empty() && f.now.guards != Some(true) {
+    let pars = f.info.around(owner);
+    if pars.is_empty() && f.now.guards != Some(true) {
         return Ok(super::chain::hold(cx, out, v, name));
     }
-    headed(cx, out, (name, owner), v, tys)
+    headed(cx, out, (name, &pars), v, tys)
 }
 
 /// The value `v` of the condition, the scrutinee or the guard `c` of a
@@ -306,17 +307,32 @@ fn keep(cx: &mut FnCx, out: &mut Vec<Stmt>, (name, owner): (&str, Owner), v: Exp
 /// the choice is made once where it is written): a local of the head of the
 /// function, of each replica of the `par`s around `c`.
 pub(super) fn chosen_once(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, c: ExprId, v: Expr) -> R<Expr> {
-    let owner = cx.flow.as_ref().expect("flow context").info.par_around(cx.ast, c);
-    let v = headed(cx, out, ("__chosen", owner), v, &mut lw.m.tys)?;
+    let info = cx.flow.as_ref().expect("flow context").info;
+    let pars = info.around(info.par_around(cx.ast, c));
+    let v = headed(cx, out, ("__chosen", &pars), v, &mut lw.m.tys)?;
     cx.flow.as_mut().expect("flow context").now.expr_override.insert(c, v.clone());
     Ok(v)
 }
 
+/// The delay store runs after the binding's block, in a separate
+/// loop over the same replicas (§11.2–3).
+pub(crate) fn save_inner(lw: &mut Lowerer, cx: &mut FnCx, l: &onsa_sema::flow::FlowLet, out: &mut Vec<Stmt>) -> R<()> {
+    let f = cx.flow.as_ref().expect("flow context");
+    let (info, stage) = (f.info, f.now.stage);
+    for &id in &l.locals {
+        if let Some(pars) = info.saved_pars(id, stage) {
+            let x = local_expr(cx, LocalId(id.0), l.span);
+            let v = headed(cx, out, ("let", pars), x, &mut lw.m.tys)?;
+            cx.flow.as_mut().unwrap().now.saved.insert(id.0, v);
+        }
+    }
+    Ok(())
+}
+
 /// [`keep`] in a local of the head of the function.
-fn headed(cx: &mut FnCx, out: &mut Vec<Stmt>, (name, owner): (&str, Owner), v: Expr, tys: &mut Types) -> R<Expr> {
-    let pars = cx.flow.as_ref().expect("flow context").info.around(owner);
+fn headed(cx: &mut FnCx, out: &mut Vec<Stmt>, (name, pars): (&str, &[NodeId]), v: Expr, tys: &mut Types) -> R<Expr> {
     let mut head = Vec::new();
-    let place = replicas_place(cx, &mut head, (&format!("__early.{name}"), v.ty), &pars, v.span, tys)?;
+    let place = replicas_place(cx, &mut head, (&format!("__early.{name}"), v.ty), pars, v.span, tys)?;
     cx.flow.as_mut().unwrap().now.heads.append(&mut head);
     assign(out, &place, v)?;
     Ok(place)

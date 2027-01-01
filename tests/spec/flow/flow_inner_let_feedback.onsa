@@ -1,0 +1,587 @@
+// onsa.toml
+// [package]
+// name = "flow_inner_let_feedback"
+// edition = "2026"
+//
+// [export]
+// prefix = "filfb_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.4", "§11.5", "§11.10", "§3.5", "§9.2"]
+//
+// # The first step, the order and the line of a panic. §11.3 (the table of one stage): the lets of a block are evaluated where the block is; the values to store of the delays are evaluated at the end of the stage.
+// # x = 35: x % 7 and x % 5 are 0; x = 7: only x % 7; x = 5: only x % 5.
+//
+// # The stored value reads a let of the enclosing block: it panics at the end of the step that computes it (not when it is read), after the lets of the body below it.
+// [[test.host]]
+// name = "c: the stored value that reads a let of a block is evaluated at the end of the step"
+// target = "host"
+// flow = "flow_inner_let_feedback.stored_at_the_end"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 2], status = 0, output = [100, 150] },
+//   { call = "process", params = {}, frames = 1, input = [35], status = 1, output = [0], panic_line = 553 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [7], status = 1, output = [0], panic_line = 551 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [5], status = 1, output = [0], panic_line = 553 },
+// ]
+// # A let of a block on a feedback loop stays at the place of its block, above the lets of the body below.
+// [[test.host]]
+// name = "c: the lets of a block on a loop are evaluated where the block is"
+// target = "host"
+// flow = "flow_inner_let_feedback.loop_in_place"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 2], status = 0, output = [200, 100] },
+//   { call = "process", params = {}, frames = 1, input = [35], status = 1, output = [0], panic_line = 561 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [5], status = 1, output = [0], panic_line = 565 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [7], status = 1, output = [0], panic_line = 561 },
+// ]
+// # The value fed back through the lets decides the step of the panic: a is 0, 2, 3, 5.
+// [[test.host]]
+// name = "c: a panic of a let on a loop comes at the step whose fed back value makes it"
+// target = "host"
+// flow = "flow_inner_let_feedback.loop_panics_later"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [5, 5, 5], status = 0, output = [2, 3, 5] },
+//   { call = "process", params = {}, frames = 1, input = [5], status = 1, output = [0], panic_line = 573 },
+// ]
+// # The replicas, whose stored values read a let of the replica: a panic of the body of the replica 1 comes before the panic of the stored value of the replica 0. x = 15: both; x = 5: only the stored value; x = 3: only the body.
+// [[test.host]]
+// name = "c: the stored values of the replicas are evaluated after the bodies of all replicas"
+// target = "host"
+// flow = "flow_inner_let_feedback.replicas_store_last"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 2], status = 0, output = [150, 233] },
+//   { call = "process", params = {}, frames = 1, input = [15], status = 1, output = [0], panic_line = 583 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [5], status = 1, output = [0], panic_line = 584 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [3], status = 1, output = [0], panic_line = 583 },
+// ]
+
+// M11-06 Bb/t, S-1513: `^name` and feedback through the lets of nested blocks, and delays in a nested block that store a let of an enclosing block. In pairs: `split_X` writes the lets in nested blocks,
+// `direct_X` writes the same code with the lets in the body or with the values written where they are read; both have the values derived by hand. §11.2: "`^名前` が指すのは、同じブロックか外側のブロックの、まだ定義していない
+// `let` である。`par` の本体の `let` を指すと、同じ番号の複製の値を読む". §11.3: "値は `let` に分けても分けなくても同じである". `prev~` starts at 0 (§11.4).
+
+pub flow accu(x: U32 at sample) -> U32 at sample {
+  let n: U32 = x + prev~(^n)
+  n
+}
+
+pub rt fn keep[T: Copy](v: T) -> T {
+  v
+}
+
+// ---------------------------------------------------------------- a feedback loop through the lets of a block
+
+pub flow split_loop(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let a: U32 = prev~(^b)
+    let b: U32 = x + a
+    b
+  }
+  y
+}
+
+pub flow direct_loop(x: U32 at sample) -> U32 at sample {
+  let b: U32 = x + prev~(^b)
+  b
+}
+
+test "a loop through the lets of a block" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let s = split_loop.render(xs, 8.0)
+  let d = direct_loop.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 6 && s.out[3] == 10
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 6 && d.out[3] == 10
+}
+
+// ---------------------------------------------------------------- `^name` of the let that holds the delay, in the body of a par: each replica reads its own
+
+pub flow split_replica_loops(x: U32 at sample) -> U32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let y: U32 = x * (i + 1) + prev~(^y)
+    y
+  }
+  ys[0] * 1000 + ys[1]
+}
+
+pub flow direct_replica_loops(x: U32 at sample) -> U32 at sample {
+  let a: U32 = x + prev~(^a)
+  let b: U32 = x * 2 + prev~(^b)
+  a * 1000 + b
+}
+
+test "^name in the body of a par reads the same replica" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let s = split_replica_loops.render(xs, 8.0)
+  let d = direct_replica_loops.render(xs, 8.0)
+  assert s.out[0] == 1002 && s.out[1] == 3006 && s.out[2] == 6012 && s.out[3] == 10020
+  assert d.out[0] == 1002 && d.out[1] == 3006 && d.out[2] == 6012 && d.out[3] == 10020
+}
+
+// ---------------------------------------------------------------- `^name` from a block of one let to a later let of the same replica
+
+pub flow split_caret_between_lets_of_a_replica(x: U32 at sample) -> U32 at sample {
+  let qs = par i in 0 ..< 2 {
+    let a = {
+      let p: U32 = prev~(^q)
+      p * 2
+    }
+    let q: U32 = a + x + i
+    q
+  }
+  qs[0] * 100 + qs[1]
+}
+
+pub flow direct_caret_between_lets_of_a_replica(x: U32 at sample) -> U32 at sample {
+  let q: U32 = prev~(^q) * 2 + x
+  let r: U32 = prev~(^r) * 2 + x + 1
+  q * 100 + r
+}
+
+test "^name from a block to a later let of the replica" {
+  let xs: [U32; 4] = [1, 1, 1, 1]
+  let s = split_caret_between_lets_of_a_replica.render(xs, 8.0)
+  let d = direct_caret_between_lets_of_a_replica.render(xs, 8.0)
+  assert s.out[0] == 102 && s.out[1] == 306 && s.out[2] == 714 && s.out[3] == 1530
+  assert d.out[0] == 102 && d.out[1] == 306 && d.out[2] == 714 && d.out[3] == 1530
+}
+
+// ---------------------------------------------------------------- `^name` from the body of a par to a later let of the enclosing block
+
+pub flow split_caret_out_of_the_replicas(x: U32 at sample) -> U32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let a: U32 = prev~(^t) + i
+    a
+  }
+  let t: U32 = ys[0] + ys[1] + x
+  t
+}
+
+pub flow direct_caret_out_of_the_replicas(x: U32 at sample) -> U32 at sample {
+  let a: U32 = prev~(^t)
+  let b: U32 = prev~(^t) + 1
+  let t: U32 = a + b + x
+  t
+}
+
+test "^name from the replicas to a later let outside the par" {
+  let xs: [U32; 4] = [1, 1, 1, 1]
+  let s = split_caret_out_of_the_replicas.render(xs, 8.0)
+  let d = direct_caret_out_of_the_replicas.render(xs, 8.0)
+  assert s.out[0] == 2 && s.out[1] == 6 && s.out[2] == 14 && s.out[3] == 30
+  assert d.out[0] == 2 && d.out[1] == 6 && d.out[2] == 14 && d.out[3] == 30
+}
+
+// ---------------------------------------------------------------- a loop through a part, whose argument reads a let of the block
+
+pub flow split_loop_through_a_part(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let a: U32 = prev~(^b)
+    let b: U32 = accu~(a + x)
+    b
+  }
+  y
+}
+
+pub flow direct_loop_through_a_part(x: U32 at sample) -> U32 at sample {
+  let a: U32 = prev~(^b)
+  let b: U32 = accu~(a + x)
+  b
+}
+
+test "a loop through a part" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let s = split_loop_through_a_part.render(xs, 8.0)
+  let d = direct_loop_through_a_part.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 4 && s.out[2] == 11 && s.out[3] == 26
+  assert d.out[0] == 1 && d.out[1] == 4 && d.out[2] == 11 && d.out[3] == 26
+}
+
+// ---------------------------------------------------------------- a loop through a part in an arm, which stops while the arm is not chosen
+
+pub flow split_loop_through_an_arm(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  let a: U32 = prev~(^b)
+  let b: U32 = if g {
+    let s = a + x
+    accu~(s)
+  } else {
+    a
+  }
+  b
+}
+
+pub flow direct_loop_through_an_arm(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  let a: U32 = prev~(^b)
+  let s = a + x
+  let b: U32 = if g { accu~(s) } else { a }
+  b
+}
+
+test "a loop through a part of an arm" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let g: [Bool; 4] = [true, false, true, true]
+  let s = split_loop_through_an_arm.render(split_loop_through_an_arm.In { x: xs, g: g }, 8.0)
+  let d = direct_loop_through_an_arm.render(direct_loop_through_an_arm.In { x: xs, g: g }, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 1 && s.out[2] == 5 && s.out[3] == 14
+  assert d.out[0] == 1 && d.out[1] == 1 && d.out[2] == 5 && d.out[3] == 14
+}
+
+// ---------------------------------------------------------------- a loop through a `match` of the lets, with a generic fn
+
+pub flow split_loop_through_match_arms(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let a: U32 = prev~(^b)
+    let b: U32 = match a % 2 {
+      0 => {
+        let h = keep(a + x)
+        h
+      },
+      _ => {
+        let h = keep(a + x * 2)
+        h
+      },
+    }
+    b
+  }
+  y
+}
+
+pub flow direct_loop_through_match_arms(x: U32 at sample) -> U32 at sample {
+  let a: U32 = prev~(^b)
+  let b: U32 = if a % 2 == 0 { a + x } else { a + x * 2 }
+  b
+}
+
+test "a loop through the lets of match arms" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let s = split_loop_through_match_arms.render(xs, 8.0)
+  let d = direct_loop_through_match_arms.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 5 && s.out[2] == 11 && s.out[3] == 19
+  assert d.out[0] == 1 && d.out[1] == 5 && d.out[2] == 11 && d.out[3] == 19
+}
+
+// ---------------------------------------------------------------- two loops of a destructuring let that cross
+
+pub flow split_crossed_loops(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let (a, b) = (prev~(^d), prev~(^c))
+    let c: U32 = a + x
+    let d: U32 = b + c
+    d
+  }
+  y
+}
+
+pub flow direct_crossed_loops(x: U32 at sample) -> U32 at sample {
+  let a: U32 = prev~(^d)
+  let b: U32 = prev~(^c)
+  let c: U32 = a + x
+  let d: U32 = b + c
+  d
+}
+
+test "two loops of a destructuring let" {
+  let xs: [U32; 4] = [1, 1, 1, 1]
+  let s = split_crossed_loops.render(xs, 8.0)
+  let d = direct_crossed_loops.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 6 && s.out[3] == 11
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 6 && d.out[3] == 11
+}
+
+// ---------------------------------------------------------------- loops through `delay~` and `vdelay~`
+
+pub flow split_long_loop(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let a: U32 = delay~(^b, 2)
+    let b: U32 = x + a
+    b
+  }
+  y
+}
+
+pub flow direct_long_loop(x: U32 at sample) -> U32 at sample {
+  let b: U32 = x + delay~(^b, 2)
+  b
+}
+
+pub flow split_variable_loop(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let a: F32 = vdelay~(^b, 1.0, 4)
+    let b: F32 = x + a
+    b
+  }
+  y
+}
+
+pub flow direct_variable_loop(x: F32 at sample) -> F32 at sample {
+  let b: F32 = x + vdelay~(^b, 1.0, 4)
+  b
+}
+
+test "a loop of delay~ and of vdelay~ through the lets of a block" {
+  let xs: [U32; 5] = [1, 2, 3, 4, 5]
+  let s = split_long_loop.render(xs, 8.0)
+  let d = direct_long_loop.render(xs, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 2 && s.out[2] == 4 && s.out[3] == 6 && s.out[4] == 9
+  assert d.out[0] == 1 && d.out[1] == 2 && d.out[2] == 4 && d.out[3] == 6 && d.out[4] == 9
+  let fs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let v = split_variable_loop.render(fs, 8.0)
+  let w = direct_variable_loop.render(fs, 8.0)
+  assert v.out[0] == 1.0 && v.out[1] == 3.0 && v.out[2] == 6.0 && v.out[3] == 10.0
+  assert w.out[0] == 1.0 && w.out[1] == 3.0 && w.out[2] == 6.0 && w.out[3] == 10.0
+}
+
+// ---------------------------------------------------------------- a delay stores a let of the enclosing block
+
+pub flow split_store_of_a_let(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let t = x + 1
+    prev~(t) * 100 + t
+  }
+  y
+}
+
+pub flow direct_store_of_a_let(x: U32 at sample) -> U32 at sample {
+  let t = x + 1
+  prev~(t) * 100 + t
+}
+
+pub flow split_store_of_a_let_in_replicas(x: U32 at sample) -> U32 at sample {
+  let r = par i in 0 ..< 2 {
+    let t = x * (i + 1)
+    prev~(t) * 10 + t
+  }
+  r[0] * 1000 + r[1]
+}
+
+pub flow direct_store_of_a_let_in_replicas(x: U32 at sample) -> U32 at sample {
+  let a = prev~(x) * 10 + x
+  let b = prev~(x * 2) * 10 + x * 2
+  a * 1000 + b
+}
+
+test "a delay stores a let of the enclosing block, also in a replica" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let s = split_store_of_a_let.render(xs, 8.0)
+  let d = direct_store_of_a_let.render(xs, 8.0)
+  assert s.out[0] == 2 && s.out[1] == 203 && s.out[2] == 304 && s.out[3] == 405
+  assert d.out[0] == 2 && d.out[1] == 203 && d.out[2] == 304 && d.out[3] == 405
+  let p = split_store_of_a_let_in_replicas.render(xs, 8.0)
+  let q = direct_store_of_a_let_in_replicas.render(xs, 8.0)
+  assert p.out[0] == 1002 && p.out[1] == 12024 && p.out[2] == 23046 && p.out[3] == 34068
+  assert q.out[0] == 1002 && q.out[1] == 12024 && q.out[2] == 23046 && q.out[3] == 34068
+}
+
+pub flow split_store_in_three_delays(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let t = x * 2
+    delay~(t, 2) * 10000 + prev~(t + 1) * 100 + prev~(t)
+  }
+  y
+}
+
+pub flow direct_store_in_three_delays(x: U32 at sample) -> U32 at sample {
+  delay~(x * 2, 2) * 10000 + prev~(x * 2 + 1) * 100 + prev~(x * 2)
+}
+
+pub flow split_store_in_vdelay(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let t = x * 2.0
+    vdelay~(t, 1.5, 4)
+  }
+  y
+}
+
+pub flow direct_store_in_vdelay(x: F32 at sample) -> F32 at sample {
+  vdelay~(x * 2.0, 1.5, 4)
+}
+
+test "the delays of a block store its lets" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let s = split_store_in_three_delays.render(xs, 8.0)
+  let d = direct_store_in_three_delays.render(xs, 8.0)
+  assert s.out[0] == 0 && s.out[1] == 302 && s.out[2] == 20504 && s.out[3] == 40706
+  assert d.out[0] == 0 && d.out[1] == 302 && d.out[2] == 20504 && d.out[3] == 40706
+  let fs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let v = split_store_in_vdelay.render(fs, 8.0)
+  let w = direct_store_in_vdelay.render(fs, 8.0)
+  assert v.out[0] == 0.0 && v.out[1] == 1.0 && v.out[2] == 3.0 && v.out[3] == 5.0
+  assert w.out[0] == 0.0 && w.out[1] == 1.0 && w.out[2] == 3.0 && w.out[3] == 5.0
+}
+
+pub flow split_store_of_lets_of_two_blocks(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let t = x * 10
+    let z = {
+      let s = t + 1
+      prev~(prev~(t) + s)
+    }
+    z
+  }
+  y
+}
+
+pub flow direct_store_of_lets_of_two_blocks(x: U32 at sample) -> U32 at sample {
+  prev~(prev~(x * 10) + x * 10 + 1)
+}
+
+test "a delay inside a delay stores the lets of two enclosing blocks" {
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let s = split_store_of_lets_of_two_blocks.render(xs, 8.0)
+  let d = direct_store_of_lets_of_two_blocks.render(xs, 8.0)
+  assert s.out[0] == 0 && s.out[1] == 11 && s.out[2] == 31 && s.out[3] == 51
+  assert d.out[0] == 0 && d.out[1] == 11 && d.out[2] == 31 && d.out[3] == 51
+}
+
+// ---------------------------------------------------------------- `reset`, `reset_if~`, `when~` of a loop through the lets
+
+test "reset puts back the delay of a loop through the lets" {
+  var st = split_loop.init(8.0)
+  var a: [U32; 2] = [0; 2]
+  var b: [U32; 1] = [0; 1]
+  var c: [U32; 2] = [0; 2]
+  let x1: [U32; 2] = [1, 2]
+  let x2: [U32; 1] = [3]
+  let x3: [U32; 2] = [4, 5]
+  split_loop.process(inout st, x1, inout a)
+  split_loop.process(inout st, x2, inout b)
+  split_loop.reset(inout st)
+  split_loop.process(inout st, x3, inout c)
+  assert a == [1, 3]
+  assert b == [6]
+  assert c == [4, 9]
+}
+
+pub flow reset_split_part_loop(x: U32 at sample, r: Bool at sample) -> U32 at sample {
+  split_loop_through_a_part~(x).reset_if~(r)
+}
+
+pub flow reset_direct_part_loop(x: U32 at sample, r: Bool at sample) -> U32 at sample {
+  direct_loop_through_a_part~(x).reset_if~(r)
+}
+
+test "reset_if~ puts back the delay and the part of a loop through the lets" {
+  let xs: [U32; 5] = [1, 2, 3, 4, 5]
+  let r: [Bool; 5] = [false, false, true, false, false]
+  let s = reset_split_part_loop.render(reset_split_part_loop.In { x: xs, r: r }, 8.0)
+  let d = reset_direct_part_loop.render(reset_direct_part_loop.In { x: xs, r: r }, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 4 && s.out[2] == 3 && s.out[3] == 10 && s.out[4] == 25
+  assert d.out[0] == 1 && d.out[1] == 4 && d.out[2] == 3 && d.out[3] == 10 && d.out[4] == 25
+}
+
+pub flow split_reset_of_the_loop_delay(x: U32 at sample, r: Bool at sample) -> U32 at sample {
+  let y = {
+    let a: U32 = prev~(^b).reset_if~(r)
+    let b: U32 = x + a
+    b
+  }
+  y
+}
+
+pub flow direct_reset_of_the_loop_delay(x: U32 at sample, r: Bool at sample) -> U32 at sample {
+  let b: U32 = x + prev~(^b).reset_if~(r)
+  b
+}
+
+test "reset_if~ on the delay of a loop through the lets" {
+  let xs: [U32; 5] = [1, 2, 3, 4, 5]
+  let r: [Bool; 5] = [false, false, true, false, false]
+  let s = split_reset_of_the_loop_delay.render(split_reset_of_the_loop_delay.In { x: xs, r: r }, 8.0)
+  let d = direct_reset_of_the_loop_delay.render(direct_reset_of_the_loop_delay.In { x: xs, r: r }, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 3 && s.out[3] == 7 && s.out[4] == 12
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 3 && d.out[3] == 7 && d.out[4] == 12
+}
+
+pub flow stop_split_loop(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  split_loop~(x).when~(g)
+}
+
+pub flow stop_direct_loop(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  direct_loop~(x).when~(g)
+}
+
+pub flow split_stop_of_a_store(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  let y = {
+    let t = x * 10
+    prev~(t).when~(g)
+  }
+  y
+}
+
+pub flow direct_stop_of_a_store(x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  prev~(x * 10).when~(g)
+}
+
+test "a loop through the lets stops and goes on, and so does a delay that stores a let" {
+  let xs: [U32; 5] = [1, 2, 3, 4, 5]
+  let g: [Bool; 5] = [true, false, false, true, true]
+  let s = stop_split_loop.render(stop_split_loop.In { x: xs, g: g }, 8.0)
+  let d = stop_direct_loop.render(stop_direct_loop.In { x: xs, g: g }, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 1 && s.out[2] == 1 && s.out[3] == 5 && s.out[4] == 10
+  assert d.out[0] == 1 && d.out[1] == 1 && d.out[2] == 1 && d.out[3] == 5 && d.out[4] == 10
+  let h: [Bool; 5] = [true, false, true, true, true]
+  let p = split_stop_of_a_store.render(split_stop_of_a_store.In { x: xs, g: h }, 8.0)
+  let q = direct_stop_of_a_store.render(direct_stop_of_a_store.In { x: xs, g: h }, 8.0)
+  assert p.out[0] == 0 && p.out[1] == 0 && p.out[2] == 10 && p.out[3] == 30 && p.out[4] == 40
+  assert q.out[0] == 0 && q.out[1] == 0 && q.out[2] == 10 && q.out[3] == 30 && q.out[4] == 40
+}
+
+// ---------------------------------------------------------------- the flows of the host sequences above
+
+@export
+pub flow stored_at_the_end(x: U32 at sample) -> U32 at sample {
+  let a = {
+    let t = x % 7
+    prev~(100 / t)
+  }
+  let b = 100 / (x % 5)
+  a + b
+}
+
+@export
+pub flow loop_in_place(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let a: U32 = prev~(^b)
+    let c = 100 / (x % 7)
+    let b: U32 = a * 0 + c
+    b
+  }
+  let d = 100 / (x % 5)
+  y + d
+}
+
+@export
+pub flow loop_panics_later(x: U32 at sample) -> U32 at sample {
+  let y = {
+    let a: U32 = prev~(^b)
+    let b: U32 = 10 / (x - a)
+    b
+  }
+  y
+}
+
+@export
+pub flow replicas_store_last(x: U32 at sample) -> U32 at sample {
+  let r = par i in 0 ..< 2 {
+    let s = (x % 5) + i
+    let t = 100 / ((x % 3) + 1 - i)
+    prev~(100 / s) + t
+  }
+  r[0] + r[1]
+}

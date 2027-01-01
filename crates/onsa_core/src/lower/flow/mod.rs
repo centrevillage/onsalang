@@ -112,7 +112,7 @@ pub(crate) use generated::burst_ty;
 use generated::{Gen, Replicas, around, init_value, replicas_place, ring_len, sfield, spread};
 pub(crate) use hoist::HoistUses;
 pub(super) use hoist::walk as walk_work;
-pub(crate) use nodes::{lower_flow_expr, made_in};
+pub(crate) use nodes::{lower_flow_expr, made_in, save_inner};
 use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stage};
 use state::state_fields;
 pub(crate) use state::{Probes, States};
@@ -423,13 +423,26 @@ pub struct FlowLowerCx<'b> {
     pub(crate) now: StageCx,
 }
 
+impl StageCx {
+    pub(crate) fn local_read(&self, id: u32) -> Option<&Expr> {
+        if self.saving
+            && let Some(v) = self.saved.get(&id)
+        {
+            return Some(v);
+        }
+        self.local_override.get(&id)
+    }
+}
+
 /// What a [`FlowLowerCx`] holds of the stage whose values it makes: that of
 /// its function.
 #[derive(Debug)]
 pub(crate) struct StageCx {
     pub(super) stage: ClockStage,
     /// Sema local index → the expression to read instead (`s.r`, `p.fc`, `cfg.time`).
-    pub(crate) local_override: HashMap<u32, Expr>,
+    local_override: HashMap<u32, Expr>,
+    /// Unlike a state override, this survives leaving the replica loop.
+    saved: HashMap<u32, Expr>,
     /// Node expression → its value once computed (a temporary).
     expr_override: HashMap<ExprId, Expr>,
     /// The instances whose work in the function is lowered (§11.3, S-1233),
