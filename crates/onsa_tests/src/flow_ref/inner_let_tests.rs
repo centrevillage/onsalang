@@ -60,7 +60,7 @@ fn the_tests_of_the_cases_hold_on_the_evaluator() {
             ("constants_c", 11),
             ("part_arms", 14),
             ("part_replicas", 12),
-            ("part_inputs", 10),
+            ("part_inputs", 16),
             ("part_run", 7),
         ] {
             let path = format!("tests/spec/flow/flow_inner_let_{name}.onsa");

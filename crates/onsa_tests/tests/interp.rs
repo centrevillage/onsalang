@@ -1226,3 +1226,28 @@ flow f(x: I32 at sample, p: I32 at param, q: I32 at param) -> I32 at sample {
 }",
     );
 }
+
+#[test]
+fn inner_let_chain_in_a_param_argument_runs_before_the_sample_choice() {
+    let (tests, _) = run(r#"flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample { prev~(x) * 0.5 + c }
+rt fn dv(p: I32) -> F32 { F32.from(100 / p) }
+pub flow f(x: F32 at sample, p: I32 at param) -> F32 at sample {
+  if x > 0.0 { pp~(x, { let a = dv(p)
+    let b = a + 1.0
+    b }) } else { x }
+}
+test "chain" {
+  let xs: [F32; 3] = [4.0, -1.0, 2.0]
+  let r = f.render(f.Params { p: 5 }, xs, 8.0)
+  assert r.out[0] == 21.0 && r.out[1] == -1.0 && r.out[2] == 23.0
+}
+test "untaken" {
+  let xs: [F32; 1] = [-1.0]
+  let _ = f.render(f.Params { p: 0 }, xs, 8.0)
+}"#);
+    assert!(
+        matches!(&tests[..], [(a, None), (b, Some(m))]
+        if a == "chain" && b == "untaken" && m.contains("division by zero")),
+        "{tests:?}"
+    );
+}

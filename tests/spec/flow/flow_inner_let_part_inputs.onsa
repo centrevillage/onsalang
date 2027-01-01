@@ -1,7 +1,7 @@
 // onsa.toml
 // [test]
 // mode = "test"
-// spec = ["§11.3", "§11.5", "§11.10", "§11.11"]
+// spec = ["§11.3", "§11.5", "§11.10", "§11.11", "§9.2"]
 
 // M11-06 Ba/t1, S-1513 (tasks/inner_let/spec_approved.diff): a let of a nested block read by an input of a part, and lets of a block in an argument or in the condition of a modifier, in pairs (`split_X` writes the lets,
 // `direct_X` writes the values where they are read). The values are derived by hand. §11.5: "部品が `init`・`param`・イベントの段で読む引数と、イベントの段で読む修飾子の条件の値が、条件の位置にある中の `let` を…読むときは、
@@ -306,4 +306,187 @@ test "a condition of reset_if~ at sample / 4 that is a block with lets" {
   let e = direct_slow_reset.render(direct_slow_reset.Params { p: 0.0 }, 10, 8.0)
   assert t.out[0] == 1 && t.out[4] == 5 && t.out[8] == 9 && t.out[9] == 10
   assert e.out[0] == 1 && e.out[4] == 5 && e.out[8] == 9 && e.out[9] == 10
+}
+
+// ---------------------------------------------------------------- M11-06 Cf1/t: chains of lets in an argument under a branch chosen later than the argument (§11.5)
+
+// §11.5: "部品の `init`・`param` の段と、その段で読む引数は、囲む枝のうち、選ぶ側の全てがその段までに決まる（§11.3）ものが取られないときは動かず、ほかは…選びによらず動く".
+
+rt fn over(p: I32) -> I32 { 100 / p }
+
+pub flow split_chain_in_sample_arm(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if x > 0 {
+    scaled~(x, {
+      let a = over(p)
+      let b = a + 1
+      b
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_chain_in_sample_arm(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if x > 0 { scaled~(x, over(p) + 1) } else { x }
+}
+
+pub flow split_chain_in_param_arm(x: I32 at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  match mode {
+    0 => scaled~(x, {
+      let a = over(p)
+      let b = a * a
+      let c = b - a
+      c
+    }),
+    _ => x,
+  }
+}
+
+pub flow direct_chain_in_param_arm(x: I32 at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  match mode { 0 => scaled~(x, over(p) * over(p) - over(p)), _ => x }
+}
+
+pub flow split_chain_of_nested_blocks(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  scaled~(x, {
+    let a = over(p)
+    let b = {
+      let c = a + 1
+      c * 2
+    }
+    b
+  })
+}
+
+pub flow direct_chain_of_nested_blocks(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  scaled~(x, (over(p) + 1) * 2)
+}
+
+test "a chain of lets in the argument of a part in a branch chosen at sample, and param" {
+  // a = 2, b = 3. The part steps at the frames with x > 0: 3, then 12.
+  let xs: [I32; 4] = [1, -2, 3, -4]
+  let s = split_chain_in_sample_arm.render(split_chain_in_sample_arm.Params { p: 50 }, xs, 8.0)
+  let d = direct_chain_in_sample_arm.render(direct_chain_in_sample_arm.Params { p: 50 }, xs, 8.0)
+  assert s.out[0] == 3 && s.out[1] == -2 && s.out[2] == 12 && s.out[3] == -4
+  assert d.out[0] == 3 && d.out[1] == -2 && d.out[2] == 12 && d.out[3] == -4
+  // mode 0: a = 5, b = 25, c = 20; mode 1 does not run the argument, so p = 0 does not panic.
+  let t = split_chain_in_param_arm.render(split_chain_in_param_arm.Params { p: 20, mode: 0 }, XS, 8.0)
+  let e = direct_chain_in_param_arm.render(direct_chain_in_param_arm.Params { p: 20, mode: 0 }, XS, 8.0)
+  assert t.out[0] == 20 && t.out[1] == 60 && t.out[5] == 420
+  assert e.out[0] == 20 && e.out[1] == 60 && e.out[5] == 420
+  let u = split_chain_in_param_arm.render(split_chain_in_param_arm.Params { p: 0, mode: 1 }, XS, 8.0)
+  let f = direct_chain_in_param_arm.render(direct_chain_in_param_arm.Params { p: 0, mode: 1 }, XS, 8.0)
+  assert u.out[0] == 1 && u.out[5] == 6 && f.out[0] == 1 && f.out[5] == 6
+  let n = split_chain_of_nested_blocks.render(split_chain_of_nested_blocks.Params { p: 50 }, XS, 8.0)
+  let g = direct_chain_of_nested_blocks.render(direct_chain_of_nested_blocks.Params { p: 50 }, XS, 8.0)
+  assert n.out[0] == 6 && n.out[1] == 18 && n.out[5] == 126
+  assert g.out[0] == 6 && g.out[1] == 18 && g.out[5] == 126
+}
+
+test "the chain in a branch chosen at sample runs at param with no frame, split" {
+  let xs: [I32; 1] = [-1]
+  var out: [I32; 1] = [0]
+  var st = split_chain_in_sample_arm.init(8.0)
+  split_chain_in_sample_arm.process(inout st, split_chain_in_sample_arm.Params { p: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "the chain in a branch chosen at sample runs at param with no frame, split"
+}
+
+test "the chain in a branch chosen at sample runs at param with no frame, direct" {
+  let xs: [I32; 1] = [-1]
+  var out: [I32; 1] = [0]
+  var st = direct_chain_in_sample_arm.init(8.0)
+  direct_chain_in_sample_arm.process(inout st, direct_chain_in_sample_arm.Params { p: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "the chain in a branch chosen at sample runs at param with no frame, direct"
+}
+
+// ---------------------------------------------------------------- M11-06 Cf1/t, R-715: calls of a function that is not `rt` under a condition decided at init are written, split like direct (§11.5)
+
+// §11.5: "効果行が空の非 `rt` fn | 引数のクロックが `init` 以下…のときだけ呼べる"; "`init` の段で評価する呼び出しは、その位置を選ぶ条件のどれかが `init` より速い段で決まる条件の位置…には書けない" (here the conditions are decided at `init`).
+// §11.3: "全て `init`・`param` の段で決まるなら…条件が成り立つときだけ評価する".
+
+fn nonrt(n: I32) -> I32 { 100 / n }
+
+pub flow split_nonrt_in_argument(x: I32 at sample, k: I32 at init, n: I32 at init) -> I32 at sample {
+  scaled~(x, {
+    let c = if k > 0 { nonrt(n) } else { 1 }
+    c
+  })
+}
+
+pub flow direct_nonrt_in_argument(x: I32 at sample, k: I32 at init, n: I32 at init) -> I32 at sample {
+  scaled~(x, if k > 0 { nonrt(n) } else { 1 })
+}
+
+pub flow split_nonrt_in_arm(x: I32 at sample, k: I32 at init, n: I32 at init) -> I32 at sample {
+  scaled~(x, match k {
+    0 => 1,
+    _ if k > 0 => {
+      let c = nonrt(n)
+      c
+    },
+    _ => 1,
+  })
+}
+
+pub flow direct_nonrt_in_arm(x: I32 at sample, k: I32 at init, n: I32 at init) -> I32 at sample {
+  scaled~(x, match k { 0 => 1, _ if k > 0 => nonrt(n), _ => 1 })
+}
+
+pub flow split_nonrt_part_in_arm(x: I32 at sample, k: I32 at init, n: I32 at init) -> I32 at sample {
+  if k > 0 {
+    let c = nonrt(n)
+    scaled~(x, c)
+  } else {
+    x
+  }
+}
+
+pub flow direct_nonrt_part_in_arm(x: I32 at sample, k: I32 at init, n: I32 at init) -> I32 at sample {
+  if k > 0 { scaled~(x, nonrt(n)) } else { x }
+}
+
+// The `let` is not in the condition position: the call is made at init whatever `p` is.
+pub flow split_nonrt_before_condition(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  scaled~(x, {
+    let c = nonrt(n)
+    if p > 0 { c } else { 1 }
+  })
+}
+
+pub flow direct_nonrt_before_condition(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  let c = nonrt(n)
+  scaled~(x, if p > 0 { c } else { 1 })
+}
+
+test "a call that is not rt under conditions decided at init, split like direct" {
+  // nonrt(50) = 2: the running sum of 2 x is 2 6 12 20 30 42. With k = 0 the condition is false: the sum of x, and no division by n = 0.
+  let a = split_nonrt_in_argument.render(split_nonrt_in_argument.Config { k: 1, n: 50 }, XS, 8.0)
+  let b = direct_nonrt_in_argument.render(direct_nonrt_in_argument.Config { k: 1, n: 50 }, XS, 8.0)
+  assert a.out[0] == 2 && a.out[1] == 6 && a.out[5] == 42 && b.out[0] == 2 && b.out[1] == 6 && b.out[5] == 42
+  let c = split_nonrt_in_argument.render(split_nonrt_in_argument.Config { k: 0, n: 0 }, XS, 8.0)
+  let d = direct_nonrt_in_argument.render(direct_nonrt_in_argument.Config { k: 0, n: 0 }, XS, 8.0)
+  assert c.out[0] == 1 && c.out[5] == 21 && d.out[0] == 1 && d.out[5] == 21
+  let e = split_nonrt_in_arm.render(split_nonrt_in_arm.Config { k: 1, n: 50 }, XS, 8.0)
+  let g = direct_nonrt_in_arm.render(direct_nonrt_in_arm.Config { k: 1, n: 50 }, XS, 8.0)
+  assert e.out[0] == 2 && e.out[5] == 42 && g.out[0] == 2 && g.out[5] == 42
+  let h = split_nonrt_in_arm.render(split_nonrt_in_arm.Config { k: 0, n: 0 }, XS, 8.0)
+  let i = direct_nonrt_in_arm.render(direct_nonrt_in_arm.Config { k: 0, n: 0 }, XS, 8.0)
+  assert h.out[5] == 21 && i.out[5] == 21
+  let j = split_nonrt_part_in_arm.render(split_nonrt_part_in_arm.Config { k: 1, n: 50 }, XS, 8.0)
+  let l = direct_nonrt_part_in_arm.render(direct_nonrt_part_in_arm.Config { k: 1, n: 50 }, XS, 8.0)
+  assert j.out[0] == 2 && j.out[5] == 42 && l.out[0] == 2 && l.out[5] == 42
+  let m = split_nonrt_part_in_arm.render(split_nonrt_part_in_arm.Config { k: 0, n: 0 }, XS, 8.0)
+  let o = direct_nonrt_part_in_arm.render(direct_nonrt_part_in_arm.Config { k: 0, n: 0 }, XS, 8.0)
+  assert m.out[0] == 1 && m.out[5] == 6 && o.out[0] == 1 && o.out[5] == 6
+  let q = split_nonrt_before_condition.render(split_nonrt_before_condition.Config { n: 50 }, split_nonrt_before_condition.Params { p: 1 }, XS, 8.0)
+  let r = direct_nonrt_before_condition.render(direct_nonrt_before_condition.Config { n: 50 }, direct_nonrt_before_condition.Params { p: 1 }, XS, 8.0)
+  assert q.out[0] == 2 && q.out[5] == 42 && r.out[0] == 2 && r.out[5] == 42
+  let s = split_nonrt_before_condition.render(split_nonrt_before_condition.Config { n: 50 }, split_nonrt_before_condition.Params { p: 0 }, XS, 8.0)
+  let t = direct_nonrt_before_condition.render(direct_nonrt_before_condition.Config { n: 50 }, direct_nonrt_before_condition.Params { p: 0 }, XS, 8.0)
+  assert s.out[5] == 21 && t.out[5] == 21
+}
+
+test "a call that is not rt in a taken arm panics at init, split" {
+  let _ = split_nonrt_in_argument.init(split_nonrt_in_argument.Config { k: 1, n: 0 }, 8.0) //~ PANIC "a call that is not rt in a taken arm panics at init, split"
+}
+
+test "a call that is not rt in a taken arm panics at init, direct" {
+  let _ = direct_nonrt_in_argument.init(direct_nonrt_in_argument.Config { k: 1, n: 0 }, 8.0) //~ PANIC "a call that is not rt in a taken arm panics at init, direct"
 }

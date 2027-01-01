@@ -1,0 +1,98 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5"]
+
+// M11-06 Cf1/t, S-1513, R-715: a call of a function that is not `rt`, in a condition position, written in a `let` that only the input of a part reads, is the same E0815 as when it is written in the argument itself.
+// §11.5: "`init` の段で評価する呼び出しは、その位置を選ぶ条件のどれかが `init` より速い段で決まる条件の位置（§11.3）には書けない（E0815 …）"; "条件の位置に直に書けない計算（イベントなどの刻みで計算する式、非 `rt` fn の呼び出し）も、部品がその段で読む引数と、
+// イベントの段で読む修飾子の条件だけが読む `let` の値なら、そこに直に書いたのと同じに扱い、引数の一部としてだけ評価する（直に書いて E0815 の形は同じ E0815）". §11.3: "値は `let` に分けても分けなくても同じである". The input `c` of `pp` is at `param`, and in each flow a
+// condition at `param` selects the place of the call; the argument of `pp` is then read at `param`, and the call is a computation at `init` inside it. The diagnostic is on the line of the call. The controls, where the
+// condition is decided at `init`, have values in `../flow/flow_inner_let_part_inputs.onsa`.
+
+fn mk(n: U32) -> F32 { F32.from(n) }
+
+fn same[T: Copy](v: T) -> T { v }
+
+pub flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample { x * c }
+
+// In a block that is the argument.
+pub flow in_the_argument(x: F32 at sample, g2: Bool at param, n: U32 at init) -> F32 at sample {
+  pp~(x, {
+    let c = if g2 {
+      mk(n) //~ E0815
+    } else {
+      0.0
+    }
+    c
+  })
+}
+
+// In a block that is the value of a let of the body, which holds the part.
+pub flow in_a_let_of_the_body(x: F32 at sample, g2: Bool at param, n: U32 at init) -> F32 at sample {
+  let y = {
+    let c = if g2 {
+      mk(n) //~ E0815
+    } else {
+      0.0
+    }
+    pp~(x, c)
+  }
+  y
+}
+
+// A let of an arm chosen at param, in the argument.
+pub flow in_an_arm(x: F32 at sample, p: U32 at param, n: U32 at init) -> F32 at sample {
+  pp~(x, match p {
+    0 => {
+      let c = mk(n) //~ E0815
+      c
+    },
+    _ => 0.0,
+  })
+}
+
+// A let of an arm with a guard at param.
+pub flow under_a_guard(x: F32 at sample, p: U32 at param, g2: Bool at param, n: U32 at init) -> F32 at sample {
+  pp~(x, match p {
+    _ if g2 => {
+      let c = mk(n) //~ E0815
+      c
+    },
+    _ => 0.0,
+  })
+}
+
+// A chain of lets, with a generic function that is not `rt`.
+pub flow through_a_chain(x: F32 at sample, g2: Bool at param, k: F32 at init) -> F32 at sample {
+  pp~(x, {
+    let a = if g2 {
+      same(k) //~ E0815
+    } else {
+      0.0
+    }
+    let b = a * 2.0
+    b
+  })
+}
+
+// On the right of `&&`.
+pub flow right_of_and(x: F32 at sample, g2: Bool at param, n: U32 at init) -> F32 at sample {
+  pp~(x, {
+    let c = g2 &&
+      mk(n) > 0.0 //~ E0815
+    if c { 1.0 } else { 0.0 }
+  })
+}
+
+// In each replica.
+pub flow in_replicas(x: F32 at sample, g2: Bool at param, n: U32 at init) -> F32 at sample {
+  (par i in 0 ..< 2 {
+    pp~(x, {
+      let c = if g2 {
+        mk(n) //~ E0815
+      } else {
+        0.0
+      }
+      c
+    })
+  })[1]
+}

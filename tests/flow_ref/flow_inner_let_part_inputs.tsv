@@ -1,4 +1,4 @@
-# flow_ref 1 source=tests/spec/flow/flow_inner_let_part_inputs.onsa tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_part_inputs.onsa tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
 @ a let of an arm read by the input of a part of the arm
 render flow_inner_let_part_inputs.split_input_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
 out=[1 5 3 21 5 57]
@@ -65,3 +65,67 @@ render flow_inner_let_part_inputs.split_slow_reset sr=0x41000000 params p=0x0000
 out=[1 2 3 4 5 6 7 8 9 10]
 render flow_inner_let_part_inputs.direct_slow_reset sr=0x41000000 params p=0x00000000 frames=10
 out=[1 2 3 4 5 6 7 8 9 10]
+@ a chain of lets in the argument of a part in a branch chosen at sample, and param
+render flow_inner_let_part_inputs.split_chain_in_sample_arm sr=0x41000000 params p=50 in x=[1 -2 3 -4]
+out=[3 -2 12 -4]
+render flow_inner_let_part_inputs.direct_chain_in_sample_arm sr=0x41000000 params p=50 in x=[1 -2 3 -4]
+out=[3 -2 12 -4]
+render flow_inner_let_part_inputs.split_chain_in_param_arm sr=0x41000000 params p=20 mode=0 in x=[1 2 3 4 5 6]
+out=[20 60 120 200 300 420]
+render flow_inner_let_part_inputs.direct_chain_in_param_arm sr=0x41000000 params p=20 mode=0 in x=[1 2 3 4 5 6]
+out=[20 60 120 200 300 420]
+render flow_inner_let_part_inputs.split_chain_in_param_arm sr=0x41000000 params p=0 mode=1 in x=[1 2 3 4 5 6]
+out=[1 2 3 4 5 6]
+render flow_inner_let_part_inputs.direct_chain_in_param_arm sr=0x41000000 params p=0 mode=1 in x=[1 2 3 4 5 6]
+out=[1 2 3 4 5 6]
+render flow_inner_let_part_inputs.split_chain_of_nested_blocks sr=0x41000000 params p=50 in x=[1 2 3 4 5 6]
+out=[6 18 36 60 90 126]
+render flow_inner_let_part_inputs.direct_chain_of_nested_blocks sr=0x41000000 params p=50 in x=[1 2 3 4 5 6]
+out=[6 18 36 60 90 126]
+@ the chain in a branch chosen at sample runs at param with no frame, split
+init 0 flow_inner_let_part_inputs.split_chain_in_sample_arm sr=0x41000000
+process 0 params p=0 frames=0 in x=[]
+panic param
+@ the chain in a branch chosen at sample runs at param with no frame, direct
+init 0 flow_inner_let_part_inputs.direct_chain_in_sample_arm sr=0x41000000
+process 0 params p=0 frames=0 in x=[]
+panic param
+@ a call that is not rt under conditions decided at init, split like direct
+render flow_inner_let_part_inputs.split_nonrt_in_argument sr=0x41000000 cfg k=1 n=50 in x=[1 2 3 4 5 6]
+out=[2 6 12 20 30 42]
+render flow_inner_let_part_inputs.direct_nonrt_in_argument sr=0x41000000 cfg k=1 n=50 in x=[1 2 3 4 5 6]
+out=[2 6 12 20 30 42]
+render flow_inner_let_part_inputs.split_nonrt_in_argument sr=0x41000000 cfg k=0 n=0 in x=[1 2 3 4 5 6]
+out=[1 3 6 10 15 21]
+render flow_inner_let_part_inputs.direct_nonrt_in_argument sr=0x41000000 cfg k=0 n=0 in x=[1 2 3 4 5 6]
+out=[1 3 6 10 15 21]
+render flow_inner_let_part_inputs.split_nonrt_in_arm sr=0x41000000 cfg k=1 n=50 in x=[1 2 3 4 5 6]
+out=[2 6 12 20 30 42]
+render flow_inner_let_part_inputs.direct_nonrt_in_arm sr=0x41000000 cfg k=1 n=50 in x=[1 2 3 4 5 6]
+out=[2 6 12 20 30 42]
+render flow_inner_let_part_inputs.split_nonrt_in_arm sr=0x41000000 cfg k=0 n=0 in x=[1 2 3 4 5 6]
+out=[1 3 6 10 15 21]
+render flow_inner_let_part_inputs.direct_nonrt_in_arm sr=0x41000000 cfg k=0 n=0 in x=[1 2 3 4 5 6]
+out=[1 3 6 10 15 21]
+render flow_inner_let_part_inputs.split_nonrt_part_in_arm sr=0x41000000 cfg k=1 n=50 in x=[1 2 3 4 5 6]
+out=[2 6 12 20 30 42]
+render flow_inner_let_part_inputs.direct_nonrt_part_in_arm sr=0x41000000 cfg k=1 n=50 in x=[1 2 3 4 5 6]
+out=[2 6 12 20 30 42]
+render flow_inner_let_part_inputs.split_nonrt_part_in_arm sr=0x41000000 cfg k=0 n=0 in x=[1 2 3 4 5 6]
+out=[1 2 3 4 5 6]
+render flow_inner_let_part_inputs.direct_nonrt_part_in_arm sr=0x41000000 cfg k=0 n=0 in x=[1 2 3 4 5 6]
+out=[1 2 3 4 5 6]
+render flow_inner_let_part_inputs.split_nonrt_before_condition sr=0x41000000 cfg n=50 params p=1 in x=[1 2 3 4 5 6]
+out=[2 6 12 20 30 42]
+render flow_inner_let_part_inputs.direct_nonrt_before_condition sr=0x41000000 cfg n=50 params p=1 in x=[1 2 3 4 5 6]
+out=[2 6 12 20 30 42]
+render flow_inner_let_part_inputs.split_nonrt_before_condition sr=0x41000000 cfg n=50 params p=0 in x=[1 2 3 4 5 6]
+out=[1 3 6 10 15 21]
+render flow_inner_let_part_inputs.direct_nonrt_before_condition sr=0x41000000 cfg n=50 params p=0 in x=[1 2 3 4 5 6]
+out=[1 3 6 10 15 21]
+@ a call that is not rt in a taken arm panics at init, split
+init 0 flow_inner_let_part_inputs.split_nonrt_in_argument sr=0x41000000 cfg k=1 n=0
+panic init
+@ a call that is not rt in a taken arm panics at init, direct
+init 0 flow_inner_let_part_inputs.direct_nonrt_in_argument sr=0x41000000 cfg k=1 n=0
+panic init

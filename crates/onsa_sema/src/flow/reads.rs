@@ -48,6 +48,14 @@ fn position(rows: &Positions, init: ExprId) -> Option<&Position> {
     rows.get(&(init, UseId::Position))?.as_ref()
 }
 
+/// Earlier for an inner statement (§11.3). Distinct event sources have no order.
+pub(super) fn earlier(s: ClockStage, at: ClockStage) -> bool {
+    match s {
+        ClockStage::Init | ClockStage::Param => s < at,
+        _ => s.stored_slower_than(at),
+    }
+}
+
 impl Position {
     fn runs(&self) -> bool {
         self.place != Place::Alias && !(self.place == Place::Const && self.guard.compile_time())
@@ -1320,10 +1328,7 @@ impl Marker<'_> {
             if !end.value
                 && self.out.later.is_none()
                 && let Some(p) = scope.filter(|p| p.runs())
-                && self.units[&init].1.is_none_or(|s| match s {
-                    ClockStage::Init | ClockStage::Param => s < p.at,
-                    _ => s.stored_slower_than(p.at),
-                })
+                && self.units[&init].1.is_none_or(|s| earlier(s, p.at))
             {
                 self.out.later = Some(self.info.let_at(k).span);
             }
@@ -1350,8 +1355,19 @@ impl Marker<'_> {
         for (k, mut d) in self.conditional.drain(..) {
             // SPEC-GAP(S-1633): report the first ordinary read through inner lets.
             d.span = match uses[k] {
-                // A part alone needs no field for the read at this position.
-                lets::Terminal { part: Some(_), ordinary: None, .. } => continue,
+                // A part alone needs no field, but a conditional computation
+                // still has to be legal at the argument's stage (§11.5).
+                lets::Terminal { part: Some(_), ordinary: None, .. } => {
+                    let init = self.info.let_at(k).init;
+                    if d.code == Code::E0816
+                        || position(&self.out.positions, init).is_none()
+                        || self.out.statements.contains_key(&init)
+                        || self.out.blocked.contains_key(&self.info.work_root(k))
+                    {
+                        continue;
+                    }
+                    d.span
+                }
                 _ if d.code == Code::E0816 || self.info.clocks.returned.contains_key(&self.info.let_at(k).init) => {
                     d.span
                 }

@@ -510,12 +510,18 @@ pub(super) fn build(
     if info.complete {
         info.mark_gone(id, &a.inputs.never);
         info.checks = m.checks;
-        if let Some((span, _reason)) = pending_inner(info, ast, &m.hoisted, m.blocked, &m.statements, m.later) {
+        if let Some((span, reason)) = pending_inner(info, ast, &m.hoisted, m.blocked, &m.statements, m.later) {
             #[cfg(test)]
-            tests::PENDING.with(|p| p.borrow_mut().push((id, _reason)));
+            tests::PENDING.with(|p| p.borrow_mut().push((id, reason)));
             info.complete = false;
-            return reads::unused(a, id, ast, info)
-                .or_else(|| Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[])));
+            if let Some(mut d) = reads::unused(a, id, ast, info) {
+                // SPEC-GAP(S-1639): renaming this binding to `_` would leave E0200.
+                if reason == Reason::Later && span.contains(d.span.start) {
+                    d.fixes.clear();
+                }
+                return Some(d);
+            }
+            return Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[]));
         }
         plan::build(info, ast, m.hoisted);
         (info.konsts, info.decided) = (m.konsts, m.decided);
@@ -627,8 +633,9 @@ fn pending_inner(
                 if omitted.contains(&p.root) {
                     return Some((l.span, Reason::Gone));
                 }
-                l.stage.stage().is_some_and(|s| s <= p.at)
-                    && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| at >= p.at)))
+                let by = |s, at| s == at || reads::earlier(s, at);
+                l.stage.stage().is_some_and(|s| by(s, p.at))
+                    && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| by(p.at, at))))
             }
             _ => false,
         };

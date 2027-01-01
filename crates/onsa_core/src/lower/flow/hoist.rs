@@ -377,8 +377,17 @@ fn arm_write(
 /// else lowered, an earlier field read ([`super::lower_flow_expr`]). The
 /// plan guards a field of `s` with conditions decided by `s` only (D-15).
 pub(super) fn cond_value(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, c: ExprId, s: ClockStage) -> R<Expr> {
-    let x = c;
     let span = cx.ast.expr(c).span;
+    let mut x = c;
+    // Parentheses are part of the expression. Except when saving, work
+    // already ran the statements of each enclosing block (§11.3).
+    if info.has_inner_lets() && info.contains_statement(span) && !cx.flow.as_ref().expect("flow context").now.saving {
+        while let AK::Block(b) = &cx.ast.expr(x).kind
+            && let Some(tail) = b.tail
+        {
+            x = tail;
+        }
+    }
     let late = |k: Clock| k.stage().is_some_and(|k| k > s);
     // The order of stages does not tell what an event can read (§11.11, E0815).
     if !matches!(s, ClockStage::Event(_)) && info.clocks.exprs.get(&c).copied().is_some_and(late) {
@@ -386,6 +395,6 @@ pub(super) fn cond_value(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, c: Ex
     }
     match info.hoist_of(x).filter(|&h| info.hoist(h).stage == s) {
         Some(h) => hoist_field(lw, cx, h, span),
-        None => lower_expr(lw, cx, c),
+        None => lower_expr(lw, cx, x),
     }
 }

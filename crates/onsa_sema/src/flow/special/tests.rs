@@ -989,3 +989,43 @@ fn inner_let_reasons() {
     assert_eq!(a.diagnostics.len(), expected.len(), "{:?}", a.diagnostics);
     assert!(a.diagnostics.iter().all(|d| d.feature == Some(Feature::InnerLet)));
 }
+
+#[test]
+fn inner_let_event_sources_have_no_order() {
+    for inputs in ["e1: I32 at event, e2: I32 at event", "e2: I32 at event, e1: I32 at event"] {
+        let head = format!("pub flow t(p: I32 at param, k: I32 at init, {inputs}) -> I32 at sample");
+        let body = "{ let _ = 100 / (e1 - 1)\n e2 + 1 }";
+        good(&format!("{head} {{ let g = {body}\n g }}"));
+        good(&format!("{head} {{ let g = if k > 0 {body} else {{ 0 }}\n g }}"));
+        later_statement(&format!("{head} {{ let g = if p > 0 {body} else {{ 0 }}\n g }}"), "let _");
+    }
+}
+
+#[test]
+fn inner_let_in_a_condition_keeps_its_unit_when_a_hoist_reads_it_again() {
+    good(
+        "pub flow t(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let g = if ({ let _ = 100 / x
+    p > 0 }) { x + p * p } else { 0 }
+  g
+}",
+    );
+}
+
+#[test]
+fn inner_let_unused_has_no_rename_if_the_discard_would_run_later() {
+    for (divisor, fixes) in [("x", 0), ("p", 1)] {
+        let a = analyze(&format!(
+            "pub flow t(x: I32 at sample, p: I32 at param) -> I32 at sample {{
+  let g = {{ let u = 100 / {divisor}
+    p }}
+  x + g
+}}"
+        ));
+        assert!(
+            matches!(&a.diagnostics[..], [d] if d.code == Code::E0309 && d.fixes.len() == fixes),
+            "{:?}",
+            a.diagnostics
+        );
+    }
+}

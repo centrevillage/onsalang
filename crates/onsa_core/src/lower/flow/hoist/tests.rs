@@ -373,3 +373,25 @@ pub flow f(x: I32 at sample, p: I32 at param, mode: I32 at param) -> I32 at samp
     assert!(!tick.contains("100:I32"), "{tick}");
     at(&tick, " + s.1");
 }
+
+#[test]
+fn inner_let_in_a_condition_runs_once_before_the_guarded_work() {
+    let head = "pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample";
+    let cond = "if ({ let _ = 200 / p
+    { let a = p + 1
+      { a > 0 } } }) { let _ = 300 / p
+    x } else { 0 }";
+    let ctl = phase(&format!("{head} {{ {cond} }}"), "__ctl");
+    assert!(at(&ctl, "200:I32 /") < at(&ctl, "let a:"));
+    assert!(at(&ctl, "a >") < at(&ctl, "300:I32 /"));
+
+    let choice = "match ({ let a = p + 1
+    a }) { 0 => { let _ = 300 / p
+    x }, _ if ({ let b = p + 2
+    b > 0 }) => { let _ = 400 / p
+    x + 1 }, _ => 0 }";
+    let ctl = phase(&format!("{head} {{ {choice} }}"), "__ctl");
+    assert!(at(&ctl, "let a:") < at(&ctl, "300:I32 /"));
+    assert!(at(&ctl, "let b:") < at(&ctl, "400:I32 /"));
+    at(&ctl, "b >");
+}
