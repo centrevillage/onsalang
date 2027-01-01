@@ -553,6 +553,14 @@ pub enum Kept {
 pub(crate) struct Roots {
     lets: Vec<Vec<NodeId>>,
     output: Vec<NodeId>,
+    /// Nearest binding (or output) per node, then direct statement per binding.
+    owners: Vec<usize>,
+    work: Vec<usize>,
+    /// §12.4 groups bindings by parent. Phase work instead groups nodes
+    /// by the replica they run in, across binding boundaries.
+    children: HashMap<Owner, Vec<u32>>,
+    top: Vec<NodeId>,
+    replicas: HashMap<NodeId, Vec<NodeId>>,
 }
 
 impl FlowInfo {
@@ -595,31 +603,35 @@ impl FlowInfo {
     }
 
     /// The nearest enclosing `let` or the output for each node (reads and bulk).
-    pub fn node_owners(&self) -> Vec<usize> {
-        self.outer()
+    pub fn node_owners(&self) -> &[usize] {
+        &self.roots.owners
+    }
+
+    /// The direct statement that starts the work of binding k (or the output).
+    pub(super) fn work_root(&self, k: usize) -> usize {
+        self.roots.work[k]
     }
 
     /// The top-level initializer or output where each node's stage work starts.
     fn work_roots(&self) -> Vec<usize> {
-        self.outer()
+        self.node_owners().iter().map(|&k| self.work_root(k)).collect()
     }
 
-    // A `par` precedes its children, so one pass suffices for both lookups.
-    fn outer(&self) -> Vec<usize> {
-        let out = self.output_index();
-        let mut outer: Vec<usize> = Vec::with_capacity(self.nodes.len());
-        for n in &self.nodes {
-            let k = match n.owner {
-                Owner::Let(k) => k as usize,
-                Owner::Output => out,
-                Owner::Par(p) => outer.get(p.0 as usize).copied().unwrap_or(usize::MAX),
-            };
-            if k > out {
-                onsa_diag::internal::bug(Some(n.span), "a node of no `let` and not of the output");
-            }
-            outer.push(k);
+    /// The closest enclosing binding unless a replica intervenes (§11.6).
+    fn let_parent(&self, k: usize) -> Option<Owner> {
+        let l = self.let_at(k);
+        if self.scopes.direct(l.block) {
+            return None;
         }
-        outer
+        let replica = self.replica_of_let(k);
+        Some(match l.parent {
+            Some(p) if self.replica_of_let(p) == replica => Owner::Let(p as u32),
+            _ => replica.map_or(Owner::Output, Owner::Par),
+        })
+    }
+
+    fn child_lets(&self, owner: Owner) -> &[u32] {
+        self.roots.children.get(&owner).map_or(&[], Vec::as_slice)
     }
 
     /// The node that is the whole value of the `let` k and has its name
@@ -653,24 +665,75 @@ impl FlowInfo {
         pars
     }
 
-    /// The nodes no `par` holds: of each `let` in their order, then of the
-    /// output.
+    /// Nodes outside replicas, including those of inner bindings, in source order.
     pub fn top(&self) -> impl Iterator<Item = NodeId> + '_ {
-        self.roots.lets.iter().flatten().chain(&self.roots.output).copied()
+        self.phase_nodes(None).iter().copied()
+    }
+
+    /// Nodes visited together by init, reset and the end of a stage.
+    pub fn phase_nodes(&self, replica: Option<NodeId>) -> &[NodeId] {
+        match replica {
+            None => &self.roots.top,
+            Some(p) => self.roots.replicas.get(&p).map_or_else(|| self.roots(Owner::Par(p)), Vec::as_slice),
+        }
+    }
+
+    fn order_nodes(&mut self, parents: &[Option<Owner>]) {
+        let mut children = HashMap::<Owner, Vec<u32>>::default();
+        let mut replicas = HashMap::<NodeId, Vec<NodeId>>::default();
+        for (k, &parent) in parents.iter().enumerate() {
+            if let Some(owner) = parent {
+                children.entry(owner).or_default().push(k as u32);
+            }
+        }
+        // The clock walk records calls before their arguments. Preserve
+        // that order even when a nested binding separates two direct calls.
+        let mut top = Vec::new();
+        for (i, node) in self.nodes.iter().enumerate() {
+            let replica = match node.owner {
+                Owner::Let(k) if !parents.is_empty() => self.replica_of_let(k as usize),
+                Owner::Par(p) => Some(p),
+                _ => None,
+            };
+            let id = NodeId(i as u32);
+            match replica {
+                None => top.push(id),
+                // With no nested bindings, the direct children already give the phase order.
+                Some(p) if !parents.is_empty() => replicas.entry(p).or_default().push(id),
+                Some(_) => {}
+            }
+        }
+        (self.roots.children, self.roots.top, self.roots.replicas) = (children, top, replicas);
     }
 }
 
 /// Fix the shape of the nodes once, before deciding the stages of their reads.
 pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walked) {
-    let mut roots = Roots { lets: vec![Vec::new(); info.all_lets().len()], output: Vec::new() };
+    let out = info.output_index();
+    let mut roots = Roots {
+        lets: vec![Vec::new(); out],
+        owners: Vec::with_capacity(recorded.len()),
+        work: vec![out; out + 1],
+        ..Roots::default()
+    };
+    // Bindings precede their children, as do replicas in the node table.
+    for (k, l) in info.all_lets().iter().enumerate() {
+        roots.work[k] = if info.scopes.direct(l.block) { k } else { l.parent.map_or(out, |p| roots.work[p]) };
+    }
     let mut children = vec![Vec::new(); recorded.len()];
     for (i, r) in recorded.iter().enumerate() {
         let id = NodeId(i as u32);
-        let list = match r.owner {
-            Owner::Let(k) => roots.lets.get_mut(k as usize),
-            Owner::Output => Some(&mut roots.output),
-            Owner::Par(p) => children.get_mut(p.0 as usize),
+        let (owner, list) = match r.owner {
+            Owner::Let(k) => (k as usize, roots.lets.get_mut(k as usize)),
+            Owner::Output => (out, Some(&mut roots.output)),
+            Owner::Par(p) => {
+                let Some(&k) = roots.owners.get(p.0 as usize) else {
+                    onsa_diag::internal::bug(Some(r.span), "a node before its replica")
+                };
+                (k, children.get_mut(p.0 as usize))
+            }
         };
+        roots.owners.push(owner);
         let Some(list) = list else { onsa_diag::internal::bug(Some(r.span), "a node of an owner the flow has not") };
         list.push(id);
     }
@@ -739,7 +802,11 @@ pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walke
 /// the entries adds the callees' stages and makes the state fields.
 pub(super) fn build(info: &mut FlowInfo, ast: &onsa_syntax::ast::Ast, hoisted: Vec<super::hoist::Marked>) {
     if info.has_inner_lets() {
-        names::nested(info);
+        let parents: Vec<_> = (0..info.output_index()).map(|k| info.let_parent(k)).collect();
+        info.order_nodes(&parents);
+        names::nested(info, &parents);
+    } else {
+        info.order_nodes(&[]);
     }
     super::hoist::table(info, ast, hoisted);
     info.stages = stage::slow_stages(info);

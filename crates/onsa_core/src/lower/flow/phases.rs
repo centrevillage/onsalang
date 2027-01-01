@@ -48,7 +48,6 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
         assign(&mut g.stmts, &f, sr.clone())?;
     }
     restart(lw, &mut g.cx, &mut g.stmts, &s)?;
-    let nodes: Vec<NodeId> = info.top().collect();
     let flags = &mut |lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id, s: &Expr| {
         node_flags(lw, cx, out, id, s)?;
         // Not initialized before an `init` under the conditions of a branch, which `reset` reads.
@@ -57,7 +56,7 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
             None => Ok(()),
         }
     };
-    each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, flags)?;
+    each_node(lw, &mut g.cx, &mut g.stmts, info.phase_nodes(None), &s, flags)?;
     if let [cfg] = cfg {
         g.inputs_from(lw, shape, info, cfg, &s)?;
     }
@@ -89,7 +88,7 @@ fn stage(cx: &FnCx) -> ClockStage {
     cx.flow.as_ref().expect("flow context").now.stage
 }
 
-/// The work `f` of each of the nodes `ids` in the order of the table, in
+/// The work `f` of each of the nodes in source order, in
 /// the scope of `state`; after the work of a `par` that holds state, its
 /// children in a loop of its replicas, each in the scope of its element of
 /// the state, if they have any.
@@ -109,9 +108,9 @@ fn each_node(
         let n = info.node(id);
         let span = cx.ast.expr(n.expr).span;
         f(lw, cx, out, id, state)?;
-        let PlanKind::Par { children, state: true, .. } = &n.kind else { continue };
+        let PlanKind::Par { state: true, .. } = &n.kind else { continue };
         Replicas::scoped(lw, cx, (id, state, span), out, |lw, cx, _, elem, body| {
-            each_node(lw, cx, body, children, elem, f)
+            each_node(lw, cx, body, info.phase_nodes(Some(id)), elem, f)
         })?;
     }
     Ok(())
@@ -246,11 +245,10 @@ pub(super) fn gen_reset<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b F
     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(fns.state)));
     g.flow().push_scope(s.clone());
     restart(lw, &mut g.cx, &mut g.stmts, &s)?;
-    let nodes: Vec<NodeId> = info.top().collect();
     let work = &mut |lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id, s: &Expr| {
         reset_node(lw, cx, out, id, s, Keep::Hard)
     };
-    each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, work)?;
+    each_node(lw, &mut g.cx, &mut g.stmts, info.phase_nodes(None), &s, work)?;
     let poisoned = sfield(lw, info, &s, FieldOf::Poisoned, span)?;
     assign(&mut g.stmts, &poisoned, lit(Types::BOOL, span, Lit::Bool(false)))?;
     g.finish(lw, fns.reset, Types::UNIT, true, None);
@@ -288,11 +286,10 @@ pub(super) fn ensure_reset_kept(lw: &mut Lowerer, flow: FlowId, span: Span) -> R
     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(fns.state)));
     g.flow().push_scope(s.clone());
     defaults(lw, &mut g.cx, &mut g.stmts, &info.fields, &s, Keep::Kept)?;
-    let nodes: Vec<NodeId> = info.top().collect();
     let work = &mut |lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id, s: &Expr| {
         reset_node(lw, cx, out, id, s, Keep::Kept)
     };
-    each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, work)?;
+    each_node(lw, &mut g.cx, &mut g.stmts, info.phase_nodes(None), &s, work)?;
     g.finish(lw, f, Types::UNIT, true, None);
     Ok(f)
 }
@@ -500,8 +497,7 @@ pub(super) fn gen_stage<'b>(
 /// evaluated with them ([`store_node`]); then the head of the function.
 fn end<'b>(lw: &mut Lowerer<'b>, g: &mut Gen<'b>, info: &'b FlowInfo, s: &Expr) -> R<()> {
     g.flow().now.saving = true;
-    let nodes: Vec<NodeId> = info.top().collect();
-    each_node(lw, &mut g.cx, &mut g.stmts, &nodes, s, &mut store_node)?;
+    each_node(lw, &mut g.cx, &mut g.stmts, info.phase_nodes(None), s, &mut store_node)?;
     let heads = std::mem::take(&mut g.flow().now.heads);
     g.stmts.splice(0..0, heads);
     Ok(())

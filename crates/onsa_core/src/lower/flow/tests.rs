@@ -989,3 +989,39 @@ fn a_shared_arm_prefix_keeps_the_indices_of_its_runtime_conditions() {
     let c = m.consts.iter().find(|c| c.name.contains("_open")).unwrap();
     assert_eq!(c.replicas.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["i", "j"]);
 }
+
+/// §11.4. The same traversal initializes and resets state and stores
+/// delays at the end of the tick. Replica work stays between its neighbours.
+#[test]
+fn phase_nodes_once_in_source_order() {
+    let m = crate::tests::core(
+        "pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = prev~(x)
+  let b = par i in 0..<2 { prev~(x) + prev~(x) }
+  a + b[0] + prev~(x)
+}",
+    );
+    for (name, value) in [("init", "0.0:F32"), ("reset", "0.0:F32"), ("__tick", "x")] {
+        let text = crate::dump::dump_item(&m, &format!("t.f.{name}"));
+        let suffix = format!(" = {value}");
+        let stores: Vec<_> = text.lines().filter_map(|line| line.trim().strip_suffix(&suffix)).collect();
+        assert_eq!(stores, ["s.0", "s.1[known i].0", "s.1[known i].1", "s.2"], "{text}");
+        at(&text, "for i in");
+    }
+}
+
+/// The init phase visits the flags of conditional instances before any
+/// branch runs. The body of a replica has a separate pair of flags.
+#[test]
+fn phase_nodes_initialize_flags_once_in_source_order() {
+    let m = crate::tests::core(&format!(
+        "{PARTS}pub flow f(x: F32 at sample, a: Bool at init) -> F32 at sample {{
+  let u = if a {{ lp~(x) }} else {{ x }}
+  let b = par i in 0..<2 {{ if a {{ lp~(x) }} else {{ lp~(x) }} }}
+  let v = if a {{ x }} else {{ lp~(x) }}
+  u + b[0] + v
+}}"
+    ));
+    let init = crate::dump::dump_item(&m, "t.f.init");
+    in_order(&init, &["s.1.2 = false", "s.2[known i].0.2 = false", "s.2[known i].1.2 = false", "s.3.2 = false"]);
+}

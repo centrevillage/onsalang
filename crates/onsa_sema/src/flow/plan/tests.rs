@@ -1769,3 +1769,78 @@ pub flow f(c: Bool at sample, k: Bool at param, n: Bool at init) -> U32 at sampl
         assert_eq!(reads, [(ClockStage::SAMPLE, ClockStage::Tick(Ratio(-2)))], "{choice}");
     }
 }
+
+/// §11.6, §12.4. The walk is retained by the test harness even when the
+/// plan stops at the temporary restriction on parts in nested bindings.
+#[test]
+fn nested_owners_layout_and_phase_order() {
+    use super::{FieldOf, Part};
+    use crate::flow::clocks::WALKED;
+    let src = "pub flow g(x: F32 at sample) -> F32 at sample { prev~(x) }
+pub flow f(x: F32 at sample) -> F32 at sample {
+  let z = prev~(x) + ({
+    let a = g~({
+      let b = prev~(x)
+      b
+    })
+    let c = par i in 0..<2 {
+      let d = g~(x) + ({
+        let e = prev~(x)
+        e
+      })
+      d + prev~(x)
+    }
+    a + c[0]
+  }) + prev~(x)
+  {
+    let t = g~(x)
+    z + t
+  }
+}";
+    let pkg = crate::tests::pkg(&[("main", src)]);
+    WALKED.with(|w| w.borrow_mut().clear());
+    assert!(pkg.modules[0].parsed.diagnostics.is_empty());
+    let mut a = crate::tests::analyze(&pkg);
+    assert_eq!(a.diagnostics.len(), 1, "{:?}", a.diagnostics);
+    assert!(onsa_diag::unsupported::is_unsupported(&a.diagnostics[0]), "{:?}", a.diagnostics);
+    let id = crate::tests::own_def(&a, "f");
+    let key = crate::FlowId::decl(id);
+    let (_, mut w, complete) = WALKED.with(|w| w.borrow_mut().drain(..).find(|(d, ..)| *d == id)).unwrap();
+    assert!(!complete && w.diag.is_none());
+    let mut f = a.plan(key).unwrap().clone();
+    super::record(&mut f, std::mem::take(&mut w.recorded), &mut w);
+    f.complete = true;
+    f.out_stage = Some(ClockStage::SAMPLE);
+    super::build(&mut f, &pkg.modules[0].parsed.ast, Vec::new());
+    let mut plans = [(key, f)];
+    super::entries::reclose(&pkg, &mut a, &mut plans);
+    let [(_, f)] = plans;
+    use Owner::{Let, Output, Par};
+    let p = NodeId(3);
+    assert_eq!(f.child_lets(Let(0)), [1, 3]);
+    assert_eq!(f.child_lets(Let(1)), [2]);
+    assert!(f.child_lets(Let(3)).is_empty());
+    assert_eq!(f.child_lets(Par(p)), [4]);
+    assert_eq!(f.child_lets(Let(4)), [5]);
+    assert_eq!(f.child_lets(Output), [6]);
+    assert_eq!(f.around(Let(5)), [p]);
+    assert_eq!(f.roots(Par(p)), [NodeId(6)]);
+    assert_eq!(f.roots(Let(0)), [NodeId(0), NodeId(7)]);
+    assert_eq!(f.node_owners(), [0, 1, 2, 3, 4, 5, 3, 0, 6]);
+    assert_eq!(f.work_roots(), [0, 0, 0, 0, 0, 0, 0, 0, 7]);
+    assert!(f.work.contains(&(0, ClockStage::Param)) && f.work.contains(&(7, ClockStage::Param)));
+    assert!(f.work.iter().all(|&(k, _)| k == 0 || k == 7));
+    let fields = |owner| {
+        f.fields_of(owner)
+            .iter()
+            .filter_map(|field| match field.of {
+                FieldOf::Node(id, Part::Own) => Some(id.0),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(fields(Output), [1, 2, 3, 0, 7, 8]);
+    assert_eq!(fields(Par(p)), [5, 4, 6]);
+    assert_eq!(f.top().collect::<Vec<_>>(), [0, 1, 2, 3, 7, 8].map(NodeId));
+    assert_eq!(f.phase_nodes(Some(p)), [4, 5, 6].map(NodeId));
+}

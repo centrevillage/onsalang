@@ -93,7 +93,7 @@ pub(in crate::flow) fn scopes<'a>(locals: impl Iterator<Item = &'a [LocalId]>, b
 
 /// Interleave bindings and nodes so that each qualifier is available
 /// before its children, and sibling arms share a counter (§11.6).
-pub(super) fn nested(info: &mut super::FlowInfo) {
+pub(super) fn nested(info: &mut super::FlowInfo, parents: &[Option<Owner>]) {
     enum Site {
         Let(usize),
         Node(usize),
@@ -121,11 +121,11 @@ pub(super) fn nested(info: &mut super::FlowInfo) {
             Site::Let(k) => {
                 let l = info.let_at(k);
                 let name = |v: &LocalId| info.body.locals[v.0 as usize].name.as_str();
-                let prefix = match (l.parent, info.replica_of_let(k)) {
-                    _ if info.scopes.direct(l.block) => "",
-                    (Some(p), r) if info.replica_of_let(p) == r => &paths[p],
-                    (_, Some(p)) => &info.node(p).path,
-                    _ => OUTPUT_SCOPE,
+                let prefix = match parents[k] {
+                    None => "",
+                    Some(Owner::Let(p)) => &paths[p as usize],
+                    Some(Owner::Par(p)) => &info.node(p).path,
+                    Some(Owner::Output) => OUTPUT_SCOPE,
                 };
                 for v in &l.locals {
                     signals.insert(*v, path(prefix, name(v)));

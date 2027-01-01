@@ -531,14 +531,12 @@ fn pending_inner(info: &FlowInfo) -> Option<Span> {
         return Some(first.span);
     }
     let out = info.output_index();
-    let mut roots = vec![out; out + 1];
     let mut closed = vec![false; out + 1];
     for (k, l) in info.all_lets().iter().enumerate() {
-        roots[k] = if inner(l) { l.parent.map_or(out, |j| roots[j]) } else { k };
-        closed[roots[k]] |= l.mem.is_some();
+        closed[info.work_root(k)] |= l.mem.is_some();
     }
-    for (node, k) in info.nodes.iter().zip(info.node_owners()) {
-        closed[roots[k]] |= !matches!(node.kind, PlanKind::Par { state: false, .. });
+    for (node, &k) in info.nodes.iter().zip(info.node_owners()) {
+        closed[info.work_root(k)] |= !matches!(node.kind, PlanKind::Par { state: false, .. });
     }
     // Includes hoists and earlier checks of conditions, even for a
     // discard with no reads. A different root may still have such work.
@@ -547,7 +545,7 @@ fn pending_inner(info: &FlowInfo) -> Option<Span> {
     }
     for (k, l) in rows {
         let local = info.position(l.init).is_some_and(|p| {
-            p.root == roots[k]
+            p.root == info.work_root(k)
                 && !closed[p.root]
                 && l.stage.stage().is_some_and(|stage| stage <= p.at)
                 && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.len() == 1 && s.contains(&p.at)))

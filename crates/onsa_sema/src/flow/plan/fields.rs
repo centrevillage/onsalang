@@ -218,13 +218,9 @@ pub(super) fn build(a: &mut Analysis, key: FlowId, latency: bool, check: Option<
         if l.state {
             top.extend(l.locals.iter().map(|&v| local(FieldOf::Let, v)));
         }
-        for &id in p.roots(Owner::Let(k as u32)) {
-            s.node(id, &mut top);
-        }
+        s.contents(Owner::Let(k as u32), &mut top);
     }
-    for &id in p.roots(Owner::Output) {
-        s.node(id, &mut top);
-    }
+    s.contents(Owner::Output, &mut top);
     let hoists = p.hoists.iter().enumerate().filter(|(_, x)| !matches!(x.owner, Owner::Par(_)));
     top.extend(hoists.map(|(h, x)| field(FieldOf::Hoist(HoistId(h as u32)), &x.path)));
     if latency {
@@ -400,6 +396,26 @@ struct Structs<'a> {
 }
 
 impl Structs<'_> {
+    /// §12.4: the node named by the binding, its nested bindings, then
+    /// its anonymous nodes. This order is independent of phase work.
+    fn contents(&mut self, owner: Owner, out: &mut Vec<Field>) {
+        let info = self.info;
+        // A whole call precedes every node of its arguments.
+        let mut nodes = info.roots(owner);
+        if let [first, rest @ ..] = nodes
+            && info.node(*first).whole
+        {
+            self.node(*first, out);
+            nodes = rest;
+        }
+        for &k in info.child_lets(owner) {
+            self.contents(Owner::Let(k), out);
+        }
+        for &id in nodes {
+            self.node(id, out);
+        }
+    }
+
     /// The fields of the node `id` (S-06) after `out`, of the struct that
     /// holds it: `n` of `prev~` and of an instance, `n.buf` and `n.w` of
     /// `delay~` / `vdelay~` (plus `n.k` and `n.f` if kept), then `n.init` of a delay whose `init` is an
@@ -454,11 +470,9 @@ impl Structs<'_> {
                 push(Part::Own);
                 None
             }
-            PlanKind::Par { children, .. } => {
+            PlanKind::Par { .. } => {
                 let mut inner = Vec::new();
-                for &c in children {
-                    self.node(c, &mut inner);
-                }
+                self.contents(Owner::Par(id), &mut inner);
                 let hoists = info.hoists.iter().enumerate().filter(|(_, x)| x.owner == Owner::Par(id));
                 let hoist = |(h, x): (usize, &Hoist)| Field {
                     name: x.name.clone(),
