@@ -523,7 +523,7 @@ pub(super) fn build(
     m.diag
 }
 
-/// M11-06 Cc. Require one evaluation per statement. The roots
+/// M11-06 Cd. Require one evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
 fn pending_inner(
     info: &FlowInfo,
@@ -552,30 +552,30 @@ fn pending_inner(
         }
     }
     let mut conditions = HashSet::default();
+    let mut omitted = HashSet::default();
     for (i, (node, &k)) in info.nodes.iter().zip(info.node_owners()).enumerate() {
         let root = info.work_root(k);
         // Keep the already supported local-only roots of a loop (A).
         let state = !matches!(node.kind, PlanKind::Par { state: false, .. });
-        if info.gone(NodeId(i as u32)) || state && loop_roots.contains(&root) {
+        if info.gone(NodeId(i as u32)) {
+            omitted.insert(root);
+        }
+        if state && loop_roots.contains(&root) {
             closed.insert(root);
         }
         conditions.extend(node.chain.iter().filter_map(|m| m.cond));
     }
     // Hoists may move independent expressions, but not a statement.
-    let lets = info.all_lets();
     let mut allowed = HashSet::default();
     // A check in a sibling branch has its own work, like an independent hoist.
     let checks = info.checks.iter().map(|(&e, &s)| (e, s));
     for (e, s) in hoisted.iter().map(|&(e, s, ..)| (e, s)).chain(checks) {
         let k = info.innermost_let(e).map_or(info.output_index(), |k| info.work_root(k));
         let span = ast.expr(e).span;
-        let next = lets.partition_point(|l| l.span.start < span.start);
         let independent = (hoist::GUARDED.contains(&s) || s.slow_tick() || matches!(s, ClockStage::Event(_)))
             && !info.late.contains(&e)
-            && !lets.get(next).is_some_and(|l| span.contains(l.span.start));
-        if !conditions.contains(&e) && !independent
-            || info.checks.contains_key(&e) && info.uses.initializer(e).is_some()
-        {
+            && !info.contains_statement(span);
+        if !conditions.contains(&e) && !independent {
             closed.insert(k);
         }
         allowed.insert((k as u32, s));
@@ -589,13 +589,16 @@ fn pending_inner(
                 Some(e) => info.node_of.get(e).is_some_and(|&id| p.pars.last() == Some(&id)),
                 None => p.pars.is_empty(),
             };
-            let Some(stage) = l.stage.stage() else { return false };
-            replica
-                && matches!(p.place, hoist::Place::Here | hoist::Place::Alias)
-                && p.root == info.work_root(k)
-                && !closed.contains(&p.root)
-                && stage <= p.at
-                && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| at >= p.at)))
+            let available = match p.place {
+                hoist::Place::Const => l.stage == Clock::Const,
+                hoist::Place::Here | hoist::Place::Alias => {
+                    !omitted.contains(&p.root)
+                        && l.stage.stage().is_some_and(|s| s <= p.at)
+                        && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| at >= p.at)))
+                }
+                _ => false,
+            };
+            replica && available && p.root == info.work_root(k) && !closed.contains(&p.root)
         });
         if !local {
             return Some(l.span);

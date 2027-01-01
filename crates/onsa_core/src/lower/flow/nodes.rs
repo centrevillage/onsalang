@@ -14,7 +14,13 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
             return Ok(Some(v.clone()));
         }
         if let Some(v) = super::constants::read(lw, cx, e, span)? {
-            return Ok(Some(v));
+            // Only the value was replaced. Statements still run in order.
+            let mut stmts = Vec::new();
+            if f.info.has_inner_lets() && f.info.contains_statement(span) {
+                let (s, state) = super::branches::here(cx, span)?;
+                super::hoist::children(lw, cx, f.info, e, s, &state, &mut stmts)?;
+            }
+            return Ok(Some(after(stmts, v)));
         }
         if f.sample_rate_calls.contains(&e) {
             return Ok(Some(f.now.sample_rate.clone()));

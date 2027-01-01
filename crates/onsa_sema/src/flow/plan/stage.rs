@@ -33,7 +33,7 @@ impl FlowInfo {
     /// its stage, S-1196); `None` of a constant or a local the walk gave no
     /// clock ([`ClockInfo::own_stage`]).
     pub fn own_stage(&self, l: LocalId) -> Option<ClockStage> {
-        let position = |&k| self.position(self.let_at(k).init);
+        let position = |&k| self.position(self.let_at(k).init).filter(|p| p.place != super::super::hoist::Place::Const);
         self.let_of_local().get(&l).and_then(position).map(|p| p.at).or_else(|| self.clocks.own_stage(l))
     }
 

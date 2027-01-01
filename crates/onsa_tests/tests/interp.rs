@@ -1105,3 +1105,48 @@ test "field" {
 "#;
     assert_eq!(compare_normalized("field.onsa", src), 1);
 }
+
+#[test]
+fn inner_let_clock_values_follow_bindings_choices_and_replica_indices() {
+    all_pass(
+        r#"const ZERO: I32 = 0
+flow add(x: I32 at sample, p: I32 at param) -> I32 at sample { x + p }
+flow f(x: I32 at sample) -> I32 at sample {
+  let ys = par i in 1 ..< 4 {
+    let (a, b) = (i, i + 1)
+    let c = a + b
+    x * I32.narrow(c).unwrap()
+  }
+  let scale = {
+    let a = 2
+    let b = a * 3
+    b + 1
+  }
+  let y = {
+    let off = false
+    if off { add~(x, 1 / ZERO) } else { x * scale }
+  }
+  ys[0] + ys[1] * 10 + ys[2] * 100 + y
+}
+test "each index" {
+  let xs: [I32; 2] = [1, 2]
+  let a = f.render(xs, 8.0)
+  assert a.out[0] == 760 && a.out[1] == 1520
+}"#,
+    );
+}
+
+#[test]
+fn inner_let_statement_runs_inside_a_constant_operand() {
+    let (tests, _) = run(r#"flow f(x: I32 at sample) -> I32 at sample {
+  x * (2 + ({
+    let _ = 10 / x
+    5
+  }))
+}
+test "statement" {
+  let xs: [I32; 1] = [0]
+  let _ = f.render(xs, 8.0)
+}"#);
+    assert_eq!(tests, [("statement".into(), Some("division by zero".into()))]);
+}

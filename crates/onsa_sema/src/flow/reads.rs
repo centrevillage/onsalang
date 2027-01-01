@@ -38,6 +38,7 @@ pub(super) struct Position {
     pub(super) pars: Vec<NodeId>,
     pub(super) at: ClockStage,
     pub(super) root: usize,
+    indices: Vec<NodeId>,
 }
 
 // A second visit leaves no unique evaluation.
@@ -54,7 +55,9 @@ impl FlowInfo {
 
     /// The stage function that binds this inner statement (§11.3).
     pub fn inner_stage(&self, init: ExprId) -> Option<ClockStage> {
-        self.position(init).filter(|p| p.place != Place::Alias).map(|p| self.run_stage(p.at))
+        self.position(init)
+            .filter(|p| p.place != Place::Alias && !(p.place == Place::Const && p.guard.compile_time()))
+            .map(|p| self.run_stage(p.at))
     }
 
     pub fn inner_alias(&self, init: ExprId) -> bool {
@@ -63,6 +66,12 @@ impl FlowInfo {
 
     pub fn replica_of_let(&self, k: usize) -> Option<NodeId> {
         self.position(self.let_at(k).init)?.pars.last().copied()
+    }
+
+    pub fn contains_statement(&self, span: Span) -> bool {
+        let lets = self.all_lets();
+        let next = lets.partition_point(|l| l.span.start < span.start);
+        lets.get(next).is_some_and(|l| span.contains(l.span.start))
     }
 
     pub fn has_inner_lets(&self) -> bool {
@@ -117,25 +126,54 @@ impl FlowInfo {
     /// Project the surrounding replicas onto the indices read by the expression
     /// and all the conditions selecting it (including runtime conditions, §12.5).
     pub fn replicas(&self, ast: &Ast, pars: &[NodeId], roots: impl Iterator<Item = ExprId>) -> Vec<NodeId> {
+        self.used_indices(ast, pars, roots, &self.positions)
+    }
+
+    fn used_indices(
+        &self,
+        ast: &Ast,
+        pars: &[NodeId],
+        roots: impl Iterator<Item = ExprId>,
+        rows: &Positions,
+    ) -> Vec<NodeId> {
         if pars.is_empty() {
             return Vec::new();
         }
-        let reads = locals(&self.body, ast, roots);
+        let reads = local_reads(&self.body, roots, |x| ast.value_exprs(x));
+        // The value of an earlier binding already includes its selectors.
+        let mut inherited = HashSet::default();
+        for v in &reads {
+            if let Some(&k) = self.let_of_local().get(v)
+                && let Some(p) = position(rows, self.let_at(k).init)
+            {
+                inherited.extend(p.indices.iter().copied());
+            }
+        }
         pars.iter()
             .copied()
-            .filter(|&p| matches!(self.node(p).kind, PlanKind::Par { var, .. } if reads.contains(&var)))
+            .filter(|&p| {
+                inherited.contains(&p) || matches!(self.node(p).kind, PlanKind::Par { var, .. } if reads.contains(&var))
+            })
             .collect()
     }
 }
 
 pub(super) fn locals(body: &BodyInfo, ast: &Ast, roots: impl Iterator<Item = ExprId>) -> HashSet<LocalId> {
+    local_reads(body, roots, |x| ast.work_exprs(x))
+}
+
+fn local_reads(
+    body: &BodyInfo,
+    roots: impl Iterator<Item = ExprId>,
+    children: impl Fn(ExprId) -> Vec<ExprId>,
+) -> HashSet<LocalId> {
     let mut todo: Vec<_> = roots.collect();
     let mut reads = HashSet::default();
     while let Some(x) = todo.pop() {
         if let Some(&Target::Local(l)) = body.targets.get(&x) {
             reads.insert(l);
         }
-        todo.extend(ast.work_exprs(x));
+        todo.extend(children(x));
     }
     reads
 }
@@ -306,7 +344,7 @@ pub(super) fn mark_all(
     };
     // The `let`s and the output are evaluated at their stages whether and
     // where they are read (§11.3, S-1093, S-1196): roots under no condition.
-    for (k, l) in info.direct_lets().filter(|(_, l)| l.stage != Clock::Const) {
+    for (k, l) in info.direct_lets() {
         if let Some(s) = read_stage(l.stage) {
             m.consumer = k;
             m.mark(l.init, s, Cond::None);
@@ -315,28 +353,6 @@ pub(super) fn mark_all(
     if let Some(e) = info.output {
         m.consumer = info.output_index();
         m.mark(e, info.out_stage.expect("output of the walk"), Cond::None);
-    }
-    // A constant let is one entry, including an unused or destructured value.
-    for (k, l) in info.direct_lets().filter(|(_, l)| l.stage == Clock::Const) {
-        let mut expr = l.init;
-        if let ExprKind::Block(b) = &ast.expr(expr).kind
-            && !b.stmts.is_empty()
-            && let Some(tail) = b.tail
-        {
-            m.consumer = k;
-            for x in ast.work_exprs(expr).into_iter().filter(|&x| x != tail) {
-                m.mark(x, ClockStage::Init, Cond::None);
-            }
-            expr = tail;
-        }
-        m.out.konsts.push(FlowConst {
-            selectors: Vec::new(),
-            pars: Vec::new(),
-            expr,
-            cond: Cond::None,
-            path: Vec::new(),
-            binding: Some(k),
-        });
     }
     m.check_conditional();
     m.out.konsts.sort_by_key(|k| ast.expr(k.expr).span.start);
@@ -453,7 +469,6 @@ impl Marker<'_> {
             return None;
         }
         self.info.clocks.stage(block)?;
-        let place = if self.konst { Place::Const } else { place };
         let at = match place {
             Place::Here | Place::Const | Place::Alias => at,
             Place::Hoist(s) | Place::Field(s) | Place::Arm(s) | Place::Check(s) => s,
@@ -467,6 +482,7 @@ impl Marker<'_> {
             path: self.path.clone(),
             pars: self.pars.clone(),
             root: self.consumer,
+            indices: Vec::new(),
         })
     }
 
@@ -478,11 +494,18 @@ impl Marker<'_> {
     fn mark(&mut self, e: ExprId, at: ClockStage, g: Cond) {
         // The tail alone determines a block's value. Start each statement
         // at its own stage before choosing fields for its subexpressions.
-        let inner = self
-            .info
-            .innermost_let(e)
-            .map(|k| self.info.let_at(k))
-            .filter(|l| l.init == e && !self.info.scopes.direct(l.block));
+        let binding = self.info.innermost_let(e).filter(|&k| self.info.let_at(k).init == e);
+        let outer = self.konst;
+        if binding.is_some() {
+            self.konst = false;
+        }
+        self.mark_value(e, at, g, binding);
+        self.konst = outer;
+    }
+
+    fn mark_value(&mut self, e: ExprId, at: ClockStage, g: Cond, binding: Option<usize>) {
+        let inner = binding.map(|k| self.info.let_at(k)).filter(|l| !self.info.scopes.direct(l.block));
+        let constant = binding.filter(|&k| self.info.let_at(k).stage == Clock::Const);
         let mut at = at;
         let mut alias = false;
         if let Some(l) = inner
@@ -503,6 +526,11 @@ impl Marker<'_> {
         }
         let (place, g) = match self.konst {
             true => (Place::Here, g),
+            false if constant.is_some() => {
+                let g = self.konst_cond(g);
+                at = if g.compile_time() { ClockStage::Init } else { g.decided(at) };
+                (Place::Const, g)
+            }
             false => match self.place(e, at, g) {
                 Place::Check(_) | Place::Const => (self.place(e, at, self.konst_cond(g)), self.konst_cond(g)),
                 place => (place, g),
@@ -561,32 +589,45 @@ impl Marker<'_> {
                 s
             }
             Place::Check(_) | Place::Const => {
-                if self.seen.insert(e) {
+                let first = self.seen.insert(e);
+                if !g.compile_time() && constant.is_none() {
+                    if let Place::Check(s) = place {
+                        self.out.checks.insert(e, s);
+                        self.out.work.insert((self.consumer as u32, s));
+                        self.mark_late(e);
+                        self.read_conds(s, usize::MAX);
+                        self.konst_parts(e, s, g);
+                    }
+                    self.konst_parts(e, at, g);
+                } else if first && !self.info.uses.is_empty() {
+                    self.konst_parts(e, at, g);
+                }
+                if first {
+                    let expr = match &self.ast.expr(e).kind {
+                        ExprKind::Block(b) if constant.is_some() && !b.stmts.is_empty() => b.tail.unwrap_or(e),
+                        _ => e,
+                    };
                     let mut selectors = Vec::new();
                     if !self.pars.is_empty() {
                         selectors.extend(self.conds.iter().map(|c| c.expr));
                     }
                     let roots = std::iter::once(e).chain(selectors.iter().copied());
+                    let pars = self.info.used_indices(self.ast, &self.pars, roots, &self.out.positions);
+                    if constant.is_some()
+                        && let Some(Some(row)) = self.out.positions.get_mut(&(e, UseId::Position))
+                    {
+                        row.indices.clone_from(&pars);
+                    }
                     self.out.konsts.push(FlowConst {
-                        expr: e,
-                        pars: self.info.replicas(self.ast, &self.pars, roots),
+                        expr,
+                        pars,
                         selectors,
                         cond: g,
                         path: self.path.iter().filter_map(|&(s, _)| self.constant_step(s, at)).collect(),
-                        binding: None,
+                        binding: constant,
                     });
                 }
-                if g.compile_time() {
-                    return;
-                }
-                if let Place::Check(s) = place {
-                    self.out.checks.insert(e, s);
-                    self.out.work.insert((self.consumer as u32, s));
-                    self.mark_late(e);
-                    self.read_conds(s, usize::MAX);
-                    self.konst_parts(e, s, g);
-                }
-                return self.konst_parts(e, at, g);
+                return;
             }
             Place::Here | Place::Alias => at,
             Place::Refuse(s) => {
@@ -603,7 +644,9 @@ impl Marker<'_> {
         {
             self.out.fallen.push((self.ast.expr(e).span, at, why));
         }
-        self.out.eval_at.insert(at);
+        if !self.konst || !g.compile_time() {
+            self.out.eval_at.insert(at);
+        }
         let ast = self.ast;
         let expr = ast.expr(e);
         match &expr.kind {
@@ -1115,7 +1158,7 @@ impl Marker<'_> {
     /// The reads of the parts of the constant expression `e` at `s`.
     fn konst_parts(&mut self, e: ExprId, s: ClockStage, g: Cond) {
         let k = std::mem::replace(&mut self.konst, true);
-        self.mark(e, s, g);
+        self.mark_value(e, s, g, None);
         self.konst = k;
     }
 
@@ -1174,7 +1217,9 @@ impl Marker<'_> {
             d.span = match uses[k] {
                 // A part alone needs no field for the read at this position.
                 lets::Terminal { part: Some(_), ordinary: None, .. } => continue,
-                _ if d.code == Code::E0816 => d.span,
+                _ if d.code == Code::E0816 || self.info.clocks.returned.contains_key(&self.info.let_at(k).init) => {
+                    d.span
+                }
                 lets::Terminal { ordinary: Some(span), .. } => span,
                 _ => self.ast.expr(self.info.let_at(k).init).span,
             };

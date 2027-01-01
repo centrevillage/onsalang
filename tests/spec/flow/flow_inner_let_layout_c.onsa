@@ -1,5 +1,6 @@
 // onsa.toml
 // [test]
+// golden = ["interface"]
 // spec = ["§11.3", "§11.6", "§12.4"]
 
 // M11-06 C/t2, S-1513, S-1582 (tasks/inner_let/spec_approved.diff): the names and the order of the fields of the values of the lets of nested blocks that a faster stage reads. The golden of interface is added

@@ -310,7 +310,7 @@ fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty:
             || cx.flow.is_some() && cx.info.locals[l.0 as usize].kind != onsa_sema::body::LocalKind::MatchBind)
     {
         if let Some(v) = lw.clock_locals.get(&(cx.def, l.0)) {
-            return Ok(Expr { span, ..v.clone() });
+            return flow::constants::local(lw, cx, Expr { span, ..v.clone() });
         }
         if let Some(ids) = &cx.clock_bindings {
             let id = ids.get(&l.0).ok_or_else(|| internal(span, "unbound local in a clock initializer"))?;

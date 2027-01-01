@@ -115,7 +115,9 @@ fn judge(path: &str, input: PackageInput, placed: &HashMap<String, Placed>, out:
             (None, None) => None,
             (Some(call), None) => Some(format!("it did not panic at {call}")),
             (Some(call), Some((f, _, o)))
-                if f.origin == onsa_core::PanicOrigin::Panic && o.assert.is_none() && o.call == *call =>
+                if matches!(f.origin, onsa_core::PanicOrigin::Panic | onsa_core::PanicOrigin::DepthLimit)
+                    && o.assert.is_none()
+                    && o.call == *call =>
             {
                 // The stage is that of the first place of the failure (the panic, then the calls outwards) that a flow has;
                 // none is the start of a `process`. Which frame, and the kind of the panic, the record does not tell.

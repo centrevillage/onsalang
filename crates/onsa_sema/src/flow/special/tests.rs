@@ -679,6 +679,7 @@ flow acc(x: I32 at sample) -> I32 at sample { x }
 flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
 flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
     for body in [
+        "{ let t = 2 * 3\n x * t }",
         "{ let e = mk~(x)\n (e at sample) + x }",
         "{ let t = (p * 2) at sample\n x * t }",
         "{ let t = { p * 2 }\n x * t }",
@@ -690,7 +691,8 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
         good(&format!("{helpers}\npub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {{\n {body}\n}}"));
     }
     for body in [
-        "{ let t = 2 * 3\n x * t }",
+        "{ let t = 2 * 3\n prev~(x * t) }",
+        "if x > 0 { let t = 2 * 3\n scale~(x, t) } else { x }",
         "{ let t = x * (p + 1)\n prev~(t) }",
         "if x > 0 { let t = p * 2\n scale~(x, t) } else { x }",
         "prev~({ let t = x + 1\n t })",
@@ -732,6 +734,7 @@ flow acc(x: I32 at sample) -> I32 at sample { x }
 pub flow f(x: I32 at sample, m: I32 at event) -> I32 at sample";
     for caller in ["", "pub flow call(p: I32 at param, e: I32 at event) -> I32 at sample { f~(p, e) }"] {
         for body in [
+            "if x > 0 { let v = 2 * 3\n x + v } else { x }",
             "{ let v = m + 1\n x + v }",
             "{ let v = m + 1\n ev~(x, v) + v }",
             "ev~(x, { let v = m + 1\n v })",
@@ -740,11 +743,7 @@ pub flow f(x: I32 at sample, m: I32 at event) -> I32 at sample";
         ] {
             good(&format!("{head} {{ {body} }}\n{caller}"));
         }
-        for body in [
-            "{ let v = m + 1\n ev~(x, v) }",
-            "{ let v = m + 1\n let w = v\n ev~(x, w) }",
-            "if x > 0 { let v = 2 * 3\n x + v } else { x }",
-        ] {
+        for body in ["{ let v = m + 1\n ev~(x, v) }", "{ let v = m + 1\n let w = v\n ev~(x, w) }"] {
             let a = analyze(&format!("{head} {{ {body} }}\n{caller}"));
             assert!(matches!(&a.diagnostics[..], [d] if d.code == Code::E0200), "{body}: {:?}", a.diagnostics);
         }

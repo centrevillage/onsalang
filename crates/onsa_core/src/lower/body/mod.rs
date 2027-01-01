@@ -503,6 +503,20 @@ pub(super) fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut V
     let span = st.span;
     match &st.kind {
         AS::Let { pat, init, .. } => {
+            // Flow clock initializers evaluate the value alone (§11.3).
+            if cx.clock_bindings.is_some() {
+                return Ok(());
+            }
+            if let Some(f) = &cx.flow
+                && f.info.clocks.stage(*init) == Some(onsa_sema::Clock::Const)
+            {
+                if f.info.inner_stage(*init) == Some(f.now.stage) {
+                    push_expr_stmt(lower_expr(lw, cx, *init)?, out);
+                } else {
+                    flow::walk_work(lw, cx, *init, out)?;
+                }
+                return Ok(());
+            }
             if let Some(f) = &cx.flow
                 && f.info.inner_alias(*init)
             {

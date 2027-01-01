@@ -10,12 +10,38 @@ use onsa_syntax::ast::ExprKind as AK;
 
 use super::replicas::{dimensions, read_id, table};
 
+/// Apply the projections of bind_clock after selecting this replica.
+pub(in crate::lower) fn local(lw: &Lowerer, cx: &FnCx, mut value: Expr) -> R<Expr> {
+    fn select(lw: &Lowerer, cx: &FnCx, v: &mut Expr) -> R<()> {
+        match &mut v.kind {
+            ExprKind::Field { base, .. } | ExprKind::Payload { base, .. } => select(lw, cx, base),
+            ExprKind::Const(id) => {
+                *v = read_id(&lw.m, cx, *id, v.span)?;
+                Ok(())
+            }
+            _ => Err(internal(v.span, "invalid clock binding")),
+        }
+    }
+    select(lw, cx, &mut value)?;
+    Ok(value)
+}
+
 pub(in crate::lower) fn read(lw: &Lowerer, cx: &FnCx, e: ExprId, span: Span) -> R<Option<Expr>> {
     lw.clock_consts.get(&(cx.def, e, 0)).map(|&id| read_id(&lw.m, cx, id, span)).transpose()
 }
 
 /// Keep source numbers, but lower constant lets before the parts that read them.
-fn ordered(info: &FlowInfo) -> Vec<(usize, &FlowConst)> {
+fn ordered<'a>(info: &'a FlowInfo, ast: &onsa_syntax::ast::Ast) -> Vec<(usize, &'a FlowConst)> {
+    // A statement and all its choices precede the value enclosing it.
+    if info.has_inner_lets() {
+        let mut out: Vec<_> = info.konsts.iter().enumerate().collect();
+        out.sort_by_key(|(_, k)| {
+            let top = info.innermost_let(k.expr).map(|i| info.work_root(i));
+            let direct = top.is_some_and(|i| i < info.all_lets().len() && info.let_at(i).stage == Clock::Const);
+            (!direct, ast.expr(k.expr).span.end)
+        });
+        return out;
+    }
     let entries = info.konsts.iter().enumerate();
     let mut out: Vec<_> = entries.clone().filter(|(_, k)| k.binding.is_some()).collect();
     out.extend(entries.filter(|(_, k)| k.binding.is_none()));
@@ -34,7 +60,7 @@ pub(super) struct Open {
 fn plan<'a>(info: &'a FlowInfo, ast: &onsa_syntax::ast::Ast) -> Vec<(usize, &'a FlowConst, Option<Open>)> {
     let mut made = HashMap::new();
     let mut out = Vec::new();
-    for (n, k) in ordered(info) {
+    for (n, k) in ordered(info, ast) {
         for (depth, step) in k.conditions(ast) {
             let FlowStep::Arm { head, index, .. } = step else { continue };
             let upto = made.entry(head).or_insert(0);
@@ -220,7 +246,9 @@ pub(super) fn lower<'a>(
         table(lw, &mut entry, replicas);
         lw.m.consts.push(entry);
         let value = Expr::new(ty, span, ExprKind::Const(id));
-        if let Some(i) = k.binding {
+        if open.is_none()
+            && let Some(i) = k.binding
+        {
             super::super::body::bind_clock(lw, &mut cx, info.let_at(i).pat, value)?;
         }
         lw.clock_consts.insert(key, id);

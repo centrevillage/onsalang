@@ -90,11 +90,16 @@ pub(super) fn folds(info: &FlowInfo, ast: &Ast) -> Folds {
         _ => None,
     });
     let names = bindings.flat_map(|i| info.let_at(i).locals.iter().copied()).chain(indices).collect();
-    let konsts = info.konsts.iter().enumerate().filter(|(_, k)| k.binding.is_none());
+    let konsts = info
+        .konsts
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| k.binding.is_none_or(|i| info.position(info.let_at(i).init).is_some()));
     let konsts = konsts.map(|(i, k)| (k.expr, i));
-    let (konsts, path, lets) = (konsts.collect(), Vec::new(), Vec::new());
+    let (konsts, path, lets) = (konsts.collect(), Vec::new(), HashMap::default());
+    let order = lets::value_order(info.all_lets().iter().map(|l| l.parent)).into_iter();
     let (matches, bound) = (HashMap::default(), HashMap::default());
-    let mut b = Build { info, ast, konsts, names, lets, path, matches, bound, out: Folds::default() };
+    let mut b = Build { info, ast, konsts, names, lets, order, path, matches, bound, out: Folds::default() };
     if info.nodes.iter().any(|n| matches!(n.kind, PlanKind::Instance { .. })) {
         info.direct_lets().map(|(_, l)| l.init).chain(info.output).for_each(|e| b.walk(e, false));
     }
@@ -116,7 +121,8 @@ struct Build<'a> {
     konsts: HashMap<ExprId, usize>,
     names: HashSet<LocalId>,
     /// The fold of the value of each `let` to the last a name reads, in their order.
-    lets: Vec<Option<u32>>,
+    lets: HashMap<usize, Option<u32>>,
+    order: std::vec::IntoIter<usize>,
     /// The steps into the branches around the expression walked now, each with its fold once made.
     path: Vec<(FlowStep, Option<Option<u32>>)>,
     /// Of each `match` an arm of which is on a path, that each arm is never taken.
@@ -338,11 +344,12 @@ impl Build<'_> {
         if l.name.is_none() || l.locals != [id] {
             return None;
         }
-        while self.lets.len() <= k {
-            let f = self.cond(self.info.let_at(self.lets.len()).init);
-            self.lets.push(f);
+        while !self.lets.contains_key(&k) {
+            let i = self.order.next()?;
+            let f = self.cond(self.info.let_at(i).init);
+            self.lets.insert(i, f);
         }
-        self.lets[k].map(|r| self.push(Never::Fold(r)))
+        self.lets[&k].map(|r| self.push(Never::Fold(r)))
     }
 
     /// A literal or a constant name, possibly read through fields alone.

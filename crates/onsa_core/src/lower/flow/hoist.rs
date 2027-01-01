@@ -167,6 +167,20 @@ fn work_of(
         }
         _ => {}
     }
+    children(lw, cx, info, e, s, state, out)
+}
+
+pub(super) fn children(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    info: &FlowInfo,
+    e: ExprId,
+    s: ClockStage,
+    state: &Expr,
+    out: &mut Vec<Stmt>,
+) -> R<()> {
+    let flow = &cx.flow.as_ref().expect("flow context").now;
+    let (saving, guards) = (flow.saving, flow.guards);
     let at = (s, state);
     let under = |lw: &mut Lowerer, cx: &mut FnCx, x: ExprId| {
         let mut b = Vec::new();

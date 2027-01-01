@@ -612,7 +612,7 @@ impl FlowInfo {
     }
 
     /// The direct statement that starts the work of binding k (or the output).
-    pub(super) fn work_root(&self, k: usize) -> usize {
+    pub fn work_root(&self, k: usize) -> usize {
         self.roots.work[k]
     }
 

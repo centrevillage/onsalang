@@ -253,24 +253,3 @@ target = "tests/spec/flow/flow_inner_let_names_bb.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
 note = "M11-06 Ba/t2 (313): the names of parts in a let of a nested block with a let in the first argument of a delay (split from flow_inner_let_names.onsa); the slice Bb of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_constants_c.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 C/t2 (313): constants, the names and the order of the fields, and @mem(bulk) of lets of nested blocks across stages; the slice C of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_layout_c.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 C/t2 (313): constants, the names and the order of the fields, and @mem(bulk) of lets of nested blocks across stages; the slice C of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/flow_inner_let_errors_c.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 C/t2 (313): constants, the names and the order of the fields, and @mem(bulk) of lets of nested blocks across stages; the slice C of M11-06 opens it"
