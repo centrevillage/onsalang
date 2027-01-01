@@ -39,9 +39,13 @@ pub(super) struct Position {
 // A second visit or a placement other than Here leaves no local proof.
 pub(super) type Positions = HashMap<(ExprId, UseId), Option<Position>>;
 
+fn position(rows: &Positions, init: ExprId) -> Option<Position> {
+    rows.get(&(init, UseId::Position)).copied().flatten()
+}
+
 impl FlowInfo {
     pub(super) fn position(&self, init: ExprId) -> Option<Position> {
-        self.positions.get(&(init, UseId::Position)).copied().flatten()
+        position(&self.positions, init)
     }
 
     pub fn replica_of_let(&self, k: usize) -> Option<NodeId> {
@@ -427,6 +431,15 @@ impl Marker<'_> {
         })
     }
 
+    /// Only an evaluation in place contributes a local position.
+    fn evaluation(&self, block: ExprId, at: ClockStage, place: Place) -> Option<Position> {
+        if self.konst || self.saving || place != Place::Here {
+            return None;
+        }
+        self.info.clocks.stage(block)?.stage()?;
+        Some(Position { at, root: self.consumer, replica: self.pars.last().copied() })
+    }
+
     /// Marks `e`, read at the stage `at` under the conditions `g` on its
     /// path: hoisted ([`Choose::place`]), it is evaluated, and its parts
     /// read, at its own stage; guarded, the conditions on its path are read
@@ -444,12 +457,8 @@ impl Marker<'_> {
             let l = self.info.let_at(k);
             if l.init == e && !self.info.scopes.direct(l.block) {
                 self.scopes.insert(k, Scope { arg: self.arg, path: self.path.clone(), pars: self.pars.clone() });
-                let here = !self.konst
-                    && !self.saving
-                    && place == Place::Here
-                    && self.info.clocks.stage(l.block).and_then(Clock::stage).is_some();
-                let row = Position { at, root: self.consumer, replica: self.pars.last().copied() };
-                self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(here.then_some(row));
+                let row = self.evaluation(l.block, at, place);
+                self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(row);
             }
         }
         let at = match place {
@@ -648,8 +657,7 @@ impl Marker<'_> {
             self.out.blocked.insert(self.consumer);
         }
         let Some(scope) = self.scopes.get(&k) else { return };
-        let key = (self.info.let_at(k).init, UseId::Position);
-        let pos = self.out.positions.get(&key).copied().flatten();
+        let pos = position(&self.out.positions, self.info.let_at(k).init);
         if self.saving
             || self.arg != scope.arg
             || !self.path.starts_with(&scope.path)

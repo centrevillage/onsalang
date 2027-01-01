@@ -363,6 +363,15 @@ pub(super) fn value_of(kind: &ExprKind) -> Option<ExprId> {
 /// guarded, and the arms of [`Hoist::arms`].
 pub(super) type Marked = (ExprId, ClockStage, Owner, bool, Vec<(ExprId, u32)>);
 
+/// S-1587: numbering and paths share a qualifier. A named `par` keeps
+/// the field in the replica but takes the name of its enclosing `let`.
+fn qualifier(nodes: &[PlanNode], owner: Owner) -> Owner {
+    match owner {
+        Owner::Par(p) if nodes[p.0 as usize].whole => nodes[p.0 as usize].owner,
+        _ => owner,
+    }
+}
+
 /// The table of the hoisted subexpressions of `info` the marking chose
 /// (`marked`, [`Marked`]),
 /// made with the plan:
@@ -373,7 +382,6 @@ pub(super) type Marked = (ExprId, ClockStage, Owner, bool, Vec<(ExprId, u32)>);
 // S-1164: two hoisted subexpressions of one owner that start at one
 // place (`make(a) * level`, `level` at `param`, and its `make(a)` at
 // `init`) are numbered the outer first, in the order of the walk.
-// S-1587: a named `par` shares its qualifier with the enclosing `let`.
 pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
     if !marked.is_empty() && !info.gone.is_empty() {
         // S-1589. Only the remaining hoisted fields are numbered, without gaps.
@@ -391,11 +399,7 @@ pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
     let mut next = HashMap::default();
     for (expr, stage, owner, guarded, arms) in marked {
         let span = ast.expr(expr).span;
-        let qualifier = match owner {
-            Owner::Par(p) if info.node(p).whole => info.node(p).owner,
-            _ => owner,
-        };
-        let n = next.entry(qualifier).or_insert(0);
+        let n = next.entry(qualifier(&info.nodes, owner)).or_insert(0);
         let name = names::local(HOIST, *n);
         *n += 1;
         let path = String::new();
@@ -419,7 +423,7 @@ pub(super) fn qualify(info: &mut FlowInfo) {
     }
     let scopes = info.let_scopes();
     for h in &mut info.hoists {
-        let scope = match h.owner {
+        let scope = match qualifier(&info.nodes, h.owner) {
             Owner::Let(k) => &scopes[k as usize],
             Owner::Par(p) => &info.nodes[p.0 as usize].path,
             Owner::Output => OUTPUT_SCOPE,

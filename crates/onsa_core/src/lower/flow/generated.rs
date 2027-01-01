@@ -5,6 +5,7 @@ use super::*;
 use crate::walk::{
     ChildMut, Eval, PartMut, Role, Scope, block_children_mut, expr_children_mut, place_children_mut, stmt_children_mut,
 };
+use onsa_sema::flow::FlowLet;
 
 // ---------------------------------------------------------------- small helpers
 
@@ -86,25 +87,45 @@ pub(super) struct Replicas {
 }
 
 impl FlowLowerCx<'_> {
-    pub(crate) fn probe_inner(&self, lw: &Lowerer, cx: &FnCx, init: ExprId, span: Span, out: &mut Vec<Stmt>) -> R<()> {
-        let Some(k) = self.info.innermost_let(init) else { return Ok(()) };
+    pub(crate) fn store_let(&self, lw: &Lowerer, cx: &FnCx, l: &FlowLet, mark_at: Span, out: &mut Vec<Stmt>) -> R<()> {
         let state = &self.now.scopes[0].state;
-        let TyKind::Struct(id) = lw.m.tys.kind(state.ty) else { return Ok(()) };
-        for &v in &self.info.let_at(k).locals {
-            let Some(&(value, mark)) = lw.probes.get(id).and_then(|p| p.fields.get(&v)) else { continue };
-            let mut dst = field(lw, state.clone(), value)?;
-            let mut flag = field(lw, state.clone(), mark)?;
-            for p in self.info.signal_replicas(v) {
-                let (var, from, _) = range(self.info, p, span)?;
-                let i = var_index(cx, var, from, span);
-                dst = index(dst, i.clone(), &lw.m.tys)?;
-                flag = index(flag, i, &lw.m.tys)?;
+        let span = l.span;
+        for &v in &l.locals {
+            let x = local_expr(cx, LocalId(v.0), span);
+            if !lw.probes.is_empty()
+                && let TyKind::Struct(id) = lw.m.tys.kind(state.ty)
+                && let Some(&(value, mark)) = lw.probes.get(id).and_then(|p| p.fields.get(&v))
+            {
+                let mut dst = field(lw, state.clone(), value)?;
+                let mut marked = field(lw, state.clone(), mark)?;
+                for p in self.info.signal_replicas(v) {
+                    let (var, from, _) = range(self.info, p, span)?;
+                    let i = var_index(cx, var, from, span);
+                    dst = index(dst, i.clone(), &lw.m.tys)?;
+                    marked = index(marked, i, &lw.m.tys)?;
+                }
+                assign(out, &dst, x.clone())?;
+                assign(out, &marked, lit(Types::BOOL, mark_at, Lit::Bool(true)))?;
             }
-            assign(out, &dst, local_expr(cx, LocalId(v.0), span))?;
-            assign(out, &flag, lit(Types::BOOL, span, Lit::Bool(true)))?;
+            store_field(lw, self.info, state, v, span, x, out)?;
         }
         Ok(())
     }
+}
+
+fn store_field(
+    lw: &Lowerer,
+    info: &FlowInfo,
+    s: &Expr,
+    l: onsa_sema::LocalId,
+    span: Span,
+    v: Expr,
+    out: &mut Vec<Stmt>,
+) -> R<()> {
+    if let Some(of) = info.kept_field(l) {
+        assign(out, &sfield(lw, info, s, of, span)?, v)?;
+    }
+    Ok(())
 }
 
 /// The variable of a `par`, its first value and the number of its replicas.
@@ -427,10 +448,7 @@ impl<'b> Gen<'b> {
         {
             self.write_probe(lw, state, pair, v.clone())?;
         }
-        if let Some(of) = info.kept_field(local) {
-            assign(&mut self.stmts, &sfield(lw, info, state, of, span)?, v)?;
-        }
-        Ok(())
+        store_field(lw, info, state, local, span, v, &mut self.stmts)
     }
 
     pub(super) fn write_probe(&mut self, lw: &Lowerer, state: &Expr, (value, mark): (u32, u32), v: Expr) -> R<()> {
@@ -471,13 +489,10 @@ impl<'b> Gen<'b> {
                 }
                 continue;
             }
-            let mut v = lower_expr(lw, &mut self.cx, l.init)?;
-            super::nodes::made_in(&mut self.cx, (l.pat, l.init), &mut v);
-            bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
-            for &loc in &l.locals {
-                let v = local_expr(&self.cx, LocalId(loc.0), l.span);
-                self.store(lw, info, state, loc, l.span, v)?;
-            }
+            let v = lower_expr(lw, &mut self.cx, l.init)?;
+            bind_let(lw, &mut self.cx, (l.pat, l.init), (v, None), &mut self.stmts)?;
+            let flow = self.cx.flow.as_ref().expect("flow context");
+            flow.store_let(lw, &self.cx, l, self.span, &mut self.stmts)?;
         }
         if let Some(out) = info.output.filter(|_| info.work_in(info.output_index(), stage)) {
             super::hoist::work(lw, &mut self.cx, info, out, stage, state, &mut self.stmts)?;

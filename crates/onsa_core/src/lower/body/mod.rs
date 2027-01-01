@@ -487,6 +487,17 @@ pub(crate) fn push_expr_stmt(e: Expr, stmts: &mut Vec<Stmt>) {
 
 // ---------------------------------------------------------------- statements
 
+pub(super) fn bind_let(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    (pat, init): (PatId, ExprId),
+    (mut v, how): (Expr, Option<Outcome>),
+    out: &mut Vec<Stmt>,
+) -> R<()> {
+    flow::made_in(cx, (pat, init), &mut v);
+    bind_irrefutable(lw, cx, pat, (v, how), out)
+}
+
 fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -> R<()> {
     let st = cx.ast.stmt(s);
     let span = st.span;
@@ -494,19 +505,16 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
         AS::Let { pat, init, .. } => {
             // One binding takes the value; another pattern is of a head.
             let v = match cx.ast.pat(*pat).kind {
-                PatKind::Bind(_) => {
-                    let mut v = lower_expr(lw, cx, *init)?;
-                    super::flow::made_in(cx, (*pat, *init), &mut v);
-                    (v, None)
-                }
+                PatKind::Bind(_) => (lower_expr(lw, cx, *init)?, None),
                 _ => expr::lower_head(lw, cx, *init)?,
             };
             let mark = cx.bound.len();
-            bind_irrefutable(lw, cx, *pat, v, out)?;
+            bind_let(lw, cx, (*pat, *init), v, out)?;
             if !lw.probes.is_empty()
                 && let Some(f) = &cx.flow
+                && let Some(k) = f.info.innermost_let(*init)
             {
-                f.probe_inner(lw, cx, *init, span, out)?;
+                f.store_let(lw, cx, f.info.let_at(k), span, out)?;
             }
             super::drops::let_end(lw, cx, mark, out)
         }

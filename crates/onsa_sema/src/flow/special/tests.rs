@@ -690,6 +690,23 @@ flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
 }
 
 #[test]
+fn a_separate_argument_at_the_same_slow_tick_still_waits() {
+    // Both t and its read run at sample / 2. The read is in acc's argument.
+    let a = analyze(
+        "flow ticks() -> I32 at sample { let n: I32 = prev~(^n) + 1\n n }
+flow acc(x: I32 at sample) -> I32 at sample { x }
+pub flow f() -> I32 at sample {
+  let y = {
+    let t = ticks~().down~(2)
+    acc~(t).down~(2)
+  }
+  y at sample
+}",
+    );
+    assert!(matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)), "{:?}", a.diagnostics);
+}
+
+#[test]
 fn a_specialized_argument_cannot_take_an_outer_local_to_another_stage() {
     let src = "flow acc(x: I32 at sample) -> I32 at sample { x }
 pub flow f(x: I32 at sample) -> I32 at sample {

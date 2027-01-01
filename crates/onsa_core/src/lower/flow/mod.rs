@@ -83,7 +83,7 @@ use onsa_sema::ty::{BuiltinTy, ConstArg, Ty as STy};
 use onsa_sema::{DefId, FlowId};
 use onsa_syntax::ast::ExprId;
 
-use super::body::{Binding, FnCx, Ret, bind_irrefutable, bind_tys, lower_expr, of_type, span_of};
+use super::body::{Binding, FnCx, Ret, bind_let, bind_tys, lower_expr, of_type, span_of};
 use super::build::{
     after, assign, borrow, call, checked_binary, cmp, expr_stmt, field, float_lit, index, index_as, inout, lit,
     local_expr, materialize, payload, place_of, stmt, u32_lit, wrapping_binary,
