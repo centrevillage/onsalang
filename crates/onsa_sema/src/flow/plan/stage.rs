@@ -33,7 +33,8 @@ impl FlowInfo {
     /// its stage, S-1196); `None` of a constant or a local the walk gave no
     /// clock ([`ClockInfo::own_stage`]).
     pub fn own_stage(&self, l: LocalId) -> Option<ClockStage> {
-        self.clocks.own_stage(l)
+        let position = |&k| self.position(self.let_at(k).init);
+        self.let_of_local().get(&l).and_then(position).map(|p| p.at).or_else(|| self.clocks.own_stage(l))
     }
 
     /// Whether the field `of` is written at a tick and read at a faster

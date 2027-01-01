@@ -540,14 +540,7 @@ pub(crate) fn walk_bodies(pkg: &Package, a: &mut Analysis) {
         out.complete = done.is_ok();
         let fail = lower_types(a, id, (ast, &module.text), (&generics, self_ty), sites, &mut out).or(fail);
         match fail {
-            Some(Fail::Report(mut d)) => {
-                if flow
-                    && d.code == onsa_diag::Code::E0302
-                    && let Some(block) = flow_forms::binding_block(ast, body, d.span.text_in(&module.text))
-                    && !(block.start <= d.span.start && d.span.end <= block.end)
-                {
-                    d = d.with_note(block, "this `let` is visible only inside this block (§11.2)");
-                }
+            Some(Fail::Report(d)) => {
                 out.complete = false;
                 out.reported = true;
                 a.diagnostics.push(d);

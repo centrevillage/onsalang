@@ -85,6 +85,28 @@ pub(super) struct Replicas {
     pinned: bool,
 }
 
+impl FlowLowerCx<'_> {
+    pub(crate) fn probe_inner(&self, lw: &Lowerer, cx: &FnCx, init: ExprId, span: Span, out: &mut Vec<Stmt>) -> R<()> {
+        let Some(k) = self.info.innermost_let(init) else { return Ok(()) };
+        let state = &self.now.scopes[0].state;
+        let TyKind::Struct(id) = lw.m.tys.kind(state.ty) else { return Ok(()) };
+        for &v in &self.info.let_at(k).locals {
+            let Some(&(value, mark)) = lw.probes.get(id).and_then(|p| p.fields.get(&v)) else { continue };
+            let mut dst = field(lw, state.clone(), value)?;
+            let mut flag = field(lw, state.clone(), mark)?;
+            for p in self.info.signal_replicas(v) {
+                let (var, from, _) = range(self.info, p, span)?;
+                let i = var_index(cx, var, from, span);
+                dst = index(dst, i.clone(), &lw.m.tys)?;
+                flag = index(flag, i, &lw.m.tys)?;
+            }
+            assign(out, &dst, local_expr(cx, LocalId(v.0), span))?;
+            assign(out, &flag, lit(Types::BOOL, span, Lit::Bool(true)))?;
+        }
+        Ok(())
+    }
+}
+
 /// The variable of a `par`, its first value and the number of its replicas.
 type Range = (onsa_sema::LocalId, u32, u32);
 

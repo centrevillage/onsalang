@@ -38,7 +38,7 @@ fn compare(analyzed: &Analyzed, flows: Vec<Flow>, drawn: usize) -> Vec<String> {
 
 fn check_flow(f: &Flow, p: &FlowInfo) -> Result<(), String> {
     let local = |id: &onsa_sema::LocalId| p.body.locals[id.0 as usize].name.as_str();
-    if !f.read || f.lets.len() != p.all_lets().len() || f.output.is_some() != p.output.is_some() {
+    if !f.read || f.lets.len() != p.direct_lets().count() || f.output.is_some() != p.output.is_some() {
         return Err("body, let count or output differs from plan".into());
     }
     if f.inputs.iter().map(|i| i.name.as_str()).ne(p.inputs.iter().map(local)) {
@@ -46,7 +46,10 @@ fn check_flow(f: &Flow, p: &FlowInfo) -> Result<(), String> {
     }
     let mut bindings = HashMap::new();
     let mut locals: HashSet<_> = p.inputs.iter().copied().collect();
-    for (k, (binding, l)) in f.lets.iter().zip(p.all_lets()).enumerate() {
+    // The IDE groups all reads in a nested initializer with its outermost box.
+    let mut boxes = vec![f.lets.len(); p.output_index() + 1];
+    for (k, (binding, (i, l))) in f.lets.iter().zip(p.direct_lets()).enumerate() {
+        boxes[i] = k;
         if binding.names.iter().map(String::as_str).ne(l.locals.iter().map(local)) {
             return Err(format!("names of let {k} differ from plan"));
         }
@@ -54,6 +57,11 @@ fn check_flow(f: &Flow, p: &FlowInfo) -> Result<(), String> {
         bindings.extend(binding.names.iter().map(|name| (name.as_str(), k)));
     }
 
+    for (i, l) in p.all_lets().iter().enumerate() {
+        if let Some(parent) = l.parent {
+            boxes[i] = boxes[parent];
+        }
+    }
     let outer = p.node_owners();
     let mut expected = HashSet::new();
     // The plan enters a node before its children. Only par passes the
@@ -77,7 +85,7 @@ fn check_flow(f: &Flow, p: &FlowInfo) -> Result<(), String> {
             Vertex::Output => p.output_index(),
             Vertex::Local(_) => return Err("edge to local".into()),
         };
-        expected.insert((local(&id), to, back));
+        expected.insert((local(&id), boxes[to], back));
     }
     let mut actual = HashSet::new();
     let mut deps = vec![Vec::new(); f.lets.len() + 1];

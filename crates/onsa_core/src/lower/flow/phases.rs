@@ -28,9 +28,10 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
     let s = g.temp("s", state_ty);
     let span = g.span;
     if let Some(probes) = lw.probes.get(&shape.state_ty) {
-        for (signal, pair) in &probes.signals {
+        for (signal, pair) in &probes.signals.clone() {
             let Ok((value, mark, _)) = *pair else { continue };
-            assign(&mut g.stmts, &field(lw, s.clone(), mark)?, lit(Types::BOOL, span, Lit::Bool(false)))?;
+            let flag = field(lw, s.clone(), mark)?;
+            assign(&mut g.stmts, &flag, crate::lower::derived::default_value(lw, flag.ty, span)?)?;
             if signal.stage.is_none() {
                 let v = lw
                     .clock_locals

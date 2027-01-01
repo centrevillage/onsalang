@@ -503,6 +503,11 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             };
             let mark = cx.bound.len();
             bind_irrefutable(lw, cx, *pat, v, out)?;
+            if !lw.probes.is_empty()
+                && let Some(f) = &cx.flow
+            {
+                f.probe_inner(lw, cx, *init, span, out)?;
+            }
             super::drops::let_end(lw, cx, mark, out)
         }
         AS::Var { name, init, .. } => {

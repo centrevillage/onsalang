@@ -35,7 +35,7 @@ impl ProbeBody {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(super) struct Signal {
     names: Vec<String>,
     ty: String,
@@ -45,7 +45,7 @@ pub(super) struct Signal {
     storage: Storage,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 enum Storage {
     Saved {
@@ -62,7 +62,7 @@ enum Storage {
     },
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 enum Shape {
     Leaf(Scalar),
     Fields(Vec<(String, u32, usize)>),
@@ -135,29 +135,46 @@ pub(super) fn signals(
 ) -> Vec<Signal> {
     f.probes
         .iter()
-        .map(|(v, pair)| {
+        .flat_map(|(v, pair)| {
+            let mut paths = vec![v.names[0].clone()];
             let storage = match *pair {
                 Ok((value, mark, burst)) => {
                     let slot = &placed[value as usize];
                     let mark = placed[mark as usize].layout.offset;
+                    let mut ty = slot.ty;
+                    for suffix in &v.names[1..] {
+                        let TyKind::Array(elem, n) = *m.tys.kind(ty) else { unreachable!() };
+                        paths =
+                            paths.into_iter().flat_map(|p| (0..n).map(move |i| format!("{p}.{i}.{suffix}"))).collect();
+                        ty = elem;
+                    }
                     Storage::Saved {
                         offset: slot.layout.offset,
-                        size: slot.layout.size,
+                        size: size_align(m, ty).0,
                         mark,
-                        shape: shape(m, types, slot.ty, burst),
+                        shape: shape(m, types, ty, burst),
                     }
                 }
                 Err((reason, ty)) => {
                     Storage::Missing { reason, shape: ty.map_or_else(Vec::new, |(t, burst)| shape(m, types, t, burst)) }
                 }
             };
-            Signal {
+            let signal = Signal {
                 names: v.names.clone(),
                 ty: types.ty(v.ty),
                 stage: v.stage.map_or_else(|| Clock::Const.shown(v.span), |c| c.shown(v.span)),
                 span: onsa_diag::json_span(s, v.span).into_owned(),
                 storage,
-            }
+            };
+            paths.into_iter().enumerate().map(move |(i, name)| {
+                let mut s = signal.clone();
+                s.names = vec![name];
+                if let Storage::Saved { offset, size, mark, .. } = &mut s.storage {
+                    *offset += i as u32 * *size;
+                    *mark += i as u32;
+                }
+                s
+            })
         })
         .collect()
 }
@@ -275,11 +292,11 @@ pub fn resolve<'a>(table: &'a [ProbeBody], path: &'a str) -> Result<Leaf, ProbeE
         if !part.is_empty() {
             parts.push(part);
         }
-        let mut words = rest.split('.');
-        let first = words.next().unwrap();
+        let matches = |s: &&Signal| rest.strip_prefix(&s.names[0]).is_some_and(|r| r.is_empty() || r.starts_with('.'));
         // A signal not kept is named like a kept one, its value path winning
         // locally. Without a shape, only the signal itself is a path.
-        if let Some(s) = body.signals.iter().find(|s| s.names[0] == first) {
+        if let Some(s) = body.signals.iter().filter(matches).max_by_key(|s| s.names[0].len()) {
+            let words = rest[s.names[0].len()..].split('.').skip(1);
             let (shape, saved, reason) = match &s.storage {
                 Storage::Saved { offset, size, mark, shape } => (&shape[..], Some((*offset, *size, *mark)), ""),
                 Storage::Missing { reason, shape } => (&shape[..], None, *reason),

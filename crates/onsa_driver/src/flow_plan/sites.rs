@@ -172,13 +172,13 @@ impl Sites {
                     }
                     push(receiver);
                 } else {
-                    for child in src.ast.work_exprs(e).into_iter().rev() {
+                    for child in src.ast.value_exprs(e).into_iter().rev() {
                         push(child);
                     }
                 }
             }
         };
-        for (i, l) in info.direct_lets() {
+        for (i, l) in info.all_lets().iter().enumerate() {
             let key = match l.locals.first() {
                 Some(id) => Key::Let(info.signal_names(*id)),
                 None => Key::Unnamed,

@@ -145,7 +145,7 @@ fn run() {
             *steps += k;
         }
     }
-    assert_eq!((flows, flow_steps), (749, 2718));
+    assert_eq!((flows, flow_steps), (762, 2780));
     assert!(sequences > flows, "no WASM function steps");
     assert_eq!(
         skipped,

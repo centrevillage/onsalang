@@ -85,7 +85,7 @@ impl Walker<'_> {
         (!nodes.is_empty() && !callee).then_some(self.order.reach)
     }
 
-    /// A resolved initializer: follow only block values, using the marks
+    /// A resolved initializer: follow the whole right-hand side (S-1634), using the marks
     /// already made for earlier statements. Stop at the next delay (§11.2).
     pub(super) fn mark_past(&mut self, s: StmtId, init: ExprId) {
         if !self.in_delay() {
@@ -111,11 +111,7 @@ impl Walker<'_> {
                     _ => {}
                 }
             }
-            if let ExprKind::Block(b) = &self.ast.expr(e).kind {
-                todo.extend(b.tail);
-            } else {
-                todo.extend(self.parts(e).into_iter().filter(|p| p.1 != Some(false)).map(|p| p.0));
-            }
+            todo.extend(self.parts(e).into_iter().filter(|p| p.1 != Some(false)).map(|p| p.0));
         }
         if arm {
             self.order.arm_only.insert(s);
@@ -291,7 +287,7 @@ impl Walker<'_> {
                 (None, None) => false,
             },
             Head::Item(entity, owner) => self.called(&PathRes::item(entity, owner)).is_value(),
-            Head::NotFound => return Err(self.fail(self.not_found(name))),
+            Head::NotFound => return Err(self.fail(Fail::Report(self.not_found(name)))),
         };
         Err(self.caret_visible(e, value))
     }

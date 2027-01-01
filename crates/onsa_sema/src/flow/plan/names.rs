@@ -91,6 +91,64 @@ pub(in crate::flow) fn scopes<'a>(locals: impl Iterator<Item = &'a [LocalId]>, b
     let_scopes(first)
 }
 
+/// Interleave bindings and nodes so that each qualifier is available
+/// before its children, and sibling arms share a counter (§11.6).
+pub(super) fn nested(info: &mut super::FlowInfo) {
+    enum Site {
+        Let(usize),
+        Node(usize),
+    }
+    let lets = info.all_lets().iter().enumerate().map(|(k, l)| (l.span.start, Site::Let(k)));
+    let nodes = info.nodes.iter().enumerate().map(|(i, n)| (n.span.start, Site::Node(i)));
+    let mut order: Vec<_> = lets.chain(nodes).collect();
+    order.sort_by_key(|x| x.0);
+    let mut paths = vec![String::new(); info.output_index()];
+    let mut signals = HashMap::default();
+    let mut counts = HashMap::<String, usize>::default();
+    let mut path = |prefix: &str, name: &str| {
+        let discard = name == "_";
+        let name = if prefix.is_empty() { name.to_owned() } else { qualify(prefix, name) };
+        let n = counts.entry(name.clone()).or_default();
+        *n += 1;
+        match *n {
+            _ if discard => format!("{name}{}", *n - 1),
+            1 => name,
+            _ => format!("{name}#{n}"),
+        }
+    };
+    for (_, item) in order {
+        match item {
+            Site::Let(k) => {
+                let l = info.let_at(k);
+                let name = |v: &LocalId| info.body.locals[v.0 as usize].name.as_str();
+                let prefix = match (l.parent, info.replica_of_let(k)) {
+                    _ if info.scopes.direct(l.block) => "",
+                    (Some(p), r) if info.replica_of_let(p) == r => &paths[p],
+                    (_, Some(p)) => &info.node(p).path,
+                    _ => OUTPUT_SCOPE,
+                };
+                for v in &l.locals {
+                    signals.insert(*v, path(prefix, name(v)));
+                }
+                paths[k] = l.locals.first().map_or_else(|| path(prefix, "_"), |v| signals[v].clone());
+            }
+            Site::Node(i) => {
+                let node = &info.nodes[i];
+                let prefix = match node.owner {
+                    Owner::Let(_) if node.whole => continue,
+                    Owner::Let(k) => &paths[k as usize],
+                    Owner::Par(p) => &info.node(p).path,
+                    Owner::Output => OUTPUT_SCOPE,
+                };
+                let full = path(prefix, &node.name);
+                std::sync::Arc::make_mut(&mut info.nodes[i].shape).path = full;
+            }
+        }
+    }
+    info.binding_paths = paths;
+    info.signal_paths = signals;
+}
+
 /// The names of the nodes of a flow body while the walk records them, in
 /// the order the names of their calls come in the text (the outer call
 /// first): numbered by part of the body and kind (§11.6).

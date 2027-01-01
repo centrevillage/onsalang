@@ -108,6 +108,8 @@ pub struct Body {
     pub inputs: Vec<Stage>,
     pub counter: Counter,
     pub(crate) has_counts: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) inner_lets: bool,
     /// Widths of one instance in the two regions, including padding.
     pub fast: u32,
     pub bulk: u32,
@@ -372,7 +374,8 @@ pub fn with_probes(
             let tokens = src.tokens(&mut rows);
             let fast = size_align(module, ty).0;
             let bulk = bulk_size_align(module, ty).0;
-            bodies.push(Body { flow, inputs, counter, fast, bulk, tokens, rows, has_counts: false });
+            let inner_lets = info.has_inner_lets();
+            bodies.push(Body { flow, inputs, counter, fast, bulk, tokens, rows, has_counts: false, inner_lets });
         }
         // Propagate counts to all parents, including shared bodies and replicas.
         let mut parents = vec![vec![]; bodies.len()];

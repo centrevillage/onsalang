@@ -961,6 +961,8 @@ impl Walk<'_> {
                 self.bottom |= partial;
                 return c;
             }
+            // A re-entrant read sees bottom until this pass has a result.
+            self.source_clocks.insert(x, (None, true));
             let result = self.bottoms(|w| w.expr(x));
             self.source_clocks.insert(x, result);
             return result.0;

@@ -99,7 +99,14 @@ mod twin_wrap_tests;
 /// The roots of the cases that are run on the evaluator, from the repository root (one place; a root is added here).
 /// The evaluator counts no steps of the compile time (`flow_ref/never.rs`): a case that needs that limit to make a leaf of a folded condition unknown (§11.3), beside a condition of `param`, with a panic of the part's `init` or of an
 /// argument at `param` under it, is not put in them.
-const ROOTS: &[&str] = &["tests/spec/flow_semantics/", "tests/spec/flow_branch/"];
+const ROOTS: &[&str] = &[
+    "tests/spec/flow_semantics/",
+    "tests/spec/flow_branch/",
+    "tests/spec/flow/flow_inner_let_values.onsa",
+    "tests/spec/flow/flow_inner_let_forms.onsa",
+    "tests/spec/flow/flow_inner_let_eval.onsa",
+    "tests/spec/flow/flow_inner_let_condition_at.onsa",
+];
 
 /// The cases of `ROOTS` the checker still stops with a diagnostic that is no E0200, so the evaluator does not take them; each is checked to be so still (`the_cases_held_are_still_not_read`), and leaves the list when it is read.
 /// None now: M11-10 U4 took the E0815 of the outputs of parts in branches away (`events_made_inside_values`, `events_last_value`).

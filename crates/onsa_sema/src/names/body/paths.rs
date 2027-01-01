@@ -248,8 +248,7 @@ impl<'a> Walker<'a> {
             Head::Item(first, owner) => (first, owner),
             Head::NotFound => {
                 let head = segs[0];
-                let err = ResolveError::NotFound { name: head.name.clone(), span: head.span };
-                let d = self.a.missing_name(self.m, head, err.into_diagnostic(), |first| {
+                let d = self.a.missing_name(self.m, head, self.not_found(head), |first| {
                     let n = Names::new(segs, nodes);
                     let (records, fail) = self.after_head(n, place, first, None, false);
                     fail.is_none() && self.reads_call(first, place, nodes, records)
@@ -364,7 +363,7 @@ impl<'a> Walker<'a> {
         let (head, n) = (vec![PathRes::TypeParam(param)], Names::new(segs, nodes));
         let Some(name) = segs.get(1) else {
             let kind = self.kind_fail(NameKind::Type, n, place);
-            return (head, Some(kind.unwrap_or_else(|| self.not_found(segs[0]))));
+            return (head, Some(kind.unwrap_or_else(|| Fail::Report(self.not_found(segs[0])))));
         };
         let g = &self.generics[param as usize];
         let GenericKind::Type { bounds, unknown, .. } = &g.kind else {
@@ -460,9 +459,16 @@ impl<'a> Walker<'a> {
 
     /// E0302 for the head of a chain not found: one form wherever the chain
     /// is (a value, a callee, a hole, a constant expression).
-    pub(super) fn not_found(&self, head: &Ident) -> Fail {
+    pub(super) fn not_found(&self, head: &Ident) -> Diagnostic {
         // S-1341: at the name alone, of a name in parentheses (`(nope)`) too.
-        Fail::Report(ResolveError::NotFound { name: head.name.clone(), span: head.span }.into_diagnostic())
+        let d = ResolveError::NotFound { name: head.name.clone(), span: head.span }.into_diagnostic();
+        if self.flow
+            && let Some(block) = super::flow_forms::binding_block(self.ast, self.root, &head.name)
+            && !block.contains(head.span.start)
+        {
+            return d.with_note(block, "this `let` is visible only inside this block (§11.2)");
+        }
+        d
     }
 
     /// E0302 for the variant of the prelude `path[at]` named through its

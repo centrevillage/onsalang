@@ -38,9 +38,13 @@ pub struct Signal {
 }
 
 impl FlowInfo {
+    pub fn signal_replicas(&self, v: LocalId) -> Vec<NodeId> {
+        self.let_of_local().get(&v).map_or_else(Vec::new, |&k| self.around(Owner::Let(k as u32)))
+    }
+
     /// The binding part of a structural position (D-20).
     pub fn signal_names(&self, local: LocalId) -> Vec<String> {
-        vec![self.body.locals[local.0 as usize].name.clone()]
+        vec![self.signal_paths.get(&local).unwrap_or(&self.body.locals[local.0 as usize].name).clone()]
     }
 
     /// In declaration order. A pattern can bind more than one signal.
@@ -628,6 +632,9 @@ impl FlowInfo {
     /// when it binds none. Of its nodes and its hoisted fields, and its
     /// vertex in `onsa graph` (S-1169).
     pub fn let_scopes(&self) -> Vec<String> {
+        if !self.binding_paths.is_empty() {
+            return self.binding_paths.clone();
+        }
         names::scopes(self.all_lets().iter().map(|l| l.locals.as_slice()), &self.body)
     }
 
@@ -635,7 +642,11 @@ impl FlowInfo {
     /// first: the one walk of them (D-15).
     pub fn around(&self, mut owner: Owner) -> Vec<NodeId> {
         let mut pars = Vec::new();
-        while let Owner::Par(p) = owner {
+        while let Some(p) = match owner {
+            Owner::Let(k) => self.replica_of_let(k as usize),
+            Owner::Par(p) => Some(p),
+            Owner::Output => None,
+        } {
             pars.insert(0, p);
             owner = self.node(p).owner;
         }
@@ -727,6 +738,9 @@ pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walke
 /// The hoisted fields, slow stages and saved reads of the body. The walk of
 /// the entries adds the callees' stages and makes the state fields.
 pub(super) fn build(info: &mut FlowInfo, ast: &onsa_syntax::ast::Ast, hoisted: Vec<super::hoist::Marked>) {
+    if info.has_inner_lets() {
+        names::nested(info);
+    }
     super::hoist::table(info, ast, hoisted);
     info.stages = stage::slow_stages(info);
     if info.events.is_empty() {

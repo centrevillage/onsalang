@@ -46,6 +46,7 @@ struct Graph<'a> {
     local_node: HashMap<LocalId, String>,
     /// The vertex of each `let`.
     let_names: Vec<String>,
+    in_frame: HashMap<NodeId, Vec<(Item, u32)>>,
     d: Drawing,
     seen: HashSet<(String, String, bool)>,
 }
@@ -136,9 +137,16 @@ impl Graph<'_> {
             let label = match info.whole(i as u32).map(|id| info.node(id)) {
                 // Its node has its name (S-148).
                 Some(node) => self.node_label(node, l.init),
-                None => format!("{name}: {}", typed(&self.a.display_type(l.ty), l.clock, l.span)),
+                None => {
+                    let label = name.rsplit('.').next().unwrap().split('#').next().unwrap();
+                    format!("{label}: {}", typed(&self.a.display_type(l.ty), l.clock, l.span))
+                }
             };
-            items.push(self.push(name, label, "", (l.clock, l.span)));
+            let item = self.push(name, label, "", (l.clock, l.span));
+            match info.replica_of_let(i) {
+                Some(p) => self.in_frame.entry(p).or_default().push((item, i as u32)),
+                None => items.push(item),
+            }
         }
         items
     }
@@ -189,6 +197,12 @@ impl Graph<'_> {
         let label = format!("{}: {}", local.name, typed(&self.a.display_type(local.ty), clock, local.span));
         let heading = format!("par {} in {}（×{count}）", local.name, range(node));
         let mut items = vec![self.push(name, label, "shape=ellipse ", (clock, local.span))];
+        for (item, k) in self.in_frame.remove(&id).unwrap_or_default() {
+            items.push(item);
+            for &n in info.roots(Owner::Let(k)) {
+                items.extend(self.node(n));
+            }
+        }
         for &child in children {
             items.extend(self.node(child));
         }
@@ -351,13 +365,15 @@ fn draw(analyzed: &Analyzed, id: DefId) -> Result<Drawing, String> {
     let (vertices, frames, top, edges) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let d = Drawing { title: def.name.clone(), vertices, frames, top, edges };
     let (local_node, let_names, seen) = (HashMap::new(), Vec::new(), HashSet::new());
-    let mut g = Graph { a, ast: &module.parsed.ast, info, local_node, let_names, d, seen };
+    let mut g = Graph { a, ast: &module.parsed.ast, info, local_node, let_names, in_frame: HashMap::new(), d, seen };
     let mut top = g.inputs(flow);
     top.extend(g.lets());
     top.extend(g.output(flow));
     // The nodes in no `par`, in the order of the table, with their frames.
     for (i, node) in info.nodes.iter().enumerate() {
-        if !matches!(node.owner, Owner::Par(_)) {
+        if !matches!(node.owner, Owner::Par(_))
+            && !matches!(node.owner, Owner::Let(k) if info.replica_of_let(k as usize).is_some())
+        {
             top.extend(g.node(NodeId(i as u32)));
         }
     }

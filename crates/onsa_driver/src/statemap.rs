@@ -408,6 +408,10 @@ impl StateMap {
 /// Absolute byte copies to apply over a freshly initialized state.
 /// None means the entire new state must start fresh (S-1522).
 pub fn state_map(old: &FlowPlan, new: &FlowPlan) -> Option<StateMap> {
+    // Until U5, even an unchanged child cannot be matched through an inner binding.
+    if old.bodies.iter().chain(&new.bodies).any(|b| b.inner_lets) {
+        return None;
+    }
     let mut map = StateMap { from: old.id.clone(), to: new.id.clone(), copies: vec![], init: vec![] };
     let mut cache = HashMap::new();
     let old_clock = tick(&old.bodies[0]).map(|r| r.offset);

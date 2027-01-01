@@ -1348,11 +1348,15 @@ a +% d[0]",
             ("match p { v if x > 0 => g(v, p, m), }", Clock::SAMPLE),
             ("match p { v if x > 0 => g({\nlet t = v\nt\n}, p, m), }", Clock::SAMPLE),
             ("match p { v if x > 0 => {\nlet t = v\nlet u = t\ng(u, p, m)\n}, }", Clock::SAMPLE),
+            ("match p { v if x > 0 => {\nlet t = v\ng(x, p, m).when~(t > 0)\n}, }", Clock::SAMPLE),
             ("if x > 0 { match p { v => g({\nlet t = v\nt\n}, p, m), } } else { x }", Clock::SAMPLE),
             // An unused statement is not part of the argument's value.
             ("match p { v if x > 0 => g({\nlet t = v\np\n}, p, m), }", Clock::Param),
             // An inner branch does not choose the outer arm.
             ("match p { v => if x > 0 { g({\nlet t = v\nt\n}, p, m) } else { x }, }", Clock::Param),
+            // The argument is outside the arm, even when its value reads the binding.
+            ("if x > 0 {\nlet t = match p { v => v, }\ng(x, t, m)\n} else { x }", Clock::Param),
+            ("if x > 0 {\nlet t = match p { v if v > 0 => p, _ => p }\ng(x, t, m)\n} else { x }", Clock::Param),
         ] {
             let (w, info, _) = nested_at(&head, text);
             assert!(w.diag.is_none(), "{:?}", w.diag);

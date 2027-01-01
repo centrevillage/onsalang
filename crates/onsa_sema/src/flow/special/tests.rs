@@ -568,3 +568,30 @@ impl Analysis {
         format!("{:?}", (decls, paths, specials))
     }
 }
+
+#[test]
+fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
+    let a = good(
+        "flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let z = prev~(x)
+  if x > z {
+    let y = p * p
+    let _ = x + y
+    y + y
+  } else { z }
+}",
+    );
+    let mut f = a.plan(decl(&a, "f")).unwrap().clone();
+    assert!(pending_inner(&f).is_none());
+    let y = f.let_at(1).locals[0];
+    assert_eq!(f.own_stage(y), Some(ClockStage::SAMPLE));
+    assert!(!f.let_at(1).state);
+    f.read_at.get_mut(&y).unwrap().insert(ClockStage::Param);
+    assert!(pending_inner(&f).is_some());
+    f.read_at.get_mut(&y).unwrap().remove(&ClockStage::Param);
+    let key = (f.let_at(2).init, reads::UseId::Position);
+    f.positions.insert(key, None);
+    assert!(pending_inner(&f).is_some());
+    f.positions.remove(&key);
+    assert!(pending_inner(&f).is_some());
+}

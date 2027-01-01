@@ -1,0 +1,78 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_forms.onsa tests=13 evaluated=12 unavailable=0 skipped=1 waiting=0
+@ a let of a nested block that takes a tuple apart
+render flow_inner_let_forms.split_tuple sr=0x41000000 in x=[-2 0 1 5] c=[true true false true]
+out=[-104 100 401 610]
+render flow_inner_let_forms.direct_tuple sr=0x41000000 in x=[-2 0 1 5] c=[true true false true]
+out=[-104 100 401 610]
+@ a tuple taken from a block, and a nested pattern
+render flow_inner_let_forms.split_nested_tuple sr=0x41000000 in x=[0 1 5]
+out=[2 10203 253007]
+render flow_inner_let_forms.direct_nested_tuple sr=0x41000000 in x=[0 1 5]
+out=[2 10203 253007]
+@ a let of a nested block that takes a struct apart
+render flow_inner_let_forms.split_struct sr=0x41000000 in x=[0 1 5]
+out=[10001 20305 61521]
+render flow_inner_let_forms.direct_struct sr=0x41000000 in x=[0 1 5]
+out=[10001 20305 61521]
+@ let _ in a nested block gives no value to the block
+render flow_inner_let_forms.split_underscore sr=0x41000000 in x=[-2 0 1 5]
+out=[-3 -1 4 12]
+render flow_inner_let_forms.direct_underscore sr=0x41000000 in x=[-2 0 1 5]
+out=[-3 -1 4 12]
+@ a type annotation of a let in a block
+render flow_inner_let_forms.split_annotated sr=0x41000000 in x=[-2 0 1 5]
+out=[40000000001 1 10000000001 250000000001]
+render flow_inner_let_forms.direct_annotated sr=0x41000000 in x=[-2 0 1 5]
+out=[40000000001 1 10000000001 250000000001]
+@ a let of a block holds the result of a function or of a method
+render flow_inner_let_forms.split_calls sr=0x41000000 in x=[-2 0 1 5]
+out=[6 2 6 90]
+render flow_inner_let_forms.direct_calls sr=0x41000000 in x=[-2 0 1 5]
+out=[6 2 6 90]
+@ a let that reads param and init in a branch of sample follows the param of each call
+init 0 flow_inner_let_forms.split_param_in_sample_branch sr=0x41000000 cfg n=3
+init 1 flow_inner_let_forms.direct_param_in_sample_branch sr=0x41000000 cfg n=3
+process 0 params p=2 frames=4 in x=[-2 0 1 5]
+out=[2 0 24 28]
+process 1 params p=2 frames=4 in x=[-2 0 1 5]
+out=[2 0 24 28]
+process 0 params p=100 frames=4 in x=[-2 0 1 5]
+out=[-194 0 1004 1008]
+process 1 params p=100 frames=4 in x=[-2 0 1 5]
+out=[-194 0 1004 1008]
+@ a let of the body of param that holds lets
+render flow_inner_let_forms.split_param_block sr=0x41000000 params p=3 in x=[1 10]
+out=[34 43]
+render flow_inner_let_forms.direct_param_block sr=0x41000000 params p=3 in x=[1 10]
+out=[34 43]
+render flow_inner_let_forms.split_param_block sr=0x41000000 params p=-2 in x=[1 10]
+out=[19 28]
+@ a choice of param that holds lets
+render flow_inner_let_forms.split_param_choice sr=0x41000000 params p=3 in x=[1]
+out=[7010]
+render flow_inner_let_forms.split_param_choice sr=0x41000000 params p=-2 in x=[1]
+out=[200005]
+render flow_inner_let_forms.split_param_choice sr=0x41000000 params p=0 in x=[1]
+out=[6]
+render flow_inner_let_forms.direct_param_choice sr=0x41000000 params p=3 in x=[1]
+out=[7010]
+render flow_inner_let_forms.direct_param_choice sr=0x41000000 params p=-2 in x=[1]
+out=[200005]
+render flow_inner_let_forms.direct_param_choice sr=0x41000000 params p=0 in x=[1]
+out=[6]
+@ a let of the body of init that holds lets
+render flow_inner_let_forms.split_init_block sr=0x41000000 cfg n=4 in x=[1 10]
+out=[14 23]
+render flow_inner_let_forms.direct_init_block sr=0x41000000 cfg n=4 in x=[1 10]
+out=[14 23]
+@ a let in a guard
+render flow_inner_let_forms.split_guards sr=0x41000000 in x=[-2 0 1 5]
+out=[-102 0 7 105]
+render flow_inner_let_forms.direct_guards sr=0x41000000 in x=[-2 0 1 5]
+out=[-102 0 7 105]
+@ a let in the right side of && and ||
+render flow_inner_let_forms.split_right_sides sr=0x41000000 in x=[-2 0 1 5]
+out=[1 1 11 0]
+render flow_inner_let_forms.direct_right_sides sr=0x41000000 in x=[-2 0 1 5]
+out=[1 1 11 0]
+- a let in the expression of an output of events	skipped layout

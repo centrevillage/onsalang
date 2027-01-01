@@ -62,10 +62,26 @@ pub(super) fn state_fields(
         let clock = info.clocks.locals.get(&signal.local).copied();
         let port = signal.port.filter(|(_, c)| c.burst());
         let burst = port.is_some() || clock.is_some_and(Clock::burst);
-        let pair = probe_ty(lw, clock, &signal, burst)?.map(|ty| {
+        let mut mark_ty = Types::BOOL;
+        let mut kept = probe_ty(lw, clock, &signal, burst)?;
+        for p in info.signal_replicas(signal.local).into_iter().rev() {
+            let (_, _, n) = generated::range(info, p, signal.span)?;
+            let Ok(ty) = kept else { break };
+            lw.m.fill_facts(ty);
+            if lw.m.facts(ty).leaves.max(1) > PROBE_LEAVES / n {
+                kept = Err(("large", None));
+                break;
+            }
+            let tail = signal.names[0].split_off(info.node(p).path.len() + 1);
+            signal.names[0].pop();
+            signal.names.insert(1, tail);
+            kept = Ok(lw.ty(TyKind::Array(ty, n)));
+            mark_ty = lw.ty(TyKind::Array(mark_ty, n));
+        }
+        let pair = kept.map(|ty| {
             let i = fields.len() as u32;
             fields.push((format!("_probe_{i}"), ty, value));
-            fields.push((format!("_computed_{i}"), Types::BOOL, mark));
+            fields.push((format!("_computed_{i}"), mark_ty, mark));
             probes.fields.insert(signal.local, (i, i + 1));
             // A converter reads [T; N] at sample. Its caller names T at sample * N.
             if let Some((ty, c)) = port {

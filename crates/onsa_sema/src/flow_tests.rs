@@ -383,10 +383,10 @@ fn e0806_forms() {
         assert_eq!(codes(&src), vec![Code::E0806], "{body}");
     }
     assert_eq!(codes("pub flow f(x: F32 at sample) -> F32 at sample {\n  let a = x\n}\n"), vec![Code::E0806]);
-    // With a value after the inner let, the block reaches the planning boundary.
+    // With a value after the inner let, the block is valid (§11.2).
     let src =
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  let a = if true { let b = x\n b } else { x }\n  a\n}\n";
-    assert_eq!(codes(src), vec![Code::E0200]);
+    ok(src);
 }
 
 #[test]

@@ -234,3 +234,21 @@ flow f(x: F32 at sample) -> F32 at sample {
     let tick = p.bodies[child].rows.iter().find(|r| r.kind == Kind::Tick).unwrap();
     assert!(table.copies.iter().any(|c| c.old == guard.offset && c.new == base + tick.offset));
 }
+
+#[test]
+fn either_plan_with_a_nested_binding_in_a_child_blocks_the_swap_map() {
+    let make = |value| {
+        plan(
+            "",
+            &format!("flow g(x: F32 at sample) -> F32 at sample {{\nlet a = prev~(x)\n{value}\n}}\nflow f(x: F32 at sample) -> F32 at sample {{ g~(x) }}"),
+        ).0
+    };
+    let plain = make("a * a");
+    let nested = make("{\nlet t = a\nt * t\n}");
+    let bytes = serde_json::to_vec(&nested).unwrap();
+    let nested = serde_json::from_slice(&bytes).unwrap();
+    assert!(onsa_driver::state_map(&plain, &plain).is_some());
+    assert!(onsa_driver::state_map(&plain, &nested).is_none());
+    assert!(onsa_driver::state_map(&nested, &plain).is_none());
+    assert!(onsa_driver::state_map(&nested, &nested).is_none());
+}

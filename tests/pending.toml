@@ -214,41 +214,6 @@ note = "M11-06 A/t1 (313): a let of a nested block is written (spec_approved.dif
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/negative/par_closed_nested_let.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A/t1 (313): a let of a nested block is written (spec_approved.diff of tasks/inner_let); the slice A of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_values.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A/t2 (313): the values of a let of a nested block of the slice A; the direct forms paired in the same file wait with it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_forms.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A/t2 (313): the values of a let of a nested block of the slice A; the direct forms paired in the same file wait with it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_eval.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A/t2 (313): the values of a let of a nested block of the slice A; the direct forms paired in the same file wait with it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_order_c.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A/t2 (313): the values of a let of a nested block of the slice A; the direct forms paired in the same file wait with it"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow/flow_inner_let_condition_at.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
@@ -284,77 +249,7 @@ note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, w
 
 [[pending]]
 kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_once_e0806.onsa:147:7 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
 target = "tests/spec/negative/flow_inner_let_split_names.onsa:95:18 E0811 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:102:9 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:110:9 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:21:9 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:29:9 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:39:11 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:48:9 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:57:11 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:67:13 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:75:25 E0309 fix1"
 reasons = ["S-1513"]
 until = "M11-06"
 note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
@@ -369,13 +264,6 @@ note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, w
 [[pending]]
 kind = "fix-contract"
 target = "tests/spec/negative/flow_inner_let_unused.onsa:91:9 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_once_e0806.onsa:138:7 E0309 fix1"
 reasons = ["S-1513"]
 until = "M11-06"
 note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"

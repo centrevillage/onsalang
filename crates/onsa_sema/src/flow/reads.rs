@@ -21,8 +21,40 @@ use crate::signal::SlowField;
 #[cfg(test)]
 mod tests;
 
+/// The evaluation of an inner initializer (§11.3). Only the use at
+/// its written position is supported until argument uses (§11.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(super) enum UseId {
+    Position,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(super) struct Position {
+    pub(super) at: ClockStage,
+    pub(super) root: usize,
+    pub(super) replica: Option<NodeId>,
+}
+
+// A second visit or a placement other than Here leaves no local proof.
+pub(super) type Positions = HashMap<(ExprId, UseId), Option<Position>>;
+
+impl FlowInfo {
+    pub(super) fn position(&self, init: ExprId) -> Option<Position> {
+        self.positions.get(&(init, UseId::Position)).copied().flatten()
+    }
+
+    pub fn replica_of_let(&self, k: usize) -> Option<NodeId> {
+        self.position(self.let_at(k).init)?.replica
+    }
+
+    pub fn has_inner_lets(&self) -> bool {
+        !self.positions.is_empty()
+    }
+}
+
 /// What the marking gives.
 pub(super) struct Marked {
+    pub(super) positions: Positions,
     pub(super) read_at: HashMap<LocalId, BTreeSet<ClockStage>>,
     pub(super) sample_rate_at: Option<ClockStage>,
     /// `FlowInfo::eval_at`, `FlowInfo::time_at`, `FlowInfo::work` (of the
@@ -227,6 +259,7 @@ pub(super) fn mark_all(
         conditional: Vec::new(),
         def: id,
         out: Marked {
+            positions: Positions::default(),
             read_at: HashMap::default(),
             sample_rate_at: None,
             eval_at: BTreeSet::new(),
@@ -388,6 +421,17 @@ impl Marker<'_> {
                 place => (place, g),
             },
         };
+        if let Some(k) = self.info.innermost_let(e) {
+            let l = self.info.let_at(k);
+            if l.init == e && !self.info.scopes.direct(l.block) {
+                let here = !self.konst
+                    && place == Place::Here
+                    && l.stage.stage().is_some()
+                    && self.info.clocks.stage(l.block).and_then(Clock::stage).is_some();
+                let row = Position { at, root: self.consumer, replica: self.pars.last().copied() };
+                self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(here.then_some(row));
+            }
+        }
         let at = match place {
             Place::Hoist(s) | Place::Field(s) | Place::Arm(s) => {
                 // A part of a condition read again (`read_conds`) is in the

@@ -375,6 +375,9 @@ pub struct FlowInfo {
     pub(crate) non_rt: HashSet<ExprId>,
     pub inputs: Vec<LocalId>,
     lets: lets::Lets,
+    positions: reads::Positions,
+    binding_paths: Vec<String>,
+    signal_paths: HashMap<LocalId, String>,
     pub nodes: Vec<PlanNode>,
     pub node_of: HashMap<ExprId, NodeId>,
     /// The calls of the modifiers of a chain whose head is a node, each with

@@ -70,7 +70,7 @@ fn nested_flow_lets_keep_their_own_order_and_notes() {
         ("let a = { let y = x\n y }\n let y = a\n y", E0304, "above"),
         ("let a = { let a = x\n a }\n a", E0304, "above"),
         ("if x > 0.0 { a } else { let a = x\n a }", E0302, "block"),
-        ("let y = { let a = x\n a }\n let z: a = y\n z", E0302, "block"),
+        ("let y = { let a = x\n a }\n a.abs() + y", E0302, "block"),
         ("{ let a = prev~(^b.l)\n let b = Pair { l: x }\n a }", E0420, "before"),
     ] {
         let src = format!("pub struct Pair {{ l: F32 }}\n{HEAD}  {body}\n}}\n");
@@ -83,10 +83,36 @@ fn nested_flow_lets_keep_their_own_order_and_notes() {
 }
 
 #[test]
+fn a_missing_type_or_clock_gets_no_note_about_a_local() {
+    for tail in ["let z: a = y\n z", "y at a"] {
+        let a = crate::tests::check(&format!("{HEAD}  let y = {{ let a = x\n a }}\n {tail}\n}}\n"));
+        let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+        assert_eq!(d.code, onsa_diag::Code::E0302);
+        assert!(!d.notes.iter().any(|n| n.message.contains("block")), "{d:?}");
+    }
+}
+
+#[test]
+fn a_nested_delay_is_lifted_before_the_enclosing_statement() {
+    let src = format!("{HEAD}  let y = if x > 0.0 {{ let v = prev~(x)\n v }} else {{ x }}\n y\n}}\n");
+    let a = crate::tests::check(&src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!(d.code, onsa_diag::Code::E0811);
+    let insert = d.fixes[0].edits().iter().find(|e| e.replace.starts_with("let ")).unwrap();
+    assert_eq!(insert.span.start as usize, src.find("let y").unwrap());
+}
+
+#[test]
+fn local_inner_lets_pass_the_planning_boundary() {
+    for body in ["{ let (a, b): (F32, F32) = (x, x)\n a + b }", "let o = x\n let t = { let _ = o\n x }\n t"] {
+        assert_eq!(held(&format!("{HEAD}  {body}\n}}\n"), "f"), (vec![], true), "{body}");
+    }
+}
+
+#[test]
 fn nested_flow_lets_stop_before_planning_after_the_flow_checks() {
     use onsa_diag::{Code, Stage};
     for (body, code, stage) in [
-        ("{ let (a, b): (F32, F32) = (x, x)\n a + b }", Code::E0200, Stage::Flow),
         ("{ let a = prev~(^b.l)\n let b: Pair = Pair { l: x }\n a }", Code::E0200, Stage::Flow),
         ("{ let a: Bool = x\n x }", Code::E0401, Stage::Types),
         ("{ let a = prev~(p)\n a + x }", Code::E0813, Stage::Flow),
@@ -106,8 +132,8 @@ pub flow offset(n: F32 at init, x: F32 at sample) -> F32 at sample { x + n }
 ";
     for (body, code, fixes) in [
         ("let o = x\n let t = { let _ = o\n x }\n x", E0309, 0),
-        ("let o = x\n let t = { let _ = o\n x }\n t", E0200, 0),
         ("let y: F32 = x + prev~({ let a = ^y\n lp(a) })\n y", E0811, 0),
+        ("let y: F32 = x + prev~({ let a = { let _ = ^y\n x }\n lp~(a) })\n y", E0801, 0),
         ("let y: F32 = x + prev~({ let a = prev~(^y)\n lp~(a) })\n y", E0200, 0),
         ("let y: F32 = x + prev~({ let a = prev~(^b)\n let b = x\n a })\n y", E0200, 0),
         ("if x > 0.0 { let v = x\n prev~(v) } else { x }", E0811, 0),

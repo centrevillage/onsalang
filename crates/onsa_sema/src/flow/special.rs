@@ -496,6 +496,7 @@ pub(super) fn build(
     // The marking needs the sources of the events to tell which branches guard them.
     info.events = plan::sources(info);
     let m = reads::mark_all((a, id), (ast, &module.text), info, &inputs, missing.as_ref());
+    info.positions = m.positions;
     (info.read_at, info.sample_rate_at) = (m.read_at, m.sample_rate_at);
     (info.eval_at, info.time_at, info.work) = (m.eval_at, m.time_at, m.work);
     (info.late, info.back) = (m.late, m.back);
@@ -504,9 +505,7 @@ pub(super) fn build(
         info.all_lets().iter().map(|l| l.locals.iter().any(|&v| info.stored(Kept::Local(v)))).collect();
     info.lets.all_mut().iter_mut().zip(state).for_each(|(l, s)| l.state = s);
     if info.complete {
-        // M11-06: keep nested statements out of the plan until lowering
-        // can evaluate them at the enclosing expression's position.
-        if let Some(&FlowLet { span, .. }) = info.all_lets().iter().find(|l| !info.decl.scopes.direct(l.block)) {
+        if let Some(span) = pending_inner(info) {
             info.complete = false;
             return reads::unused(a, id, ast, info)
                 .or_else(|| Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[])));
@@ -519,6 +518,43 @@ pub(super) fn build(
         info.folds = super::never::folds(info, ast);
     }
     m.diag
+}
+
+/// M11-06 A. Require one local evaluation per statement. The roots
+/// are numbered before their children, including inside replicas.
+fn pending_inner(info: &FlowInfo) -> Option<Span> {
+    let inner = |l: &FlowLet| !info.scopes.direct(l.block);
+    let rows = info.all_lets().iter().enumerate().filter(|(_, l)| inner(l));
+    let (_, first) = rows.clone().next()?;
+    if rows.clone().count() != info.positions.len() {
+        return Some(first.span);
+    }
+    let out = info.output_index();
+    let mut roots = vec![out; out + 1];
+    let mut closed = vec![false; out + 1];
+    for (k, l) in info.all_lets().iter().enumerate() {
+        roots[k] = if inner(l) { l.parent.map_or(out, |j| roots[j]) } else { k };
+        closed[roots[k]] |= l.mem.is_some();
+    }
+    for (node, k) in info.nodes.iter().zip(info.node_owners()) {
+        closed[roots[k]] |= !matches!(node.kind, PlanKind::Par { state: false, .. });
+    }
+    // Includes hoists and earlier checks of conditions, even for a
+    // discard with no reads. A different root may still have such work.
+    for &(k, _) in &info.work {
+        closed[k as usize] = true;
+    }
+    for (k, l) in rows {
+        let local = info.position(l.init).is_some_and(|p| {
+            p.root == roots[k]
+                && !closed[p.root]
+                && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.len() == 1 && s.contains(&p.at)))
+        });
+        if !local {
+            return Some(l.span);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
