@@ -1,6 +1,8 @@
 // onsa.toml
 // [test]
 // spec = ["§11.6", "§12.4", "§18.1"]
+// golden = ["interface"]
+// golden_graph = ["pic"]
 
 // M11-06 Ba/t2, S-1513 (tasks/inner_let/spec_approved.diff): the names of the state of the parts and delays of the lets of nested blocks, the order of the fields, and their vertices. Derived by hand from:
 // - §11.6: "中のブロックの `let` は、それを含む一番内側の `let` の名前（`par` の本体ではその複製の名前、出力の式では `_out`）に `.` で続けて呼び"; numbers count by the parent that names (a `let`, the output, a replica); "枝とただのブロックは段を作らない";
@@ -9,9 +11,6 @@
 // - §12.4: at the place of each `let`, its own field, then the lets of its blocks (in textual order, by the same rule), then its nodes without a name; then the output; then the hoisted values (those of the outer `let`
 //   before those of the inner ones, the output's last).
 //
-//   depth:      z.a.b, z.a.prev_0, z.prev_0, z.prev_1 (`prev~(x, 1.0)` is written before the block and comes after its lets), w.c, _out.o, _out.prev_0; z._hoist_0 (written after the one of `g`), z.a.g._hoist_0, _out._hoist_0.
-//   same_names: v.d (a value, no field) is counted, so v.d#2 and v.d#3.lp_0, v.d#3.prev_0; the node `prev~(x, 1.0)` is `s.prev_0` and the let named `prev_0` after it is `s.prev_0#2`; the inner `let buf` under the delay
-//               `line` is `line.buf#2` (`line.buf` is the line of the delay).
 //   replicas:   saws.p, saws.q.lp_0, saws._0.lp_0, saws.prev_0; ys.prev_0, ys.prev_0#2; m.r.c, m.t.par_0.lp_0.
 //   pic:        z.d and z.d#2 (the arms of `if`), saws.p, saws.lp_0. In the graph a let of a nested block is a box with the written name; there is a frame for `par` only (spec/tools.md §1).
 
@@ -22,47 +21,6 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
 
 pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
   xs[0] + xs[1]
-}
-
-pub flow depth(x: F32 at sample, p: F32 at param) -> F32 at sample {
-  let z = prev~(x, 1.0) + ({
-    let a = {
-      let b = prev~(x)
-      let g = x * (p * 2.0)
-      b + g + prev~(x, 2.0)
-    }
-    a * (p * 3.0) + prev~(x, 3.0)
-  })
-  let w = 2.0 * ({
-    let c = lp~(x)
-    c
-  })
-  z + w + x * (p * 4.0) + ({
-    let o = prev~(x, 4.0)
-    o + prev~(x, 5.0)
-  })
-}
-
-pub flow same_names(x: F32 at sample) -> F32 at sample {
-  let v = ({
-    let d = x * 2.0
-    d
-  }) + ({
-    let d = lp~(x)
-    d
-  }) + ({
-    let d = lp~(x * 0.5) + prev~(x)
-    d
-  })
-  let s = prev~(x, 1.0) + ({
-    let prev_0 = prev~(x)
-    prev_0
-  })
-  let line = delay~({
-    let buf = prev~(x)
-    buf
-  }, 4)
-  v + s + line
 }
 
 pub flow replicas(x: F32 at sample) -> F32 at sample {

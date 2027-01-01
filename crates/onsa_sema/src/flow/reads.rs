@@ -56,6 +56,8 @@ impl FlowInfo {
 /// What the marking gives.
 pub(super) struct Marked {
     pub(super) positions: Positions,
+    /// Direct roots requiring nonlocal evaluation or a save at stage end.
+    pub(super) blocked: HashSet<usize>,
     pub(super) read_at: HashMap<LocalId, BTreeSet<ClockStage>>,
     pub(super) sample_rate_at: Option<ClockStage>,
     /// `FlowInfo::eval_at`, `FlowInfo::time_at`, `FlowInfo::work` (of the
@@ -120,6 +122,14 @@ pub(super) fn locals(body: &BodyInfo, ast: &Ast, roots: impl Iterator<Item = Exp
     reads
 }
 
+// A read may be further inside a branch or replica, but never outside
+// the binding's guards or in a separately evaluated argument.
+struct Scope {
+    arg: UseId,
+    path: Vec<(FlowStep, ExprId)>,
+    pars: Vec<NodeId>,
+}
+
 struct Marker<'a> {
     ast: &'a Ast,
     text: &'a str,
@@ -164,6 +174,10 @@ struct Marker<'a> {
     args: Vec<usize>,
     /// Arguments evaluated separately, and refusals at an inner initializer's position.
     part_args: HashSet<ExprId>,
+    arg: UseId,
+    saving: bool,
+    scopes: HashMap<usize, Scope>,
+    local_reads: HashSet<ExprId>,
     conditional: Vec<(usize, Diagnostic)>,
     def: DefId,
     out: Marked,
@@ -256,10 +270,15 @@ pub(super) fn mark_all(
         branch_arg: false,
         args: Vec::new(),
         part_args: HashSet::default(),
+        arg: UseId::Position,
+        saving: false,
+        scopes: HashMap::default(),
+        local_reads: HashSet::default(),
         conditional: Vec::new(),
         def: id,
         out: Marked {
             positions: Positions::default(),
+            blocked: HashSet::default(),
             read_at: HashMap::default(),
             sample_rate_at: None,
             eval_at: BTreeSet::new(),
@@ -424,7 +443,9 @@ impl Marker<'_> {
         if let Some(k) = self.info.innermost_let(e) {
             let l = self.info.let_at(k);
             if l.init == e && !self.info.scopes.direct(l.block) {
+                self.scopes.insert(k, Scope { arg: self.arg, path: self.path.clone(), pars: self.pars.clone() });
                 let here = !self.konst
+                    && !self.saving
                     && place == Place::Here
                     && self.info.clocks.stage(l.block).and_then(Clock::stage).is_some();
                 let row = Position { at, root: self.consumer, replica: self.pars.last().copied() };
@@ -476,6 +497,7 @@ impl Marker<'_> {
                     return;
                 }
                 if let Place::Check(s) = place {
+                    self.out.blocked.insert(self.consumer);
                     self.out.checks.insert(e, s);
                     self.out.work.insert((self.consumer as u32, s));
                     self.mark_late(e);
@@ -505,6 +527,9 @@ impl Marker<'_> {
         match &expr.kind {
             ExprKind::Path(_) | ExprKind::Feedback(_) | ExprKind::Field { .. } => {
                 if let Some(&Target::Local(id)) = self.body.targets.get(&e) {
+                    if !self.info.uses.is_empty() {
+                        self.local_read(e, id, at);
+                    }
                     self.out.read_at.entry(id).or_default().insert(at);
                     self.read_event_arm(id, at);
                     let own = self.info.clocks.own_stage(id).filter(|s| s.stored_slower_than(at));
@@ -533,6 +558,7 @@ impl Marker<'_> {
                             }
                             if let PlanKind::Vdelay { d, split: VdelaySplit::Keep(s), .. } = node.kind {
                                 self.out.work.insert((self.consumer as u32, s));
+                                self.out.blocked.insert(self.consumer);
                                 self.mark_late(d);
                             }
                             node.args.as_slice()
@@ -559,7 +585,13 @@ impl Marker<'_> {
                             } else {
                                 s
                             };
+                            let (arg, saving) = (self.arg, self.saving);
+                            self.saving |= self.firsts.contains(&r.expr);
+                            if s != ClockStage::SAMPLE {
+                                self.arg = UseId::Part(r.expr);
+                            }
                             self.mark_arg(r.expr, s, g);
+                            (self.arg, self.saving) = (arg, saving);
                         }
                     }
                     self.branch_arg = outer;
@@ -605,6 +637,27 @@ impl Marker<'_> {
                 self.mark_positions(e, at, g);
             }
             _ => self.mark_positions(e, at, g),
+        }
+    }
+
+    // Compare each edge once at the actual read, after mark_arg has
+    // restricted the guard path. No walk back through chains of aliases.
+    fn local_read(&mut self, e: ExprId, id: LocalId, at: ClockStage) {
+        let Some(&k) = self.info.let_of_local().get(&id) else { return };
+        if matches!(self.ast.expr(e).kind, ExprKind::Feedback(_)) {
+            self.out.blocked.insert(self.consumer);
+        }
+        let Some(scope) = self.scopes.get(&k) else { return };
+        let key = (self.info.let_at(k).init, UseId::Position);
+        let pos = self.out.positions.get(&key).copied().flatten();
+        if self.saving
+            || self.arg != scope.arg
+            || !self.path.starts_with(&scope.path)
+            || !self.pars.starts_with(&scope.pars)
+            || !pos.is_some_and(|p| p.at == at && p.root == self.consumer)
+            || !self.local_reads.insert(e)
+        {
+            self.out.blocked.insert(self.consumer);
         }
     }
 
@@ -964,15 +1017,17 @@ impl Marker<'_> {
     }
 
     fn check_conditional(&mut self) {
-        if self.conditional.is_empty() {
-            return;
+        let uses = self.info.uses.terminals(self.ast, self.info.all_lets(), &self.part_args, &self.local_reads);
+        for (k, end) in uses.iter().enumerate() {
+            if end.unplaced {
+                self.out.blocked.insert(self.info.work_root(k));
+            }
         }
-        let uses = self.info.uses.terminals(self.ast, self.info.all_lets(), &self.part_args);
         for (k, mut d) in self.conditional.drain(..) {
             // SPEC-GAP(S-1633): report the first ordinary read through inner lets.
             d.span = match uses[k] {
                 // A part alone needs no field for the read at this position.
-                lets::Terminal { part: true, ordinary: None } => continue,
+                lets::Terminal { part: true, ordinary: None, .. } => continue,
                 _ if onsa_diag::unsupported::is_unsupported(&d) => {
                     Diagnostic::keep_first(&mut self.out.diag, d, self.ast.bare());
                     continue;

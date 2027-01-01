@@ -27,6 +27,7 @@ pub(super) struct Uses {
 pub(super) struct Terminal {
     pub(super) part: bool,
     pub(super) ordinary: Option<Span>,
+    pub(super) unplaced: bool,
 }
 
 impl Uses {
@@ -115,6 +116,10 @@ impl Uses {
         });
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.readers.is_empty()
+    }
+
     pub(super) fn initializer(&self, e: ExprId) -> Option<usize> {
         match self.roots.get(&e) {
             Some(Root::Inner(k)) => Some(*k),
@@ -124,17 +129,27 @@ impl Uses {
 
     /// Readers precede their dependencies. Only arguments marked for a
     /// separate evaluation count here; periodic reads stay at their position.
-    pub(super) fn terminals(&self, ast: &Ast, lets: &[FlowLet], parts: &HashSet<ExprId>) -> Vec<Terminal> {
+    pub(super) fn terminals(
+        &self,
+        ast: &Ast,
+        lets: &[FlowLet],
+        parts: &HashSet<ExprId>,
+        reads: &HashSet<ExprId>,
+    ) -> Vec<Terminal> {
+        if self.is_empty() {
+            return Vec::new();
+        }
         let mut out = vec![Terminal::default(); lets.len()];
         for k in value_order(lets.iter().map(|l| l.parent)).into_iter().rev() {
             for &e in &self.readers[k] {
                 let root = self.roots[&e];
                 let via = match root {
                     Root::Inner(j) => out[j],
-                    Root::Use(UseId::Part(x)) if parts.contains(&x) => Terminal { part: true, ordinary: None },
+                    Root::Use(UseId::Part(x)) if parts.contains(&x) => Terminal { part: true, ..Terminal::default() },
                     _ => Terminal::default(),
                 };
                 out[k].part |= via.part;
+                out[k].unplaced |= via.unplaced || !reads.contains(&e);
                 // Follow the enclosing initializer and aliases to their ordinary
                 // read (or their value if unread). A sibling computation reads here.
                 let span = match root {
@@ -159,6 +174,8 @@ pub(super) struct Scopes {
     #[serde(skip)]
     pub(super) defaults: Vec<std::ops::Range<usize>>,
     inner: HashMap<ExprId, usize>,
+    /// Lexical par of a binding, independent of the path taken by marking.
+    pub(super) replica: HashMap<usize, ExprId>,
 }
 
 impl Scopes {
@@ -191,10 +208,10 @@ impl FlowCx {
     /// of which names the checker can predeclare (§11.2).
     pub(super) fn register_lets(&mut self, ast: &Ast, body: ExprId) {
         self.scopes.body = Some(body);
-        self.visit_lets(ast, body, None);
+        self.visit_lets(ast, body, None, None);
     }
 
-    fn visit_lets(&mut self, ast: &Ast, e: ExprId, parent: Option<usize>) {
+    fn visit_lets(&mut self, ast: &Ast, e: ExprId, parent: Option<usize>, replica: Option<ExprId>) {
         if let Some(k) = parent {
             self.scopes.inner.insert(e, k);
         }
@@ -208,6 +225,9 @@ impl FlowCx {
                 };
                 let k = self.pending.len();
                 self.let_of_stmt.insert(stmt, k);
+                if let Some(p) = replica {
+                    self.scopes.replica.insert(k, p);
+                }
                 self.pending.push(PendingLet {
                     block: e,
                     parent,
@@ -220,14 +240,15 @@ impl FlowCx {
                     span: s.span,
                 });
                 if let Some(d) = default {
-                    self.visit_lets(ast, d.value, Some(k));
+                    self.visit_lets(ast, d.value, Some(k), replica);
                     self.scopes.defaults.push(k + 1..self.pending.len());
                 }
-                self.visit_lets(ast, init, Some(k));
+                self.visit_lets(ast, init, Some(k), replica);
             }
         }
+        let replica = if matches!(ast.expr(e).kind, ExprKind::Par { .. }) { Some(e) } else { replica };
         for child in ast.value_exprs(e) {
-            self.visit_lets(ast, child, parent);
+            self.visit_lets(ast, child, parent, replica);
         }
     }
 }

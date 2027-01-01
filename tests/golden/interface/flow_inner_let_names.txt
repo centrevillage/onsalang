@@ -1,0 +1,66 @@
+package flow_inner_let_names
+
+module flow_inner_let_names
+
+pub flow lp(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct lp.State  // Affine; size 8, bulk 0, align 4, bulk align 1
+    y.prev_0: prev[F32]  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
+  pub struct lp.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn lp.init(sample_rate: F32) -> lp.State
+  pub rt fn lp.reset(inout s: lp.State)
+  pub rt fn lp.process(inout s: lp.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn lp.process_inplace(inout s: lp.State, inout output: Span[F32])
+  pub fn lp.render(input: Span[F32], sample_rate: F32) -> lp.Rendered uses {Alloc}
+
+pub rt fn pair_sum(xs: [F32; 2]) -> F32
+
+pub flow replicas(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct replicas.State  // Affine; size 140, bulk 0, align 4, bulk align 1
+    saws: [par; 2]  // offset 0, size 56
+      p: lp.State
+      q.lp_0: lp.State
+      _0.lp_0: lp.State
+      prev_0: prev[F32]
+    ys: [par; 2]  // offset 56, size 16
+      prev_0: prev[F32]
+      prev_0#2: prev[F32]
+    m: [par; 2]  // offset 72, size 64
+      r: [par; 2]
+        c: lp.State
+      t.par_0: [par; 2]
+        lp_0: lp.State
+    _poisoned: Bool  // implicit; offset 136, size 1
+    _initialized: Bool  // implicit; offset 137, size 1
+  pub struct replicas.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn replicas.init(sample_rate: F32) -> replicas.State
+  pub rt fn replicas.reset(inout s: replicas.State)
+  pub rt fn replicas.process(inout s: replicas.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn replicas.process_inplace(inout s: replicas.State, inout output: Span[F32])
+  pub fn replicas.render(input: Span[F32], sample_rate: F32) -> replicas.Rendered uses {Alloc}
+
+pub flow pic(
+  x: F32 at sample,
+) -> F32 at sample
+  pub struct pic.State  // Affine; size 52, bulk 0, align 4, bulk align 1
+    z.d: lp.State  // offset 0, size 8
+    z.d#2: lp.State  // offset 8, size 8
+    saws: [par; 2]  // offset 16, size 32
+      p: lp.State
+      lp_0: lp.State
+    _poisoned: Bool  // implicit; offset 48, size 1
+    _initialized: Bool  // implicit; offset 49, size 1
+  pub struct pic.Rendered  // Affine; size depends on the pointer width
+    out: Buf[F32]
+  pub fn pic.init(sample_rate: F32) -> pic.State
+  pub rt fn pic.reset(inout s: pic.State)
+  pub rt fn pic.process(inout s: pic.State, input: Span[F32], inout output: Span[F32])
+  pub rt fn pic.process_inplace(inout s: pic.State, inout output: Span[F32])
+  pub fn pic.render(input: Span[F32], sample_rate: F32) -> pic.Rendered uses {Alloc}

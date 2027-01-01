@@ -582,18 +582,18 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
 }",
     );
     let mut f = a.plan(decl(&a, "f")).unwrap().clone();
-    assert!(pending_inner(&f).is_none());
+    assert!(pending_inner(&f, &[], HashSet::default()).is_none());
     let y = f.let_at(1).locals[0];
     assert_eq!(f.own_stage(y), Some(ClockStage::SAMPLE));
     assert!(!f.let_at(1).state);
     f.read_at.get_mut(&y).unwrap().insert(ClockStage::Param);
-    assert!(pending_inner(&f).is_some());
+    assert!(pending_inner(&f, &[], HashSet::default()).is_some());
     f.read_at.get_mut(&y).unwrap().remove(&ClockStage::Param);
     let key = (f.let_at(2).init, reads::UseId::Position);
     f.positions.insert(key, None);
-    assert!(pending_inner(&f).is_some());
+    assert!(pending_inner(&f, &[], HashSet::default()).is_some());
     f.positions.remove(&key);
-    assert!(pending_inner(&f).is_some());
+    assert!(pending_inner(&f, &[], HashSet::default()).is_some());
 }
 
 #[test]
@@ -658,4 +658,88 @@ fn inner_let_pending_without_block_stage() {
     let block = f.let_at(1).block;
     assert_eq!(Arc::make_mut(&mut f.clocks.exprs).remove(&block), Some(Clock::SAMPLE));
     assert_eq!(build(&a, id.flow, module, &mut f, None, None).unwrap().code, Code::E0200);
+}
+
+#[test]
+fn inner_let_nonlocal_uses_wait_in_declarations_and_calls() {
+    use onsa_diag::unsupported::is_unsupported;
+    let helpers = "flow ticks() -> I32 at sample { let n: I32 = prev~(^n) + 1\n n }
+flow acc(x: I32 at sample) -> I32 at sample { x }
+flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
+flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
+    for body in [
+        "prev~({ let t = x + 1\n t })",
+        "delay~({ let t = acc~(x)\n t }, 4)",
+        "{ let t = x + 1\n prev~(t) }",
+        "{ let t = x + 1\n let u = t\n delay~(u, 4) }",
+        "{ let a: I32 = prev~(^b)\n let b = x + a\n b }",
+        "{ let t = p * 2\n t + x }",
+        "if x > 0 { let t = p * 2\n let u = t\n scale~(x, u) } else { x }",
+        "{ let t = ticks~().down~(2)\n acc~(t).down~(2) at sample }",
+        "{ let e = mk~(x)\n (e at sample) + x }",
+        "{ let t default 0 = mk~(x)\n (t at sample) + x }",
+    ] {
+        for caller in ["", "pub flow call(x: I32 at sample) -> I32 at sample { f~(x, 2) }"] {
+            let src = format!(
+                "{helpers}\npub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {{\n {body}\n}}\n{caller}"
+            );
+            let a = analyze(&src);
+            assert!(matches!(&a.diagnostics[..], [d] if is_unsupported(d)), "{src}: {:?}", a.diagnostics);
+        }
+    }
+}
+
+#[test]
+fn a_specialized_argument_cannot_take_an_outer_local_to_another_stage() {
+    let src = "flow acc(x: I32 at sample) -> I32 at sample { x }
+pub flow f(x: I32 at sample) -> I32 at sample {
+  {
+    let t = x + 1
+    acc~(t)
+  }
+}";
+    good(src);
+    for at in ["init", "param"] {
+        let a = analyze(&format!("{src}\npub flow call(p: I32 at {at}) -> I32 at sample {{ f~(p) }}"));
+        assert!(matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)), "{:?}", a.diagnostics);
+    }
+}
+
+#[test]
+fn a_discard_requires_its_lexical_replica_and_a_present_part() {
+    let src = "flow g(x: I32 at sample) -> I32 at sample { x }
+pub flow f(x: I32 at sample) -> I32 at sample {
+  let ys = par i in 0 ..< 2 {
+    let _ = g~(x)
+    x
+  }
+  ys[1]
+}";
+    let pkg = crate::tests::pkg(&[("main", src)]);
+    let a = specialized(&pkg);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let id = decl(&a, "f");
+    let mut f = a.plan(id).unwrap().clone();
+    let key = (f.let_at(1).init, reads::UseId::Position);
+    // pending_inner runs before the callees add their stage work.
+    f.work.clear();
+    assert!(pending_inner(&f, &[], HashSet::default()).is_none());
+    let p = f.positions.get_mut(&key).unwrap().as_mut().unwrap();
+    assert_eq!(p.replica.take(), Some(NodeId(0)));
+    assert!(pending_inner(&f, &[], HashSet::default()).is_some());
+    let mut inputs = crate::ConstInputs::default();
+    inputs.never.insert((id.flow, f.nodes[1].expr));
+    let a = crate::fresh(&pkg, &inputs);
+    assert!(matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)), "{:?}", a.diagnostics);
+}
+
+#[test]
+fn feedback_across_roots_waits_only_for_new_stateful_bindings() {
+    let head = "pub flow acc(x: I32 at sample) -> I32 at sample { x }
+pub flow f(x: I32 at sample) -> I32 at sample {
+  let a: I32 = prev~(^c)";
+    good(&format!("{head}\n let c = {{ let t = x + a\n t }}\n c\n}}"));
+    good(&format!("{head}\n let c = x + a\n {{ let t = acc~(c)\n t }}\n}}"));
+    let a = analyze(&format!("{head}\n let b = {{ let t = acc~(a)\n t }}\n let c = x + b\n c\n}}"));
+    assert!(matches!(&a.diagnostics[..], [d] if d.feature == Some(Feature::InnerLet)), "{:?}", a.diagnostics);
 }

@@ -1,0 +1,37 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§12.4", "§18.1"]
+
+// M11-06 Ba/t2, S-1513 (tasks/inner_let/spec_approved.diff): the names of the state of the parts and delays of the lets of nested blocks, the order of the fields, and their vertices. Derived by hand from:
+// Split from flow_inner_let_names.onsa (313): the slice C of M11-06 opens this form (a value hoisted out of the condition of a modifier); its golden of interface is added then (tasks/W/M11-06.md).
+// - §11.6: "中のブロックの `let` は、それを含む一番内側の `let` の名前（`par` の本体ではその複製の名前、出力の式では `_out`）に `.` で続けて呼び"; numbers count by the parent that names (a `let`, the output, a replica); "枝とただのブロックは段を作らない";
+//   "同じ所で同じ名前になるものは、字面で二つ目から `#2`、`#3`" (the count has the names of the lets without a field, and the names of the internal fields of a part; against an internal field the `let` takes `#2`); a hoisted field is
+//   qualified by the innermost `let` that holds the subexpression.
+// - §12.4: at the place of each `let`, its own field, then the lets of its blocks (in textual order, by the same rule), then its nodes without a name; then the output; then the hoisted values (those of the outer `let`
+//   before those of the inner ones, the output's last).
+//
+//   depth:      z.a.b, z.a.prev_0, z.prev_0, z.prev_1 (`prev~(x, 1.0)` is written before the block and comes after its lets), w.c, _out.o, _out.prev_0; z._hoist_0 (written after the one of `g`), z.a.g._hoist_0, _out._hoist_0.
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  let y: F32 = 0.5 * x + 0.5 * prev~(^y)
+  y
+}
+
+pub flow depth(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let z = prev~(x, 1.0) + ({
+    let a = {
+      let b = prev~(x)
+      let g = x * (p * 2.0)
+      b + g + prev~(x, 2.0)
+    }
+    a * (p * 3.0) + prev~(x, 3.0)
+  })
+  let w = 2.0 * ({
+    let c = lp~(x)
+    c
+  })
+  z + w + x * (p * 4.0) + ({
+    let o = prev~(x, 4.0)
+    o + prev~(x, 5.0)
+  })
+}

@@ -506,12 +506,12 @@ pub(super) fn build(
         info.all_lets().iter().map(|l| l.locals.iter().any(|&v| info.stored(Kept::Local(v)))).collect();
     info.lets.all_mut().iter_mut().zip(state).for_each(|(l, s)| l.state = s);
     if info.complete {
-        if let Some(span) = pending_inner(info) {
+        info.mark_gone(id, &a.inputs.never);
+        if let Some(span) = pending_inner(info, &m.hoisted, m.blocked) {
             info.complete = false;
             return reads::unused(a, id, ast, info)
                 .or_else(|| Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[])));
         }
-        info.mark_gone(id, &a.inputs.never);
         plan::build(info, ast, m.hoisted);
         (info.checks, info.konsts, info.decided) = (m.checks, m.konsts, m.decided);
         info.fallen = m.fallen;
@@ -521,32 +521,72 @@ pub(super) fn build(
     m.diag
 }
 
-/// M11-06 A. Require one local evaluation per statement. The roots
+/// M11-06 Ba. Require one local evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
-fn pending_inner(info: &FlowInfo) -> Option<Span> {
+fn pending_inner(info: &FlowInfo, hoisted: &[hoist::Marked], mut closed: HashSet<usize>) -> Option<Span> {
     let inner = |l: &FlowLet| !info.scopes.direct(l.block);
     let rows = info.all_lets().iter().enumerate().filter(|(_, l)| inner(l));
     let (_, first) = rows.clone().next()?;
     if rows.clone().count() != info.positions.len() {
         return Some(first.span);
     }
-    let out = info.output_index();
-    let mut closed = vec![false; out + 1];
     for (k, l) in info.all_lets().iter().enumerate() {
-        closed[info.work_root(k)] |= l.mem.is_some();
+        if l.mem.is_some() {
+            closed.insert(info.work_root(k));
+        }
     }
-    for (node, &k) in info.nodes.iter().zip(info.node_owners()) {
-        closed[info.work_root(k)] |= !matches!(node.kind, PlanKind::Par { state: false, .. });
+    // A feedback loop may pass through an intermediate binding that
+    // neither writes nor names the delay. Use the full reads (including
+    // arguments beyond clock cuts), once, only for bodies with lookback.
+    let mut loop_roots = HashSet::default();
+    if info.edges.iter().any(|e| e.lookback) {
+        let locals = info.let_of_local();
+        let deps: Vec<_> = reads::deps(info, locals)
+            .into_iter()
+            .map(|reads| reads.into_iter().map(|v| locals[&v]).collect())
+            .collect();
+        for c in loops::components(&deps).into_iter().filter(|c| c.looped) {
+            loop_roots.extend(c.lets.into_iter().map(|k| info.work_root(k)));
+        }
     }
-    // Includes hoists and earlier checks of conditions, even for a
-    // discard with no reads. A different root may still have such work.
-    for &(k, _) in &info.work {
-        closed[k as usize] = true;
+    let mut conditions = HashSet::default();
+    for (i, (node, &k)) in info.nodes.iter().zip(info.node_owners()).enumerate() {
+        let root = info.work_root(k);
+        // Keep the already supported local-only roots of a loop (A).
+        let state = !matches!(node.kind, PlanKind::Par { state: false, .. });
+        if info.gone(NodeId(i as u32)) || matches!(node.clock, Clock::Event(_)) || state && loop_roots.contains(&root) {
+            closed.insert(root);
+        }
+        conditions.extend(node.chain.iter().filter_map(|m| m.cond));
+    }
+    // Allow only the existing hoist of a whole modifier condition.
+    // The marker checks the actual reads inside it at the hoisted stage.
+    let mut allowed = HashSet::default();
+    for &(e, s, owner, ..) in hoisted {
+        let k = match owner {
+            Owner::Output => info.output_index(),
+            Owner::Let(k) => k as usize,
+            Owner::Par(p) => info.work_root(info.node_owners()[p.0 as usize]),
+        };
+        if conditions.contains(&e) {
+            allowed.insert((k as u32, s));
+        } else {
+            closed.insert(k);
+        }
+    }
+    for &(k, _) in info.work.difference(&allowed) {
+        closed.insert(k as usize);
     }
     for (k, l) in rows {
         let local = info.position(l.init).is_some_and(|p| {
-            p.root == info.work_root(k)
-                && !closed[p.root]
+            let replica = match info.scopes.replica.get(&k) {
+                Some(e) => info.node_of.get(e).is_some_and(|&id| p.replica == Some(id)),
+                None => p.replica.is_none(),
+            };
+            replica
+                && p.root == info.work_root(k)
+                && !closed.contains(&p.root)
+                && !l.state
                 && l.stage.stage().is_some_and(|stage| stage <= p.at)
                 && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.len() == 1 && s.contains(&p.at)))
         });

@@ -1,0 +1,67 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_part_inputs.onsa tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
+@ a let of an arm read by the input of a part of the arm
+render flow_inner_let_part_inputs.split_input_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[1 5 3 21 5 57]
+render flow_inner_let_part_inputs.direct_input_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[1 5 3 21 5 57]
+@ a chain of lets read by the input of a part
+render flow_inner_let_part_inputs.split_two_lets_to_input sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[2 8 0 28 0 70]
+render flow_inner_let_part_inputs.direct_two_lets_to_input sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[2 8 0 28 0 70]
+@ one let read by two parts and by the value of the arm
+render flow_inner_let_part_inputs.split_shared_let sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[2302 6804 0 15708 0 29012]
+render flow_inner_let_part_inputs.direct_shared_let sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[2302 6804 0 15708 0 29012]
+@ a block with lets that is the argument of a part
+render flow_inner_let_part_inputs.split_block_argument sr=0x41000000 in x=[1 2 3 4 5 6]
+out=[1 5 14 30 55 91]
+render flow_inner_let_part_inputs.direct_block_argument sr=0x41000000 in x=[1 2 3 4 5 6]
+out=[1 5 14 30 55 91]
+render flow_inner_let_part_inputs.split_block_argument_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[2 7 0 24 0 61]
+render flow_inner_let_part_inputs.direct_block_argument_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[2 7 0 24 0 61]
+@ a block with lets in an argument at param and at init
+render flow_inner_let_part_inputs.split_param_argument sr=0x41000000 params p=2 in x=[1 2 3 4]
+out=[6 18 36 60]
+render flow_inner_let_part_inputs.direct_param_argument sr=0x41000000 params p=2 in x=[1 2 3 4]
+out=[6 18 36 60]
+render flow_inner_let_part_inputs.split_init_argument sr=0x41000000 cfg k=3 in x=[1 2 3 4]
+out=[7 21 42 70]
+render flow_inner_let_part_inputs.direct_init_argument sr=0x41000000 cfg k=3 in x=[1 2 3 4]
+out=[7 21 42 70]
+@ a block with lets in an argument at the events
+render flow_inner_let_part_inputs.split_event_argument sr=0x41000000 in x=[1 2 3 4 5] events=[0:m=5 3:m=7]
+out=[106 306 606 1008 1508]
+render flow_inner_let_part_inputs.direct_event_argument sr=0x41000000 in x=[1 2 3 4 5] events=[0:m=5 3:m=7]
+out=[106 306 606 1008 1508]
+@ a condition of when~ that is a block with lets
+render flow_inner_let_part_inputs.split_when_condition sr=0x41000000 in x=[1 -2 3 -4 5 6]
+out=[1 1 4 4 9 15]
+render flow_inner_let_part_inputs.direct_when_condition sr=0x41000000 in x=[1 -2 3 -4 5 6]
+out=[1 1 4 4 9 15]
+render flow_inner_let_part_inputs.split_when_condition_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[0 2 -1 6 -1 12]
+render flow_inner_let_part_inputs.direct_when_condition_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[0 2 -1 6 -1 12]
+@ a condition of reset_if~ that is a block with lets
+render flow_inner_let_part_inputs.split_reset_condition sr=0x41000000 in x=[1 2 4 3 5 6]
+out=[1 3 4 7 12 18]
+render flow_inner_let_part_inputs.direct_reset_condition sr=0x41000000 in x=[1 2 4 3 5 6]
+out=[1 3 4 7 12 18]
+@ a condition of reset_if~ at the events that is a block with lets
+render flow_inner_let_part_inputs.split_event_reset sr=0x41000000 in x=[1 2 3 4 5] events=[1:m=3 3:m=9]
+out=[1 3 6 4 9]
+render flow_inner_let_part_inputs.direct_event_reset sr=0x41000000 in x=[1 2 3 4 5] events=[1:m=3 3:m=9]
+out=[1 3 6 4 9]
+@ a condition of reset_if~ at sample / 4 that is a block with lets
+render flow_inner_let_part_inputs.split_slow_reset sr=0x41000000 params p=0x3f800000 frames=10
+out=[1 2 3 4 1 2 3 4 1 2]
+render flow_inner_let_part_inputs.direct_slow_reset sr=0x41000000 params p=0x3f800000 frames=10
+out=[1 2 3 4 1 2 3 4 1 2]
+render flow_inner_let_part_inputs.split_slow_reset sr=0x41000000 params p=0x00000000 frames=10
+out=[1 2 3 4 5 6 7 8 9 10]
+render flow_inner_let_part_inputs.direct_slow_reset sr=0x41000000 params p=0x00000000 frames=10
+out=[1 2 3 4 5 6 7 8 9 10]

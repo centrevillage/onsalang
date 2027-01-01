@@ -379,9 +379,9 @@ pub flow f(x: F32 at sample, gate: Bool at sample, n: U32 at init) -> F32 at sam
 /// raises the binding to the sample clock of the selection.
 #[test]
 fn only_a_part_inside_the_arm_raises_its_binding() {
-    for body in [
-        "if gate { pp~(x, match E.A(p) { E.A(v) => { let z = v\n z }, _ => 0.0 }) } else { x }",
-        "match E.A(p) { E.A(v) if gate => { let y = v\n let c = y at param\n c + x }, _ => x }",
+    for (body, pending) in [
+        ("if gate { pp~(x, match E.A(p) { E.A(v) => { let z = v\n z }, _ => 0.0 }) } else { x }", false),
+        ("match E.A(p) { E.A(v) if gate => { let y = v\n let c = y at param\n c + x }, _ => x }", true),
     ] {
         let src = format!(
             "flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample {{ x * c }}
@@ -391,6 +391,10 @@ pub flow f(x: F32 at sample, gate: Bool at sample, p: F32 at param) -> F32 at sa
 }}"
         );
         let a = crate::tests::check(&src);
+        if !pending {
+            assert!(a.diagnostics.is_empty(), "{src}: {:?}", a.diagnostics);
+            continue;
+        }
         let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
         assert_eq!(d.feature, Some(super::Feature::InnerLet), "{body}: {d:?}");
     }

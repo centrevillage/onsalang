@@ -1770,12 +1770,10 @@ pub flow f(c: Bool at sample, k: Bool at param, n: Bool at init) -> U32 at sampl
     }
 }
 
-/// §11.6, §12.4. The walk is retained by the test harness even when the
-/// plan stops at the temporary restriction on parts in nested bindings.
+/// §11.6, §12.4. Owners, layout and phase order of nested bindings.
 #[test]
 fn nested_owners_layout_and_phase_order() {
     use super::{FieldOf, Part};
-    use crate::flow::clocks::WALKED;
     let src = "pub flow g(x: F32 at sample) -> F32 at sample { prev~(x) }
 pub flow f(x: F32 at sample) -> F32 at sample {
   let z = prev~(x) + ({
@@ -1797,24 +1795,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
     z + t
   }
 }";
-    let pkg = crate::tests::pkg(&[("main", src)]);
-    WALKED.with(|w| w.borrow_mut().clear());
-    assert!(pkg.modules[0].parsed.diagnostics.is_empty());
-    let mut a = crate::tests::analyze(&pkg);
-    assert_eq!(a.diagnostics.len(), 1, "{:?}", a.diagnostics);
-    assert!(onsa_diag::unsupported::is_unsupported(&a.diagnostics[0]), "{:?}", a.diagnostics);
-    let id = crate::tests::own_def(&a, "f");
-    let key = crate::FlowId::decl(id);
-    let (_, mut w, complete) = WALKED.with(|w| w.borrow_mut().drain(..).find(|(d, ..)| *d == id)).unwrap();
-    assert!(!complete && w.diag.is_none());
-    let mut f = a.plan(key).unwrap().clone();
-    super::record(&mut f, std::mem::take(&mut w.recorded), &mut w);
-    f.complete = true;
-    f.out_stage = Some(ClockStage::SAMPLE);
-    super::build(&mut f, &pkg.modules[0].parsed.ast, Vec::new());
-    let mut plans = [(key, f)];
-    super::entries::reclose(&pkg, &mut a, &mut plans);
-    let [(_, f)] = plans;
+    let f = nested_plan(src, "f");
     use Owner::{Let, Output, Par};
     let p = NodeId(3);
     assert_eq!(f.child_lets(Let(0)), [1, 3]);
@@ -1846,11 +1827,19 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 }
 
 const INNER_NAMES: &str = include_str!("../../../../../tests/spec/flow/flow_inner_let_names.onsa");
+const INNER_NAMES_BB: &str = include_str!("../../../../../tests/spec/flow/flow_inner_let_names_bb.onsa");
+const INNER_NAMES_C: &str = include_str!("../../../../../tests/spec/flow/flow_inner_let_names_c.onsa");
 
-// As in nested_owners_layout_and_phase_order, recover the recorded nodes
-// of a pending body. Supply the three known hoists of depth explicitly:
-// marking across binding boundaries belongs to the next slice.
-fn nested_plan(src: &str, name: &str, hoists: &[&str]) -> FlowInfo {
+fn nested_plan(src: &str, name: &str) -> FlowInfo {
+    let a = check(src);
+    let f = flow(&a, name);
+    assert!(f.planned(), "{:?}", a.diagnostics);
+    f.clone()
+}
+
+// Bb and C still stop before planning. Retain the layout checks for
+// the delay argument, independent hoists and cross-stage reads.
+fn pending_plan(src: &str, name: &str, hoists: &[&str]) -> FlowInfo {
     use crate::flow::clocks::WALKED;
     use onsa_syntax::ast::ExprId;
 
@@ -1912,7 +1901,7 @@ fn layout(f: &FlowInfo, owner: Owner) -> Vec<&str> {
 
 #[test]
 fn nested_let_fields_and_store_order() {
-    let f = nested_plan(INNER_NAMES, "depth", &["p * 2.0", "p * 3.0", "p * 4.0"]);
+    let f = pending_plan(INNER_NAMES_C, "depth", &["p * 2.0", "p * 3.0", "p * 4.0"]);
     assert_eq!(
         layout(&f, Owner::Output),
         [
@@ -1936,13 +1925,13 @@ fn nested_let_fields_and_store_order() {
 
 #[test]
 fn nested_let_collisions() {
-    let f = nested_plan(INNER_NAMES, "same_names", &[]);
+    let f = pending_plan(INNER_NAMES_BB, "same_names", &[]);
     assert_eq!(
         layout(&f, Owner::Output),
         ["v.d#2", "v.d#3.lp_0", "v.d#3.prev_0", "s.prev_0#2", "s.prev_0", "line.buf", "line.w", "line.buf#2",]
     );
     assert_eq!(f.let_scopes(), ["v", "v.d", "v.d#2", "v.d#3", "s", "s.prev_0#2", "line", "line.buf#2"]);
-    let pic = nested_plan(INNER_NAMES, "pic", &[]);
+    let pic = nested_plan(INNER_NAMES, "pic");
     assert_eq!(layout(&pic, Owner::Output), ["z.d", "z.d#2", "saws"]);
     assert_eq!(pic.node(named(&pic, "z.d#2")).name, "d");
     assert_eq!(layout(&pic, Owner::Par(named(&pic, "saws"))), ["p", "lp_0"]);
@@ -1950,7 +1939,7 @@ fn nested_let_collisions() {
 
 #[test]
 fn nested_let_replica_fields_are_relative() {
-    let f = nested_plan(INNER_NAMES, "replicas", &[]);
+    let f = nested_plan(INNER_NAMES, "replicas");
     let replica = |p| layout(&f, Owner::Par(named(&f, p)));
     assert_eq!(layout(&f, Owner::Output), ["saws", "ys", "m"]);
     assert_eq!(replica("saws"), ["p", "q.lp_0", "_0.lp_0", "prev_0"]);
@@ -1980,7 +1969,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
   })
   a + b
 }";
-    let f = nested_plan(src, "f", &[]);
+    let f = nested_plan(src, "f");
     assert_eq!(f.let_scopes(), ["a", "a.held#2", "b", "b.held"]);
     assert_eq!(layout(&f, Owner::Output), ["a", "a.held", "a.held#2", "b", "b.held.lp_0"]);
 }
@@ -1999,6 +1988,6 @@ pub flow f(x: F32 at sample, m: F32 at event) -> F32 at sample {
   }
   z
 }";
-    let f = nested_plan(src, "f", &[]);
+    let f = pending_plan(src, "f", &[]);
     assert_eq!(names(&f, f.phase_nodes(None)), ["z.e.prev_0", "z.s.lp_0", "z.d.lp_0", "z.a.par_0", "z._0.lp_0"]);
 }

@@ -263,10 +263,13 @@ mod tests {
 
     #[test]
     fn nested_let_keys_ignore_display_numbers_and_replicas() {
-        let src = include_str!("../../../../tests/spec/flow/flow_inner_let_names.onsa");
-        let mut loaded = crate::Loaded::from_input(crate::PackageInput::single_file("m.onsa", src)).unwrap();
-        let a = crate::analyze_loaded(&mut loaded).unwrap();
-        let bindings = |name| {
+        // The names case is split by the slice that opens its forms.
+        let names = include_str!("../../../../tests/spec/flow/flow_inner_let_names.onsa");
+        let names_bb = include_str!("../../../../tests/spec/flow/flow_inner_let_names_bb.onsa");
+        let names_c = include_str!("../../../../tests/spec/flow/flow_inner_let_names_c.onsa");
+        let bindings = |src: &str, name| {
+            let mut loaded = crate::Loaded::from_input(crate::PackageInput::single_file("m.onsa", src)).unwrap();
+            let a = crate::analyze_loaded(&mut loaded).unwrap();
             let id = crate::graph::find_flow(&a, name, None).unwrap();
             let f = a.analysis.plan(FlowId::decl(id)).unwrap();
             let (keys, values) = keys(f);
@@ -274,9 +277,9 @@ mod tests {
             keys
         };
         let key = |path: &str| Key::Let(path.split('.').map(String::from).collect());
-        assert_eq!(bindings("pic"), [key("z"), key("z.d"), key("z.d"), key("saws"), key("saws.p"), Key::Output]);
+        assert_eq!(bindings(names, "pic"), [key("z"), key("z.d"), key("z.d"), key("saws"), key("saws.p"), Key::Output]);
         assert_eq!(
-            bindings("replicas"),
+            bindings(names, "replicas"),
             [
                 key("saws"),
                 key("saws.p"),
@@ -292,7 +295,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            bindings("same_names"),
+            bindings(names_bb, "same_names"),
             [
                 key("v"),
                 key("v.d"),
@@ -306,7 +309,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            bindings("depth"),
+            bindings(names_c, "depth"),
             [key("z"), key("z.a"), key("z.a.b"), key("z.a.g"), key("w"), key("w.c"), key("_out.o"), Key::Output,]
         );
     }

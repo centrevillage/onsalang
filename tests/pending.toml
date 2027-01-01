@@ -207,13 +207,6 @@ note = "M11-06 A/t1 (313): a let of a nested block is written (spec_approved.dif
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/negative/flow_inner_let_once_e0806.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A/t1 (313): a let of a nested block is written (spec_approved.diff of tasks/inner_let); the slice A of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow/flow_inner_let_condition_at.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
@@ -255,55 +248,6 @@ until = "M11-06"
 note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
 
 [[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:83:9 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/negative/flow_inner_let_unused.onsa:91:9 E0309 fix1"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 A4 (313): the candidate leaves a correct let of a nested block, which the provisional E0200 of Feature::InnerLet stops until the slice that opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_part_arms.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 Ba/t1 (313): parts and delays in a let of a nested block without feedback or a crossing of stages (spec_approved.diff of tasks/inner_let); the slice Ba of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_part_replicas.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 Ba/t1 (313): parts and delays in a let of a nested block without feedback or a crossing of stages (spec_approved.diff of tasks/inner_let); the slice Ba of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_part_inputs.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 Ba/t1 (313): parts and delays in a let of a nested block without feedback or a crossing of stages (spec_approved.diff of tasks/inner_let); the slice Ba of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_part_run.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 Ba/t1 (313): parts and delays in a let of a nested block without feedback or a crossing of stages (spec_approved.diff of tasks/inner_let); the slice Ba of M11-06 opens it"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_names.onsa"
-reasons = ["S-1513"]
-until = "M11-06"
-note = "M11-06 Ba/t2 (313): the names, the order of the fields and the views of parts in a let of a nested block (§11.6, §12.4, tools §1); the slice Ba of M11-06 opens it"
-
-[[pending]]
 kind = "test-case"
 target = "tests/spec/flow/flow_inner_let_later_bb.onsa"
 reasons = ["S-1513"]
@@ -316,3 +260,17 @@ target = "tests/spec/flow/flow_inner_let_later_c.onsa"
 reasons = ["S-1513"]
 until = "M11-06"
 note = "M11-06 Ba/t2 (313): a let of a nested block held for a faster stage, a let in a branch chosen at init or param read by a slow input of a part; the slice C of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_names_bb.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 Ba/t2 (313): the names of parts in a let of a nested block with a let in the first argument of a delay (split from flow_inner_let_names.onsa); the slice Bb of M11-06 opens it"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow/flow_inner_let_names_c.onsa"
+reasons = ["S-1513"]
+until = "M11-06"
+note = "M11-06 Ba/t2 (313): the names of parts in a let of a nested block with a value hoisted out of the condition of a modifier (split from flow_inner_let_names.onsa); the slice C of M11-06 opens it"

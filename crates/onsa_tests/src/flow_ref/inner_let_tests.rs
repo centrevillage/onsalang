@@ -46,8 +46,7 @@ fn the_tests_of_the_cases_hold_on_the_evaluator() {
         let (cases, errors) = case::all();
         assert!(errors.is_empty(), "{errors:?}");
         let wrappers = Wrappers::default();
-        // The tests that are not run: the one of the events a flow gives (a `Span`, W10-07: `the_events_of_blocks_with_lets`), and, while the checker stops the package, the one with a generic function, which the evaluator hands to the host, which has no
-        // Core of it then.
+        // The event output needs a Span (W10-07, the_events_of_blocks_with_lets).
         for (name, tests) in [
             ("values", 12),
             ("forms", 13),
@@ -64,10 +63,6 @@ fn the_tests_of_the_cases_hold_on_the_evaluator() {
             let run = run_case(setup.input.clone(), &wrappers).unwrap_or_else(|e| panic!("{path}: {e}"));
             assert_eq!(run.tests.len(), tests, "{path}");
             for t in run.tests {
-                let generic = name == "part_arms" && t.name == "a let of a generic function read by a part";
-                if generic && t.verdict == Verdict::Unavailable("a case with no Core") {
-                    continue;
-                }
                 let skipped = name == "forms" && t.name == "a let in the expression of an output of events";
                 let want = if skipped { Verdict::Skipped(Skip::Layout) } else { Verdict::Ok };
                 assert_eq!(t.verdict, want, "{path}: {}", t.name);

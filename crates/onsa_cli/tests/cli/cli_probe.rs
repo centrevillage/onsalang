@@ -901,3 +901,51 @@ fn a_large_signal_wins_its_paths_and_a_misspelt_name_lists_the_signals() {
     assert_eq!(out.code, 2, "{}", out.stderr);
     assert!(out.stderr.contains("ambiguous") && out.stderr.contains("a.b /"), "{}", out.stderr);
 }
+
+/// §11.6. The three paths of flow_inner_let_names, with just their Ba
+/// dependencies (no independent hoists or block in a delay argument).
+#[test]
+fn inner_let_part_signals() {
+    let d = single(
+        "probe_inner_parts",
+        "pub flow lp(x: F32 at sample) -> F32 at sample {
+  let y: F32 = 0.5 * x + 0.5 * prev~(^y)
+  y
+}
+pub flow depth(x: F32 at sample) -> F32 at sample {
+  let z = {
+    let a = {
+      let b = prev~(x)
+      b
+    }
+    a
+  }
+  z
+}
+pub flow same_names(x: F32 at sample) -> F32 at sample {
+  let v = ({
+    let d = x * 2.0
+    d
+  }) + ({
+    let d = lp~(x)
+    d
+  })
+  v
+}
+pub flow replicas(x: F32 at sample) -> F32 at sample {
+  let saws = par i in 0 ..< 2 {
+    let p = lp~(x * F32.from(i + 1))
+    p
+  }
+  saws[0] + saws[1]
+}",
+    );
+    for (signal, want) in [
+        ("m.depth.z.a.b", &["0.0", "1.0", "0.0", "0.0"][..]),
+        ("m.same_names.v.d#2", &["0.5", "0.25", "0.125"]),
+        ("m.replicas.saws.1.p", &["1.0", "0.5", "0.25"]),
+    ] {
+        let got = csv(&d, signal, signal, &["--in", "x=impulse", "--seconds", SHORT]);
+        assert_eq!(&got[..want.len()], want, "{signal}");
+    }
+}

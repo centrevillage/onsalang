@@ -1,0 +1,41 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_part_run.onsa tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
+@ a part in a let of an outer arm runs when the inner arm does not read it, a part in a let of the inner arm does not
+render flow_inner_let_part_run.outer_let sr=0x41000000 in x=[1 2 3 4 5] g=[true true false true true] h=[true false true true false]
+out=[1 0 9 7 0]
+render flow_inner_let_part_run.inner_let sr=0x41000000 in x=[1 2 3 4 5] g=[true true false true true] h=[true false true true false]
+out=[1 0 9 5 0]
+@ the part of a let of an arm goes on across the calls of process, and reset starts it again
+init 0 flow_inner_let_part_run.in_arm sr=0x41000000
+process 0 frames=2 in x=[1 2] g=[true false]
+out=[1 9]
+process 0 frames=2 in x=[3 4] g=[false true]
+out=[9 5]
+reset 0
+process 0 frames=1 in x=[10] g=[true]
+out=[10]
+@ reset_if~ around the flow puts back the state of the part of the arm that is stopped
+render flow_inner_let_part_run.reset_outside sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false false true true] r=[false false false false false false]
+out=[1 3 9 9 8 14]
+render flow_inner_let_part_run.reset_outside sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false false true true] r=[false false false true false false]
+out=[1 3 9 9 5 11]
+@ reset_if~ in a let of an arm is not read while the arm is not chosen
+render flow_inner_let_part_run.reset_inside sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false false true true] r=[false false false true false false]
+out=[1 3 9 9 8 14]
+render flow_inner_let_part_run.reset_inside sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false false true true] r=[false false false false true false]
+out=[1 3 9 9 5 11]
+@ reset_if~ puts back the part and the delay of the lets of a block
+render flow_inner_let_part_run.reset_blocky sr=0x41000000 in x=[1 2 3 4] r=[false false false false]
+out=[100 301 602 1003]
+render flow_inner_let_part_run.reset_blocky sr=0x41000000 in x=[1 2 3 4] r=[false false true false]
+out=[100 301 300 703]
+@ reset_if~ puts back the parts of the lets of every replica
+render flow_inner_let_part_run.reset_reps sr=0x41000000 in x=[1 2 3] r=[false true false]
+out[0]=[1 2 5]
+out[1]=[2 3 7]
+@ a let read by the argument or the condition of a part of an arm not chosen is not evaluated
+render flow_inner_let_part_run.let_of_arm sr=0x41000000 in x=[1 2 3 4] d=[1 0 2 5]
+out=[100 2 150 170]
+render flow_inner_let_part_run.let_of_argument sr=0x41000000 in x=[1 2 3 4] d=[1 0 2 5]
+out=[100 2 150 170]
+render flow_inner_let_part_run.let_of_condition sr=0x41000000 in x=[1 2 3 4] d=[1 0 2 5]
+out=[1 9 4 4]

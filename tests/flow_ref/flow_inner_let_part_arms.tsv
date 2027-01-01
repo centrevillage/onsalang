@@ -1,0 +1,73 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_part_arms.onsa tests=14 evaluated=14 unavailable=0 skipped=0 waiting=0
+@ a part in a let of the then arm stops while the arm is not chosen
+render flow_inner_let_part_arms.split_then sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[11 32 -3 74 -5 136]
+render flow_inner_let_part_arms.direct_then sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[11 32 -3 74 -5 136]
+@ the parts of the two arms keep their own states
+render flow_inner_let_part_arms.split_both_arms sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[1 3 300 7 800 13]
+render flow_inner_let_part_arms.direct_both_arms sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[1 3 300 7 800 13]
+@ a part in a guarded arm of match runs on the values that choose the arm
+render flow_inner_let_part_arms.split_guarded_arm sr=0x41000000 in x=[2 -1 3 0 4 -2]
+out=[2 -1 5 0 9 -2]
+render flow_inner_let_part_arms.direct_guarded_arm sr=0x41000000 in x=[2 -1 3 0 4 -2]
+out=[2 -1 5 0 9 -2]
+@ a part reads the arm binding through a let of the arm
+render flow_inner_let_part_arms.split_binding_through_let sr=0x41000000 in x=[1 0 2 0 3 4]
+out=[2 0 6 0 12 20]
+render flow_inner_let_part_arms.direct_binding_through_let sr=0x41000000 in x=[1 0 2 0 3 4]
+out=[2 0 6 0 12 20]
+@ a part in an inner arm runs while both arms are chosen
+render flow_inner_let_part_arms.split_nested_arms sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[10 30 0 8 0 20]
+render flow_inner_let_part_arms.direct_nested_arms sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[10 30 0 8 0 20]
+@ a part in a let of an arm whose value is a let of the body
+render flow_inner_let_part_arms.split_let_of_body sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[4 8 0 16 0 28]
+render flow_inner_let_part_arms.direct_let_of_body sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[4 8 0 16 0 28]
+@ a part reads the let of another part of the arm
+render flow_inner_let_part_arms.split_part_of_part sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[1001 4003 0 11007 0 24013]
+render flow_inner_let_part_arms.direct_part_of_part sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[1001 4003 0 11007 0 24013]
+@ a part with no input counts the samples on which its arm is chosen
+render flow_inner_let_part_arms.split_no_input sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[11 22 3 34 5 46]
+render flow_inner_let_part_arms.direct_no_input sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[11 22 3 34 5 46]
+@ the parts of the arms of a chain of else if keep their own states
+render flow_inner_let_part_arms.split_else_if_parts sr=0x41000000 in x=[1 3 5 2 4 6]
+out=[1 30 500 3 70 1100]
+render flow_inner_let_part_arms.direct_else_if_parts sr=0x41000000 in x=[1 3 5 2 4 6]
+out=[1 30 500 3 70 1100]
+@ a part with when~ in a let of an arm runs when the arm and the condition hold
+render flow_inner_let_part_arms.split_when sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true] h=[true false true true true false]
+out=[1 1 -1 5 -1 5]
+render flow_inner_let_part_arms.direct_when sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true] h=[true false true true true false]
+out=[1 1 -1 5 -1 5]
+@ a par with parts in a let of an arm stops with the arm
+render flow_inner_let_part_arms.split_par_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out[0]=[1 3 0 7 0 13]
+out[1]=[2 4 0 8 0 14]
+render flow_inner_let_part_arms.direct_par_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out[0]=[1 3 0 7 0 13]
+out[1]=[2 4 0 8 0 14]
+@ a part in a let of a plain block of an arm
+render flow_inner_let_part_arms.split_block_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[4 10 0 22 0 40]
+render flow_inner_let_part_arms.direct_block_in_arm sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[4 10 0 22 0 40]
+@ a let of a generic function read by a part
+render flow_inner_let_part_arms.split_generic sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[10 30 0 34 0 40]
+render flow_inner_let_part_arms.direct_generic sr=0x41000000 in x=[1 2 3 4 5 6] g=[true true false true false true]
+out=[10 30 0 34 0 40]
+@ the replicas of a par with lets, summed by a function of std.math
+render flow_inner_let_part_arms.split_module_sum sr=0x41000000 in x=[1 2 3]
+out=[6 18 36]
+render flow_inner_let_part_arms.direct_module_sum sr=0x41000000 in x=[1 2 3]
+out=[6 18 36]
