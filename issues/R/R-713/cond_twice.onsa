@@ -1,0 +1,10 @@
+pub flow f(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+ if ({let a=p+1
+ a>0}) { let _=200/p
+ x } else {0}
+}
+test "probe" {
+ let xs: [I32; 1] = [1]
+ let result = f.render(f.Config { k: 1 },f.Params { p: 2 },xs,8.0)
+ assert result.out[0] == 1
+}

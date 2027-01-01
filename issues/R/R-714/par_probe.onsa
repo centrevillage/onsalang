@@ -1,0 +1,5 @@
+pub flow f(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let ys = par i in 0 ..< 2 { x + (({ let a = k+1
+ a }) * 3) }
+ ys[0]+ys[1]
+}
