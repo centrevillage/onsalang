@@ -93,6 +93,9 @@ pub(crate) fn finish_flow(
     }
     let error = a.types.error();
     let (ast, text) = (&module.parsed.ast, module.text.as_str());
+    if let Some(names) = a.names.get(&id) {
+        fcx.uses = lets::Uses::new(ast, &body, names, &fcx);
+    }
     let mut w = walk(a, flat, (ast, text), id, &body, &fcx, error);
     if w.diag.is_none() {
         w.post_check(&fcx, ast);
@@ -138,6 +141,7 @@ pub(crate) fn finish_flow(
     let checked = w.clone();
     info.decl = Arc::new(FlowBody {
         body,
+        uses: std::mem::take(&mut fcx.uses),
         scopes: std::mem::take(&mut fcx.scopes),
         let_of_local: std::mem::take(&mut fcx.let_of_local).into(),
     });
@@ -473,7 +477,9 @@ impl Walk<'_> {
         let mut sources = Vec::new();
         let cx = self.cx;
         if cx.pending.iter().any(|p| !cx.scopes.direct(p.block)) {
-            self.part_reads();
+            if !cx.uses.raised.is_empty() {
+                self.choices(self.a.def(self.def).as_flow().unwrap().body, &cx.uses.raised, &mut Vec::new());
+            }
             // A scrutinee can itself read the binding of an enclosing arm.
             let arms = self.names.bindings.iter().filter_map(|b| match &b.origin {
                 Origin::Arm { scrutinee, .. } => Some(std::slice::from_ref(scrutinee)),

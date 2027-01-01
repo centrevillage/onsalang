@@ -1218,6 +1218,7 @@ mod nested {
         }
         let error = a.types.error();
         VISITS.set(Some(Vec::new()));
+        cx.uses = lets::Uses::new(ast, &body, names, &cx);
         let w = walk(&a, &[], (ast, &src), id, &body, &cx, error);
         let visits = VISITS.take().unwrap();
         if w.diag.is_none() {

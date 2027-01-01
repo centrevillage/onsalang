@@ -554,6 +554,7 @@ pub(crate) struct FlowCx {
     inputs: Vec<LocalId>,
     pending: Vec<PendingLet>,
     scopes: lets::Scopes,
+    uses: lets::Uses,
     let_of_stmt: HashMap<StmtId, usize>,
     let_of_local: HashMap<LocalId, usize>,
     calls: Vec<NodeCall>,

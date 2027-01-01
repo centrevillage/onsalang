@@ -2,7 +2,146 @@
 
 use onsa_syntax::ast::Ast;
 
+use super::reads::UseId;
 use super::*;
+use crate::names::body::{BodyNames, Origin};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+enum Root {
+    Inner(usize),
+    Use(UseId),
+}
+
+pub(super) type ArmReads = HashMap<(ExprId, u32), Vec<ExprId>>;
+
+/// §11.5. The reverse edges of value reads, shared by all stages of a declaration.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(super) struct Uses {
+    roots: HashMap<ExprId, Root>,
+    readers: Vec<Vec<ExprId>>,
+    #[serde(skip)]
+    pub(super) raised: ArmReads,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Terminal {
+    pub(super) part: bool,
+    pub(super) ordinary: Option<Span>,
+}
+
+impl Uses {
+    pub(super) fn new(ast: &Ast, body: &BodyInfo, names: &BodyNames, cx: &FlowCx) -> Self {
+        let inner = |k: usize| !cx.scopes.direct(cx.pending[k].block);
+        if !(0..cx.pending.len()).any(inner) {
+            return Self::default();
+        }
+        let mut uses = Self { readers: vec![Vec::new(); cx.pending.len()], ..Self::default() };
+        let mut arms = HashMap::default();
+        let mut reads = ArmReads::default();
+        let heads = cx.node_exprs();
+        let position = Root::Use(UseId::Position);
+        let mut todo = Vec::new();
+        todo.extend(cx.output.map(|e| (e, position)));
+        for (k, p) in cx.pending.iter().enumerate() {
+            todo.push((p.init, if inner(k) { Root::Inner(k) } else { position }));
+        }
+        for call in &cx.calls {
+            let mods = cx.chains.get(&call.expr).into_iter().flat_map(|c| &c.mods);
+            for e in call.args.iter().copied().chain(mods.filter_map(|m| m.plan.cond)) {
+                todo.push((e, Root::Use(UseId::Part(e))));
+            }
+        }
+        while let Some((e, root)) = todo.pop() {
+            uses.roots.insert(e, root);
+            if heads.contains_key(&e) || matches!(ast.expr(e).kind, ExprKind::Feedback(_)) {
+                continue;
+            }
+            if let ExprKind::Match { scrutinee, arms: ref branches, .. } = ast.expr(e).kind {
+                for (i, arm) in branches.iter().enumerate() {
+                    arms.insert((scrutinee, i as u32), ast.expr(arm.body).span);
+                }
+            }
+            if let Some(&Target::Local(id)) = body.targets.get(&e) {
+                if let Some(&k) = cx.let_of_local.get(&id)
+                    && inner(k)
+                {
+                    uses.readers[k].push(e);
+                } else if let Origin::Arm { scrutinee, arm } = names.bindings[id.0 as usize].origin {
+                    reads.entry((scrutinee, arm)).or_default().push(e);
+                }
+            }
+            todo.extend(ast.value_exprs(e).into_iter().map(|x| (x, root)));
+        }
+        for (key, mut es) in reads {
+            let Some(&span) = arms.get(&key) else { continue };
+            uses.in_arm(ast, cx, span, &mut es);
+            if !es.is_empty() {
+                uses.raised.insert(key, es);
+            }
+        }
+        uses
+    }
+
+    /// S-1636. A guard cannot depend on its own choice. Follow readers only
+    /// within the arm body, once per binding even when many parts share it.
+    fn in_arm(&self, ast: &Ast, cx: &FlowCx, span: Span, es: &mut Vec<ExprId>) {
+        let inside = |e| span.contains(ast.expr(e).span.start);
+        let reached = |e, seen: &HashMap<usize, Option<bool>>| match self.roots[&e] {
+            Root::Use(UseId::Part(arg)) => inside(arg),
+            Root::Use(UseId::Position) => false,
+            Root::Inner(k) => seen.get(&k) == Some(&Some(true)),
+        };
+        let mut seen = HashMap::default();
+        let mut todo = Vec::new();
+        es.retain(|&e| {
+            if !inside(e) {
+                return false;
+            }
+            todo.push((e, false));
+            while let Some((x, finish)) = todo.pop() {
+                let Root::Inner(k) = self.roots[&x] else { continue };
+                if finish {
+                    let part = self.readers[k].iter().any(|&r| reached(r, &seen));
+                    seen.insert(k, Some(part));
+                } else if inside(cx.pending[k].init) && !seen.contains_key(&k) {
+                    // None breaks a cycle through an erroneous self-reference.
+                    seen.insert(k, None);
+                    todo.push((x, true));
+                    todo.extend(self.readers[k].iter().map(|&r| (r, false)));
+                }
+            }
+            reached(e, &seen)
+        });
+    }
+
+    pub(super) fn initializer(&self, e: ExprId) -> Option<usize> {
+        match self.roots.get(&e) {
+            Some(Root::Inner(k)) => Some(*k),
+            _ => None,
+        }
+    }
+
+    /// Readers precede their dependencies. Only arguments marked for a
+    /// separate evaluation count here; periodic reads stay at their position.
+    pub(super) fn terminals(&self, ast: &Ast, lets: &[FlowLet], parts: &HashSet<ExprId>) -> Vec<Terminal> {
+        let mut out = vec![Terminal::default(); lets.len()];
+        for k in value_order(lets.iter().map(|l| l.parent)).into_iter().rev() {
+            for &e in &self.readers[k] {
+                let via = match self.roots[&e] {
+                    Root::Inner(j) => out[j],
+                    Root::Use(UseId::Part(x)) if parts.contains(&x) => Terminal { part: true, ordinary: None },
+                    _ => Terminal::default(),
+                };
+                out[k].part |= via.part;
+                let span = ast.expr(e).span;
+                if (!via.part || via.ordinary.is_some()) && out[k].ordinary.is_none_or(|s| span.start < s.start) {
+                    out[k].ordinary = Some(span);
+                }
+            }
+        }
+        out
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Scopes {

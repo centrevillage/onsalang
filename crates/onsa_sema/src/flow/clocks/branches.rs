@@ -64,42 +64,8 @@ pub(super) struct Outside {
 /// the selecting expression whose clock it is, that clock and the binding.
 pub(super) type Raised = (ExprId, Clock, LocalId);
 
-/// Per arm, the read of its binding and the argument or condition that uses it.
-type ArmReads = HashMap<(ExprId, u32), Vec<(ExprId, ExprId)>>;
-
 impl Walk<'_> {
-    /// §11.5: follow the values read by parts across nested let boundaries.
-    /// Stop at another part, whose own arguments are roots too.
-    pub(super) fn part_reads(&mut self) {
-        let mut reads = ArmReads::default();
-        for call in &self.cx.calls {
-            let mods = self.cx.chains.get(&call.expr).into_iter().flat_map(|c| &c.mods);
-            for root in call.args.iter().copied().chain(mods.filter_map(|m| m.plan.cond)) {
-                let mut seen = HashSet::default();
-                let mut todo = vec![root];
-                while let Some(e) = todo.pop() {
-                    if !seen.insert(e) || self.calls.contains_key(&e) {
-                        continue;
-                    }
-                    if let Some(&Target::Local(l)) = self.body.targets.get(&e) {
-                        if let Some(&k) = self.cx.let_of_local.get(&l)
-                            && !self.cx.scopes.direct(self.cx.pending[k].block)
-                        {
-                            todo.push(self.cx.pending[k].init);
-                        } else if let Origin::Arm { scrutinee, arm } = self.names.bindings[l.0 as usize].origin {
-                            reads.entry((scrutinee, arm)).or_default().push((e, root));
-                        }
-                    }
-                    todo.extend(self.ast.value_exprs(e));
-                }
-            }
-        }
-        if !reads.is_empty() {
-            self.choices(self.a.def(self.def).as_flow().unwrap().body, &reads, &mut Vec::new());
-        }
-    }
-
-    fn choices(&mut self, e: ExprId, reads: &ArmReads, path: &mut Vec<ExprId>) {
+    pub(super) fn choices(&mut self, e: ExprId, reads: &lets::ArmReads, path: &mut Vec<ExprId>) {
         let (start, mut arm) = (path.len(), 0);
         for (x, pos) in positions(self.ast, e).filter(|&(_, p)| p != Pos::Link) {
             if matches!(pos, Pos::Branch { .. }) {
@@ -107,13 +73,8 @@ impl Walk<'_> {
                     && let Some(es) = reads.get(&(scrutinee, arm))
                 {
                     let selectors: Arc<[ExprId]> = path.as_slice().into();
-                    // SPEC-GAP(S-1636): only a part inside the arm raises the clock.
-                    // A guard cannot itself depend on the choice it makes.
-                    let inside = |id| self.ast.expr(x).span.contains(self.ast.expr(id).span.start);
-                    for &(read, root) in es {
-                        if inside(read) && inside(root) {
-                            self.via.insert(read, selectors.clone());
-                        }
+                    for &read in es {
+                        self.via.insert(read, selectors.clone());
                     }
                 }
                 arm += 1;

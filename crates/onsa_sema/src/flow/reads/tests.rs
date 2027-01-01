@@ -283,3 +283,94 @@ pub flow f(c: Bool at sample, k: Bool at param, n: Bool at init, x: F32 at sampl
     }
     assert_eq!(counts, [1, 5]);
 }
+
+#[test]
+fn an_argument_refusal_stays_at_the_call_inside_an_inner_let() {
+    let mut messages = Vec::new();
+    for body in ["ss~(x, mk(n))", "let y = ss~(x, mk(n))\n    y"] {
+        let src = format!(
+            "fn mk(n: U32) -> F32 {{ F32.from(n) }}
+flow ss(x: F32 at sample, c: F32 at sample) -> F32 at sample {{ x * c }}
+pub flow f(x: F32 at sample, gate: Bool at sample, n: U32 at init) -> F32 at sample {{
+  if gate {{ {body} }} else {{ x }}
+}}"
+        );
+        let a = crate::tests::check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{body}: {:?}", a.diagnostics) };
+        assert_eq!((d.code, d.span.text_in(&src)), (Code::E0815, "mk(n)"));
+        messages.push(d.message.clone());
+    }
+    assert_eq!(messages[0], messages[1]);
+}
+
+#[test]
+fn an_event_argument_through_two_lets_keeps_the_branch_error_of_the_part() {
+    let src = "flow ev(x: F32 at sample, m: F32 at event) -> F32 at sample { x * m }
+pub flow f(x: F32 at sample, gate: Bool at sample, m: F32 at event) -> F32 at sample {
+  if gate {
+    let v = m * 2.0
+    let w = v
+    ev~(x, w)
+  } else { x }
+}";
+    let a = crate::tests::check(src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!((d.code, d.span.text_in(src)), (Code::E0815, "ev~(x, w)"));
+    assert!(d.message.contains("takes events from outside"));
+}
+
+#[test]
+fn an_event_argument_through_inner_names_needs_no_default_at_sample() {
+    let value = "Note { vel: m.vel * 2.0 }";
+    let two = format!("let v = {value}\n    let w = v\n    ");
+    let three = format!("let v = {value}\n    let u = v\n    let w = u\n    ");
+    let mut messages = Vec::new();
+    for (outer, inner, arg) in [("", "", value), (&two, "", "w"), ("", &two, "w"), ("", &three, "w")] {
+        let call = format!("ev~(x, {arg})");
+        let src = format!(
+            "pub struct Note {{ vel: F32 }}
+flow ev(x: F32 at sample, m: Note at event) -> F32 at sample {{ x * m.vel }}
+pub flow f(x: F32 at sample, gate: Bool at sample, m: Note at event) -> F32 at sample {{
+  {outer}if gate {{ {inner}{call} }} else {{ x }}
+}}"
+        );
+        let a = crate::tests::check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
+        assert_eq!((d.code, d.span.text_in(&src)), (Code::E0815, call.as_str()), "{src}");
+        assert!(d.message.contains("takes events from outside"));
+        messages.push(d.message.clone());
+    }
+    assert!(messages.iter().all(|m| m == &messages[0]));
+}
+
+#[test]
+fn an_ordinary_read_beside_an_event_argument_still_needs_default() {
+    let src = "pub struct Note { vel: F32 }
+flow ev(x: F32 at sample, m: Note at event) -> F32 at sample { x * m.vel }
+pub flow f(x: F32 at sample, gate: Bool at sample, m: Note at event) -> F32 at sample {
+  if gate {
+    let v = m
+    let w = v
+    ev~(x, w) + (w at sample).vel
+  } else { x }
+}";
+    let a = crate::tests::check(src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!((d.code, d.span.text_in(src)), (Code::E0816, "m"));
+}
+
+#[test]
+fn an_inner_computation_only_read_at_param_waits_for_argument_evaluation() {
+    let src = "fn mk(n: U32) -> F32 { F32.from(n) }
+flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample { x * c }
+pub flow f(x: F32 at sample, gate: Bool at sample, n: U32 at init) -> F32 at sample {
+  if gate {
+    let g = mk(n)
+    let h = g
+    pp~(x, h)
+  } else { x }
+}";
+    let a = crate::tests::check(src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!(d.code, Code::E0200);
+}
