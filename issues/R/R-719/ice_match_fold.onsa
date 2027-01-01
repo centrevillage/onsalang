@@ -1,0 +1,9 @@
+const ON: Bool = false
+
+flow accu(x: I32 at sample) -> I32 at sample {
+  x
+}
+
+pub flow f(x: I32 at sample) -> I32 at sample {
+accu~(if x > 0 && false { match !ON { true => x, false => 1 +% 2 } } else { x })
+}
