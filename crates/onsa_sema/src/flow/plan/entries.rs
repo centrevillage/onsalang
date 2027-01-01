@@ -231,6 +231,15 @@ fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, M
         flow.nodes.iter_mut().zip(late).for_each(|(n, late)| n.late = late);
     }
     node_work(flow);
+    // The entries determine which names the fields of a guard occupy.
+    if flow.has_inner_lets() {
+        let parents: Vec<_> = (0..flow.output_index()).map(|k| flow.let_parent(k)).collect();
+        flow.order_nodes(&parents);
+        names::nested(flow, &parents);
+    } else {
+        flow.order_nodes(&[]);
+    }
+    super::super::hoist::qualify(flow);
     // S-1597: check placement only on the declaration walk.
     fields::build(a, key, latency, check_paths.then_some(pkg));
 }

@@ -380,25 +380,25 @@ pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
         let removed = info.gone_arguments(ast);
         marked.retain(|(e, ..)| !removed.contains(e));
     }
-    let scopes = info.let_scopes();
+    let out = info.output_index();
     let rank = |o: Owner| match o {
         Owner::Let(k) => k as usize,
-        Owner::Output => scopes.len(),
-        Owner::Par(p) => scopes.len() + 1 + p.0 as usize,
+        Owner::Output => out,
+        Owner::Par(p) => out + 1 + p.0 as usize,
     };
     marked.sort_by_key(|&(e, ..)| ast.expr(e).span.start);
     let mut hoists = Vec::with_capacity(marked.len());
     let mut next = HashMap::default();
     for (expr, stage, owner, guarded, arms) in marked {
         let span = ast.expr(expr).span;
-        let scope = match owner {
-            Owner::Par(p) => info.node(p).path.as_str(),
-            _ => scopes.get(rank(owner)).map_or(OUTPUT_SCOPE, String::as_str),
+        let qualifier = match owner {
+            Owner::Par(p) if info.node(p).whole => info.node(p).owner,
+            _ => owner,
         };
-        let n = next.entry(scope).or_insert(0);
+        let n = next.entry(qualifier).or_insert(0);
         let name = names::local(HOIST, *n);
         *n += 1;
-        let path = names::qualify(scope, &name);
+        let path = String::new();
         hoists.push(Hoist { expr, stage, guarded, owner, name, path, span, saved: Vec::new(), arms });
     }
     hoists.sort_by_key(|h| rank(h.owner));
@@ -410,6 +410,22 @@ pub(super) fn table(info: &mut FlowInfo, ast: &Ast, mut marked: Vec<Marked>) {
         hoists[i].guarded = first.is_some_and(|f| f.stage == hoists[i].stage && f.guarded);
     }
     info.hoists = hoists;
+}
+
+/// Resolve qualifiers after nested bindings have their final names.
+pub(super) fn qualify(info: &mut FlowInfo) {
+    if info.hoists.is_empty() {
+        return;
+    }
+    let scopes = info.let_scopes();
+    for h in &mut info.hoists {
+        let scope = match h.owner {
+            Owner::Let(k) => &scopes[k as usize],
+            Owner::Par(p) => &info.nodes[p.0 as usize].path,
+            Owner::Output => OUTPUT_SCOPE,
+        };
+        h.path = names::qualify(scope, &h.name);
+    }
 }
 
 impl FlowInfo {

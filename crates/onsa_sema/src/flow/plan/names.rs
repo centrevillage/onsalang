@@ -10,7 +10,7 @@ use onsa_syntax::ast::{Ast, ExprId, ExprKind};
 
 use super::super::PendingLet;
 use super::super::nodes::holds_state;
-use super::Port;
+use super::{FlowInfo, NodeId, Port};
 use super::{Owner, Part, PlanNode};
 use crate::body::{BodyInfo, LocalId};
 use crate::flow_names::OUTPUT_SCOPE;
@@ -58,10 +58,16 @@ pub(in crate::flow) fn part(field: &str, p: Part, outermost: Option<u32>) -> Str
 impl PlanNode {
     /// The name of the node in the struct that holds it: its name in
     /// the replica of a `par` (the replica is the scope), else its path.
-    pub fn field_name(&self) -> &str {
-        match self.owner {
-            Owner::Par(_) => &self.name,
-            Owner::Let(_) | Owner::Output => &self.path,
+    pub fn field_name(&self, info: &FlowInfo) -> &str {
+        info.relative(self.owner, &self.path)
+    }
+}
+
+impl FlowInfo {
+    pub(super) fn relative<'a>(&self, owner: Owner, path: &'a str) -> &'a str {
+        match self.replica(owner) {
+            Some(p) => &path[self.node(p).path.len() + 1..],
+            None => path,
         }
     }
 }
@@ -135,7 +141,18 @@ pub(super) fn nested(info: &mut super::FlowInfo, parents: &[Option<Owner>]) {
             Site::Node(i) => {
                 let node = &info.nodes[i];
                 let prefix = match node.owner {
-                    Owner::Let(_) if node.whole => continue,
+                    Owner::Let(k) if node.whole => {
+                        let full = &paths[k as usize];
+                        if !info.child_lets(node.owner).is_empty() && !info.gone(NodeId(i as u32)) {
+                            node.parts(|p, outermost| {
+                                if p != Part::Own {
+                                    path("", &part(full, p, outermost));
+                                }
+                            });
+                        }
+                        std::sync::Arc::make_mut(&mut info.nodes[i].shape).path = full.clone();
+                        continue;
+                    }
                     Owner::Let(k) => &paths[k as usize],
                     Owner::Par(p) => &info.node(p).path,
                     Owner::Output => OUTPUT_SCOPE,

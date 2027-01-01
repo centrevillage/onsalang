@@ -1,7 +1,10 @@
 //! Source positions (tools §2, S-1522). No byte offsets escape into the plan.
 use super::*;
 use onsa_diag::internal::bug;
-use onsa_sema::{FlowInfo, InitArg, NodeId, Owner, flow_names::Delay};
+use onsa_sema::{
+    FlowInfo, InitArg, LocalId, NodeId, Owner,
+    flow_names::{Delay, OUTPUT_SCOPE},
+};
 use onsa_syntax::{
     Token, TokenKind,
     ast::{Ast, ExprId, ExprKind},
@@ -78,7 +81,46 @@ struct Site {
     text: (usize, usize),
 }
 
-pub(super) struct Sites(HashMap<ExprId, Site>);
+pub(super) struct Sites {
+    expressions: HashMap<ExprId, Site>,
+    values: HashMap<LocalId, Key>,
+}
+
+// Tools §2. Parents precede their children. Only written names enter the
+// key, with two unbindable components for a discard and the output.
+// Keep the original single-level encoding and individual value fields.
+fn keys(info: &FlowInfo) -> (Vec<Key>, HashMap<LocalId, Key>) {
+    let name = |v: LocalId| info.body.locals[v.0 as usize].name.clone();
+    let mut values: HashMap<_, _> = info.inputs.iter().map(|&v| (v, Key::Input(vec![name(v)]))).collect();
+    let mut bindings = Vec::with_capacity(info.output_index() + 1);
+    let mut direct = info.direct_lets().map(|(k, _)| k).peekable();
+    for (k, l) in info.all_lets().iter().enumerate() {
+        let prefix = match l.parent {
+            Some(p) => match &bindings[p] {
+                Key::Let(path) => path.clone(),
+                Key::Unnamed => vec!["_".into()],
+                _ => unreachable!(),
+            },
+            None if direct.next_if_eq(&k).is_some() => Vec::new(),
+            None => vec![OUTPUT_SCOPE.into()],
+        };
+        let binding = |v: Option<LocalId>| {
+            let mut path = prefix.clone();
+            path.push(v.map_or_else(|| "_".into(), name));
+            Key::Let(path)
+        };
+        if l.state {
+            values.extend(l.locals.iter().map(|&v| (v, binding(Some(v)))));
+        }
+        bindings.push(if prefix.is_empty() && l.binds_none() {
+            Key::Unnamed
+        } else {
+            binding(l.locals.first().copied())
+        });
+    }
+    bindings.push(Key::Output);
+    (bindings, values)
+}
 
 impl Sites {
     pub fn new(src: &Source, a: &onsa_sema::Analysis, info: &FlowInfo) -> Self {
@@ -124,7 +166,7 @@ impl Sites {
         }
 
         let mut sites = HashMap::new();
-        let mut walk = |root, key: Key, owner| {
+        let mut walk = |root, key: &Key, owner| {
             let mut path = vec![];
             let mut scopes = vec![(owner, 0)];
             let mut stack = vec![(root, 0, 1)];
@@ -178,15 +220,12 @@ impl Sites {
                 }
             }
         };
+        let (bindings, values) = keys(info);
         for (i, l) in info.all_lets().iter().enumerate() {
-            let key = match l.locals.first() {
-                Some(id) => Key::Let(info.signal_names(*id)),
-                None => Key::Unnamed,
-            };
-            walk(l.init, key, Owner::Let(i as u32));
+            walk(l.init, &bindings[i], Owner::Let(i as u32));
         }
         if let Some(e) = info.output {
-            walk(e, Key::Output, Owner::Output);
+            walk(e, &bindings[info.output_index()], Owner::Output);
         }
         // A head and a hoist can occupy the very same expression. Check
         // both indices so finding one cannot hide a missing entry for the other.
@@ -201,20 +240,100 @@ impl Sites {
         for (i, h) in info.hoists.iter().enumerate() {
             check(h.expr, i, info.hoist_of(h.expr).map(|id| id.0));
         }
-        Self(sites)
+        Self { expressions: sites, values }
     }
 
     pub fn set(&self, info: &FlowInfo, of: FieldOf, row: &mut Row) {
         let e = match of {
-            FieldOf::Input(l) => return row.key = Some(Key::Input(info.signal_names(l))),
-            FieldOf::Let(l) => return row.key = Some(Key::Let(info.signal_names(l))),
+            FieldOf::Input(l) | FieldOf::Let(l) => return row.key = Some(self.values[&l].clone()),
             FieldOf::Hoist(h) => info.hoist(h).expr,
             FieldOf::Node(n, Part::Own | Part::Buf) => info.node(n).expr,
             _ => return, // Fixed fields and pieces (these refer to their head).
         };
-        let site = &self.0[&e];
+        let site = &self.expressions[&e];
         row.key = Some(site.key.clone());
         row.path = site.path.clone();
         row.text = Some(site.text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_let_keys_ignore_display_numbers_and_replicas() {
+        let src = include_str!("../../../../tests/spec/flow/flow_inner_let_names.onsa");
+        let mut loaded = crate::Loaded::from_input(crate::PackageInput::single_file("m.onsa", src)).unwrap();
+        let a = crate::analyze_loaded(&mut loaded).unwrap();
+        let bindings = |name| {
+            let id = crate::graph::find_flow(&a, name, None).unwrap();
+            let f = a.analysis.plan(FlowId::decl(id)).unwrap();
+            let (keys, values) = keys(f);
+            assert_eq!(values[&f.inputs[0]], Key::Input(vec!["x".into()]));
+            keys
+        };
+        let key = |path: &str| Key::Let(path.split('.').map(String::from).collect());
+        assert_eq!(bindings("pic"), [key("z"), key("z.d"), key("z.d"), key("saws"), key("saws.p"), Key::Output]);
+        assert_eq!(
+            bindings("replicas"),
+            [
+                key("saws"),
+                key("saws.p"),
+                key("saws.q"),
+                key("saws._"),
+                key("ys"),
+                key("ys.prev_0"),
+                key("m"),
+                key("m.r"),
+                key("m.r.c"),
+                key("m.t"),
+                Key::Output,
+            ]
+        );
+        assert_eq!(
+            bindings("same_names"),
+            [
+                key("v"),
+                key("v.d"),
+                key("v.d"),
+                key("v.d"),
+                key("s"),
+                key("s.prev_0"),
+                key("line"),
+                key("line.buf"),
+                Key::Output,
+            ]
+        );
+        assert_eq!(
+            bindings("depth"),
+            [key("z"), key("z.a"), key("z.a.b"), key("z.a.g"), key("w"), key("w.c"), key("_out.o"), Key::Output,]
+        );
+    }
+
+    #[test]
+    fn nested_let_keys_distinguish_discard_and_output() {
+        let src = "pub flow f(x: F32 at sample) -> F32 at sample {
+  let _ = {
+    let d = x
+    d
+  }
+  let _ = {
+    let d = x
+    d
+  }
+  {
+    let (_, d, e) = (x, x, x)
+    d + e
+  }
+}";
+        let mut loaded = crate::Loaded::from_input(crate::PackageInput::single_file("m.onsa", src)).unwrap();
+        let a = crate::analyze_loaded(&mut loaded).unwrap();
+        assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+        let id = crate::graph::find_flow(&a, "f", None).unwrap();
+        let f = a.analysis.plan(FlowId::decl(id)).unwrap();
+        let discard = Key::Let(vec!["_".into(), "d".into()]);
+        let output = Key::Let(vec!["_out".into(), "d".into()]);
+        assert_eq!(keys(f).0, [Key::Unnamed, discard.clone(), Key::Unnamed, discard, output, Key::Output]);
     }
 }

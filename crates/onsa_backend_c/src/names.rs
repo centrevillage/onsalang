@@ -10,7 +10,7 @@ fn spelling(name: &str) -> String {
     let mut s = String::with_capacity(name.len());
     for c in name.chars() {
         match c {
-            '.' => s.push_str("__"),
+            '.' | '#' => s.push_str("__"),
             c if c.is_ascii_alphanumeric() => s.push(c),
             _ => s.push('_'),
         }
@@ -393,5 +393,14 @@ impl<'m> Names<'m> {
             TypeDefKind::Opaque => Vec::new(),
         };
         (id, parts, 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn nested_let_spelling() {
+        assert_eq!(super::spelling("z.d#2"), "z__d__2");
+        assert_eq!(super::spelling("v.d#3.lp_0"), "v__d__3__lp_0");
     }
 }

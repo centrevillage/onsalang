@@ -412,8 +412,8 @@ impl StateTypes<'_> {
         !self.a.types.has_error(t) && !self.a.types.holds_infer_var(t)
     }
 
-    pub fn delay(&self, node: &PlanNode) -> (String, String) {
-        (node.field_name().into(), node.delay_state_name(|t| self.ty(t)))
+    pub fn delay(&self, info: &FlowInfo, node: &PlanNode) -> (String, String) {
+        (node.field_name(info).into(), node.delay_state_name(|t| self.ty(t)))
     }
 
     pub fn ty(&self, t: TyId) -> String {
@@ -704,7 +704,7 @@ impl Builder<'_> {
                 let node = info.node(id);
                 if part != Part::Own {
                     if node.field == Some(i as u32) {
-                        let (name, ty) = StateTypes { a: self.a, module: self.module }.delay(node);
+                        let (name, ty) = StateTypes { a: self.a, module: self.module }.delay(info, node);
                         out.push(FieldIface { name, ty, ..Default::default() });
                     }
                     out.last_mut().expect("node heading").parts.push(field);

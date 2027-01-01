@@ -325,7 +325,7 @@ pub fn with_probes(
                             ready = Some(p.offset + *offset);
                         }
                         let mut delay = || {
-                            let (field, ty) = types.delay(node);
+                            let (field, ty) = types.delay(info, node);
                             name = Some(field);
                             ty
                         };

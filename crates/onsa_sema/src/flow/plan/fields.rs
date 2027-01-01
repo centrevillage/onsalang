@@ -159,9 +159,9 @@ impl FlowInfo {
     /// The fields of the struct that holds the nodes of `owner`: the
     /// `State` of the flow, or the replica of a `par`.
     pub fn fields_of(&self, owner: Owner) -> &[Field] {
-        match owner {
-            Owner::Let(_) | Owner::Output => &self.fields,
-            Owner::Par(p) => match &self.node(p).kind {
+        match self.replica(owner) {
+            None => &self.fields,
+            Some(p) => match &self.node(p).kind {
                 PlanKind::Par { fields, .. } => fields,
                 _ => &[],
             },
@@ -180,7 +180,8 @@ impl FlowInfo {
     pub fn field(&self, of: FieldOf) -> Option<&str> {
         let fields = match of {
             FieldOf::Node(id, _) => self.fields_of(self.node(id).owner),
-            FieldOf::Hoist(h) => self.fields_of(self.hoist(h).owner),
+            FieldOf::Let(v) => self.fields_of(Owner::Let(*self.let_of_local().get(&v)? as u32)),
+            FieldOf::Hoist(h) if matches!(self.hoist(h).owner, Owner::Par(_)) => self.fields_of(self.hoist(h).owner),
             _ => &self.fields,
         };
         Some(fields.get(self.field_at(of)? as usize)?.name.as_str())
@@ -203,7 +204,7 @@ pub(super) fn build(a: &mut Analysis, key: FlowId, latency: bool, check: Option<
     let mut top = Vec::new();
     let field = |of: FieldOf, name: &str| Field { name: name.to_string(), of, bulk: false };
     let fixed = |of: FieldOf| field(of, of.fixed().unwrap().name());
-    let local = |of: fn(LocalId) -> FieldOf, v: LocalId| field(of(v), &p.body.locals[v.0 as usize].name);
+    let input = |v| field(FieldOf::Input(v), p.signal_path(v));
     if p.stored(Kept::SampleRate) {
         top.push(fixed(FieldOf::SampleRate));
     }
@@ -213,11 +214,8 @@ pub(super) fn build(a: &mut Analysis, key: FlowId, latency: bool, check: Option<
     if p.wide() {
         top.push(fixed(FieldOf::TickHi));
     }
-    top.extend(p.inputs.iter().filter(|&&v| p.stored(Kept::Local(v))).map(|&v| local(FieldOf::Input, v)));
-    for (k, l) in p.direct_lets() {
-        if l.state {
-            top.extend(l.locals.iter().map(|&v| local(FieldOf::Let, v)));
-        }
+    top.extend(p.inputs.iter().filter(|&&v| p.stored(Kept::Local(v))).map(|&v| input(v)));
+    for (k, _) in p.direct_lets() {
         s.contents(Owner::Let(k as u32), &mut top);
     }
     s.contents(Owner::Output, &mut top);
@@ -400,6 +398,15 @@ impl Structs<'_> {
     /// its anonymous nodes. This order is independent of phase work.
     fn contents(&mut self, owner: Owner, out: &mut Vec<Field>) {
         let info = self.info;
+        if let Owner::Let(k) = owner {
+            let l = info.let_at(k as usize);
+            if l.state {
+                for &v in &l.locals {
+                    let name = info.relative(owner, info.signal_path(v)).to_owned();
+                    out.push(Field { name, of: FieldOf::Let(v), bulk: false });
+                }
+            }
+        }
         // A whole call precedes every node of its arguments.
         let mut nodes = info.roots(owner);
         if let [first, rest @ ..] = nodes
@@ -431,21 +438,44 @@ impl Structs<'_> {
             return;
         }
         let n = info.node(id);
-        let start = out.len() as u32;
-        let own = n.field_name();
-        // Of a guard, the name of its held output reads which is the outermost.
-        let outermost =
-            guard_parts(n).into_iter().filter_map(|p| if let Part::Held(g) = p { Some(g) } else { None }).max();
-        let mut push = |part: Part| {
+        if matches!(n.kind, PlanKind::Par { .. }) {
+            let mut inner = Vec::new();
+            self.contents(Owner::Par(id), &mut inner);
+            let hoists = info.hoists.iter().enumerate().filter(|(_, x)| x.owner == Owner::Par(id));
+            let hoist = |(h, x): (usize, &Hoist)| Field {
+                name: x.name.clone(),
+                of: FieldOf::Hoist(HoistId(h as u32)),
+                bulk: false,
+            };
+            inner.extend(hoists.map(hoist));
+            // S-1593. Omit the `par` field for empty replicas but keep its original name if only hoists remain.
+            if inner.is_empty() {
+                return;
+            }
+            self.pars[id.0 as usize] = inner;
+        }
+        self.at[id.0 as usize] = Some(out.len() as u32);
+        let own = n.field_name(info);
+        n.parts(|part, outermost| {
             out.push(Field { name: names::part(own, part, outermost), of: FieldOf::Node(id, part), bulk: false })
-        };
+        });
+    }
+}
+
+impl PlanNode {
+    /// The same parts occupy names (§11.6) and receive fields (§12.4).
+    pub(super) fn parts(&self, mut emit: impl FnMut(Part, Option<u32>)) {
+        let n = self;
+        // Of a guard, the name of its held output reads which is the outermost.
+        let read = guard_parts(n);
+        let outermost = read.iter().copied().filter_map(|p| if let Part::Held(g) = p { Some(g) } else { None }).max();
+        let mut push = |part| emit(part, outermost);
         // §11.6 (S-1208, S-1220): after its state, by the modifiers of its chain inner
         // first, the rings then the array of a boundary, of a guard what its table reads.
         let mut parts = Vec::new();
         for (b, at) in (0u32..).zip(&n.bounds) {
             parts.extend(at.parts(b).map(|part| (at.at, part)));
         }
-        let read = guard_parts(n);
         for (g, at) in (0u32..).zip(&n.guards) {
             let of = [Part::On(g), Part::Count(g), Part::Held(g)];
             parts.extend(of.into_iter().filter(|p| read.contains(p)).map(|p| (at.at, p)));
@@ -466,25 +496,7 @@ impl Structs<'_> {
                 }
                 Some(init)
             }
-            PlanKind::Instance { .. } => {
-                push(Part::Own);
-                None
-            }
-            PlanKind::Par { .. } => {
-                let mut inner = Vec::new();
-                self.contents(Owner::Par(id), &mut inner);
-                let hoists = info.hoists.iter().enumerate().filter(|(_, x)| x.owner == Owner::Par(id));
-                let hoist = |(h, x): (usize, &Hoist)| Field {
-                    name: x.name.clone(),
-                    of: FieldOf::Hoist(HoistId(h as u32)),
-                    bulk: false,
-                };
-                inner.extend(hoists.map(hoist));
-                // S-1593. Omit the `par` field for empty replicas but keep its original name if only hoists remain.
-                if inner.is_empty() {
-                    return;
-                }
-                self.pars[id.0 as usize] = inner;
+            PlanKind::Instance { .. } | PlanKind::Par { .. } => {
                 push(Part::Own);
                 None
             }
@@ -498,7 +510,6 @@ impl Structs<'_> {
             push(Part::Ran);
         }
         n.late_flags().into_iter().for_each(&mut push);
-        self.at[id.0 as usize] = Some(start);
     }
 }
 
