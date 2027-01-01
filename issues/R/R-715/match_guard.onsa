@@ -1,0 +1,11 @@
+pub struct Note { vel: F32, pitch: F32 }
+fn mk(n: U32) -> F32 { F32.from(n) }
+pub flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample { x * c }
+pub flow ev(x: F32 at sample, m: Note at event) -> F32 at sample { x * m.vel }
+pub flow lp(x: F32 at sample) -> F32 at sample { x * 0.5 + prev~(x) * 0.5 }
+pub struct N2 { vel: F32 }
+fn isn(m: Note) -> Bool { m.vel > 0.0 }
+pub flow f(x: F32 at sample, gate: Bool at sample, g2: Bool at param, p: F32 at param, n: U32 at init, m: Note at event) -> F32 at sample {
+  pp~(x, match p { _ if g2 => { let c = mk(n)
+      c }, _ => 0.0 })
+}

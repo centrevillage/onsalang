@@ -1,5 +1,6 @@
 //! A flow plan is identified by its declaration and the stages of its inputs.
 
+use super::reads::Reason;
 use super::*;
 
 /// The plan of a flow. Zero is the declaration as written.
@@ -509,7 +510,9 @@ pub(super) fn build(
     if info.complete {
         info.mark_gone(id, &a.inputs.never);
         info.checks = m.checks;
-        if let Some(span) = pending_inner(info, ast, &m.hoisted, m.blocked, m.later) {
+        if let Some((span, _reason)) = pending_inner(info, ast, &m.hoisted, m.blocked, &m.statements, m.later) {
+            #[cfg(test)]
+            tests::PENDING.with(|p| p.borrow_mut().push((id, _reason)));
             info.complete = false;
             return reads::unused(a, id, ast, info)
                 .or_else(|| Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[])));
@@ -523,23 +526,45 @@ pub(super) fn build(
     m.diag
 }
 
-/// M11-06 Ce. Require one evaluation per statement. The roots
+// A whole modifier condition has its own evaluation, even at stage end.
+// A check or tick in a sibling branch does not enclose the statement.
+fn pending_work(info: &FlowInfo, ast: &onsa_syntax::ast::Ast, e: ExprId, s: ClockStage) -> Option<Reason> {
+    let guarded = hoist::GUARDED.contains(&s);
+    if !(guarded || s.slow_tick() || matches!(s, ClockStage::Event(_))) {
+        return Some(Reason::UnsupportedStage);
+    }
+    if info.late.contains(&e) {
+        return Some(Reason::LateWork);
+    }
+    if info.contains_statement(ast.expr(e).span) {
+        if info.checks.contains_key(&e) {
+            return Some(Reason::Check);
+        }
+        if !guarded {
+            return Some(Reason::TickUnit);
+        }
+    }
+    None
+}
+
+/// Require one evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
 fn pending_inner(
     info: &FlowInfo,
     ast: &onsa_syntax::ast::Ast,
     hoisted: &[hoist::Marked],
-    mut closed: HashSet<usize>,
+    mut closed: HashMap<usize, Reason>,
+    statements: &HashMap<ExprId, Reason>,
     later: Option<Span>,
-) -> Option<Span> {
-    if later.is_some() {
-        return later;
+) -> Option<(Span, Reason)> {
+    if let Some(span) = later {
+        return Some((span, Reason::Later));
     }
     let inner = |l: &FlowLet| !info.scopes.direct(l.block);
     let rows = info.all_lets().iter().enumerate().filter(|(_, l)| inner(l));
     let (_, first) = rows.clone().next()?;
     if rows.clone().count() != info.positions.len() {
-        return Some(first.span);
+        return Some((first.span, Reason::Unplaced));
     }
     // A feedback loop may pass through an intermediate binding that
     // neither writes nor names the delay. Use the full reads (including
@@ -555,6 +580,7 @@ fn pending_inner(
             loop_roots.extend(c.lets.into_iter().map(|k| info.work_root(k)));
         }
     }
+    let mut allowed = HashSet::default();
     let mut conditions = HashSet::default();
     let mut omitted = HashSet::default();
     for (i, (node, &k)) in info.nodes.iter().zip(info.node_owners()).enumerate() {
@@ -565,48 +591,49 @@ fn pending_inner(
             omitted.insert(root);
         }
         if state && loop_roots.contains(&root) {
-            closed.insert(root);
+            closed.entry(root).or_insert(Reason::Loop);
+        }
+        if let PlanKind::Vdelay { split: VdelaySplit::Keep(s), .. } = node.kind {
+            allowed.insert((root as u32, s));
         }
         conditions.extend(node.chain.iter().filter_map(|m| m.cond));
     }
-    // Only init/param values can enclose statements here. Their
-    // evaluations are checked separately against the root below.
-    let mut allowed = HashSet::default();
-    // A check in a sibling branch has its own work, like an independent hoist.
     let checks = info.checks.iter().map(|(&e, &s)| (e, s));
     for (e, s) in hoisted.iter().map(|&(e, s, ..)| (e, s)).chain(checks) {
         let k = info.innermost_let(e).map_or(info.output_index(), |k| info.work_root(k));
-        let span = ast.expr(e).span;
-        let independent = (hoist::GUARDED.contains(&s) || s.slow_tick() || matches!(s, ClockStage::Event(_)))
-            && !info.late.contains(&e)
-            && (!info.contains_statement(span) || hoist::GUARDED.contains(&s) && !info.checks.contains_key(&e));
-        if !conditions.contains(&e) && !independent {
-            closed.insert(k);
+        if !conditions.contains(&e)
+            && let Some(reason) = pending_work(info, ast, e, s)
+        {
+            closed.entry(k).or_insert(reason);
         }
         allowed.insert((k as u32, s));
     }
     for &(k, _) in info.work.difference(&allowed) {
-        closed.insert(k as usize);
+        closed.entry(k as usize).or_insert(Reason::Unplaced);
     }
     for (k, l) in rows {
-        let local = info.position(l.init).is_some_and(|p| {
-            let replica = match info.scopes.replica.get(&k) {
-                Some(e) => info.node_of.get(e).is_some_and(|&id| p.pars.last() == Some(&id)),
-                None => p.pars.is_empty(),
-            };
-            let available = match p.place {
-                hoist::Place::Const => l.stage == Clock::Const,
-                hoist::Place::Here | hoist::Place::Alias => {
-                    !omitted.contains(&p.root)
-                        && l.stage.stage().is_some_and(|s| s <= p.at)
-                        && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| at >= p.at)))
+        let root = info.work_root(k);
+        if let Some(&reason) = statements.get(&l.init).or_else(|| closed.get(&root)) {
+            return Some((l.span, reason));
+        }
+        let Some(p) = info.position(l.init) else { return Some((l.span, Reason::Unplaced)) };
+        let replica = match info.scopes.replica.get(&k) {
+            Some(e) => info.node_of.get(e).is_some_and(|&id| p.pars.last() == Some(&id)),
+            None => p.pars.is_empty(),
+        };
+        let available = match p.place {
+            hoist::Place::Const => l.stage == Clock::Const,
+            hoist::Place::Here | hoist::Place::Alias => {
+                if omitted.contains(&p.root) {
+                    return Some((l.span, Reason::Gone));
                 }
-                _ => false,
-            };
-            replica && available && p.root == info.work_root(k) && !closed.contains(&p.root)
-        });
-        if !local {
-            return Some(l.span);
+                l.stage.stage().is_some_and(|s| s <= p.at)
+                    && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.iter().all(|&at| at >= p.at)))
+            }
+            _ => false,
+        };
+        if !replica || !available || p.root != root {
+            return Some((l.span, Reason::Unplaced));
         }
     }
     None

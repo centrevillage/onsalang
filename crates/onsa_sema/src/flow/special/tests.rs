@@ -578,6 +578,11 @@ impl Analysis {
     }
 }
 
+fn pending(pkg: &Package, f: &FlowInfo) -> Option<Reason> {
+    pending_inner(f, &pkg.modules[0].parsed.ast, &[], HashMap::default(), &HashMap::default(), None)
+        .map(|(_, reason)| reason)
+}
+
 #[test]
 fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
     let pkg = crate::tests::pkg(&[(
@@ -594,18 +599,32 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
     let a = specialized(&pkg);
     assert!(a.diagnostics.is_empty());
     let mut f = a.plan(decl(&a, "f")).unwrap().clone();
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_none());
+    assert!(pending(&pkg, &f).is_none());
     let y = f.let_at(1).locals[0];
     assert_eq!(f.own_stage(y), Some(ClockStage::SAMPLE));
     assert!(!f.let_at(1).state);
     f.read_at.get_mut(&y).unwrap().insert(ClockStage::Param);
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_some());
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
     f.read_at.get_mut(&y).unwrap().remove(&ClockStage::Param);
+    // Isolate the work checks from the earlier reasons on the same root.
+    let e = f.let_at(1).init;
+    f.work.insert((f.work_root(1) as u32, ClockStage::Param));
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
+    f.checks.insert(e, ClockStage::Param);
+    assert_eq!(pending(&pkg, &f), None);
+    f.late.insert(e);
+    assert_eq!(pending(&pkg, &f), Some(Reason::LateWork));
+    f.checks.insert(e, ClockStage::SAMPLE);
+    assert_eq!(pending(&pkg, &f), Some(Reason::UnsupportedStage));
+    f.late.remove(&e);
+    f.checks.remove(&e);
+    f.work.clear();
+    assert_eq!(pending(&pkg, &f), None);
     let key = (f.let_at(2).init, reads::UseId::Position);
     f.positions.insert(key, None);
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_some());
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
     f.positions.remove(&key);
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_some());
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
 }
 
 #[test]
@@ -888,10 +907,10 @@ pub flow f(x: I32 at sample) -> I32 at sample {
     let key = (f.let_at(1).init, reads::UseId::Position);
     // pending_inner runs before the callees add their stage work.
     f.work.clear();
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_none());
+    assert!(pending(&pkg, &f).is_none());
     let p = f.positions.get_mut(&key).unwrap().as_mut().unwrap();
     assert_eq!(p.pars.pop(), Some(NodeId(0)));
-    assert!(pending_inner(&f, &pkg.modules[0].parsed.ast, &[], HashSet::default(), None).is_some());
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
     let mut inputs = crate::ConstInputs::default();
     inputs.never.insert((id.flow, f.nodes[1].expr));
     let a = crate::fresh(&pkg, &inputs);
@@ -925,4 +944,48 @@ fn a_specialized_inner_value_under_at_has_its_own_field() {
         let f = a.plan(calls(call)[0]).unwrap();
         assert!(f.let_at(0).state && f.hoists.is_empty());
     }
+}
+
+thread_local! {
+    pub(super) static PENDING: std::cell::RefCell<Vec<(DefId, Reason)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[test]
+fn inner_let_reasons() {
+    use Reason::*;
+    let expected = [
+        ("kept", VdelayKeep),
+        ("feedback", Feedback),
+        ("saved_statement", Saved),
+        ("saved_read", Saved),
+        ("cut", OutOfScope),
+        ("cut_alias", OutOfScope),
+        ("argument", ArgumentOnly),
+        ("argument_alias", ArgumentOnly),
+        ("later", Later),
+        ("stateful", Loop),
+        ("omitted", Gone),
+        ("late", Feedback),
+        ("event_operand", TickUnit),
+        ("slow_operand", TickUnit),
+        ("param_check", Check),
+        ("event_check", Check),
+        ("branch_in_value", TwoEvaluations),
+        ("guarded", GuardedField),
+        ("unmarked", UnmarkedRead),
+        ("scrutinee", Revisited),
+    ];
+    // Supply the fold of the dead branch, as the driver does on its next pass.
+    let pkg = crate::tests::pkg(&[("main", include_str!("inner_reasons.onsa"))]);
+    let a = specialized(&pkg);
+    let id = decl(&a, "omitted");
+    let mut inputs = crate::ConstInputs::default();
+    inputs.never.insert((id.flow, a.plan(id).unwrap().nodes[0].expr));
+    PENDING.with(|p| p.borrow_mut().clear());
+    let a = crate::fresh(&pkg, &inputs);
+    let pending = PENDING.take();
+    let actual: BTreeMap<_, _> = pending.iter().map(|&(id, reason)| (a.def(id).name.as_str(), reason)).collect();
+    assert_eq!(actual, BTreeMap::from(expected));
+    assert_eq!(a.diagnostics.len(), expected.len(), "{:?}", a.diagnostics);
+    assert!(a.diagnostics.iter().all(|d| d.feature == Some(Feature::InnerLet)));
 }

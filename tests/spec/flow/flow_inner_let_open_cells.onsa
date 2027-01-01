@@ -1,0 +1,1572 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.10", "§11.11", "§9.2"]
+
+// M11-06 U-S/t, S-1513 (amended): a net of values for the forms that stay open, one form per cell that the other cases of the lets of nested blocks do not have. A statement (a `let _` in a block) runs at the stage of the unit
+// that evaluates the block as a part of its value, or at a slower one. Each pair has the statement in the block (`split_X`) and the same work written outside it (`direct_X`), with the values and the panics derived by hand.
+// The cells: unit of the value (let of the body, output, inner let, hoisted expression holding the block, argument of a part, condition of a modifier) x stage of the statement (before the unit, same as the unit) x
+// condition on the path to the block (none, a bare name, a computed expression). Then the forms in a `par`, the arguments read as a slower input (§11.3), the conditions whose unit is not the unit of the statement,
+// and the conditions of modifiers that are a block as a whole.
+// §11.3: "中のブロックの `let` の値は、その `let` を書いた位置の式として、読まれるか、どこで読まれるかによらず評価する"; "条件の位置の中の `init`・`param` の式は、その位置を選ぶ条件…が全て `init`・`param` の段で決まるなら、式の段と条件の段のうち最も速い段で、条件が成り立つときだけ評価する。
+// 条件のどれかが `init`・`param` より後の段…で決まるなら巻き上げず、評価が届いたときに評価する"; "`param` の式の値と panic は、`process` の呼び出しごとに 1 回（0 フレームの呼び出しでも、§11.6）"; "`init` の段の式の panic は `init` で起きる".
+// §11.5: "引数と条件の値が読まない `let` は、引数の一部に数えない"; "枝の中の部品は、選ぶ側がその枝を指す間だけ動く".
+
+const NONE: [I32; 0] = []
+const UNONE: [U32; 0] = []
+const BNONE: [Bool; 0] = []
+const K: I32 = 4
+
+pub rt fn keep[T: Copy](v: T) -> T {
+  v
+}
+
+pub flow accu(x: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n
+}
+
+pub flow accu_u(x: U32 at sample) -> U32 at sample {
+  let n: U32 = prev~(^n) + x
+  n
+}
+
+// A sum of `x + c` that the part keeps.
+pub flow add(x: I32 at sample, c: I32 at sample) -> I32 at sample {
+  let n: I32 = prev~(^n) + x + c
+  n
+}
+
+// A sum of `x` that the part keeps, and `c` added to it.
+pub flow pp(x: I32 at sample, c: I32 at param) -> I32 at sample {
+  let n: I32 = prev~(^n) + x
+  n + c
+}
+
+pub flow ticks() -> I32 at sample {
+  let n: I32 = prev~(^n) + 1
+  n
+}
+
+// ---------------------------------------------------------------- the value of a let of the body
+
+pub flow split_let_before_name(x: I32 at sample, kb: Bool at init, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let g = if kb {
+    let _ = 100 / k
+    p
+  } else {
+    1
+  }
+  x + g
+}
+
+pub flow direct_let_before_name(x: I32 at sample, kb: Bool at init, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = if kb { 100 / k } else { 0 }
+  let g = if kb { p } else { 1 }
+  x + g
+}
+
+test "let_before_name: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_let_before_name.render(split_let_before_name.Config { kb: true, k: 5 }, split_let_before_name.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 23
+  let d0 = direct_let_before_name.render(direct_let_before_name.Config { kb: true, k: 5 }, direct_let_before_name.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 23
+  let s1 = split_let_before_name.render(split_let_before_name.Config { kb: false, k: 0 }, split_let_before_name.Params { p: 3 }, xs, 8.0)
+  assert s1.out[0] == 11 && s1.out[1] == 21
+  let d1 = direct_let_before_name.render(direct_let_before_name.Config { kb: false, k: 0 }, direct_let_before_name.Params { p: 3 }, xs, 8.0)
+  assert d1.out[0] == 11 && d1.out[1] == 21
+}
+
+test "let_before_name split: the statement of init panics at init" {
+  let _ = split_let_before_name.init(split_let_before_name.Config { kb: true, k: 0 }, 8.0) //~ PANIC "let_before_name split: the statement of init panics at init"
+}
+
+test "let_before_name direct: the statement of init panics at init" {
+  let _ = direct_let_before_name.init(direct_let_before_name.Config { kb: true, k: 0 }, 8.0) //~ PANIC "let_before_name direct: the statement of init panics at init"
+}
+
+pub flow split_let_before_computed(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  let g = if n > 0 {
+    let _ = 100 / (n * (n - 2))
+    p
+  } else {
+    7
+  }
+  x + g
+}
+
+pub flow direct_let_before_computed(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = if n > 0 { 100 / (n * (n - 2)) } else { 0 }
+  let g = if n > 0 { p } else { 7 }
+  x + g
+}
+
+test "let_before_computed: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_let_before_computed.render(split_let_before_computed.Config { n: 3 }, split_let_before_computed.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 23
+  let d0 = direct_let_before_computed.render(direct_let_before_computed.Config { n: 3 }, direct_let_before_computed.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 23
+  let s1 = split_let_before_computed.render(split_let_before_computed.Config { n: 0 }, split_let_before_computed.Params { p: 3 }, xs, 8.0)
+  assert s1.out[0] == 17 && s1.out[1] == 27
+  let d1 = direct_let_before_computed.render(direct_let_before_computed.Config { n: 0 }, direct_let_before_computed.Params { p: 3 }, xs, 8.0)
+  assert d1.out[0] == 17 && d1.out[1] == 27
+}
+
+test "let_before_computed split: the statement of init panics at init" {
+  let _ = split_let_before_computed.init(split_let_before_computed.Config { n: 2 }, 8.0) //~ PANIC "let_before_computed split: the statement of init panics at init"
+}
+
+test "let_before_computed direct: the statement of init panics at init" {
+  let _ = direct_let_before_computed.init(direct_let_before_computed.Config { n: 2 }, 8.0) //~ PANIC "let_before_computed direct: the statement of init panics at init"
+}
+
+pub flow split_let_same_name(x: I32 at sample, b: Bool at param, p: I32 at param) -> I32 at sample {
+  let g = if b {
+    let _ = 100 / p
+    p
+  } else {
+    -1
+  }
+  x + g
+}
+
+pub flow direct_let_same_name(x: I32 at sample, b: Bool at param, p: I32 at param) -> I32 at sample {
+  let _ = if b { 100 / p } else { 0 }
+  let g = if b { p } else { -1 }
+  x + g
+}
+
+test "let_same_name: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_let_same_name.render(split_let_same_name.Params { b: true, p: 3 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 23
+  let d0 = direct_let_same_name.render(direct_let_same_name.Params { b: true, p: 3 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 23
+  let s1 = split_let_same_name.render(split_let_same_name.Params { b: false, p: 0 }, xs, 8.0)
+  assert s1.out[0] == 9 && s1.out[1] == 19
+  let d1 = direct_let_same_name.render(direct_let_same_name.Params { b: false, p: 0 }, xs, 8.0)
+  assert d1.out[0] == 9 && d1.out[1] == 19
+}
+
+test "let_same_name split: the statement of param panics at a call of no frame" {
+  let _ = split_let_same_name.render(split_let_same_name.Params { b: true, p: 0 }, NONE, 8.0) //~ PANIC "let_same_name split: the statement of param panics at a call of no frame"
+}
+
+test "let_same_name direct: the statement of param panics at a call of no frame" {
+  let _ = direct_let_same_name.render(direct_let_same_name.Params { b: true, p: 0 }, NONE, 8.0) //~ PANIC "let_same_name direct: the statement of param panics at a call of no frame"
+}
+
+// ---------------------------------------------------------------- the output
+
+pub flow split_output_before_name(x: I32 at sample, b: Bool at param, p: I32 at param) -> I32 at sample {
+  if b {
+    let _ = 100 / p
+    x * 2
+  } else {
+    x
+  }
+}
+
+pub flow direct_output_before_name(x: I32 at sample, b: Bool at param, p: I32 at param) -> I32 at sample {
+  let _ = if b { 100 / p } else { 0 }
+  if b { x * 2 } else { x }
+}
+
+test "output_before_name: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_output_before_name.render(split_output_before_name.Params { b: true, p: 1 }, xs, 8.0)
+  assert s0.out[0] == 20 && s0.out[1] == 40
+  let d0 = direct_output_before_name.render(direct_output_before_name.Params { b: true, p: 1 }, xs, 8.0)
+  assert d0.out[0] == 20 && d0.out[1] == 40
+  let s1 = split_output_before_name.render(split_output_before_name.Params { b: false, p: 0 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_output_before_name.render(direct_output_before_name.Params { b: false, p: 0 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "output_before_name split: the statement of param panics at a call of no frame" {
+  let _ = split_output_before_name.render(split_output_before_name.Params { b: true, p: 0 }, NONE, 8.0) //~ PANIC "output_before_name split: the statement of param panics at a call of no frame"
+}
+
+test "output_before_name direct: the statement of param panics at a call of no frame" {
+  let _ = direct_output_before_name.render(direct_output_before_name.Params { b: true, p: 0 }, NONE, 8.0) //~ PANIC "output_before_name direct: the statement of param panics at a call of no frame"
+}
+
+// ---------------------------------------------------------------- the value of an inner let
+
+pub flow split_inner_before_none(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let y = {
+    let h = {
+      let _ = 100 / k
+      p + 1
+    }
+    h * x
+  }
+  y
+}
+
+pub flow direct_inner_before_none(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = 100 / k
+  let y = (p + 1) * x
+  y
+}
+
+test "inner_before_none: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_inner_before_none.render(split_inner_before_none.Config { k: 1 }, split_inner_before_none.Params { p: 2 }, xs, 8.0)
+  assert s0.out[0] == 30 && s0.out[1] == 60
+  let d0 = direct_inner_before_none.render(direct_inner_before_none.Config { k: 1 }, direct_inner_before_none.Params { p: 2 }, xs, 8.0)
+  assert d0.out[0] == 30 && d0.out[1] == 60
+}
+
+test "inner_before_none split: the statement of init panics at init" {
+  let _ = split_inner_before_none.init(split_inner_before_none.Config { k: 0 }, 8.0) //~ PANIC "inner_before_none split: the statement of init panics at init"
+}
+
+test "inner_before_none direct: the statement of init panics at init" {
+  let _ = direct_inner_before_none.init(direct_inner_before_none.Config { k: 0 }, 8.0) //~ PANIC "inner_before_none direct: the statement of init panics at init"
+}
+
+pub flow split_inner_before_name(x: I32 at sample, kb: Bool at init, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let y = if kb {
+    let h = {
+      let _ = 100 / k
+      p + 1
+    }
+    h * x
+  } else {
+    x
+  }
+  y
+}
+
+pub flow direct_inner_before_name(x: I32 at sample, kb: Bool at init, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = if kb { 100 / k } else { 0 }
+  let y = if kb { (p + 1) * x } else { x }
+  y
+}
+
+test "inner_before_name: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_inner_before_name.render(split_inner_before_name.Config { kb: true, k: 1 }, split_inner_before_name.Params { p: 2 }, xs, 8.0)
+  assert s0.out[0] == 30 && s0.out[1] == 60
+  let d0 = direct_inner_before_name.render(direct_inner_before_name.Config { kb: true, k: 1 }, direct_inner_before_name.Params { p: 2 }, xs, 8.0)
+  assert d0.out[0] == 30 && d0.out[1] == 60
+  let s1 = split_inner_before_name.render(split_inner_before_name.Config { kb: false, k: 0 }, split_inner_before_name.Params { p: 2 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_inner_before_name.render(direct_inner_before_name.Config { kb: false, k: 0 }, direct_inner_before_name.Params { p: 2 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "inner_before_name split: the statement of init panics at init" {
+  let _ = split_inner_before_name.init(split_inner_before_name.Config { kb: true, k: 0 }, 8.0) //~ PANIC "inner_before_name split: the statement of init panics at init"
+}
+
+test "inner_before_name direct: the statement of init panics at init" {
+  let _ = direct_inner_before_name.init(direct_inner_before_name.Config { kb: true, k: 0 }, 8.0) //~ PANIC "inner_before_name direct: the statement of init panics at init"
+}
+
+pub flow split_inner_before_computed(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if p > 0 {
+    let h = {
+      let _ = 100 / (p - 2)
+      x + 1
+    }
+    h * 2
+  } else {
+    x
+  }
+}
+
+pub flow direct_inner_before_computed(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = if p > 0 { 100 / (p - 2) } else { 0 }
+  if p > 0 { (x + 1) * 2 } else { x }
+}
+
+test "inner_before_computed: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_inner_before_computed.render(split_inner_before_computed.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 22 && s0.out[1] == 42
+  let d0 = direct_inner_before_computed.render(direct_inner_before_computed.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 22 && d0.out[1] == 42
+  let s1 = split_inner_before_computed.render(split_inner_before_computed.Params { p: -1 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_inner_before_computed.render(direct_inner_before_computed.Params { p: -1 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "inner_before_computed split: the statement of param panics at a call of no frame" {
+  let _ = split_inner_before_computed.render(split_inner_before_computed.Params { p: 2 }, NONE, 8.0) //~ PANIC "inner_before_computed split: the statement of param panics at a call of no frame"
+}
+
+test "inner_before_computed direct: the statement of param panics at a call of no frame" {
+  let _ = direct_inner_before_computed.render(direct_inner_before_computed.Params { p: 2 }, NONE, 8.0) //~ PANIC "inner_before_computed direct: the statement of param panics at a call of no frame"
+}
+
+pub flow split_inner_same_none(x: I32 at sample) -> I32 at sample {
+  let y = {
+    let h = {
+      let _ = 100 / x
+      x + 1
+    }
+    h * 2
+  }
+  y
+}
+
+pub flow direct_inner_same_none(x: I32 at sample) -> I32 at sample {
+  let _ = 100 / x
+  let y = (x + 1) * 2
+  y
+}
+
+test "inner_same_none: the values" {
+  let xs: [I32; 2] = [1, 2]
+  let s0 = split_inner_same_none.render(xs, 8.0)
+  assert s0.out[0] == 4 && s0.out[1] == 6
+  let d0 = direct_inner_same_none.render(xs, 8.0)
+  assert d0.out[0] == 4 && d0.out[1] == 6
+  let _ = split_inner_same_none.render(NONE, 8.0)
+  let _ = direct_inner_same_none.render(NONE, 8.0)
+}
+
+test "inner_same_none split: the statement of sample panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = split_inner_same_none.render(zs, 8.0) //~ PANIC "inner_same_none split: the statement of sample panics at the sample where x is 0"
+}
+
+test "inner_same_none direct: the statement of sample panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = direct_inner_same_none.render(zs, 8.0) //~ PANIC "inner_same_none direct: the statement of sample panics at the sample where x is 0"
+}
+
+pub flow split_inner_same_name(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  if gate {
+    let h = {
+      let _ = 100 / x
+      x + 1
+    }
+    h * 2
+  } else {
+    x
+  }
+}
+
+pub flow direct_inner_same_name(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  let _ = if gate { 100 / x } else { 0 }
+  if gate { (x + 1) * 2 } else { x }
+}
+
+test "inner_same_name: the values" {
+  let xs: [I32; 4] = [1, 2, 0, 4]
+  let gs: [Bool; 4] = [true, false, false, true]
+  let s0 = split_inner_same_name.render(split_inner_same_name.In { x: xs, gate: gs }, 8.0)
+  assert s0.out[0] == 4 && s0.out[1] == 2 && s0.out[2] == 0 && s0.out[3] == 10
+  let d0 = direct_inner_same_name.render(direct_inner_same_name.In { x: xs, gate: gs }, 8.0)
+  assert d0.out[0] == 4 && d0.out[1] == 2 && d0.out[2] == 0 && d0.out[3] == 10
+}
+
+test "inner_same_name split: the statement panics at the sample of the branch where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let gs: [Bool; 2] = [false, true]
+  let _ = split_inner_same_name.render(split_inner_same_name.In { x: zs, gate: gs }, 8.0) //~ PANIC "inner_same_name split: the statement panics at the sample of the branch where x is 0"
+}
+
+test "inner_same_name direct: the statement panics at the sample of the branch where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let gs: [Bool; 2] = [false, true]
+  let _ = direct_inner_same_name.render(direct_inner_same_name.In { x: zs, gate: gs }, 8.0) //~ PANIC "inner_same_name direct: the statement panics at the sample of the branch where x is 0"
+}
+
+pub flow split_inner_same_computed(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if p > 0 {
+    let h = {
+      let _ = 100 / (p - 2)
+      p + 1
+    }
+    h * x
+  } else {
+    x
+  }
+}
+
+pub flow direct_inner_same_computed(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = if p > 0 { 100 / (p - 2) } else { 0 }
+  if p > 0 { (p + 1) * x } else { x }
+}
+
+test "inner_same_computed: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_inner_same_computed.render(split_inner_same_computed.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 40 && s0.out[1] == 80
+  let d0 = direct_inner_same_computed.render(direct_inner_same_computed.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 40 && d0.out[1] == 80
+  let s1 = split_inner_same_computed.render(split_inner_same_computed.Params { p: -1 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_inner_same_computed.render(direct_inner_same_computed.Params { p: -1 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "inner_same_computed split: the statement of param panics at a call of no frame" {
+  let _ = split_inner_same_computed.render(split_inner_same_computed.Params { p: 2 }, NONE, 8.0) //~ PANIC "inner_same_computed split: the statement of param panics at a call of no frame"
+}
+
+test "inner_same_computed direct: the statement of param panics at a call of no frame" {
+  let _ = direct_inner_same_computed.render(direct_inner_same_computed.Params { p: 2 }, NONE, 8.0) //~ PANIC "inner_same_computed direct: the statement of param panics at a call of no frame"
+}
+
+// ---------------------------------------------------------------- a hoisted expression that holds the block as a part
+
+pub flow split_hoist_before_none(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  x * (({
+    let _ = 100 / k
+    p
+  }) + 1)
+}
+
+pub flow direct_hoist_before_none(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = 100 / k
+  x * (p + 1)
+}
+
+test "hoist_before_none: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_hoist_before_none.render(split_hoist_before_none.Config { k: 1 }, split_hoist_before_none.Params { p: 2 }, xs, 8.0)
+  assert s0.out[0] == 30 && s0.out[1] == 60
+  let d0 = direct_hoist_before_none.render(direct_hoist_before_none.Config { k: 1 }, direct_hoist_before_none.Params { p: 2 }, xs, 8.0)
+  assert d0.out[0] == 30 && d0.out[1] == 60
+}
+
+test "hoist_before_none split: the statement of init panics at init" {
+  let _ = split_hoist_before_none.init(split_hoist_before_none.Config { k: 0 }, 8.0) //~ PANIC "hoist_before_none split: the statement of init panics at init"
+}
+
+test "hoist_before_none direct: the statement of init panics at init" {
+  let _ = direct_hoist_before_none.init(direct_hoist_before_none.Config { k: 0 }, 8.0) //~ PANIC "hoist_before_none direct: the statement of init panics at init"
+}
+
+pub flow split_hoist_before_name(x: I32 at sample, kb: Bool at init, k: I32 at init, p: I32 at param) -> I32 at sample {
+  x + (if kb {
+    let _ = 100 / k
+    p
+  } else {
+    2
+  })
+}
+
+pub flow direct_hoist_before_name(x: I32 at sample, kb: Bool at init, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = if kb { 100 / k } else { 0 }
+  x + (if kb { p } else { 2 })
+}
+
+test "hoist_before_name: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_hoist_before_name.render(split_hoist_before_name.Config { kb: true, k: 1 }, split_hoist_before_name.Params { p: 5 }, xs, 8.0)
+  assert s0.out[0] == 15 && s0.out[1] == 25
+  let d0 = direct_hoist_before_name.render(direct_hoist_before_name.Config { kb: true, k: 1 }, direct_hoist_before_name.Params { p: 5 }, xs, 8.0)
+  assert d0.out[0] == 15 && d0.out[1] == 25
+  let s1 = split_hoist_before_name.render(split_hoist_before_name.Config { kb: false, k: 0 }, split_hoist_before_name.Params { p: 5 }, xs, 8.0)
+  assert s1.out[0] == 12 && s1.out[1] == 22
+  let d1 = direct_hoist_before_name.render(direct_hoist_before_name.Config { kb: false, k: 0 }, direct_hoist_before_name.Params { p: 5 }, xs, 8.0)
+  assert d1.out[0] == 12 && d1.out[1] == 22
+}
+
+test "hoist_before_name split: the statement of init panics at init" {
+  let _ = split_hoist_before_name.init(split_hoist_before_name.Config { kb: true, k: 0 }, 8.0) //~ PANIC "hoist_before_name split: the statement of init panics at init"
+}
+
+test "hoist_before_name direct: the statement of init panics at init" {
+  let _ = direct_hoist_before_name.init(direct_hoist_before_name.Config { kb: true, k: 0 }, 8.0) //~ PANIC "hoist_before_name direct: the statement of init panics at init"
+}
+
+pub flow split_hoist_before_computed(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  x + (if n > 0 {
+    let _ = 100 / (n * (n - 2))
+    p
+  } else {
+    2
+  })
+}
+
+pub flow direct_hoist_before_computed(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = if n > 0 { 100 / (n * (n - 2)) } else { 0 }
+  x + (if n > 0 { p } else { 2 })
+}
+
+test "hoist_before_computed: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_hoist_before_computed.render(split_hoist_before_computed.Config { n: 3 }, split_hoist_before_computed.Params { p: 5 }, xs, 8.0)
+  assert s0.out[0] == 15 && s0.out[1] == 25
+  let d0 = direct_hoist_before_computed.render(direct_hoist_before_computed.Config { n: 3 }, direct_hoist_before_computed.Params { p: 5 }, xs, 8.0)
+  assert d0.out[0] == 15 && d0.out[1] == 25
+  let s1 = split_hoist_before_computed.render(split_hoist_before_computed.Config { n: 0 }, split_hoist_before_computed.Params { p: 5 }, xs, 8.0)
+  assert s1.out[0] == 12 && s1.out[1] == 22
+  let d1 = direct_hoist_before_computed.render(direct_hoist_before_computed.Config { n: 0 }, direct_hoist_before_computed.Params { p: 5 }, xs, 8.0)
+  assert d1.out[0] == 12 && d1.out[1] == 22
+}
+
+test "hoist_before_computed split: the statement of init panics at init" {
+  let _ = split_hoist_before_computed.init(split_hoist_before_computed.Config { n: 2 }, 8.0) //~ PANIC "hoist_before_computed split: the statement of init panics at init"
+}
+
+test "hoist_before_computed direct: the statement of init panics at init" {
+  let _ = direct_hoist_before_computed.init(direct_hoist_before_computed.Config { n: 2 }, 8.0) //~ PANIC "hoist_before_computed direct: the statement of init panics at init"
+}
+
+pub flow split_hoist_same_none(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  x * (({
+    let _ = 100 / (p - 2)
+    p
+  }) + 1)
+}
+
+pub flow direct_hoist_same_none(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = 100 / (p - 2)
+  x * (p + 1)
+}
+
+test "hoist_same_none: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_hoist_same_none.render(split_hoist_same_none.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 40 && s0.out[1] == 80
+  let d0 = direct_hoist_same_none.render(direct_hoist_same_none.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 40 && d0.out[1] == 80
+}
+
+test "hoist_same_none split: the statement of param panics at a call of no frame" {
+  let _ = split_hoist_same_none.render(split_hoist_same_none.Params { p: 2 }, NONE, 8.0) //~ PANIC "hoist_same_none split: the statement of param panics at a call of no frame"
+}
+
+test "hoist_same_none direct: the statement of param panics at a call of no frame" {
+  let _ = direct_hoist_same_none.render(direct_hoist_same_none.Params { p: 2 }, NONE, 8.0) //~ PANIC "hoist_same_none direct: the statement of param panics at a call of no frame"
+}
+
+pub flow split_hoist_same_name(x: I32 at sample, b: Bool at param, p: I32 at param) -> I32 at sample {
+  x + (if b {
+    let _ = 100 / p
+    p
+  } else {
+    2
+  })
+}
+
+pub flow direct_hoist_same_name(x: I32 at sample, b: Bool at param, p: I32 at param) -> I32 at sample {
+  let _ = if b { 100 / p } else { 0 }
+  x + (if b { p } else { 2 })
+}
+
+test "hoist_same_name: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_hoist_same_name.render(split_hoist_same_name.Params { b: true, p: 5 }, xs, 8.0)
+  assert s0.out[0] == 15 && s0.out[1] == 25
+  let d0 = direct_hoist_same_name.render(direct_hoist_same_name.Params { b: true, p: 5 }, xs, 8.0)
+  assert d0.out[0] == 15 && d0.out[1] == 25
+  let s1 = split_hoist_same_name.render(split_hoist_same_name.Params { b: false, p: 0 }, xs, 8.0)
+  assert s1.out[0] == 12 && s1.out[1] == 22
+  let d1 = direct_hoist_same_name.render(direct_hoist_same_name.Params { b: false, p: 0 }, xs, 8.0)
+  assert d1.out[0] == 12 && d1.out[1] == 22
+}
+
+test "hoist_same_name split: the statement of param panics at a call of no frame" {
+  let _ = split_hoist_same_name.render(split_hoist_same_name.Params { b: true, p: 0 }, NONE, 8.0) //~ PANIC "hoist_same_name split: the statement of param panics at a call of no frame"
+}
+
+test "hoist_same_name direct: the statement of param panics at a call of no frame" {
+  let _ = direct_hoist_same_name.render(direct_hoist_same_name.Params { b: true, p: 0 }, NONE, 8.0) //~ PANIC "hoist_same_name direct: the statement of param panics at a call of no frame"
+}
+
+pub flow split_hoist_same_computed(x: I32 at sample, q: I32 at param) -> I32 at sample {
+  x + (if q > 0 {
+    let _ = 100 / (q - 3)
+    1
+  } else {
+    2
+  })
+}
+
+pub flow direct_hoist_same_computed(x: I32 at sample, q: I32 at param) -> I32 at sample {
+  let _ = if q > 0 { 100 / (q - 3) } else { 0 }
+  x + (if q > 0 { 1 } else { 2 })
+}
+
+test "hoist_same_computed: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_hoist_same_computed.render(split_hoist_same_computed.Params { q: 1 }, xs, 8.0)
+  assert s0.out[0] == 11 && s0.out[1] == 21
+  let d0 = direct_hoist_same_computed.render(direct_hoist_same_computed.Params { q: 1 }, xs, 8.0)
+  assert d0.out[0] == 11 && d0.out[1] == 21
+  let s1 = split_hoist_same_computed.render(split_hoist_same_computed.Params { q: 0 }, xs, 8.0)
+  assert s1.out[0] == 12 && s1.out[1] == 22
+  let d1 = direct_hoist_same_computed.render(direct_hoist_same_computed.Params { q: 0 }, xs, 8.0)
+  assert d1.out[0] == 12 && d1.out[1] == 22
+}
+
+test "hoist_same_computed split: the statement of param panics at a call of no frame" {
+  let _ = split_hoist_same_computed.render(split_hoist_same_computed.Params { q: 3 }, NONE, 8.0) //~ PANIC "hoist_same_computed split: the statement of param panics at a call of no frame"
+}
+
+test "hoist_same_computed direct: the statement of param panics at a call of no frame" {
+  let _ = direct_hoist_same_computed.render(direct_hoist_same_computed.Params { q: 3 }, NONE, 8.0) //~ PANIC "hoist_same_computed direct: the statement of param panics at a call of no frame"
+}
+
+// ---------------------------------------------------------------- an argument of a part
+
+pub flow split_arg_before_none(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  pp~(x, {
+    let _ = 100 / k
+    p
+  })
+}
+
+pub flow direct_arg_before_none(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = 100 / k
+  pp~(x, p)
+}
+
+test "arg_before_none: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_arg_before_none.render(split_arg_before_none.Config { k: 1 }, split_arg_before_none.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 33
+  let d0 = direct_arg_before_none.render(direct_arg_before_none.Config { k: 1 }, direct_arg_before_none.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 33
+}
+
+test "arg_before_none split: the statement of init panics at init" {
+  let _ = split_arg_before_none.init(split_arg_before_none.Config { k: 0 }, 8.0) //~ PANIC "arg_before_none split: the statement of init panics at init"
+}
+
+test "arg_before_none direct: the statement of init panics at init" {
+  let _ = direct_arg_before_none.init(direct_arg_before_none.Config { k: 0 }, 8.0) //~ PANIC "arg_before_none direct: the statement of init panics at init"
+}
+
+pub flow split_arg_before_name(x: I32 at sample, kb: Bool at init, k: I32 at init, p: I32 at param) -> I32 at sample {
+  if kb {
+    pp~(x, {
+      let _ = 100 / k
+      p
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_arg_before_name(x: I32 at sample, kb: Bool at init, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = if kb { 100 / k } else { 0 }
+  if kb { pp~(x, p) } else { x }
+}
+
+test "arg_before_name: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_arg_before_name.render(split_arg_before_name.Config { kb: true, k: 1 }, split_arg_before_name.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 33
+  let d0 = direct_arg_before_name.render(direct_arg_before_name.Config { kb: true, k: 1 }, direct_arg_before_name.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 33
+  let s1 = split_arg_before_name.render(split_arg_before_name.Config { kb: false, k: 0 }, split_arg_before_name.Params { p: 3 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_arg_before_name.render(direct_arg_before_name.Config { kb: false, k: 0 }, direct_arg_before_name.Params { p: 3 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "arg_before_name split: the statement of init panics at init" {
+  let _ = split_arg_before_name.init(split_arg_before_name.Config { kb: true, k: 0 }, 8.0) //~ PANIC "arg_before_name split: the statement of init panics at init"
+}
+
+test "arg_before_name direct: the statement of init panics at init" {
+  let _ = direct_arg_before_name.init(direct_arg_before_name.Config { kb: true, k: 0 }, 8.0) //~ PANIC "arg_before_name direct: the statement of init panics at init"
+}
+
+pub flow split_arg_before_computed(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  if n > 0 {
+    add~(x, {
+      let _ = 100 / (n * (n - 2))
+      x + 1
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_arg_before_computed(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  let _ = if n > 0 { 100 / (n * (n - 2)) } else { 0 }
+  if n > 0 { add~(x, x + 1) } else { x }
+}
+
+test "arg_before_computed: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_arg_before_computed.render(split_arg_before_computed.Config { n: 3 }, xs, 8.0)
+  assert s0.out[0] == 21 && s0.out[1] == 62
+  let d0 = direct_arg_before_computed.render(direct_arg_before_computed.Config { n: 3 }, xs, 8.0)
+  assert d0.out[0] == 21 && d0.out[1] == 62
+  let s1 = split_arg_before_computed.render(split_arg_before_computed.Config { n: 0 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_arg_before_computed.render(direct_arg_before_computed.Config { n: 0 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "arg_before_computed split: the statement of init panics at init" {
+  let _ = split_arg_before_computed.init(split_arg_before_computed.Config { n: 2 }, 8.0) //~ PANIC "arg_before_computed split: the statement of init panics at init"
+}
+
+test "arg_before_computed direct: the statement of init panics at init" {
+  let _ = direct_arg_before_computed.init(direct_arg_before_computed.Config { n: 2 }, 8.0) //~ PANIC "arg_before_computed direct: the statement of init panics at init"
+}
+
+pub flow split_arg_same_none(x: I32 at sample) -> I32 at sample {
+  accu~({
+    let _ = 100 / x
+    x + 1
+  })
+}
+
+pub flow direct_arg_same_none(x: I32 at sample) -> I32 at sample {
+  let _ = 100 / x
+  accu~(x + 1)
+}
+
+test "arg_same_none: the values" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let s0 = split_arg_same_none.render(xs, 8.0)
+  assert s0.out[0] == 2 && s0.out[1] == 5 && s0.out[2] == 9
+  let d0 = direct_arg_same_none.render(xs, 8.0)
+  assert d0.out[0] == 2 && d0.out[1] == 5 && d0.out[2] == 9
+  let _ = split_arg_same_none.render(NONE, 8.0)
+  let _ = direct_arg_same_none.render(NONE, 8.0)
+}
+
+test "arg_same_none split: the statement of sample panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = split_arg_same_none.render(zs, 8.0) //~ PANIC "arg_same_none split: the statement of sample panics at the sample where x is 0"
+}
+
+test "arg_same_none direct: the statement of sample panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = direct_arg_same_none.render(zs, 8.0) //~ PANIC "arg_same_none direct: the statement of sample panics at the sample where x is 0"
+}
+
+pub flow split_arg_same_name(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  if gate {
+    accu~({
+      let _ = 100 / x
+      x
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_arg_same_name(x: I32 at sample, gate: Bool at sample) -> I32 at sample {
+  let _ = if gate { 100 / x } else { 0 }
+  if gate { accu~(x) } else { x }
+}
+
+test "arg_same_name: the values" {
+  let xs: [I32; 4] = [1, 2, 0, 4]
+  let gs: [Bool; 4] = [true, false, false, true]
+  let s0 = split_arg_same_name.render(split_arg_same_name.In { x: xs, gate: gs }, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 2 && s0.out[2] == 0 && s0.out[3] == 5
+  let d0 = direct_arg_same_name.render(direct_arg_same_name.In { x: xs, gate: gs }, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 2 && d0.out[2] == 0 && d0.out[3] == 5
+}
+
+test "arg_same_name split: the statement panics at the sample of the branch where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let gs: [Bool; 2] = [false, true]
+  let _ = split_arg_same_name.render(split_arg_same_name.In { x: zs, gate: gs }, 8.0) //~ PANIC "arg_same_name split: the statement panics at the sample of the branch where x is 0"
+}
+
+test "arg_same_name direct: the statement panics at the sample of the branch where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let gs: [Bool; 2] = [false, true]
+  let _ = direct_arg_same_name.render(direct_arg_same_name.In { x: zs, gate: gs }, 8.0) //~ PANIC "arg_same_name direct: the statement panics at the sample of the branch where x is 0"
+}
+
+pub flow split_arg_same_computed(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if p > 0 {
+    pp~(x, {
+      let _ = 100 / (p - 2)
+      p
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_arg_same_computed(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = if p > 0 { 100 / (p - 2) } else { 0 }
+  if p > 0 { pp~(x, p) } else { x }
+}
+
+test "arg_same_computed: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_arg_same_computed.render(split_arg_same_computed.Params { p: 5 }, xs, 8.0)
+  assert s0.out[0] == 15 && s0.out[1] == 35
+  let d0 = direct_arg_same_computed.render(direct_arg_same_computed.Params { p: 5 }, xs, 8.0)
+  assert d0.out[0] == 15 && d0.out[1] == 35
+  let s1 = split_arg_same_computed.render(split_arg_same_computed.Params { p: -1 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_arg_same_computed.render(direct_arg_same_computed.Params { p: -1 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "arg_same_computed split: the statement of param panics at a call of no frame" {
+  let _ = split_arg_same_computed.render(split_arg_same_computed.Params { p: 2 }, NONE, 8.0) //~ PANIC "arg_same_computed split: the statement of param panics at a call of no frame"
+}
+
+test "arg_same_computed direct: the statement of param panics at a call of no frame" {
+  let _ = direct_arg_same_computed.render(direct_arg_same_computed.Params { p: 2 }, NONE, 8.0) //~ PANIC "arg_same_computed direct: the statement of param panics at a call of no frame"
+}
+
+// ---------------------------------------------------------------- a condition of a modifier (the modifier reads it at `sample`, §11.10)
+
+pub flow split_cond_before_none(x: I32 at sample, gate: Bool at sample, p: I32 at param) -> I32 at sample {
+  accu~(x).when~({
+    let _ = 100 / p
+    gate
+  })
+}
+
+pub flow direct_cond_before_none(x: I32 at sample, gate: Bool at sample, p: I32 at param) -> I32 at sample {
+  let _ = 100 / p
+  accu~(x).when~(gate)
+}
+
+test "cond_before_none: the values" {
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [true, false, true, true]
+  let s0 = split_cond_before_none.render(split_cond_before_none.Params { p: 1 }, split_cond_before_none.In { x: xs, gate: gs }, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 1 && s0.out[2] == 4 && s0.out[3] == 8
+  let d0 = direct_cond_before_none.render(direct_cond_before_none.Params { p: 1 }, direct_cond_before_none.In { x: xs, gate: gs }, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 1 && d0.out[2] == 4 && d0.out[3] == 8
+}
+
+test "cond_before_none split: the statement of param panics at a call of no frame" {
+  let _ = split_cond_before_none.render(split_cond_before_none.Params { p: 0 }, split_cond_before_none.In { x: NONE, gate: BNONE }, 8.0) //~ PANIC "cond_before_none split: the statement of param panics at a call of no frame"
+}
+
+test "cond_before_none direct: the statement of param panics at a call of no frame" {
+  let _ = direct_cond_before_none.render(direct_cond_before_none.Params { p: 0 }, direct_cond_before_none.In { x: NONE, gate: BNONE }, 8.0) //~ PANIC "cond_before_none direct: the statement of param panics at a call of no frame"
+}
+
+pub flow split_cond_before_name(x: I32 at sample, gate: Bool at sample, b: Bool at param, p: I32 at param) -> I32 at sample {
+  if b {
+    accu~(x).when~({
+      let _ = 100 / p
+      gate
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_cond_before_name(x: I32 at sample, gate: Bool at sample, b: Bool at param, p: I32 at param) -> I32 at sample {
+  let _ = if b { 100 / p } else { 0 }
+  if b { accu~(x).when~(gate) } else { x }
+}
+
+test "cond_before_name: the values" {
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [true, false, true, true]
+  let s0 = split_cond_before_name.render(split_cond_before_name.Params { b: true, p: 1 }, split_cond_before_name.In { x: xs, gate: gs }, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 1 && s0.out[2] == 4 && s0.out[3] == 8
+  let d0 = direct_cond_before_name.render(direct_cond_before_name.Params { b: true, p: 1 }, direct_cond_before_name.In { x: xs, gate: gs }, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 1 && d0.out[2] == 4 && d0.out[3] == 8
+  let s1 = split_cond_before_name.render(split_cond_before_name.Params { b: false, p: 0 }, split_cond_before_name.In { x: xs, gate: gs }, 8.0)
+  assert s1.out[0] == 1 && s1.out[1] == 2 && s1.out[2] == 3 && s1.out[3] == 4
+  let d1 = direct_cond_before_name.render(direct_cond_before_name.Params { b: false, p: 0 }, direct_cond_before_name.In { x: xs, gate: gs }, 8.0)
+  assert d1.out[0] == 1 && d1.out[1] == 2 && d1.out[2] == 3 && d1.out[3] == 4
+}
+
+test "cond_before_name split: the statement of param panics at a call of no frame" {
+  let _ = split_cond_before_name.render(split_cond_before_name.Params { b: true, p: 0 }, split_cond_before_name.In { x: NONE, gate: BNONE }, 8.0) //~ PANIC "cond_before_name split: the statement of param panics at a call of no frame"
+}
+
+test "cond_before_name direct: the statement of param panics at a call of no frame" {
+  let _ = direct_cond_before_name.render(direct_cond_before_name.Params { b: true, p: 0 }, direct_cond_before_name.In { x: NONE, gate: BNONE }, 8.0) //~ PANIC "cond_before_name direct: the statement of param panics at a call of no frame"
+}
+
+// The statement of `init` under a condition of `param` runs at `param`, not at `init` (§11.3): `init` with k = 0 succeeds, a call of no frame with p = 1 panics.
+pub flow split_cond_before_computed(x: I32 at sample, gate: Bool at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  if p > 0 {
+    accu~(x).reset_if~({
+      let _ = 100 / k
+      gate
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_cond_before_computed(x: I32 at sample, gate: Bool at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = if p > 0 { 100 / k } else { 0 }
+  if p > 0 { accu~(x).reset_if~(gate) } else { x }
+}
+
+test "cond_before_computed: the values" {
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let gs: [Bool; 4] = [false, false, true, false]
+  let s0 = split_cond_before_computed.render(split_cond_before_computed.Config { k: 2 }, split_cond_before_computed.Params { p: 1 }, split_cond_before_computed.In { x: xs, gate: gs }, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 3 && s0.out[2] == 3 && s0.out[3] == 7
+  let d0 = direct_cond_before_computed.render(direct_cond_before_computed.Config { k: 2 }, direct_cond_before_computed.Params { p: 1 }, direct_cond_before_computed.In { x: xs, gate: gs }, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 3 && d0.out[2] == 3 && d0.out[3] == 7
+  let s1 = split_cond_before_computed.render(split_cond_before_computed.Config { k: 0 }, split_cond_before_computed.Params { p: 0 }, split_cond_before_computed.In { x: xs, gate: gs }, 8.0)
+  assert s1.out[0] == 1 && s1.out[1] == 2 && s1.out[2] == 3 && s1.out[3] == 4
+  let d1 = direct_cond_before_computed.render(direct_cond_before_computed.Config { k: 0 }, direct_cond_before_computed.Params { p: 0 }, direct_cond_before_computed.In { x: xs, gate: gs }, 8.0)
+  assert d1.out[0] == 1 && d1.out[1] == 2 && d1.out[2] == 3 && d1.out[3] == 4
+  let _ = split_cond_before_computed.init(split_cond_before_computed.Config { k: 0 }, 8.0)
+  let _ = direct_cond_before_computed.init(direct_cond_before_computed.Config { k: 0 }, 8.0)
+}
+
+test "cond_before_computed split: the statement under the condition of param panics at a call of no frame" {
+  let _ = split_cond_before_computed.render(split_cond_before_computed.Config { k: 0 }, split_cond_before_computed.Params { p: 1 }, split_cond_before_computed.In { x: NONE, gate: BNONE }, 8.0) //~ PANIC "cond_before_computed split: the statement under the condition of param panics at a call of no frame"
+}
+
+test "cond_before_computed direct: the statement under the condition of param panics at a call of no frame" {
+  let _ = direct_cond_before_computed.render(direct_cond_before_computed.Config { k: 0 }, direct_cond_before_computed.Params { p: 1 }, direct_cond_before_computed.In { x: NONE, gate: BNONE }, 8.0) //~ PANIC "cond_before_computed direct: the statement under the condition of param panics at a call of no frame"
+}
+
+// The statement runs at the samples of the branch, also while `when~` stops the part.
+pub flow split_cond_same_name(x: I32 at sample, gate: Bool at sample, h: Bool at sample) -> I32 at sample {
+  if gate {
+    accu~(x).when~({
+      let _ = 100 / x
+      h
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_cond_same_name(x: I32 at sample, gate: Bool at sample, h: Bool at sample) -> I32 at sample {
+  let _ = if gate { 100 / x } else { 0 }
+  if gate { accu~(x).when~(h) } else { x }
+}
+
+test "cond_same_name: the values" {
+  let xs: [I32; 5] = [1, 2, 0, 4, 5]
+  let gs: [Bool; 5] = [true, true, false, true, true]
+  let hs: [Bool; 5] = [true, false, true, false, true]
+  let s0 = split_cond_same_name.render(split_cond_same_name.In { x: xs, gate: gs, h: hs }, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 1 && s0.out[2] == 0 && s0.out[3] == 1 && s0.out[4] == 6
+  let d0 = direct_cond_same_name.render(direct_cond_same_name.In { x: xs, gate: gs, h: hs }, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 1 && d0.out[2] == 0 && d0.out[3] == 1 && d0.out[4] == 6
+}
+
+test "cond_same_name split: the statement panics while the part of the branch is stopped" {
+  let zs: [I32; 2] = [1, 0]
+  let gs: [Bool; 2] = [false, true]
+  let hs: [Bool; 2] = [false, false]
+  let _ = split_cond_same_name.render(split_cond_same_name.In { x: zs, gate: gs, h: hs }, 8.0) //~ PANIC "cond_same_name split: the statement panics while the part of the branch is stopped"
+}
+
+test "cond_same_name direct: the statement panics while the part of the branch is stopped" {
+  let zs: [I32; 2] = [1, 0]
+  let gs: [Bool; 2] = [false, true]
+  let hs: [Bool; 2] = [false, false]
+  let _ = direct_cond_same_name.render(direct_cond_same_name.In { x: zs, gate: gs, h: hs }, 8.0) //~ PANIC "cond_same_name direct: the statement panics while the part of the branch is stopped"
+}
+
+pub flow split_cond_same_computed(x: I32 at sample, h: Bool at sample) -> I32 at sample {
+  if x > -5 {
+    accu~(x).reset_if~({
+      let _ = 100 / x
+      h
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_cond_same_computed(x: I32 at sample, h: Bool at sample) -> I32 at sample {
+  let _ = if x > -5 { 100 / x } else { 0 }
+  if x > -5 { accu~(x).reset_if~(h) } else { x }
+}
+
+test "cond_same_computed: the values" {
+  let xs: [I32; 5] = [1, 2, -7, 3, 4]
+  let hs: [Bool; 5] = [false, false, false, false, true]
+  let s0 = split_cond_same_computed.render(split_cond_same_computed.In { x: xs, h: hs }, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 3 && s0.out[2] == -7 && s0.out[3] == 6 && s0.out[4] == 4
+  let d0 = direct_cond_same_computed.render(direct_cond_same_computed.In { x: xs, h: hs }, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 3 && d0.out[2] == -7 && d0.out[3] == 6 && d0.out[4] == 4
+}
+
+test "cond_same_computed split: the statement panics at the sample of the branch where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let hs: [Bool; 2] = [false, false]
+  let _ = split_cond_same_computed.render(split_cond_same_computed.In { x: zs, h: hs }, 8.0) //~ PANIC "cond_same_computed split: the statement panics at the sample of the branch where x is 0"
+}
+
+test "cond_same_computed direct: the statement panics at the sample of the branch where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let hs: [Bool; 2] = [false, false]
+  let _ = direct_cond_same_computed.render(direct_cond_same_computed.In { x: zs, h: hs }, 8.0) //~ PANIC "cond_same_computed direct: the statement panics at the sample of the branch where x is 0"
+}
+
+// ---------------------------------------------------------------- in the body of a `par`
+
+pub flow split_par_inner_let(x: U32 at sample, p: U32 at param) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    let h = {
+      let _ = 100 / (p - i)
+      p + i
+    }
+    x + h
+  }
+}
+
+pub flow direct_par_inner_let(x: U32 at sample, p: U32 at param) -> [U32; 2] at sample {
+  let _ = par i in 0 ..< 2 { 100 / (p - i) }
+  par i in 0 ..< 2 { x + (p + i) }
+}
+
+test "par_inner_let: the values" {
+  let xs: [U32; 2] = [10, 20]
+  let s0 = split_par_inner_let.render(split_par_inner_let.Params { p: 2 }, xs, 8.0)
+  assert s0.out[0][0] == 12 && s0.out[0][1] == 22 && s0.out[1][0] == 13 && s0.out[1][1] == 23
+  let d0 = direct_par_inner_let.render(direct_par_inner_let.Params { p: 2 }, xs, 8.0)
+  assert d0.out[0][0] == 12 && d0.out[0][1] == 22 && d0.out[1][0] == 13 && d0.out[1][1] == 23
+}
+
+test "par_inner_let split: the statement of the replica of i = 1 panics at a call of no frame" {
+  let _ = split_par_inner_let.render(split_par_inner_let.Params { p: 1 }, UNONE, 8.0) //~ PANIC "par_inner_let split: the statement of the replica of i = 1 panics at a call of no frame"
+}
+
+test "par_inner_let direct: the statement of the replica of i = 1 panics at a call of no frame" {
+  let _ = direct_par_inner_let.render(direct_par_inner_let.Params { p: 1 }, UNONE, 8.0) //~ PANIC "par_inner_let direct: the statement of the replica of i = 1 panics at a call of no frame"
+}
+
+pub flow split_par_argument(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    accu_u~({
+      let _ = 100 / (x + i)
+      x + i
+    })
+  }
+}
+
+pub flow direct_par_argument(x: U32 at sample) -> [U32; 2] at sample {
+  let _ = par i in 0 ..< 2 { 100 / (x + i) }
+  par i in 0 ..< 2 { accu_u~(x + i) }
+}
+
+test "par_argument: the values" {
+  let xs: [U32; 2] = [1, 2]
+  let s0 = split_par_argument.render(xs, 8.0)
+  assert s0.out[0][0] == 1 && s0.out[0][1] == 3 && s0.out[1][0] == 2 && s0.out[1][1] == 5
+  let d0 = direct_par_argument.render(xs, 8.0)
+  assert d0.out[0][0] == 1 && d0.out[0][1] == 3 && d0.out[1][0] == 2 && d0.out[1][1] == 5
+  let _ = split_par_argument.render(UNONE, 8.0)
+  let _ = direct_par_argument.render(UNONE, 8.0)
+}
+
+test "par_argument split: the statement of the replica of i = 0 panics at the sample where x is 0" {
+  let zs: [U32; 2] = [1, 0]
+  let _ = split_par_argument.render(zs, 8.0) //~ PANIC "par_argument split: the statement of the replica of i = 0 panics at the sample where x is 0"
+}
+
+test "par_argument direct: the statement of the replica of i = 0 panics at the sample where x is 0" {
+  let zs: [U32; 2] = [1, 0]
+  let _ = direct_par_argument.render(zs, 8.0) //~ PANIC "par_argument direct: the statement of the replica of i = 0 panics at the sample where x is 0"
+}
+
+pub flow split_par_condition(x: U32 at sample, k: U32 at init) -> [U32; 2] at sample {
+  par i in 0 ..< 2 {
+    accu_u~(x).when~({
+      let _ = 100 / (k + i)
+      i == 0 || x > 1
+    })
+  }
+}
+
+pub flow direct_par_condition(x: U32 at sample, k: U32 at init) -> [U32; 2] at sample {
+  let _ = par i in 0 ..< 2 { 100 / (k + i) }
+  par i in 0 ..< 2 { accu_u~(x).when~(i == 0 || x > 1) }
+}
+
+test "par_condition: the values" {
+  let xs: [U32; 4] = [1, 2, 1, 3]
+  let s0 = split_par_condition.render(split_par_condition.Config { k: 1 }, xs, 8.0)
+  assert s0.out[0][0] == 1 && s0.out[0][1] == 3 && s0.out[0][2] == 4 && s0.out[0][3] == 7 && s0.out[1][0] == 0 && s0.out[1][1] == 2 && s0.out[1][2] == 2 && s0.out[1][3] == 5
+  let d0 = direct_par_condition.render(direct_par_condition.Config { k: 1 }, xs, 8.0)
+  assert d0.out[0][0] == 1 && d0.out[0][1] == 3 && d0.out[0][2] == 4 && d0.out[0][3] == 7 && d0.out[1][0] == 0 && d0.out[1][1] == 2 && d0.out[1][2] == 2 && d0.out[1][3] == 5
+}
+
+test "par_condition split: the statement of the replica of i = 0 panics at init" {
+  let _ = split_par_condition.init(split_par_condition.Config { k: 0 }, 8.0) //~ PANIC "par_condition split: the statement of the replica of i = 0 panics at init"
+}
+
+test "par_condition direct: the statement of the replica of i = 0 panics at init" {
+  let _ = direct_par_condition.init(direct_par_condition.Config { k: 0 }, 8.0) //~ PANIC "par_condition direct: the statement of the replica of i = 0 panics at init"
+}
+
+pub flow split_par_index_branch(x: U32 at sample, p: U32 at param) -> [U32; 3] at sample {
+  par i in 0 ..< 3 {
+    x + (if i > 0 {
+      let _ = 100 / (p - i)
+      p + i
+    } else {
+      7
+    })
+  }
+}
+
+pub flow direct_par_index_branch(x: U32 at sample, p: U32 at param) -> [U32; 3] at sample {
+  let _ = par i in 0 ..< 3 { if i > 0 { 100 / (p - i) } else { 0 } }
+  par i in 0 ..< 3 { x + (if i > 0 { p + i } else { 7 }) }
+}
+
+test "par_index_branch: the values" {
+  let xs: [U32; 2] = [10, 20]
+  let s0 = split_par_index_branch.render(split_par_index_branch.Params { p: 5 }, xs, 8.0)
+  assert s0.out[0][0] == 17 && s0.out[0][1] == 27 && s0.out[1][0] == 16 && s0.out[1][1] == 26 && s0.out[2][0] == 17 && s0.out[2][1] == 27
+  let d0 = direct_par_index_branch.render(direct_par_index_branch.Params { p: 5 }, xs, 8.0)
+  assert d0.out[0][0] == 17 && d0.out[0][1] == 27 && d0.out[1][0] == 16 && d0.out[1][1] == 26 && d0.out[2][0] == 17 && d0.out[2][1] == 27
+}
+
+test "par_index_branch split: the statement of the replica of i = 2 panics at a call of no frame" {
+  let _ = split_par_index_branch.render(split_par_index_branch.Params { p: 2 }, UNONE, 8.0) //~ PANIC "par_index_branch split: the statement of the replica of i = 2 panics at a call of no frame"
+}
+
+test "par_index_branch direct: the statement of the replica of i = 2 panics at a call of no frame" {
+  let _ = direct_par_index_branch.render(direct_par_index_branch.Params { p: 2 }, UNONE, 8.0) //~ PANIC "par_index_branch direct: the statement of the replica of i = 2 panics at a call of no frame"
+}
+
+// ---------------------------------------------------------------- an argument of a slower stage than the input declares: the part reads the input at that stage (§11.3), which is the stage of the unit
+
+pub flow split_slower_param_to_sample(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  add~(x, {
+    let _ = 100 / (p - 2)
+    p
+  })
+}
+
+pub flow direct_slower_param_to_sample(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  let _ = 100 / (p - 2)
+  add~(x, p)
+}
+
+test "slower_param_to_sample: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_slower_param_to_sample.render(split_slower_param_to_sample.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 36
+  let d0 = direct_slower_param_to_sample.render(direct_slower_param_to_sample.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 36
+}
+
+test "slower_param_to_sample split: the statement of param panics at a call of no frame" {
+  let _ = split_slower_param_to_sample.render(split_slower_param_to_sample.Params { p: 2 }, NONE, 8.0) //~ PANIC "slower_param_to_sample split: the statement of param panics at a call of no frame"
+}
+
+test "slower_param_to_sample direct: the statement of param panics at a call of no frame" {
+  let _ = direct_slower_param_to_sample.render(direct_slower_param_to_sample.Params { p: 2 }, NONE, 8.0) //~ PANIC "slower_param_to_sample direct: the statement of param panics at a call of no frame"
+}
+
+pub flow split_slower_init_to_sample(x: I32 at sample, kb: Bool at init, k: I32 at init) -> I32 at sample {
+  if kb {
+    add~(x, {
+      let _ = 100 / k
+      k
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_slower_init_to_sample(x: I32 at sample, kb: Bool at init, k: I32 at init) -> I32 at sample {
+  let _ = if kb { 100 / k } else { 0 }
+  if kb { add~(x, k) } else { x }
+}
+
+test "slower_init_to_sample: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_slower_init_to_sample.render(split_slower_init_to_sample.Config { kb: true, k: 5 }, xs, 8.0)
+  assert s0.out[0] == 15 && s0.out[1] == 40
+  let d0 = direct_slower_init_to_sample.render(direct_slower_init_to_sample.Config { kb: true, k: 5 }, xs, 8.0)
+  assert d0.out[0] == 15 && d0.out[1] == 40
+  let s1 = split_slower_init_to_sample.render(split_slower_init_to_sample.Config { kb: false, k: 0 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_slower_init_to_sample.render(direct_slower_init_to_sample.Config { kb: false, k: 0 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "slower_init_to_sample split: the statement of init panics at init" {
+  let _ = split_slower_init_to_sample.init(split_slower_init_to_sample.Config { kb: true, k: 0 }, 8.0) //~ PANIC "slower_init_to_sample split: the statement of init panics at init"
+}
+
+test "slower_init_to_sample direct: the statement of init panics at init" {
+  let _ = direct_slower_init_to_sample.init(direct_slower_init_to_sample.Config { kb: true, k: 0 }, 8.0) //~ PANIC "slower_init_to_sample direct: the statement of init panics at init"
+}
+
+pub flow split_slower_init_to_param(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  if n > 0 {
+    pp~(x, {
+      let _ = 100 / (n * (n - 2))
+      n
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_slower_init_to_param(x: I32 at sample, n: I32 at init) -> I32 at sample {
+  let _ = if n > 0 { 100 / (n * (n - 2)) } else { 0 }
+  if n > 0 { pp~(x, n) } else { x }
+}
+
+test "slower_init_to_param: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_slower_init_to_param.render(split_slower_init_to_param.Config { n: 3 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 33
+  let d0 = direct_slower_init_to_param.render(direct_slower_init_to_param.Config { n: 3 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 33
+  let s1 = split_slower_init_to_param.render(split_slower_init_to_param.Config { n: 0 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_slower_init_to_param.render(direct_slower_init_to_param.Config { n: 0 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "slower_init_to_param split: the statement of init panics at init" {
+  let _ = split_slower_init_to_param.init(split_slower_init_to_param.Config { n: 2 }, 8.0) //~ PANIC "slower_init_to_param split: the statement of init panics at init"
+}
+
+test "slower_init_to_param direct: the statement of init panics at init" {
+  let _ = direct_slower_init_to_param.init(direct_slower_init_to_param.Config { n: 2 }, 8.0) //~ PANIC "slower_init_to_param direct: the statement of init panics at init"
+}
+
+// The part reads `c` as `param`; the statement of `init` is before the unit.
+pub flow split_slower_param_with_init_statement(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  add~(x, {
+    let _ = 100 / keep(k)
+    p
+  })
+}
+
+pub flow direct_slower_param_with_init_statement(x: I32 at sample, k: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = 100 / keep(k)
+  add~(x, p)
+}
+
+test "slower_param_with_init_statement: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_slower_param_with_init_statement.render(split_slower_param_with_init_statement.Config { k: 1 }, split_slower_param_with_init_statement.Params { p: 3 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 36
+  let d0 = direct_slower_param_with_init_statement.render(direct_slower_param_with_init_statement.Config { k: 1 }, direct_slower_param_with_init_statement.Params { p: 3 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 36
+}
+
+test "slower_param_with_init_statement split: the statement of init panics at init" {
+  let _ = split_slower_param_with_init_statement.init(split_slower_param_with_init_statement.Config { k: 0 }, 8.0) //~ PANIC "slower_param_with_init_statement split: the statement of init panics at init"
+}
+
+test "slower_param_with_init_statement direct: the statement of init panics at init" {
+  let _ = direct_slower_param_with_init_statement.init(direct_slower_param_with_init_statement.Config { k: 0 }, 8.0) //~ PANIC "slower_param_with_init_statement direct: the statement of init panics at init"
+}
+
+// ---------------------------------------------------------------- the condition on the path and the statement belong to different units
+
+pub flow split_path_init_unit_condition(x: I32 at sample, gate: Bool at sample, k: I32 at init) -> I32 at sample {
+  if k > 0 {
+    accu~(x).when~({
+      let _ = 100 / (k * (k - 2))
+      gate
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_path_init_unit_condition(x: I32 at sample, gate: Bool at sample, k: I32 at init) -> I32 at sample {
+  let _ = if k > 0 { 100 / (k * (k - 2)) } else { 0 }
+  if k > 0 { accu~(x).when~(gate) } else { x }
+}
+
+test "path_init_unit_condition: the values" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let gs: [Bool; 3] = [true, false, true]
+  let s0 = split_path_init_unit_condition.render(split_path_init_unit_condition.Config { k: 3 }, split_path_init_unit_condition.In { x: xs, gate: gs }, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 1 && s0.out[2] == 4
+  let d0 = direct_path_init_unit_condition.render(direct_path_init_unit_condition.Config { k: 3 }, direct_path_init_unit_condition.In { x: xs, gate: gs }, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 1 && d0.out[2] == 4
+  let s1 = split_path_init_unit_condition.render(split_path_init_unit_condition.Config { k: 0 }, split_path_init_unit_condition.In { x: xs, gate: gs }, 8.0)
+  assert s1.out[0] == 1 && s1.out[1] == 2 && s1.out[2] == 3
+  let d1 = direct_path_init_unit_condition.render(direct_path_init_unit_condition.Config { k: 0 }, direct_path_init_unit_condition.In { x: xs, gate: gs }, 8.0)
+  assert d1.out[0] == 1 && d1.out[1] == 2 && d1.out[2] == 3
+}
+
+test "path_init_unit_condition split: the statement of init panics at init" {
+  let _ = split_path_init_unit_condition.init(split_path_init_unit_condition.Config { k: 2 }, 8.0) //~ PANIC "path_init_unit_condition split: the statement of init panics at init"
+}
+
+test "path_init_unit_condition direct: the statement of init panics at init" {
+  let _ = direct_path_init_unit_condition.init(direct_path_init_unit_condition.Config { k: 2 }, 8.0) //~ PANIC "path_init_unit_condition direct: the statement of init panics at init"
+}
+
+// The condition of `sample` is not hoisted, so the statement of `param` runs when the argument is reached (no panic in a call of no frame), and the argument itself is of `sample`.
+pub flow split_path_sample_unit_argument(x: I32 at sample, gate: Bool at sample, p: I32 at param) -> I32 at sample {
+  if gate {
+    add~(x, {
+      let _ = 100 / p
+      x + p
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_path_sample_unit_argument(x: I32 at sample, gate: Bool at sample, p: I32 at param) -> I32 at sample {
+  let _ = if gate { 100 / p } else { 0 }
+  if gate { add~(x, x + p) } else { x }
+}
+
+test "path_sample_unit_argument: the values" {
+  let ws: [I32; 3] = [1, 2, 3]
+  let hs: [Bool; 3] = [true, false, true]
+  let s0 = split_path_sample_unit_argument.render(split_path_sample_unit_argument.Params { p: 5 }, split_path_sample_unit_argument.In { x: ws, gate: hs }, 8.0)
+  assert s0.out[0] == 7 && s0.out[1] == 2 && s0.out[2] == 18
+  let d0 = direct_path_sample_unit_argument.render(direct_path_sample_unit_argument.Params { p: 5 }, direct_path_sample_unit_argument.In { x: ws, gate: hs }, 8.0)
+  assert d0.out[0] == 7 && d0.out[1] == 2 && d0.out[2] == 18
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [false, false]
+  let s1 = split_path_sample_unit_argument.render(split_path_sample_unit_argument.Params { p: 0 }, split_path_sample_unit_argument.In { x: xs, gate: gs }, 8.0)
+  assert s1.out[0] == 1 && s1.out[1] == 2
+  let d1 = direct_path_sample_unit_argument.render(direct_path_sample_unit_argument.Params { p: 0 }, direct_path_sample_unit_argument.In { x: xs, gate: gs }, 8.0)
+  assert d1.out[0] == 1 && d1.out[1] == 2
+  let _ = split_path_sample_unit_argument.render(split_path_sample_unit_argument.Params { p: 0 }, split_path_sample_unit_argument.In { x: NONE, gate: BNONE }, 8.0)
+  let _ = direct_path_sample_unit_argument.render(direct_path_sample_unit_argument.Params { p: 0 }, direct_path_sample_unit_argument.In { x: NONE, gate: BNONE }, 8.0)
+}
+
+test "path_sample_unit_argument split: the statement panics at the sample of the branch" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [false, true]
+  let _ = split_path_sample_unit_argument.render(split_path_sample_unit_argument.Params { p: 0 }, split_path_sample_unit_argument.In { x: xs, gate: gs }, 8.0) //~ PANIC "path_sample_unit_argument split: the statement panics at the sample of the branch"
+}
+
+test "path_sample_unit_argument direct: the statement panics at the sample of the branch" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [false, true]
+  let _ = direct_path_sample_unit_argument.render(direct_path_sample_unit_argument.Params { p: 0 }, direct_path_sample_unit_argument.In { x: xs, gate: gs }, 8.0) //~ PANIC "path_sample_unit_argument direct: the statement panics at the sample of the branch"
+}
+
+// The inner `let` under the condition of `sample` is evaluated when reached, so its stage is `sample` and the statement is not faster (S-1513).
+pub flow split_path_sample_unit_inner(x: I32 at sample, gate: Bool at sample, p: I32 at param) -> I32 at sample {
+  if gate {
+    let h = {
+      let _ = 100 / p
+      p
+    }
+    h + x
+  } else {
+    x
+  }
+}
+
+pub flow direct_path_sample_unit_inner(x: I32 at sample, gate: Bool at sample, p: I32 at param) -> I32 at sample {
+  let _ = if gate { 100 / p } else { 0 }
+  if gate { p + x } else { x }
+}
+
+test "path_sample_unit_inner: the values" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [true, false]
+  let s0 = split_path_sample_unit_inner.render(split_path_sample_unit_inner.Params { p: 5 }, split_path_sample_unit_inner.In { x: xs, gate: gs }, 8.0)
+  assert s0.out[0] == 6 && s0.out[1] == 2
+  let d0 = direct_path_sample_unit_inner.render(direct_path_sample_unit_inner.Params { p: 5 }, direct_path_sample_unit_inner.In { x: xs, gate: gs }, 8.0)
+  assert d0.out[0] == 6 && d0.out[1] == 2
+  let gs1: [Bool; 2] = [false, false]
+  let s1 = split_path_sample_unit_inner.render(split_path_sample_unit_inner.Params { p: 0 }, split_path_sample_unit_inner.In { x: xs, gate: gs1 }, 8.0)
+  assert s1.out[0] == 1 && s1.out[1] == 2
+  let d1 = direct_path_sample_unit_inner.render(direct_path_sample_unit_inner.Params { p: 0 }, direct_path_sample_unit_inner.In { x: xs, gate: gs1 }, 8.0)
+  assert d1.out[0] == 1 && d1.out[1] == 2
+  let _ = split_path_sample_unit_inner.render(split_path_sample_unit_inner.Params { p: 0 }, split_path_sample_unit_inner.In { x: NONE, gate: BNONE }, 8.0)
+  let _ = direct_path_sample_unit_inner.render(direct_path_sample_unit_inner.Params { p: 0 }, direct_path_sample_unit_inner.In { x: NONE, gate: BNONE }, 8.0)
+}
+
+test "path_sample_unit_inner split: the statement panics at the sample of the branch" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [false, true]
+  let _ = split_path_sample_unit_inner.render(split_path_sample_unit_inner.Params { p: 0 }, split_path_sample_unit_inner.In { x: xs, gate: gs }, 8.0) //~ PANIC "path_sample_unit_inner split: the statement panics at the sample of the branch"
+}
+
+test "path_sample_unit_inner direct: the statement panics at the sample of the branch" {
+  let xs: [I32; 2] = [1, 2]
+  let gs: [Bool; 2] = [false, true]
+  let _ = direct_path_sample_unit_inner.render(direct_path_sample_unit_inner.Params { p: 0 }, direct_path_sample_unit_inner.In { x: xs, gate: gs }, 8.0) //~ PANIC "path_sample_unit_inner direct: the statement panics at the sample of the branch"
+}
+
+// The condition is the level of an event (`e` is 0 before the first event): the branch is chosen from the sample 1 to the sample 2.
+pub flow split_path_event_unit_argument(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  if e > 0 {
+    accu~({
+      let _ = 100 / x
+      x
+    })
+  } else {
+    x
+  }
+}
+
+pub flow direct_path_event_unit_argument(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  let _ = if e > 0 { 100 / x } else { 0 }
+  if e > 0 { accu~(x) } else { x }
+}
+
+test "path_event_unit_argument: the values" {
+  let es_split_0: [split_path_event_unit_argument.Event; 2] = [split_path_event_unit_argument.Event.e(1, 1), split_path_event_unit_argument.Event.e(3, -1)]
+  let xs: [I32; 4] = [5, 2, 3, 0]
+  let s0 = split_path_event_unit_argument.render(es_split_0, xs, 8.0)
+  assert s0.out[0] == 5 && s0.out[1] == 2 && s0.out[2] == 5 && s0.out[3] == 0
+  let es_direct_0: [direct_path_event_unit_argument.Event; 2] = [direct_path_event_unit_argument.Event.e(1, 1), direct_path_event_unit_argument.Event.e(3, -1)]
+  let d0 = direct_path_event_unit_argument.render(es_direct_0, xs, 8.0)
+  assert d0.out[0] == 5 && d0.out[1] == 2 && d0.out[2] == 5 && d0.out[3] == 0
+}
+
+test "path_event_unit_argument split: the statement panics at the sample of the branch where x is 0" {
+  let es: [split_path_event_unit_argument.Event; 1] = [split_path_event_unit_argument.Event.e(0, 1)]
+  let zs: [I32; 2] = [1, 0]
+  let _ = split_path_event_unit_argument.render(es, zs, 8.0) //~ PANIC "path_event_unit_argument split: the statement panics at the sample of the branch where x is 0"
+}
+
+test "path_event_unit_argument direct: the statement panics at the sample of the branch where x is 0" {
+  let es: [direct_path_event_unit_argument.Event; 1] = [direct_path_event_unit_argument.Event.e(0, 1)]
+  let zs: [I32; 2] = [1, 0]
+  let _ = direct_path_event_unit_argument.render(es, zs, 8.0) //~ PANIC "path_event_unit_argument direct: the statement panics at the sample of the branch where x is 0"
+}
+
+pub flow split_path_init_unit_hoisted(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  if n > 0 {
+    x + (({
+      let _ = 100 / (n * (n - 2))
+      p
+    }) + 1)
+  } else {
+    x
+  }
+}
+
+pub flow direct_path_init_unit_hoisted(x: I32 at sample, n: I32 at init, p: I32 at param) -> I32 at sample {
+  let _ = if n > 0 { 100 / (n * (n - 2)) } else { 0 }
+  if n > 0 { x + (p + 1) } else { x }
+}
+
+test "path_init_unit_hoisted: the values" {
+  let xs: [I32; 2] = [10, 20]
+  let s0 = split_path_init_unit_hoisted.render(split_path_init_unit_hoisted.Config { n: 3 }, split_path_init_unit_hoisted.Params { p: 2 }, xs, 8.0)
+  assert s0.out[0] == 13 && s0.out[1] == 23
+  let d0 = direct_path_init_unit_hoisted.render(direct_path_init_unit_hoisted.Config { n: 3 }, direct_path_init_unit_hoisted.Params { p: 2 }, xs, 8.0)
+  assert d0.out[0] == 13 && d0.out[1] == 23
+  let s1 = split_path_init_unit_hoisted.render(split_path_init_unit_hoisted.Config { n: 0 }, split_path_init_unit_hoisted.Params { p: 2 }, xs, 8.0)
+  assert s1.out[0] == 10 && s1.out[1] == 20
+  let d1 = direct_path_init_unit_hoisted.render(direct_path_init_unit_hoisted.Config { n: 0 }, direct_path_init_unit_hoisted.Params { p: 2 }, xs, 8.0)
+  assert d1.out[0] == 10 && d1.out[1] == 20
+}
+
+test "path_init_unit_hoisted split: the statement of init panics at init" {
+  let _ = split_path_init_unit_hoisted.init(split_path_init_unit_hoisted.Config { n: 2 }, 8.0) //~ PANIC "path_init_unit_hoisted split: the statement of init panics at init"
+}
+
+test "path_init_unit_hoisted direct: the statement of init panics at init" {
+  let _ = direct_path_init_unit_hoisted.init(direct_path_init_unit_hoisted.Config { n: 2 }, 8.0) //~ PANIC "path_init_unit_hoisted direct: the statement of init panics at init"
+}
+
+// ---------------------------------------------------------------- the whole condition of a modifier is a block: the statement runs at a stage that is not faster than the one at which the modifier reads the condition
+
+// `reset_if~` of an event value reads its condition at the events, and the statement is of the events. The division is by `e - 100`, as `e` is 0 before the first event (§11.11).
+pub flow split_whole_event(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  accu~(x).reset_if~({
+    let _ = 100 / (e - 100)
+    e > 0
+  })
+}
+
+pub flow direct_whole_event(x: I32 at sample, e: I32 at event) -> I32 at sample {
+  let _ = 100 / (e - 100)
+  accu~(x).reset_if~(e > 0)
+}
+
+test "whole_event: the values" {
+  let es_split_0: [split_whole_event.Event; 2] = [split_whole_event.Event.e(1, 1), split_whole_event.Event.e(3, -1)]
+  let xs: [I32; 4] = [1, 2, 3, 4]
+  let s0 = split_whole_event.render(es_split_0, xs, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 2 && s0.out[2] == 5 && s0.out[3] == 9
+  let es_direct_0: [direct_whole_event.Event; 2] = [direct_whole_event.Event.e(1, 1), direct_whole_event.Event.e(3, -1)]
+  let d0 = direct_whole_event.render(es_direct_0, xs, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 2 && d0.out[2] == 5 && d0.out[3] == 9
+}
+
+test "whole_event split: the statement panics at the event of 100" {
+  let es: [split_whole_event.Event; 1] = [split_whole_event.Event.e(1, 100)]
+  let xs: [I32; 2] = [1, 2]
+  let _ = split_whole_event.render(es, xs, 8.0) //~ PANIC "whole_event split: the statement panics at the event of 100"
+}
+
+test "whole_event direct: the statement panics at the event of 100" {
+  let es: [direct_whole_event.Event; 1] = [direct_whole_event.Event.e(1, 100)]
+  let xs: [I32; 2] = [1, 2]
+  let _ = direct_whole_event.render(es, xs, 8.0) //~ PANIC "whole_event direct: the statement panics at the event of 100"
+}
+
+// `when~` reads a value of `sample / 4` at every sample (held, §11.10), so the statement of `sample` is not faster than the reading and runs at every sample. `s` is 1, 2, 3 in the spans of 4 samples.
+pub flow split_whole_slow(x: I32 at sample) -> I32 at sample {
+  let s = ticks~().down~(4)
+  accu~(x).when~({
+    let _ = 100 / x
+    s % 2 == 1
+  })
+}
+
+pub flow direct_whole_slow(x: I32 at sample) -> I32 at sample {
+  let s = ticks~().down~(4)
+  let _ = 100 / x
+  accu~(x).when~(s % 2 == 1)
+}
+
+test "whole_slow: the values" {
+  let xs: [I32; 10] = [1; 10]
+  let s0 = split_whole_slow.render(xs, 8.0)
+  assert s0.out[0] == 1 && s0.out[1] == 2 && s0.out[2] == 3 && s0.out[3] == 4 && s0.out[4] == 4 && s0.out[5] == 4 && s0.out[6] == 4 && s0.out[7] == 4 && s0.out[8] == 5 && s0.out[9] == 6
+  let d0 = direct_whole_slow.render(xs, 8.0)
+  assert d0.out[0] == 1 && d0.out[1] == 2 && d0.out[2] == 3 && d0.out[3] == 4 && d0.out[4] == 4 && d0.out[5] == 4 && d0.out[6] == 4 && d0.out[7] == 4 && d0.out[8] == 5 && d0.out[9] == 6
+}
+
+test "whole_slow split: the statement panics while the part is stopped" {
+  let zs: [I32; 6] = [1, 1, 1, 1, 1, 0]
+  let _ = split_whole_slow.render(zs, 8.0) //~ PANIC "whole_slow split: the statement panics while the part is stopped"
+}
+
+test "whole_slow direct: the statement panics while the part is stopped" {
+  let zs: [I32; 6] = [1, 1, 1, 1, 1, 0]
+  let _ = direct_whole_slow.render(zs, 8.0) //~ PANIC "whole_slow direct: the statement panics while the part is stopped"
+}
+
+// The condition is a computed constant with a check (`100 / K` is 25): false, so the part never moves, and the statement still runs at every sample.
+pub flow split_whole_constant(x: I32 at sample) -> I32 at sample {
+  accu~(x).when~({
+    let _ = 100 / x
+    100 / K > 30
+  })
+}
+
+pub flow direct_whole_constant(x: I32 at sample) -> I32 at sample {
+  let _ = 100 / x
+  accu~(x).when~(100 / K > 30)
+}
+
+test "whole_constant: the values" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let s0 = split_whole_constant.render(xs, 8.0)
+  assert s0.out[0] == 0 && s0.out[1] == 0 && s0.out[2] == 0
+  let d0 = direct_whole_constant.render(xs, 8.0)
+  assert d0.out[0] == 0 && d0.out[1] == 0 && d0.out[2] == 0
+}
+
+test "whole_constant split: the statement panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = split_whole_constant.render(zs, 8.0) //~ PANIC "whole_constant split: the statement panics at the sample where x is 0"
+}
+
+test "whole_constant direct: the statement panics at the sample where x is 0" {
+  let zs: [I32; 2] = [1, 0]
+  let _ = direct_whole_constant.render(zs, 8.0) //~ PANIC "whole_constant direct: the statement panics at the sample where x is 0"
+}

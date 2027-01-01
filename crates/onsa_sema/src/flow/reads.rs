@@ -87,12 +87,36 @@ impl FlowInfo {
     }
 }
 
+/// Why an inner statement still waits (§11.3). Only Unplaced denotes
+/// an inconsistency rather than a known limitation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reason {
+    VdelayKeep,
+    Feedback,
+    Saved,
+    Revisited,
+    OutOfScope,
+    GuardedField,
+    Later,
+    TwoEvaluations,
+    ArgumentOnly,
+    UnmarkedRead,
+    Loop,
+    Gone,
+    LateWork,
+    Check,
+    TickUnit,
+    UnsupportedStage,
+    Unplaced,
+}
+
 /// What the marking gives.
 pub(super) struct Marked {
     pub(super) positions: Positions,
     pub(super) aliases: HashMap<LocalId, (ExprId, Vec<Proj>)>,
     /// Direct roots requiring nonlocal evaluation or a save at stage end.
-    pub(super) blocked: HashSet<usize>,
+    pub(super) blocked: HashMap<usize, Reason>,
+    pub(super) statements: HashMap<ExprId, Reason>,
     pub(super) later: Option<Span>,
     pub(super) read_at: HashMap<LocalId, BTreeSet<ClockStage>>,
     pub(super) sample_rate_at: Option<ClockStage>,
@@ -355,7 +379,8 @@ pub(super) fn mark_all(
         out: Marked {
             positions: Positions::default(),
             aliases: HashMap::default(),
-            blocked: HashSet::default(),
+            blocked: HashMap::default(),
+            statements: HashMap::default(),
             later: None,
             read_at: HashMap::default(),
             sample_rate_at: None,
@@ -612,7 +637,17 @@ impl Marker<'_> {
             {
                 return;
             }
-            self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(row);
+            if self.saving {
+                self.out.statements.entry(e).or_insert(Reason::Saved);
+            }
+            self.out
+                .positions
+                .entry((e, UseId::Position))
+                .and_modify(|p| {
+                    *p = None;
+                    self.out.statements.entry(e).or_insert(Reason::Revisited);
+                })
+                .or_insert(row);
             if alias {
                 return;
             }
@@ -768,7 +803,7 @@ impl Marker<'_> {
                             }
                             if let PlanKind::Vdelay { d, split: VdelaySplit::Keep(s), .. } = node.kind {
                                 self.out.work.insert((self.consumer as u32, s));
-                                self.out.blocked.insert(self.consumer);
+                                self.out.blocked.entry(self.consumer).or_insert(Reason::VdelayKeep);
                                 self.mark_late(d);
                             }
                             node.args.as_slice()
@@ -889,16 +924,17 @@ impl Marker<'_> {
     fn local_read(&mut self, e: ExprId, id: LocalId, at: ClockStage) {
         let Some(&k) = self.info.let_of_local().get(&id) else { return };
         if matches!(self.ast.expr(e).kind, ExprKind::Feedback(_)) {
-            self.out.blocked.insert(self.consumer);
+            self.out.blocked.entry(self.consumer).or_insert(Reason::Feedback);
         }
         let Some(scope) = position(&self.out.positions, self.info.let_at(k).init) else { return };
-        if self.saving
-            || !self.path.starts_with(&scope.path)
+        if self.saving {
+            self.out.blocked.entry(self.consumer).or_insert(Reason::Saved);
+        } else if !self.path.starts_with(&scope.path)
             || !self.pars.starts_with(&scope.pars)
             || scope.at > at
             || scope.root != self.consumer
         {
-            self.out.blocked.insert(self.consumer);
+            self.out.blocked.entry(self.consumer).or_insert(Reason::OutOfScope);
         }
         self.local_reads.insert(e);
     }
@@ -950,7 +986,7 @@ impl Marker<'_> {
                 {
                     if !g.admits(s) && !matches!(s, ClockStage::Event(src) if self.event_start(src) == self.path.len())
                     {
-                        self.out.blocked.insert(self.consumer);
+                        self.out.blocked.entry(self.consumer).or_insert(Reason::GuardedField);
                     }
                     return Place::Hoist(s);
                 }
@@ -1300,9 +1336,16 @@ impl Marker<'_> {
                 && end.part.zip(scope).is_some_and(|(arg, p)| {
                     matches!(arg.at, ClockStage::Event(_)) && p.arg != UseId::Part(arg.expr) && p.place != Place::Alias
                 });
-            if end.unplaced || cut || argument_only {
-                self.out.blocked.insert(self.info.work_root(k));
-            }
+            let reason = if cut {
+                Reason::TwoEvaluations
+            } else if argument_only {
+                Reason::ArgumentOnly
+            } else if end.unplaced {
+                Reason::UnmarkedRead
+            } else {
+                continue;
+            };
+            self.out.blocked.entry(self.info.work_root(k)).or_insert(reason);
         }
         for (k, mut d) in self.conditional.drain(..) {
             // SPEC-GAP(S-1633): report the first ordinary read through inner lets.

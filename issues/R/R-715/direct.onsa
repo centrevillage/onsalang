@@ -1,0 +1,5 @@
+fn mk(n: U32) -> F32 { F32.from(n) }
+pub flow pp(x: F32 at sample, c: F32 at param) -> F32 at sample { x * c }
+pub flow t(x: F32 at sample, gate: Bool at sample, g2: Bool at param, n: U32 at init, k: F32 at param) -> F32 at sample {
+  pp~(x, if g2 { mk(n) } else { 0.0 })
+}
