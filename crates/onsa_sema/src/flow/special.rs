@@ -548,6 +548,7 @@ fn pending_inner(info: &FlowInfo) -> Option<Span> {
         let local = info.position(l.init).is_some_and(|p| {
             p.root == roots[k]
                 && !closed[p.root]
+                && l.stage.stage().is_some_and(|stage| stage <= p.at)
                 && l.locals.iter().all(|v| info.read_at.get(v).is_some_and(|s| s.len() == 1 && s.contains(&p.at)))
         });
         if !local {

@@ -595,3 +595,67 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
     f.positions.remove(&key);
     assert!(pending_inner(&f).is_some());
 }
+
+#[test]
+fn inner_let_pending_later_stage() {
+    for (rhs, value) in [("100 / p", "a"), ("x + x", "p"), ("m + 1", "p")] {
+        let a = analyze(&format!(
+            "pub flow f(x: I32 at sample, p: I32 at param, a: I32 at init, m: I32 at event) -> I32 at sample {{
+  let o = {{
+    let _ = {rhs}
+    {value}
+  }}
+  o + x
+}}"
+        ));
+        assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0200], "{rhs}");
+    }
+}
+
+#[test]
+fn inner_let_pending_outer_mem() {
+    let a = analyze(
+        "pub flow f(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let o = {
+    let y = x + x
+    y
+  }
+  o
+}",
+    );
+    assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0200]);
+}
+
+#[test]
+fn inner_let_pending_hoist_in_same_root() {
+    let a = analyze(
+        "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let o = {
+    let y = x + x
+    y + p * p
+  }
+  o
+}",
+    );
+    assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0200]);
+}
+
+#[test]
+fn inner_let_pending_without_block_stage() {
+    let src = "pub flow f(x: F32 at sample) -> F32 at sample {
+  let o = {
+    let _ = x + x
+    x
+  }
+  o
+}";
+    let pkg = crate::tests::pkg(&[("main", src)]);
+    let a = specialized(&pkg);
+    assert!(a.diagnostics.is_empty());
+    let id = decl(&a, "f");
+    let module = crate::module_of_def(&pkg, &a, id.flow).unwrap();
+    let mut f = a.plan(id).unwrap().for_plan();
+    let block = f.let_at(1).block;
+    assert_eq!(Arc::make_mut(&mut f.clocks.exprs).remove(&block), Some(Clock::SAMPLE));
+    assert_eq!(build(&a, id.flow, module, &mut f, None, None).unwrap().code, Code::E0200);
+}

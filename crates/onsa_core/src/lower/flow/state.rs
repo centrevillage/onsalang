@@ -63,18 +63,20 @@ pub(super) fn state_fields(
         let port = signal.port.filter(|(_, c)| c.burst());
         let burst = port.is_some() || clock.is_some_and(Clock::burst);
         let mut mark_ty = Types::BOOL;
-        let mut kept = probe_ty(lw, clock, &signal, burst)?;
+        let element = probe_ty(lw, clock, &signal, burst)?;
+        let mut kept = element;
         for p in info.signal_replicas(signal.local).into_iter().rev() {
             let (_, _, n) = generated::range(info, p, signal.span)?;
-            let Ok(ty) = kept else { break };
-            lw.m.fill_facts(ty);
-            if lw.m.facts(ty).leaves.max(1) > PROBE_LEAVES / n {
-                kept = Err(("large", None));
-                break;
-            }
+            // Keep every replica boundary in the path even without a state field.
             let tail = signal.names[0].split_off(info.node(p).path.len() + 1);
             signal.names[0].pop();
             signal.names.insert(1, tail);
+            let (Ok(ty), Ok(base)) = (kept, element) else { continue };
+            lw.m.fill_facts(ty);
+            if lw.m.facts(ty).leaves.max(1) > PROBE_LEAVES / n {
+                kept = Err(("large", Some((base, burst))));
+                continue;
+            }
             kept = Ok(lw.ty(TyKind::Array(ty, n)));
             mark_ty = lw.ty(TyKind::Array(mark_ty, n));
         }

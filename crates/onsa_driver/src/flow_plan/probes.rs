@@ -133,19 +133,22 @@ pub(super) fn signals(
     f: &FlowMeta,
     placed: &[PlacedField],
 ) -> Vec<Signal> {
+    let info = types.a.plan(f.fns.flow).expect("lowered flow");
     f.probes
         .iter()
         .flat_map(|(v, pair)| {
             let mut paths = vec![v.names[0].clone()];
+            for (p, suffix) in info.signal_replicas(v.local).into_iter().zip(&v.names[1..]) {
+                let PlanKind::Par { count, .. } = info.node(p).kind else { unreachable!() };
+                paths = paths.into_iter().flat_map(|p| (0..count).map(move |i| format!("{p}.{i}.{suffix}"))).collect();
+            }
             let storage = match *pair {
                 Ok((value, mark, burst)) => {
                     let slot = &placed[value as usize];
                     let mark = placed[mark as usize].layout.offset;
                     let mut ty = slot.ty;
-                    for suffix in &v.names[1..] {
-                        let TyKind::Array(elem, n) = *m.tys.kind(ty) else { unreachable!() };
-                        paths =
-                            paths.into_iter().flat_map(|p| (0..n).map(move |i| format!("{p}.{i}.{suffix}"))).collect();
+                    for _ in &v.names[1..] {
+                        let TyKind::Array(elem, _) = *m.tys.kind(ty) else { unreachable!() };
                         ty = elem;
                     }
                     Storage::Saved {

@@ -426,7 +426,6 @@ impl Marker<'_> {
             if l.init == e && !self.info.scopes.direct(l.block) {
                 let here = !self.konst
                     && place == Place::Here
-                    && l.stage.stage().is_some()
                     && self.info.clocks.stage(l.block).and_then(Clock::stage).is_some();
                 let row = Position { at, root: self.consumer, replica: self.pars.last().copied() };
                 self.out.positions.entry((e, UseId::Position)).and_modify(|p| *p = None).or_insert(here.then_some(row));

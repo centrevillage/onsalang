@@ -262,3 +262,37 @@ pub flow big(x: F32 at sample) -> F32 at sample {
         matches!(lower(1, true), Err(LowerError::Diagnostics(ds)) if ds.iter().any(|d| d.code == onsa_diag::Code::E0409))
     );
 }
+
+#[test]
+fn inner_let_probe_replicas() {
+    use onsa_driver::flow_plan::probes::resolve;
+    let src = "pub flow f(x: F32 at sample) -> F32 at sample {
+  let o = par i in 0 ..< 3 {
+    let v = par j in 0 ..< 2 {
+      let t = [x; 6000]
+      let y = t[1] + x
+      y
+    }
+    v[0]
+  }
+  o[1]
+}";
+    let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).unwrap();
+    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    let out = onsa_driver::audition_with_probes(&loaded, &a, "f", onsa_driver::AuditionForm::Wasm, true).unwrap();
+    let (_, table) =
+        onsa_driver::flow_plan::with_probes(&a, &out.module, out.plan.flows[0].flow, Some(&loaded.sources)).unwrap();
+    let first = resolve(&table, "o.par_0.0.v.par_0.0.y").unwrap();
+    for i in 0..3 {
+        for j in 0..2 {
+            let path = format!("o.par_0.{i}.v.par_0.{j}");
+            let y = resolve(&table, &format!("{path}.y")).unwrap();
+            assert_eq!(y.mark, first.mark + i * 2 + j);
+            assert_eq!(y.offset, first.offset + 4 * (i * 2 + j));
+            let e = resolve(&table, &format!("{path}.t.1")).unwrap_err().to_string();
+            assert!(e.contains("not retained") && e.contains("large"), "{e}");
+        }
+    }
+    let e = resolve(&table, "o.par_0.v.par_0").unwrap_err().to_string();
+    assert!(e.contains("unknown signal"), "{e}");
+}
