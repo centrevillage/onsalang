@@ -62,7 +62,7 @@ fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
         let stmt = "let _ = 100 / x";
         let start = (arg + m.text[arg..].find(stmt).unwrap()) as u32;
         let span = Span::new(m.file, start, start + stmt.len() as u32);
-        original_diags.push(Feature::InnerLet.diagnostic(Stage::Flow, span, &[]));
+        original_diags.push(Reason::Later.at(span).diagnostic(span));
     }
     let enabled = specialized(&pkg);
     assert_eq!(enabled.diagnostics, original_diags, "{}", path.display());
@@ -238,7 +238,7 @@ pub flow top(p: F32 at param) -> F32 at sample { a~(p) + a~(p) + z~(p) }";
     let a = Specialization::Off.with(|| crate::tests::analyze(&pkg));
     assert!(a.diagnostics.is_empty());
     let f = a.plan(decl(&a, "top")).unwrap();
-    let check = |limit| Requests::default().calls(&a, &mut f.clone(), limit);
+    let check = |limit| Requests::default().calls(&a, decl(&a, "top"), &mut f.clone(), limit);
     assert_eq!(check(2), None);
     let d = check(1).unwrap();
     assert_eq!((d.code, d.span), (Code::E0423, f.nodes[2].span));
@@ -578,8 +578,14 @@ impl Analysis {
     }
 }
 
-fn pending(f: &FlowInfo) -> Option<Reason> {
-    pending_inner(f, &[], HashMap::default(), &HashMap::default(), None).map(|(_, reason)| reason)
+fn pending(pkg: &Package, f: &FlowInfo) -> Option<Reason> {
+    pending_inner(&pkg.modules[0].parsed.ast, f, &[], HashMap::default(), &HashMap::default(), None).map(
+        |(span, cause)| {
+            let d = cause.diagnostic(span);
+            assert_eq!(d.notes.is_empty(), cause.reason == Reason::Unplaced);
+            cause.reason
+        },
+    )
 }
 
 #[test]
@@ -598,32 +604,32 @@ fn inner_placements_need_one_record_and_only_reads_at_that_stage() {
     let a = specialized(&pkg);
     assert!(a.diagnostics.is_empty());
     let mut f = a.plan(decl(&a, "f")).unwrap().clone();
-    assert!(pending(&f).is_none());
+    assert!(pending(&pkg, &f).is_none());
     let y = f.let_at(1).locals[0];
     assert_eq!(f.own_stage(y), Some(ClockStage::SAMPLE));
     assert!(!f.let_at(1).state);
     f.read_at.get_mut(&y).unwrap().insert(ClockStage::Param);
-    assert_eq!(pending(&f), Some(Reason::Unplaced));
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
     f.read_at.get_mut(&y).unwrap().remove(&ClockStage::Param);
     // Isolate the work checks from the earlier reasons on the same root.
     let e = f.let_at(1).init;
     f.work.insert((f.work_root(1) as u32, ClockStage::Param));
-    assert_eq!(pending(&f), Some(Reason::Unplaced));
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
     f.checks.insert(e, ClockStage::Param);
-    assert_eq!(pending(&f), None);
+    assert_eq!(pending(&pkg, &f), None);
     f.late.insert(e);
-    assert_eq!(pending(&f), None);
+    assert_eq!(pending(&pkg, &f), None);
     f.checks.insert(e, ClockStage::SAMPLE);
-    assert_eq!(pending(&f), Some(Reason::UnsupportedStage));
+    assert_eq!(pending(&pkg, &f), Some(Reason::UnsupportedStage));
     f.late.remove(&e);
     f.checks.remove(&e);
     f.work.clear();
-    assert_eq!(pending(&f), None);
+    assert_eq!(pending(&pkg, &f), None);
     let key = (f.let_at(2).init, reads::UseId::Position);
     f.positions.insert(key, None);
-    assert_eq!(pending(&f), Some(Reason::Unplaced));
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
     f.positions.remove(&key);
-    assert_eq!(pending(&f), Some(Reason::Unplaced));
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
 }
 
 #[test]
@@ -916,10 +922,10 @@ pub flow f(x: I32 at sample) -> I32 at sample {
     let key = (f.let_at(1).init, reads::UseId::Position);
     // pending_inner runs before the callees add their stage work.
     f.work.clear();
-    assert!(pending(&f).is_none());
+    assert!(pending(&pkg, &f).is_none());
     let p = f.positions.get_mut(&key).unwrap().as_mut().unwrap();
     assert_eq!(p.pars.pop(), Some(NodeId(0)));
-    assert_eq!(pending(&f), Some(Reason::Unplaced));
+    assert_eq!(pending(&pkg, &f), Some(Reason::Unplaced));
     let mut inputs = crate::ConstInputs::default();
     inputs.never.insert((id.flow, f.nodes[1].expr));
     let a = crate::fresh(&pkg, &inputs);
@@ -991,7 +997,10 @@ fn inner_let_reasons() {
     let actual: BTreeMap<_, _> = pending.iter().map(|&(id, reason)| (a.def(id).name.as_str(), reason)).collect();
     assert_eq!(actual, BTreeMap::from(expected));
     assert_eq!(a.diagnostics.len(), expected.len(), "{:?}", a.diagnostics);
-    assert!(a.diagnostics.iter().all(|d| d.feature == Some(Feature::InnerLet)));
+    for d in &a.diagnostics {
+        assert_eq!(d.feature, Some(Feature::InnerLet));
+        assert!(matches!(&d.notes[..], [n] if n.span.is_some()), "{d:?}");
+    }
 }
 
 #[test]
@@ -1059,4 +1068,67 @@ fn inner_let_unused_has_no_rename_if_the_discard_would_run_later() {
             a.diagnostics
         );
     }
+}
+
+#[test]
+fn inner_let_specialization_points_to_the_first_call() {
+    let body = "flow acc(x: U32 at sample) -> U32 at sample { x }
+flow inner(x: U32 at sample, a: U32 at sample) -> U32 at sample {
+  if x > 3 { let ok = x +% 1
+             let v = a +% 1
+             acc~(v) +% ok +% v } else { x }
+}";
+    good(body);
+    for at in ["param", "init"] {
+        let src = format!(
+            "{body}
+pub flow outer(x: U32 at sample, p: U32 at {at}) -> U32 at sample {{
+  inner~(x, p) +% inner~(x, p)
+}}"
+        );
+        let a = analyze(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+        assert_eq!(d.code, Code::E0200);
+        assert!(d.message.contains("this use of a nested flow"));
+        assert!(d.span.text_in(&src).starts_with("let ok"));
+        let [reason, call] = &d.notes[..] else { panic!("{d:?}") };
+        assert_eq!(reason.span.unwrap().start as usize, src.find("v) +% ok").unwrap());
+        assert!(reason.message.contains("before the branch"));
+        assert_eq!(call.span.unwrap().start as usize, src.find("inner~").unwrap());
+        assert!(call.message.contains(&format!("input `a` at `{at}` instead of `sample`")));
+        good(&src.replace("let v = a +% 1", "").replace("acc~(v) +% ok +% v", "acc~(a +% 1) +% ok +% (a +% 1)"));
+    }
+}
+
+#[test]
+fn inner_let_argument_in_a_delay_has_two_evaluations() {
+    let src = "flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
+pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  { let a = x + 1
+    prev~(if x > 0 { let t = p * 2
+                      scale~(a, t) } else { x }) }
+}";
+    PENDING.with(|p| p.borrow_mut().clear());
+    let a = analyze(src);
+    assert!(matches!(&PENDING.take()[..], [(_, Reason::TwoEvaluations)]), "{:?}", a.diagnostics);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!(d.notes[0].span.unwrap().text_in(src), "t");
+    assert!(d.notes[0].message.contains("at `param` before the branch"));
+    good(&src.replace("let t = p * 2", "").replace("scale~(a, t)", "scale~(a, p * 2)"));
+}
+
+#[test]
+fn inner_let_feedback_notes_the_first_referenced_constant() {
+    let src = "pub flow f(x: U32 at sample) -> U32 at sample {
+  { let a: U32 = prev~(x +% ^c +% ^b)
+    let b: U32 = 2
+    let c: U32 = 3
+    a +% b +% c }
+}";
+    let a = analyze(src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert!(d.span.text_in(src).starts_with("let a"));
+    assert!(d.notes[0].span.unwrap().text_in(src).starts_with("let b"));
+    assert!(d.notes[0].message.contains("before the delay"));
+    good(&src.replace("{ let a", "let a").replace("c }", "c"));
 }

@@ -78,7 +78,7 @@ const C_SOURCE: Option<&str> = Some("`kind = \"source\"` with `lang = \"c\"` giv
 
 features! {
     // ------------------------------------------------------------ the language
-    InnerLet: Language, "`let` in a nested block of a flow (§11.2)", None;
+    InnerLet: Language, "this use of a nested flow `let` (§11.3, §11.5, §19.1)", None;
     EventDefault: Language, "initial values of events (`default`, §11.11)", None;
     TraitDefinitions: Language, "trait definitions", None;
     TraitImpls: Language, "trait implementations (`impl Trait for Type`)", None;

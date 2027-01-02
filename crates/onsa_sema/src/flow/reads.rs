@@ -137,13 +137,78 @@ pub(super) enum Reason {
     Unplaced,
 }
 
+/// The cause can be after the first statement of the blocked root.
+#[derive(Clone, Copy)]
+pub(super) struct Cause {
+    pub(super) reason: Reason,
+    span: Span,
+    early: Option<ClockStage>,
+}
+
+impl Reason {
+    pub(super) fn at(self, span: Span) -> Cause {
+        Cause { reason: self, span, early: None }
+    }
+
+    fn argument(self, ast: &Ast, arg: lets::Argument) -> Cause {
+        let early = (arg.at <= ClockStage::Param).then_some(arg.at);
+        Cause { reason: self, span: ast.expr(arg.expr).span, early }
+    }
+}
+
+impl Cause {
+    // The saved locals and checks come from unordered tables.
+    pub(super) fn keep_first(self, blocked: &mut HashMap<usize, Self>, root: usize) {
+        let old = blocked.entry(root).or_insert(self);
+        if old.reason == self.reason && self.span.start < old.span.start {
+            *old = self;
+        }
+    }
+
+    pub(super) fn diagnostic(self, span: Span) -> Diagnostic {
+        use Reason::*;
+        let d = Feature::InnerLet.diagnostic(Stage::Flow, span, &[]);
+        if let (OutOfScope | TwoEvaluations, Some(at)) = (self.reason, self.early) {
+            let at = at.shown(self.span);
+            let msg = format!(
+                "the part reads this argument at `{at}` before the branch is decided, even for a `sample` input. Write the expression in the argument or move the `let` outside the branch"
+            );
+            return d.with_note(self.span, msg);
+        }
+        let note = match self.reason {
+            OutOfScope | TwoEvaluations | UnsupportedStage => "write it directly or move the `let` outside the block",
+            UnmarkedRead => {
+                "write the computation inside the argument that reads it. If a non-`rt` call would give E0815 there, move that call outside the branch"
+            }
+            Later => {
+                "this statement must run at or before the stage of the enclosing value. Move it outside the block and keep its condition"
+            }
+            SavedPart => {
+                "a part or a condition reads this value before the delay saves it. Write the expression where it is read or move the `let` before the delay"
+            }
+            SavedStage => {
+                "this statement runs at a different stage from the delay. Write the expression directly or move the `let` before the delay"
+            }
+            ConstantBlock => {
+                "a block inside a constant expression must have no statements. Write the value directly or move the `let` before the expression"
+            }
+            GuardedField | ArmReread | Revisited => {
+                "this choice would require reading a local value again. Move the calculation outside the choice or write it where it is read"
+            }
+            Feedback => "move this `let` outside the block or put it before the delay and omit `^`",
+            Unplaced => return d,
+        };
+        d.with_note(self.span, note)
+    }
+}
+
 /// What the marking gives.
 pub(super) struct Marked {
     pub(super) positions: Positions,
     pub(super) saved: HashSet<(LocalId, ClockStage)>,
     pub(super) aliases: HashMap<LocalId, (ExprId, Vec<Proj>)>,
     /// Direct roots requiring nonlocal evaluation or a save at stage end.
-    pub(super) blocked: HashMap<usize, Reason>,
+    pub(super) blocked: HashMap<usize, Cause>,
     pub(super) statements: HashMap<ExprId, Reason>,
     pub(super) later: Option<Span>,
     pub(super) read_at: HashMap<LocalId, BTreeSet<ClockStage>>,
@@ -365,7 +430,7 @@ pub(super) fn mark_all(
     let mut m = walk(info.uses.part_bindings(ast, info, None));
     // Only a failed placement needs a second walk. The first has found
     // the actual argument stages and ordinary event reads for all chains.
-    if m.out.blocked.values().any(|r| *r == Reason::OutOfScope) {
+    if m.out.blocked.values().any(|r| r.reason == Reason::OutOfScope) {
         let readers = info.uses.part_bindings(ast, info, Some((&m.part_args, &m.out)));
         if readers != m.part_bindings {
             m = walk(readers);
@@ -1073,17 +1138,22 @@ impl Marker<'_> {
         let Some(scope) = position(&self.out.positions, self.info.let_at(k).init) else { return };
         let outside = |p: &Position| p.root != self.consumer || !self.pars.starts_with(&p.pars);
         let unavailable = |p: &Position| outside(p) || p.at > at || !self.path.starts_with(&p.path);
-        let blocked = if !outside(scope)
+        let source = if !outside(scope)
             && matches!(self.info.let_at(k).stage, Clock::Const | Clock::Init | Clock::Param)
             && let Some(&(root, _)) = self.out.aliases.get(&id)
             && let Target::Local(v) = self.body.targets[&root]
         {
-            self.local_position(v).is_some_and(unavailable)
+            self.local_position(v)
         } else {
-            unavailable(scope)
+            Some(scope)
         };
-        if blocked {
-            self.out.blocked.entry(self.consumer).or_insert(Reason::OutOfScope);
+        if let Some(p) = source.filter(|p| unavailable(p)) {
+            let arg = self.args.last().map(|a| self.part_args[&a.expr]);
+            let cause = match arg {
+                Some(a) if !outside(p) && p.cut(a) => Reason::OutOfScope.argument(self.ast, a),
+                _ => Reason::OutOfScope.at(self.ast.expr(e).span),
+            };
+            self.out.blocked.entry(self.consumer).or_insert(cause);
         }
         self.local_reads.insert(e);
     }
@@ -1135,7 +1205,7 @@ impl Marker<'_> {
                 {
                     if !g.admits(s) && !matches!(s, ClockStage::Event(src) if self.event_start(src) == self.path.len())
                     {
-                        self.out.blocked.entry(self.consumer).or_insert(Reason::GuardedField);
+                        self.out.blocked.entry(self.consumer).or_insert(Reason::GuardedField.at(self.ast.expr(e).span));
                     }
                     return Place::Hoist(s);
                 }
@@ -1183,8 +1253,11 @@ impl Marker<'_> {
             let blocked = self.out.blocked.contains_key(&self.consumer);
             self.mark(*scrutinee, s, Cond::None);
             // This read lost its path for the arm field, not for an argument.
-            if !blocked && let Some(reason @ Reason::OutOfScope) = self.out.blocked.get_mut(&self.consumer) {
-                *reason = Reason::ArmReread;
+            if !blocked
+                && let Some(c) = self.out.blocked.get_mut(&self.consumer)
+                && c.reason == Reason::OutOfScope
+            {
+                *c = Reason::ArmReread.at(self.ast.expr(*scrutinee).span);
             }
             self.path = path;
             self.conds = conds;
@@ -1505,7 +1578,7 @@ impl Marker<'_> {
             let Some(&k) = self.info.let_of_local().get(&id) else { continue };
             let Some(p) = position(&self.out.positions, self.info.let_at(k).init) else { continue };
             if matches!(p.place, Place::Alias | Place::Const) {
-                self.out.blocked.entry(p.root).or_insert(Reason::Feedback);
+                Reason::Feedback.at(self.info.let_at(k).span).keep_first(&mut self.out.blocked, p.root);
             } else if p.at == at {
                 self.out.saved.insert((id, at));
             }
@@ -1525,15 +1598,15 @@ impl Marker<'_> {
             }
             // The prefix ends at the argument's entry. Choices made inside
             // that same argument already belong to its evaluation.
-            let cut = end.part.zip(scope).is_some_and(|(arg, p)| {
-                p.cut(arg)
+            let cut = end.part.filter(|&arg| {
+                scope.is_some_and(|p| p.cut(arg))
                     && !(arg.at <= ClockStage::Param
                         && self.info.let_at(k).locals.iter().any(|v| self.out.aliases.contains_key(v)))
             });
-            let reason = if cut {
-                Reason::TwoEvaluations
+            let reason = if let Some(arg) = cut {
+                Reason::TwoEvaluations.argument(self.ast, arg)
             } else if end.unplaced {
-                Reason::UnmarkedRead
+                Reason::UnmarkedRead.at(self.info.let_at(k).span)
             } else {
                 continue;
             };

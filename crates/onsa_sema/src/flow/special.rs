@@ -1,6 +1,6 @@
 //! A flow plan is identified by its declaration and the stages of its inputs.
 
-use super::reads::{Reason, by};
+use super::reads::{Cause, Reason, by};
 use super::*;
 
 /// The plan of a flow. Zero is the declaration as written.
@@ -246,11 +246,13 @@ fn stage(arg: Option<Clock>, port: Clock) -> Option<ParamStage> {
 pub(super) struct Requests {
     ids: HashMap<(DefId, Stages), FlowId>,
     queue: Vec<(FlowId, Stages)>,
+    /// First call for each new group, in the order of Expanded::made.
+    origins: Vec<(FlowId, Span)>,
     used: bool,
 }
 
 impl Requests {
-    fn calls(&mut self, a: &Analysis, info: &mut FlowInfo, limit: u32) -> Option<Diagnostic> {
+    fn calls(&mut self, a: &Analysis, parent: FlowId, info: &mut FlowInfo, limit: u32) -> Option<Diagnostic> {
         for n in &mut info.nodes {
             let PlanKind::Instance { callee, .. } = n.kind else { continue };
             if !a.plan(callee).is_some_and(FlowInfo::planned) {
@@ -281,6 +283,7 @@ impl Requests {
             let id = *self.ids.entry((callee.flow, stages.clone())).or_insert_with(|| {
                 let id = FlowId { flow: callee.flow, at: self.queue.len() as u32 + 1 };
                 self.queue.push((id, stages));
+                self.origins.push((parent, n.span));
                 id
             });
             if id.at > limit {
@@ -373,7 +376,19 @@ fn expand(pkg: &Package, a: &Analysis, roots: &[FlowId]) -> Result<Expanded, Box
             }
         }
         let module = crate::module_of_def(pkg, a, id.flow).expect("flow module");
-        if let Some(diag) = build(a, id.flow, module, &mut info, None, Some(requests)) {
+        if let Some(mut diag) = build(a, id.flow, module, &mut info, None, Some((requests, id))) {
+            if !id.is_decl() && diag.feature == Some(Feature::InnerLet) {
+                let (parent, span) = requests.origins[flows.made.len()];
+                let caller = &a.def(parent.flow).name;
+                let inputs = &a.def(id.flow).as_flow().expect("flow signature").inputs;
+                let mut changes = Vec::new();
+                for (input, stage) in inputs.iter().zip(stages.iter()) {
+                    let Some(s) = stage else { continue };
+                    let (at, declared) = (s.clock().shown(span), input.caller_clock().shown(span));
+                    changes.push(format!("input `{}` at `{at}` instead of `{declared}`", input.name));
+                }
+                diag = diag.with_note(span, format!("this call in `{caller}` reads {}", changes.join(", ")));
+            }
             if diag.code == Code::E0423 || onsa_diag::unsupported::is_unsupported(&diag) {
                 return Err(Box::new(diag));
             }
@@ -437,7 +452,7 @@ pub(super) fn build(
     module: &Module,
     info: &mut FlowInfo,
     partial: Option<PartialWalk>,
-    requests: Option<&mut Requests>,
+    requests: Option<(&mut Requests, FlowId)>,
 ) -> Option<Diagnostic> {
     let ast = &module.parsed.ast;
     let (nodes, missing) = match partial {
@@ -453,8 +468,8 @@ pub(super) fn build(
         sample_tick: info.sample_tick_calls.iter().copied().collect(),
     };
     clocks::stages::of_walk(info, ast, &inputs);
-    if let Some(requests) = requests
-        && let Some(d) = requests.calls(a, info, INSTANCE_LIMIT)
+    if let Some((requests, parent)) = requests
+        && let Some(d) = requests.calls(a, parent, info, INSTANCE_LIMIT)
     {
         return Some(d);
     }
@@ -511,20 +526,20 @@ pub(super) fn build(
     if info.complete {
         info.mark_gone(id, &a.inputs.never);
         info.checks = m.checks;
-        if let Some((span, reason)) = pending_inner(info, &m.hoisted, m.blocked, &m.statements, m.later) {
+        if let Some((span, cause)) = pending_inner(ast, info, &m.hoisted, m.blocked, &m.statements, m.later) {
             #[cfg(test)]
-            tests::PENDING.with(|p| p.borrow_mut().push((id, reason)));
+            tests::PENDING.with(|p| p.borrow_mut().push((id, cause.reason)));
             info.complete = false;
             if let Some(mut d) = reads::unused(a, id, ast, info) {
                 // SPEC-GAP(S-1639): renaming this binding to `_` would leave E0200.
-                if reason == Reason::Later && span.contains(d.span.start) && !d.fixes.is_empty() {
+                if cause.reason == Reason::Later && span.contains(d.span.start) && !d.fixes.is_empty() {
                     d.fixes.clear();
                     d.message = "this binding is never read (§5.1)".into();
                     d = d.with_rule("renaming this binding to `_` would leave a statement that runs later than the enclosing value, which this version cannot handle. Move the statement outside the block if it must run");
                 }
                 return Some(d);
             }
-            return Some(Feature::InnerLet.diagnostic(Stage::Flow, span, &[]));
+            return Some(cause.diagnostic(span));
         }
         plan::build(info, ast, m.hoisted);
         (info.konsts, info.decided) = (m.konsts, m.decided);
@@ -538,14 +553,15 @@ pub(super) fn build(
 /// Require one evaluation per statement. The roots
 /// are numbered before their children, including inside replicas.
 fn pending_inner(
+    ast: &onsa_syntax::ast::Ast,
     info: &FlowInfo,
     hoisted: &[hoist::Marked],
-    mut closed: HashMap<usize, Reason>,
+    mut closed: HashMap<usize, Cause>,
     statements: &HashMap<ExprId, Reason>,
     later: Option<Span>,
-) -> Option<(Span, Reason)> {
+) -> Option<(Span, Cause)> {
     if let Some(span) = later {
-        return Some((span, Reason::Later));
+        return Some((span, Reason::Later.at(span)));
     }
     let inner = |l: &FlowLet| !info.scopes.direct(l.block);
     let rows = info.all_lets().iter().enumerate().filter(|(_, l)| inner(l));
@@ -554,7 +570,7 @@ fn pending_inner(
         // A refused initializer can leave its children unvisited. Keep
         // the diagnostic at the first statement, as for any count mismatch.
         let reason = rows.clone().find_map(|(k, _)| closed.get(&info.work_root(k)));
-        return Some((first.span, reason.copied().unwrap_or(Reason::Unplaced)));
+        return Some((first.span, reason.copied().unwrap_or(Reason::Unplaced.at(first.span))));
     }
     let mut allowed = HashSet::default();
     let mut conditions = HashSet::default();
@@ -573,19 +589,19 @@ fn pending_inner(
             || s.slow_tick()
             || matches!(s, ClockStage::Event(_)))
         {
-            closed.entry(k).or_insert(Reason::UnsupportedStage);
+            Reason::UnsupportedStage.at(ast.expr(e).span).keep_first(&mut closed, k);
         }
         allowed.insert((k as u32, s));
     }
     for &(k, _) in info.work.difference(&allowed) {
-        closed.entry(k as usize).or_insert(Reason::Unplaced);
+        closed.entry(k as usize).or_insert(Reason::Unplaced.at(first.span));
     }
     for (k, l) in rows {
         let root = info.work_root(k);
-        if let Some(&reason) = statements.get(&l.init).or_else(|| closed.get(&root)) {
-            return Some((l.span, reason));
+        if let Some(cause) = statements.get(&l.init).map(|r| r.at(l.span)).or_else(|| closed.get(&root).copied()) {
+            return Some((l.span, cause));
         }
-        let Some(p) = info.position(l.init) else { return Some((l.span, Reason::Unplaced)) };
+        let Some(p) = info.position(l.init) else { return Some((l.span, Reason::Unplaced.at(l.span))) };
         let replica = match info.scopes.replica.get(&k) {
             Some(e) => info.node_of.get(e).is_some_and(|&id| p.pars.last() == Some(&id)),
             None => p.pars.is_empty(),
@@ -599,7 +615,7 @@ fn pending_inner(
             _ => false,
         };
         if !replica || !available || p.root != root {
-            return Some((l.span, Reason::Unplaced));
+            return Some((l.span, Reason::Unplaced.at(l.span)));
         }
     }
     None
