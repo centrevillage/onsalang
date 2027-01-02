@@ -1,0 +1,203 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.2", "§11.4", "§18.1"]
+// fixes = 0
+
+// A loop back to a delay of the event clock, through the `^x` of its first argument, needs a `default` on one of the `let`s of the loop
+// (§11.11 "必ず書く形": "どれにも無ければ E0816。位置は `x` の `let`"). The loop is counted as written. Every flow here writes a `default` of
+// its own, away from the loop (the parent's rule for this version: the check runs on the flows that write a `default`). The columns
+// and the notes are no contract.
+
+rt fn first_of[T](a: T, b: T) -> T {
+  if true { a } else { b }
+}
+
+// ---- where the marker is: the `let` of `x` ----
+
+pub flow on_itself(e: U32 at event default 0) -> U32 at sample {
+  let n = prev~(^n) + e //~ E0816
+  n
+}
+
+pub flow through_two_lets(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v)
+  let v = old + e //~ E0816
+  v
+}
+
+pub flow through_four_lets(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^c)
+  let a = old + e
+  let b = a
+  let c = b //~ E0816
+  c
+}
+
+pub flow a_let_split_into_a_tuple(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^a)
+  let (a, b) = (old + e, e) //~ E0816
+  a + b
+}
+
+// ---- a `default` that is not on a `let` of the loop does not help ----
+
+pub flow a_default_on_a_let_outside_the_loop(e: U32 at event) -> U32 at sample {
+  let g default 1 = e
+  let n = prev~(^n) + g //~ E0816
+  n
+}
+
+pub flow a_default_only_in_an_inner_block(e: U32 at event) -> U32 at sample {
+  let g = {
+    let h default 1 = e
+    h
+  }
+  let n = prev~(^n) + g //~ E0816
+  n
+}
+
+// ---- counted as written ----
+
+pub flow through_a_branch_not_taken(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v)
+  let v = if false { old + e } else { e } //~ E0816
+  v
+}
+
+pub flow through_an_argument_of_a_generic_rt_fn(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v)
+  let v = first_of(e, old) //~ E0816
+  v
+}
+
+pub flow through_the_first_argument_of_another_delay(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v)
+  let w = prev~(old)
+  let v = w + e //~ E0816
+  v
+}
+
+pub flow through_the_first_argument_of_a_modified_delay(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v)
+  let w = prev~(old).reset_if~(e == 0)
+  let v = w + e //~ E0816
+  v
+}
+
+pub flow a_modified_delay_that_reads_ref(e: U32 at event default 0) -> U32 at sample {
+  let n = prev~(^n).reset_if~(e == 0) + e //~ E0816
+  n
+}
+
+pub flow the_first_argument_of_delay(e: U32 at event default 0) -> U32 at sample {
+  let n = delay~(^n, 3) + e //~ E0816
+  n
+}
+
+pub flow the_first_argument_of_vdelay(e: F32 at event default 0.0) -> F32 at sample {
+  let x = vdelay~(^x, 2.0, 4) + e //~ E0816
+  x
+}
+
+// ---- inner blocks ----
+
+pub flow a_loop_inside_a_block(e: U32 at event default 0) -> U32 at sample {
+  let y = {
+    let old = prev~(^n)
+    let n = old + e //~ E0816
+    n
+  }
+  y
+}
+
+pub flow a_loop_inside_par(e: U32 at event default 0) -> U32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n = prev~(^n) + e //~ E0816
+    n
+  }
+  ps[0] + ps[1]
+}
+
+pub flow through_an_inner_let_of_the_right_side(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v)
+  let v = { //~ E0816
+    let t = old + e
+    t
+  }
+  v
+}
+
+pub flow through_the_value_of_a_block(e: U32 at event default 0) -> U32 at sample {
+  let y = {
+    let old = prev~(^v)
+    old
+  }
+  let v = y + e //~ E0816
+  v
+}
+
+// A `let` of an inner block that nothing reads, and `let _`, count as read by the value of the block.
+
+pub flow through_an_unread_inner_let(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v)
+  let v = { //~ E0816
+    let unused = old
+    e
+  }
+  v
+}
+
+pub flow through_an_inner_let_of_underscore(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v)
+  let v = { //~ E0816
+    let _ = old
+    e
+  }
+  v
+}
+
+pub flow a_delay_in_an_unread_inner_let(e: U32 at event default 0) -> U32 at sample {
+  let v = { //~ E0816
+    let unused = prev~(^v)
+    e
+  }
+  v
+}
+
+// ---- one set of lets with two loops, a `default` on only one of them ----
+
+// `a` and `b` reach each other, but the loop of `b` alone has no `default`.
+
+pub flow one_loop_of_two_has_no_default(e: U32 at event) -> U32 at sample {
+  let a: U32 default 0 = prev~(^a) + prev~(^b)
+  let b: U32 = a + prev~(^b) + e //~ E0816
+  b
+}
+
+// The two loops share the delay: one goes through `a`, which has a `default`, the other through `b` only.
+
+pub flow one_path_back_has_no_default(e: U32 at event) -> U32 at sample {
+  let old = prev~(^v)
+  let a default 0 = old + e
+  let b = old + e
+  let v = a + b //~ E0816
+  v
+}
+
+// The first error is at the earlier binding, even though the delay reads it second (§18.1).
+
+pub flow two_carets_one_component(e: U32 at event default 0) -> U32 at sample {
+  let p = prev~(^v) + prev~(^u)
+  let u = p + e //~ E0816
+  let v = p + e
+  v + u
+}
+
+// The delay ticks on events even though the block returns a constant (§11.11).
+
+pub flow constant_on_the_way_back(e: U32 at event default 0) -> U32 at sample {
+  let y = { //~ E0816
+    let _ = prev~(^y + e)
+    5 }
+  y + e
+}

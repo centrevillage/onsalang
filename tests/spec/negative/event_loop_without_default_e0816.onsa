@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§18.1"]
+
+// The same rule in flows that write no `default` at all (§11.11 "必ず書く形"). The first slice of M11-03 checks only the flows that write a
+// `default`, so this case waits for the later slice that checks every flow. The columns and the notes are no contract.
+
+rt fn first_of[T](a: T, b: T) -> T {
+  if true { a } else { b }
+}
+
+pub flow on_itself(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e //~ E0816
+  n
+}
+
+pub flow through_two_lets(e: U32 at event) -> U32 at sample {
+  let old = prev~(^v)
+  let v = old + e //~ E0816
+  v
+}
+
+pub flow through_an_argument_of_a_generic_rt_fn(e: U32 at event) -> U32 at sample {
+  let old = prev~(^v)
+  let v = first_of(e, old) //~ E0816
+  v
+}
+
+pub flow a_loop_inside_par(e: U32 at event) -> U32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n = prev~(^n) + e //~ E0816
+    n
+  }
+  ps[0] + ps[1]
+}
+
+pub flow an_init_in_the_loop(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n, 5) + e //~ E0020 @21
+  n
+}

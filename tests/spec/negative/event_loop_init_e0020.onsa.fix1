@@ -1,0 +1,76 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.4", "§18.1"]
+// fixes = 1
+
+// A delay in a loop of the event clock takes no `init` (§11.11 "必ず書く形": "輪の中の遅延には、`init` の引数を書けない（E0020）… 位置はその引数で、
+// この輪には E0816 を重ねて出さない。輪に `default` が無く、第 1 引数が `^x` だけなら、修正候補は `x` の `let` の `default` へ移す形"). Every unit here has
+// no `default` on a `let` of its loop, and a first argument of `^x` alone, so it has one candidate. The `default` of the input is there so
+// that the flow is checked in this version.
+
+pub flow on_itself(e: U32 at event default 0) -> U32 at sample {
+  let n default 5 = prev~(^n) + e //~ E0020 @21
+  n
+}
+
+pub flow through_two_lets(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^v, 127) //~ E0020 @23
+  let v = old + e
+  v
+}
+
+pub flow an_annotated_let(e: U32 at event default 0) -> U32 at sample {
+  let n: U32 default 7 = prev~(^n) + e //~ E0020 @26
+  n
+}
+
+pub flow an_init_input_as_the_init(e: U32 at event default 0, k: U32 at init) -> U32 at sample {
+  let n default k = prev~(^n) + e //~ E0020 @21
+  n
+}
+
+// The value of the default of the type changes nothing: an `init` is not allowed at all.
+
+pub flow the_default_of_the_type_as_the_init(e: U32 at event default 0) -> U32 at sample {
+  let n default 0 = prev~(^n) + e //~ E0020 @21
+  n
+}
+
+pub flow the_init_of_delay(e: U32 at event default 0) -> U32 at sample {
+  let n default 1 = delay~(^n, 3) + e //~ E0020 @25
+  n
+}
+
+pub flow the_init_of_vdelay(e: F32 at event default 0.0) -> F32 at sample {
+  let x default 1.0 = vdelay~(^x, 2.0, 4) + e //~ E0020 @31
+  x
+}
+
+// The index of `par` is visible at the `let` of `x` too.
+
+pub flow inside_par(e: U32 at event default 0) -> U32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n default i = prev~(^n) + e //~ E0020 @23
+    n
+  }
+  ps[0] + ps[1]
+}
+
+pub flow inside_a_block(e: U32 at event default 0) -> U32 at sample {
+  let y = {
+    let old = prev~(^v, 3) //~ E0020 @25
+    let v = old + e
+    v
+  }
+  y
+}
+
+// Two delays share the loop: one diagnostic for the unit, on the first. Applying its candidate leaves the other delay with its `init`,
+// now in a loop that has a `default` (S-1630 (14)).
+
+pub flow two_delays_share_a_loop(e: U32 at event default 0) -> U32 at sample {
+  let a = prev~(^v, 1) //~ E0020 @21
+  let b = prev~(^v, 2)
+  let v = a + b + e
+  v
+}

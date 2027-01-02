@@ -197,3 +197,66 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 # --- W5-24 U6a: const 引数と型の引数の中の `X::[…]`・`X[a, b]`、入れ子、他言語の数の形の事例と、W5-16 U1d の控えの事例（2026-11-11）
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/event_loop_without_default_e0816.onsa"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "U3x で default の無い flow も検査する"
+
+[[pending]]
+kind = "foreign-form"
+target = "event_loop_init"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "移した後の初期値が E0200"
+
+[[pending]]
+kind = "fix-contract"
+target = "tests/spec/negative/event_loop_init_e0020.onsa:12:21 E0020 fix1"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "移した後の初期値が E0200"
+
+[[pending]]
+kind = "fix-contract"
+target = "tests/spec/negative/event_loop_init_e0020.onsa:23:26 E0020 fix1"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "移した後の初期値が E0200"
+
+[[pending]]
+kind = "fix-contract"
+target = "tests/spec/negative/event_loop_init_e0020.onsa:28:21 E0020 fix1"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "移した後の初期値が E0200"
+
+[[pending]]
+kind = "fix-contract"
+target = "tests/spec/negative/event_loop_init_e0020.onsa:35:21 E0020 fix1"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "移した後の初期値が E0200"
+
+[[pending]]
+kind = "fix-contract"
+target = "tests/spec/negative/event_loop_init_e0020.onsa:40:25 E0020 fix1"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "移した後の初期値が E0200"
+
+[[pending]]
+kind = "fix-contract"
+target = "tests/spec/negative/event_loop_init_e0020.onsa:45:31 E0020 fix1"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "移した後の初期値が E0200"
+
+[[pending]]
+kind = "fix-contract"
+target = "tests/spec/negative/event_loop_init_e0020.onsa:53:23 E0020 fix1"
+reasons = ["S-1518"]
+until = "M11-03"
+note = "移した後の初期値が E0200"

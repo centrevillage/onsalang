@@ -1,0 +1,107 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.4", "§18.1"]
+// fixes = 0
+
+// The same E0020 where no candidate is made (§11.11: "他は note で書く所を示す"): the loop already has a `default`, the first argument is not
+// `^x` alone, or moving the `init` to the `let` of `x` does not give a program that the checks up to this one accept (§18.1: "この約束を満たす
+// 候補を作れなければ、候補を出さない"). No E0816 is added for these loops. The notes are no contract.
+
+pub struct Stereo: Default {
+  l: U32,
+  r: U32,
+}
+
+pub const SILENT: Stereo = Stereo { l: 0, r: 0 }
+
+// ---- the loop already has a `default` ----
+
+pub flow a_default_on_x(e: U32 at event) -> U32 at sample {
+  let n default 0 = prev~(^n, 5) + e //~ E0020 @31
+  n
+}
+
+pub flow a_default_on_the_let_of_the_delay(e: U32 at event) -> U32 at sample {
+  let old default 0 = prev~(^v, 127) //~ E0020 @33
+  let v = old + e
+  v
+}
+
+pub flow a_default_on_x_after_the_delay(e: U32 at event) -> U32 at sample {
+  let old = prev~(^v, 127) //~ E0020 @23
+  let v default 0 = old + e
+  v
+}
+
+// ---- the first argument is not `^x` alone ----
+
+pub flow the_first_argument_computes(e: U32 at event default 0) -> U32 at sample {
+  let n: U32 = prev~(^n + 1, 5) + e //~ E0020 @30
+  n
+}
+
+// ---- no `let` that can take the `default`, or a name that it cannot see ----
+
+pub flow a_let_split_into_a_tuple(e: U32 at event default 0) -> U32 at sample {
+  let (a, b) = (prev~(^a, 1) + e, e) //~ E0020 @27
+  a + b
+}
+
+pub flow the_init_names_an_inner_let(e: U32 at event default 0) -> U32 at sample {
+  let old = {
+    let k: U32 = 3
+    prev~(^v, k) //~ E0020 @15
+  }
+  let v = old + e
+  v
+}
+
+pub flow the_init_names_the_index_of_par(e: U32 at event default 0) -> U32 at sample {
+  let ps = par i in 0 ..< 2 {
+    prev~(^v, i) //~ E0020 @15
+  }
+  let v = ps[0] + ps[1] + e
+  v
+}
+
+// Without the `init` the head of the type of `^b` is not known where `.l` reads the delay, which is E0420 (§11.2), a type error.
+
+pub flow the_init_gives_the_head_of_the_type(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^b, SILENT).l //~ E0020 @23
+  let b = Stereo { l: old + e, r: e }
+  b.l + b.r
+}
+
+// ---- a delay on the way back whose first argument has no `^` (S-1647 (1)) ----
+
+pub flow the_second_delay_of_the_way_back(e: U32 at event default 0) -> U32 at sample {
+  let a = prev~(^b) + e
+  let b = prev~(a, 7) //~ E0020 @20
+  a + b
+}
+
+pub flow the_second_delay_with_a_default_in_the_loop(e: U32 at event) -> U32 at sample {
+  let a default 0 = prev~(^b) + e
+  let b = prev~(a, 7) //~ E0020 @20
+  a + b
+}
+
+// ---- no E0816 for the lets that reach each other (S-1647 (2)) ----
+
+// The loop of `a` alone has no `default` and no `init`, and comes first in the source. Its E0816 is not reported.
+
+pub flow no_e0816_beside_the_e0020(e: U32 at event default 0) -> U32 at sample {
+  let a: U32 = prev~(^a) + prev~(^b) + e
+  let b: U32 = a + prev~(^b + 0, 1) //~ E0020 @34
+  b
+}
+
+// The block's value implicitly reads the unused binding in the first argument (§11.11).
+
+pub flow unread_in_first_argument(e: U32 at event default 0) -> U32 at sample {
+  let old = prev~(^a)
+  let a = prev~({
+    let _ = old + e
+    e }, 7) //~ E0020 @10
+  a
+}

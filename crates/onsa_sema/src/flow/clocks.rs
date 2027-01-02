@@ -40,6 +40,7 @@ use crate::names::body::{BodyNames, Origin};
 
 mod branches;
 mod checks;
+mod event_loops;
 mod mix;
 pub(super) mod stages;
 mod to_sample;
@@ -102,17 +103,12 @@ pub(crate) fn finish_flow(
     }
     // M11-03: until the plan implements event defaults, keep the first
     // mark as E0200 after the errors of the flow itself.
-    if w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() {
-        let input = a.def(id).input_defaults(ast).next().map(|(_, d)| d);
-        let binding = || {
-            fcx.pending.iter().find_map(|p| match &ast.stmt(p.stmt).kind {
-                StmtKind::Let { default, .. } => default.as_ref(),
-                _ => None,
-            })
-        };
-        if let Some(d) = input.or_else(binding) {
-            fcx.held = Some(Feature::EventDefault.diagnostic(Stage::Flow, d.mark, &[]));
-        }
+    if w.diag.is_none()
+        && w.inout_call.is_none()
+        && fcx.held.is_none()
+        && let Some(mark) = w.first_default
+    {
+        fcx.held = Some(Feature::EventDefault.diagnostic(Stage::Flow, mark, &[]));
     }
     let ty = |p: &PendingLet| body.expr_types.get(&p.init).copied().unwrap_or(error);
     let lets = fcx.pending.iter().zip(&w.checked);
@@ -194,6 +190,7 @@ enum Mode {
 /// record of its nodes.
 #[derive(Debug, Clone)]
 pub(super) struct Walked {
+    first_default: Option<Span>,
     /// Stage 1: the clock of each `let`, in the order of the text.
     pub(super) lets: Vec<Clock>,
     /// Stage 2: the clock of each `let`.
@@ -275,6 +272,7 @@ pub(super) struct Walk<'a> {
     bottom: bool,
     /// `Deps`: the `let`s read.
     deps: Vec<usize>,
+    event_reads: event_loops::Reads,
     /// Scrutinees available across initializer boundaries. They share a dependency
     /// vertex after the let numbers, but never a let's grounding or loop clock.
     sources: HashMap<ExprId, usize>,
@@ -400,6 +398,7 @@ pub(super) fn walk(
         lets: vec![None; n],
         bottom: false,
         deps: Vec::new(),
+        event_reads: event_loops::Reads::default(),
         sources: HashMap::default(),
         source_clocks: HashMap::default(),
         scoped: HashMap::default(),
@@ -443,13 +442,19 @@ pub(super) fn walk(
         w.lets[range.clone()].fill(Some(Clock::Error));
         w.checked[range.clone()].fill(Some(Clock::Error));
     }
-    w.solve();
+    let first_default = w.first_default();
+    w.event_reads.enabled = first_default.is_some();
+    let deps = w.solve();
     w.check();
+    if w.diag.is_none() && first_default.is_some() {
+        w.check_event_loops(deps);
+    }
     let solved = |c: Option<Clock>| c.unwrap_or_else(|| onsa_diag::internal::bug(span, "a `let` left unsolved"));
     // A rejected node may have stopped before the statements in its arguments.
     let checked = |c: Option<Clock>| if w.diag.is_some() { c.unwrap_or(Clock::Error) } else { solved(c) };
     let (recorded, edges) = w.recorder.finish();
     Walked {
+        first_default,
         lets: w.lets.into_iter().map(solved).collect(),
         bad_clocks: w.bad_clocks,
         checked: w.checked.into_iter().map(checked).collect(),
@@ -468,7 +473,7 @@ pub(super) fn walk(
 
 impl Walk<'_> {
     /// Stage 1: the reads of each `let`, then its component.
-    fn solve(&mut self) {
+    fn solve(&mut self) -> Vec<Vec<usize>> {
         let mut sources = Vec::new();
         let cx = self.cx;
         if cx.pending.iter().any(|p| !cx.scopes.direct(p.block)) {
@@ -505,6 +510,7 @@ impl Walk<'_> {
                 self.recorder.apart(super::plan::names::value_call(self.names, p.init));
             }
         }
+        deps
     }
 
     /// Reads in Mode::Deps stop at clock cuts, unlike the reads of the plan.
@@ -512,6 +518,7 @@ impl Walk<'_> {
         let mut deps = Vec::with_capacity(self.cx.pending.len() + sources.len());
         for root in self.cx.pending.iter().map(|p| p.init).chain(sources.iter().copied()) {
             if self.lets.get(deps.len()).is_none_or(Option::is_none) {
+                self.event_reads.root = deps.len();
                 self.expr(root);
             }
             let mut d = std::mem::take(&mut self.deps);
@@ -844,6 +851,9 @@ impl Walk<'_> {
             ExprKind::Tuple(es) | ExprKind::Array(es) => self.join_of(e, es.iter().copied()),
             ExprKind::Struct { fields, .. } => self.join_of(e, fields.iter().map(|(_, x)| *x)),
             ExprKind::Block(b) => {
+                if self.mode == Mode::Deps {
+                    self.unread_statements(&b.stmts);
+                }
                 if self.checking() {
                     for k in self.blocks.remove(&e).unwrap_or_default() {
                         self.statement(k);
@@ -889,9 +899,16 @@ impl Walk<'_> {
         }
         if let Some(&k) = self.cx.let_of_local.get(&id) {
             let feedback = matches!(self.ast.expr(e).kind, ExprKind::Feedback(_));
+            let reads = &mut self.event_reads;
+            if let (true, Mode::Check, Some(delay)) = (feedback && reads.enabled, self.mode, reads.delay) {
+                reads.delay_of.insert(self.ast.expr(e).span.start, delay);
+            }
             let failed = self.failing[k] && self.reader != Some(self.component[k]);
             return match self.mode {
                 Mode::Deps => {
+                    if feedback {
+                        self.event_reads.feedback.push((self.ast.expr(e).span.start, self.event_reads.root, k));
+                    }
                     self.deps.push(k);
                     None
                 }
@@ -1448,7 +1465,15 @@ impl Walk<'_> {
         if own {
             self.recorder.lookback(true);
         }
+        let start = (self.deps.len(), self.event_reads.unread.len());
+        let outer = self.event_reads.delay.replace(call.expr);
         let (c, partial) = self.bottoms(|w| w.expr(first));
+        self.event_reads.delay = outer;
+        if self.mode == Mode::Deps && self.event_reads.enabled && init.is_some() {
+            let mut reads = self.deps[start.0..].to_vec();
+            reads.extend(self.event_reads.unread[start.1..].iter().map(|&(_, k)| k));
+            self.event_reads.delays.push((self.event_reads.root, call.expr, reads));
+        }
         if own {
             self.recorder.lookback(false);
         }

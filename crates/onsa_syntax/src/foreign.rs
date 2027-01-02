@@ -614,6 +614,7 @@ pub enum RowId {
     LinkAttribute,
     CaretVisible,
     EventDelayWhen,
+    EventLoopInit,
 }
 }
 

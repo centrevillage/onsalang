@@ -1293,6 +1293,15 @@ pub static ROWS: &[Row] = &[
         rule: "to hold a value, choose it: `let pc = prev~(^cur)` and `let cur = if is_on(m) { note_of(m) } else { pc }` (§11.10, §11.11)",
         detect: Detect::Reported,
     },
+    Row {
+        id: RowId::EventLoopInit,
+        name: "event_loop_init",
+        phase: Phase::Flow,
+        code: Code::E0020,
+        message: "a delay in an event loop cannot take an `init` argument",
+        rule: "write the initial value as `default` on a `let` in the loop, not on the delay (§11.4, §11.11)",
+        detect: Detect::Reported,
+    },
 ];
 
 /// The rows of the data file that no work has made yet (the later works

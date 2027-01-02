@@ -1,0 +1,113 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.2", "§11.3", "§18.1"]
+// fixes = 0
+
+// Forms that are not a loop that needs a `default`, and loops that have one (§11.11 "必ず書く形"). Each is a program by §11 and is E0200
+// at its first `default` until the initial values are in (M11-03). A wrong count of the loop gives E0816 or E0020 instead. The later units of
+// M11-03 take the markers out.
+
+rt fn first_of[T](a: T, b: T) -> T {
+  if true { a } else { b }
+}
+
+// The output is an event, so a value bound to the call is an event value.
+
+flow two(a: U32 at event, b: U32 at event) -> U32 at event {
+  Some((a at sample) + (b at sample))
+}
+
+// ---- not a loop: reads that are not counted ----
+
+pub flow through_an_argument_of_a_flow(e: U32 at event default 0) -> U32 at sample { //~ E0200
+  let c = two~(e, prev~(^c, 5))
+  c
+}
+
+pub flow through_the_delay_length_of_vdelay(e: F32 at event default 1.0) -> F32 at sample { //~ E0200
+  let y = prev~(^x, 5.0)
+  let x = vdelay~(e, y, 4)
+  x + y
+}
+
+pub flow through_the_condition_of_a_modifier(e: U32 at event default 0) -> U32 at sample { //~ E0200
+  let y = prev~(^x, 5)
+  let x = prev~(e).reset_if~(y > 3)
+  x + y
+}
+
+pub flow a_ref_that_does_not_come_back(e: U32 at event default 0) -> U32 at sample { //~ E0200
+  let y = prev~(^x, 5)
+  let x = e
+  x + y
+}
+
+// ---- not a loop: a delay with no `^` ----
+
+pub flow a_delay_of_an_input_with_an_init(e: U32 at event default 0) -> U32 at sample { //~ E0200
+  prev~(e, 255)
+}
+
+// ---- a loop of the `sample` of the body: `init` stays ----
+
+pub flow a_loop_that_reads_samples(e: U32 at event default 0, x: U32 at sample) -> U32 at sample { //~ E0200
+  let n: U32 = prev~(^n, 5) + x
+  n + e
+}
+
+pub flow a_loop_that_reads_an_event_at_sample(e: U32 at event default 0) -> U32 at sample { //~ E0200
+  let n: U32 = prev~(^n, 5) + (e at sample)
+  n
+}
+
+// ---- loops with a `default` on a `let` of the loop ----
+
+pub flow the_default_on_another_let_of_the_loop(e: U32 at event) -> U32 at sample {
+  let old default 0 = prev~(^v) //~ E0200
+  let v = old + e
+  v
+}
+
+pub flow a_split_let_in_a_loop_with_a_default(e: U32 at event) -> U32 at sample {
+  let old default 0 = prev~(^a) //~ E0200
+  let (a, b) = (old + e, e)
+  a + b
+}
+
+pub flow through_an_argument_of_a_generic_rt_fn(e: U32 at event) -> U32 at sample {
+  let old = prev~(^v)
+  let v default 0 = first_of(e, old) //~ E0200
+  v
+}
+
+pub flow a_loop_inside_par(e: U32 at event) -> U32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n default 0 = prev~(^n) + e //~ E0200
+    n
+  }
+  ps[0] + ps[1]
+}
+
+pub flow the_default_on_an_inner_let_of_the_loop(e: U32 at event) -> U32 at sample {
+  let old = prev~(^v)
+  let v = {
+    let t: U32 default 0 = old + e //~ E0200
+    t
+  }
+  v
+}
+
+pub flow the_default_on_the_let_around_an_unread_one(e: U32 at event) -> U32 at sample {
+  let old = prev~(^v)
+  let v default 0 = { //~ E0200
+    let unused = old
+    e
+  }
+  v
+}
+
+pub flow both_loops_of_one_set_have_a_default(e: U32 at event) -> U32 at sample {
+  let a: U32 default 0 = prev~(^a) + prev~(^b) //~ E0200
+  let b: U32 default 0 = a + prev~(^b) + e
+  b
+}
