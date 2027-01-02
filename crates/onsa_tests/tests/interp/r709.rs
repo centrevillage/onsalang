@@ -63,6 +63,45 @@ fn init_table_seeds_a_delay_or_a_gain() {
 }
 
 #[test]
+fn an_inner_table_is_saved_for_the_feedback_store() {
+    let src = flow(
+        "",
+        "let y = {
+    let t = table(sample_rate())
+    let a = prev~(^b + t[1], t[3])
+    let b = a * 0.5 + x
+    b + t[k % 512]
+  }
+  y",
+    );
+    let (_, note) = build(&src, false);
+    assert!(note.contains("t.onsa:10:5: the value here (2 KiB) may use the stack"), "{note}");
+    let step = "  f.process(inout st, f.In { x: xs, k: ks }, inout ys)";
+    super::all_pass(&format!("{src}{START}{step}\n  assert ys[0] == 2.75\n{step}\n  assert ys[0] == 24003.625\n}}\n"));
+}
+
+#[test]
+fn remaining_copies_and_stack_values_point_to_the_read() {
+    let scale = "flow scale(x: F32 at sample, t: [F32; 512] at param) -> F32 at sample { x * t[3] }";
+    let arg = flow(PARAM, "let t = table(p)\n  let g = t[1]\n  scale~(x, t) + g + t[k % 512]");
+    let (_, note) = build(&format!("{scale}\n{arg}"), false);
+    assert!(note.contains("t.onsa:12:13: `t` (2 KiB) is copied"), "{note}");
+
+    for (value, expected) in
+        [("p", "`o` (2 KiB) is copied and may use the stack"), ("sample_rate()", "`t` (2 KiB) may use the stack")]
+    {
+        let body = format!(
+            "let o: Option[[F32; 512]] = if {value} > 0.0 {{ Some(table({value})) }} else {{ None }}
+  let g = match o {{ Some(t) => t[1], None => 7.0 }}
+  let y = match o {{ Some(t) => x * t[k % 512], None => x }}
+  y + g + p"
+        );
+        let (_, note) = build(&flow(PARAM, &body), false);
+        assert!(note.contains(&format!("t.onsa:10:17: {expected}")), "{note}");
+    }
+}
+
+#[test]
 fn param_table_tracks_each_call_and_replica() {
     let body = format!("let tab = table(p)\n  {READ}");
     let par = |range| {

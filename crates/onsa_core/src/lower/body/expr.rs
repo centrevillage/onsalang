@@ -319,9 +319,9 @@ fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty:
     }
     if let Target::Local(l) = t
         && let Some(f) = &cx.flow
-        && let Some(v) = f.now.local_read(l.0)
+        && let Some(v) = f.local_read(l, span)
     {
-        return Ok(v.clone());
+        return Ok(v);
     }
     if let Target::Local(l) = t
         && let Some(v) = cx.guarded.get(&l.0).and_then(|g| g.read.as_ref())

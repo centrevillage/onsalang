@@ -320,8 +320,7 @@ pub(super) fn chosen_once(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, 
     // A let built in its own field by let_field already lasts through
     // the end of this stage, including in each replica (R-709).
     let v = if let Some(&onsa_sema::body::Target::Local(l)) = cx.info.targets.get(&c)
-        && f.info.own_stage(l) == Some(f.now.stage)
-        && f.info.kept_field(l) == Some(FieldOf::Let(l))
+        && f.own_let_field(l)
         && f.now.local_override.contains_key(&l.0)
     {
         v
@@ -340,8 +339,8 @@ pub(crate) fn save_inner(lw: &mut Lowerer, cx: &mut FnCx, l: &onsa_sema::flow::F
     let (info, stage) = (f.info, f.now.stage);
     for &id in &l.locals {
         if let Some(pars) = info.saved_pars(id, stage) {
-            let now = &cx.flow.as_ref().unwrap().now;
-            let x = now.local_override.get(&id.0).cloned().unwrap_or_else(|| local_expr(cx, LocalId(id.0), l.span));
+            let f = cx.flow.as_ref().unwrap();
+            let x = f.field_read(id, l.span).unwrap_or_else(|| local_expr(cx, LocalId(id.0), l.span));
             let v = headed(cx, out, ("let", pars), x, &mut lw.m.tys)?;
             cx.flow.as_mut().unwrap().now.saved.insert(id.0, v);
         }

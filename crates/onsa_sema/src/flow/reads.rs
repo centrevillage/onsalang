@@ -288,6 +288,8 @@ struct Marker<'a> {
     /// each ([`Marker::konst_cond`]).
     args: Vec<ArgumentPath>,
     part_bindings: Vec<Option<ClockStage>>,
+    /// Root par index of a chain of earlier names, or None for a failed chain.
+    par_roots: HashMap<LocalId, Option<ExprId>>,
     /// Arguments evaluated separately, and refusals at an inner initializer's position.
     part_args: HashMap<ExprId, lets::Argument>,
     arg: UseId,
@@ -428,6 +430,7 @@ fn mark_pass<'a>(
         branch_arg: false,
         args: Vec::new(),
         part_bindings,
+        par_roots: HashMap::default(),
         part_args: HashMap::default(),
         arg: UseId::Position,
         saving: None,
@@ -1011,6 +1014,7 @@ impl Marker<'_> {
         // Only extracting a par index (also clocked as constant) has no evaluation.
         if l.stage == Clock::Const {
             let mut before = l.span.start;
+            let mut chain = Vec::new();
             loop {
                 let Some(&Target::Local(id)) = self.body.targets.get(&root) else { return false };
                 if names.bindings[id.0 as usize].kind == crate::names::body::BindingKind::ParVar {
@@ -1021,9 +1025,18 @@ impl Marker<'_> {
                 if prev.span.start >= before || prev.name.is_none() {
                     return false;
                 }
+                if let Some(&cached) = self.par_roots.get(&id) {
+                    let Some(index) = cached else { return false };
+                    root = index;
+                    break;
+                }
+                // An early return leaves the whole chain marked as failed.
+                self.par_roots.insert(id, None);
+                chain.push(id);
                 before = prev.span.start;
                 root = prev.init;
             }
+            self.par_roots.extend(chain.into_iter().map(|id| (id, Some(root))));
         }
         // A retained outer guard can move the root beyond its clock.
         // Mark the definition there and check availability at the actual use.

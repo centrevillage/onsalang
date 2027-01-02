@@ -423,14 +423,27 @@ pub struct FlowLowerCx<'b> {
     pub(crate) now: StageCx,
 }
 
-impl StageCx {
-    pub(crate) fn local_read(&self, id: u32) -> Option<&Expr> {
-        if self.saving
-            && let Some(v) = self.saved.get(&id)
+impl FlowLowerCx<'_> {
+    fn own_let_field(&self, l: onsa_sema::LocalId) -> bool {
+        self.info.own_stage(l) == Some(self.now.stage) && self.info.kept_field(l) == Some(FieldOf::Let(l))
+    }
+
+    pub(crate) fn local_read(&self, l: onsa_sema::LocalId, span: Span) -> Option<Expr> {
+        if self.now.saving
+            && let Some(v) = self.now.saved.get(&l.0)
         {
-            return Some(v);
+            return Some(v.clone());
         }
-        self.local_override.get(&id)
+        self.field_read(l, span)
+    }
+
+    fn field_read(&self, l: onsa_sema::LocalId, span: Span) -> Option<Expr> {
+        let mut v = self.now.local_override.get(&l.0)?.clone();
+        // A field built by let_field replaces a local read. Keep its use site for §12.5 and §12.7.
+        if self.own_let_field(l) {
+            v.span = span;
+        }
+        Some(v)
     }
 }
 
