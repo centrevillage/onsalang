@@ -1132,3 +1132,23 @@ fn inner_let_feedback_notes_the_first_referenced_constant() {
     assert!(d.notes[0].message.contains("before the delay"));
     good(&src.replace("{ let a", "let a").replace("c }", "c"));
 }
+
+#[test]
+fn inner_let_in_a_second_group_points_through_the_specialized_parent() {
+    let src = "flow scale(x: F32 at sample, c: F32 at sample) -> F32 at sample { x * c }
+flow inner(x: F32 at sample, a: F32 at sample) -> F32 at sample {
+  if x > 0.0 { let t = a * 2.0
+               scale~(x, t) } else { x }
+}
+flow mid(x: F32 at sample, b: F32 at sample) -> F32 at sample { inner~(x, b) }
+pub flow top(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  mid~(p, x) + mid~(x, p) + mid~(x, p)
+}";
+    let a = analyze(src);
+    let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+    assert_eq!(d.code, Code::E0200);
+    let [_, inner, outer] = &d.notes[..] else { panic!("{d:?}") };
+    assert_eq!(inner.span.unwrap().text_in(src), "inner~(x, b)");
+    assert_eq!(outer.span.unwrap().start as usize, src.find("mid~(x, p)").unwrap());
+    assert!(outer.message.contains("input `b` at `param`"));
+}

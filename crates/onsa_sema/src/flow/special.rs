@@ -377,8 +377,12 @@ fn expand(pkg: &Package, a: &Analysis, roots: &[FlowId]) -> Result<Expanded, Box
         }
         let module = crate::module_of_def(pkg, a, id.flow).expect("flow module");
         if let Some(mut diag) = build(a, id.flow, module, &mut info, None, Some((requests, id))) {
-            if !id.is_decl() && diag.feature == Some(Feature::InnerLet) {
-                let (parent, span) = requests.origins[flows.made.len()];
+            let mut origin = id;
+            while !origin.is_decl() && diag.feature == Some(Feature::InnerLet) {
+                let i = origin.special_index().unwrap();
+                let (parent, span) = requests.origins[i - a.start.specials as usize];
+                let (id, stages) = &requests.queue[i];
+                origin = parent;
                 let caller = &a.def(parent.flow).name;
                 let inputs = &a.def(id.flow).as_flow().expect("flow signature").inputs;
                 let mut changes = Vec::new();

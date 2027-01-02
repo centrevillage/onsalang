@@ -754,10 +754,14 @@ impl Walk<'_> {
     /// The candidate that lifts the thing with state `e` of the kind `kind`
     /// in the frame `frame` (none of a delay: its tick is not named) into a
     /// `let` before its statement ([`lift::lift`]).
-    fn lift(&self, e: ExprId, outside: ExprId, kind: &str, frame: Option<ClockFrame>) -> Option<Fix> {
+    fn lift(&self, e: ExprId, outside: ExprId, kind: &str, frame: Option<ClockFrame>) -> Vec<Fix> {
         let body = lift::Body { a: self.a, def: self.def, ast: self.ast, text: self.text, names: self.names };
         let per = frame.map(|f| checks::per_tick(f.tick(), self.ast.expr(e).span));
-        lift::lift(&body, e, outside, kind, self.stmt?, per.as_deref())
+        let branch = self.sites.iter().find_map(|site| match site {
+            Site::Branch { body, .. } => Some(self.ast.expr(*body).span),
+            _ => None,
+        });
+        lift::lift(&body, e, outside, kind, self.stmt.expect("statement at Check"), per.as_deref(), branch)
     }
 
     /// The join of the clocks of the operands `ops` of `e` (a constant of

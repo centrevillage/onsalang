@@ -280,3 +280,34 @@ fn the_lift_of_a_delay_names_no_tick() {
     let title = "compute it in a new `let prev_0` before this statement";
     assert!(d.fixes.iter().any(|f| f.title() == title), "{:?}", d.fixes);
 }
+
+#[test]
+fn an_inner_lift_keeps_the_outer_delay_of_a_past_read() {
+    let src = "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = prev~({
+    if c { prev~(^y) } else { x }
+  })
+  y
+}";
+    assert!(lifted(src, Code::E0811).contains("prev~({\n    let prev_0 = prev~(^y)"));
+    // Only the enclosing delay covers this read, outside the inner delay.
+    let src = src.replace("prev~(^y)", "(par i in 0 ..< 2 { prev~(x) + ^y })[0]");
+    assert!(lifted(&src, Code::E0811).contains("prev~({\n    let par_0 = par i in 0 ..< 2 { prev~(x) + ^y }"));
+}
+
+#[test]
+fn a_branch_lift_does_not_promise_every_sample() {
+    let src = "pub flow f(x: F32 at sample) -> Bool at sample {
+  if x > 0.0 { x > 1.0 && acc~(x) > 0.0 } else { false }
+}";
+    let (d, _) = the_error(src);
+    assert!(!d.fixes[0].title().contains("every sample"));
+    assert!(lifted(src, Code::E0806).contains("{ let acc_0"));
+    let lost = "pub flow f(x: F32 at sample) -> Bool at sample {
+  x > 0.0 && ({ let t = x * 2.0
+               acc~(t) > 0.0 })
+}";
+    let (d, _) = the_error(lost);
+    assert!(d.fixes.is_empty());
+    assert!(d.notes.iter().any(|n| n.message.contains("binding") && !n.message.contains("the branch")));
+}

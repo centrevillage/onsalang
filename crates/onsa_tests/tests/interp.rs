@@ -1309,3 +1309,48 @@ test "untaken" {
         "{tests:?}"
     );
 }
+
+#[test]
+fn lifting_the_whole_call_matches_the_direct_computation() {
+    for (thing, body) in [
+        ("ok~(prev~(x))", "if x > 0.0 { x > 1.0 && T } else { false }"),
+        ("acc~(x).when~(prev~(x) > 0.0)", "if x > 0.0 { x > 1.0 && T > 0.0 } else { false }"),
+        ("voice~(m)", "if x > 0.0 { x > 1.0 && T > 0.0 } else { false }"),
+        ("ok~(x)", "prev~({ acc~(if x > 0.0 && T { 1.0 } else { 0.0 }) > 0.0 })"),
+        ("ok~(x)", "prev~({ if x > 0.0 && T { acc~(x) > 0.0 } else { false } })"),
+    ] {
+        let src = format!(
+            r#"flow ok(x: F32 at sample) -> Bool at sample {{ x > prev~(x) }}
+flow acc(x: F32 at sample) -> F32 at sample {{ x + prev~(x) }}
+flow voice(m: F32 at event) -> F32 at sample {{ m }}
+pub flow f(x: F32 at sample, m: F32 at event) -> Bool at sample {{
+  {}
+}}
+pub flow direct(x: F32 at sample, m: F32 at event) -> Bool at sample {{
+  let v = {thing}
+  {}
+}}
+test "whole" {{
+  let xs: [F32; 4] = [-1.0, 2.0, -3.0, 4.0]
+  let es: [f.Event; 2] = [f.Event.m(0, 2.0), f.Event.m(2, -1.0)]
+  let ds: [direct.Event; 2] = [direct.Event.m(0, 2.0), direct.Event.m(2, -1.0)]
+  let a = f.render(es, xs, 8.0)
+  let b = direct.render(ds, xs, 8.0)
+  assert a.out[0] == b.out[0]
+  assert a.out[1] == b.out[1]
+  assert a.out[2] == b.out[2]
+  assert a.out[3] == b.out[3]
+}}
+"#,
+            body.replace('T', thing),
+            body.replace('T', "v")
+        );
+        let (_, a) = load(&src);
+        let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+        assert_eq!(d.code, onsa_diag::Code::E0806);
+        let [fix] = &d.fixes[..] else { panic!("{d:?}") };
+        let after = onsa_diag::apply_text(&src, &fix.edits().iter().collect::<Vec<_>>()).unwrap();
+        assert!(after.contains(&format!("= {thing}\n  {}", body.split_whitespace().next().unwrap())), "{after}");
+        all_pass(&after);
+    }
+}

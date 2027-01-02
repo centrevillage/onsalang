@@ -38,7 +38,7 @@ pub(in crate::flow) struct Stmt {
 /// of its node, §11.6), the first `n` that no binding of the body, parameter
 /// of the heading or name of the module has (§5.1), and `per` the tick it is
 /// computed on (§11.9; none of a delay, of the tick of its first argument).
-/// None when the new statement would lose a binding or a delay (§11.2).
+/// Innermost first, stopping before losing a binding or a delay (§11.2).
 // S-1190: of two things with state side by side, the one at the place of
 // the diagnostic only is moved; the other stays, the error of the next
 // round.
@@ -49,14 +49,18 @@ pub(in crate::flow) fn lift(
     kind: &str,
     stmt: Stmt,
     per: Option<&str>,
-) -> Option<Fix> {
-    // Its parentheses stay, around the name (§18.1: the edit changes only
-    // what changes).
+    branch: Option<onsa_diag::Span>,
+) -> Vec<Fix> {
+    destinations(b, stmt, outside)
+        .into_iter()
+        .rev()
+        .take_while(|&d| reads_seen(b, thing, Some(d)))
+        .map(|d| edit(b, thing, kind, d, per.filter(|_| !branch.is_some_and(|s| s.contains(d.stmt.start)))))
+        .collect()
+}
+
+fn edit(b: &Body, thing: ExprId, kind: &str, dest: Destination, per: Option<&str>) -> Fix {
     let span = b.ast.inside(thing);
-    let dest = destination(b, stmt, outside);
-    if !reads_seen(b, thing, Some(dest)) {
-        return None;
-    }
     let stmt = dest.stmt;
     let name = free_name(b, kind, span);
     let src = span.text_in(b.text);
@@ -73,7 +77,7 @@ pub(in crate::flow) fn lift(
         edits.push(Edit::insert(span.file, b.ast.expr(stmt.root).span.end, " }"));
     }
     let on = per.map_or(String::new(), |per| format!(" on every {per}"));
-    Some(Fix::new(format!("compute it{on} in a new `let {name}` before this statement"), edits))
+    Fix::new(format!("compute it{on} in a new `let {name}` before this statement"), edits)
 }
 
 /// The expressions under `root` that hold `thing`, the outermost first
@@ -99,14 +103,14 @@ pub(in crate::flow) struct Destination {
     bare_arm: bool,
 }
 
-/// The last block before entering the outermost forbidden position (§11.5).
+/// All blocks before entering the outermost forbidden position (§11.5).
 /// A bare arm counts as a block, but an `else if` link does not.
 /// At each block take the statement or tail on the path, keeping its
 /// enclosing delay even if a deeper call lies between it and the violation.
-fn destination(b: &Body, stmt: Stmt, outside: ExprId) -> Destination {
+fn destinations(b: &Body, stmt: Stmt, outside: ExprId) -> Vec<Destination> {
     let ast = b.ast;
     let path = around(ast, stmt.root, outside);
-    let mut dest = Destination { stmt, fed: false, bare_arm: false };
+    let mut dest = vec![Destination { stmt, fed: false, bare_arm: false }];
     let mut fed = false;
     for (&x, child) in path.iter().zip(path.iter().copied().skip(1).chain([outside])) {
         fed |= first_argument(b, x) == Some(child);
@@ -114,15 +118,16 @@ fn destination(b: &Body, stmt: Stmt, outside: ExprId) -> Destination {
             let start = ast.expr(child).span.start;
             let start =
                 block.stmts.iter().map(|&s| ast.stmt(s).span).find(|s| s.contains(start)).map_or(start, |s| s.start);
-            dest = Destination { stmt: Stmt { root: child, start }, fed, bare_arm: false };
+            dest.push(Destination { stmt: Stmt { root: child, start }, fed, bare_arm: false });
         } else if let ExprKind::Match { arms, .. } = &ast.expr(x).kind
             && child != outside
+            && !matches!(ast.expr(child).kind, ExprKind::Block(_))
             && arms.iter().any(|arm| arm.body == child)
         {
             // Only enter an arm that allows the thing. An explicit block
             // supplies its own statement on the next step.
             let stmt = Stmt { root: child, start: ast.expr(child).span.start };
-            dest = Destination { stmt, fed, bare_arm: true };
+            dest.push(Destination { stmt, fed, bare_arm: true });
         }
     }
     dest

@@ -494,3 +494,18 @@ pub flow f(x: F32 at sample, m: Note at event) -> F32 at sample {{
         assert!(a.diagnostics.is_empty(), "{src}: {:?}", a.diagnostics);
     }
 }
+
+#[test]
+fn an_event_argument_has_no_note_about_init_or_param_before_the_branch() {
+    use super::{ClockStage, Reason, lets};
+    let src = "flow f(m: I32 at event) -> I32 at sample { m }";
+    let ast = onsa_syntax::parse(onsa_diag::FileId(0), src).ast;
+    let expr = onsa_syntax::ast::ExprId(0);
+    let arg = lets::Argument { reach: 0, at: ClockStage::Event(crate::clock::EventSrc::input(0)), expr };
+    for reason in [Reason::OutOfScope, Reason::TwoEvaluations] {
+        let d = reason.argument(&ast, arg).diagnostic(ast.expr(expr).span);
+        assert_eq!(d.code, Code::E0200);
+        assert_eq!(d.notes[0].span, Some(ast.expr(expr).span));
+        assert_eq!(d.notes[0].message, "write it directly or move the `let` outside the block");
+    }
+}

@@ -438,12 +438,7 @@ impl Walk<'_> {
         let outside = match *forbidden.next().unwrap_or(&site) {
             Site::Branch { body, .. } | Site::Choose(body) | Site::Right(body) => body,
         };
-        if let Some(fix) = self.lift(e, outside, kind, frame) {
-            d.message.push_str(". Move it to a `let` in the innermost block where it is allowed");
-            d = d.with_fix(fix);
-        } else {
-            d = d.with_rule("moving this expression would lose a binding or its enclosing delay. Wrap the computation in a flow to stop it with the branch, or move it and the `let`s it reads outside the branch to keep it running (§11.5)");
-        }
+        d.fixes = self.lift(e, outside, kind, frame);
         self.report(d);
         false
     }

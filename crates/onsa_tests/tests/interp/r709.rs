@@ -171,3 +171,14 @@ fn other_stages_patterns_and_reads_keep_their_storage() {
     let (c, _) = build(&flow(PARAM, &format!("let (tab, z) = (table(p), p)\n  {READ} + z")), false);
     assert!(c.contains("s->tab = g__tuple.f0;"));
 }
+
+#[test]
+fn a_later_stage_reads_the_original_field_at_its_generated_position() {
+    let src = flow(
+        PARAM,
+        "let o: Option[[F32; 512]] = Some(table(p))
+  match o { Some(t) => t[k % 512] + x, None => x }",
+    );
+    let (_, note) = build(&src, false);
+    assert!(note.contains("t.onsa:7:1: the payload taken here (2 KiB) is copied"), "{note}");
+}
