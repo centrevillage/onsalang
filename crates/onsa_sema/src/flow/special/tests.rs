@@ -786,6 +786,7 @@ flow acc(x: I32 at sample) -> I32 at sample { x }
 flow scale(x: I32 at sample, c: I32 at param) -> I32 at sample { x * c }
 flow mk(x: I32 at sample) -> I32 at event { Some(x) }";
     for body in [
+        "if x > 0 { let t = p\n scale~(x, t) } else { x }",
         "prev~({ let t = x + 1\n t })",
         "delay~({ let t = acc~(x)\n t }, 4)",
         "{ let t = 2 * 3\n prev~(x * t) }",
@@ -967,7 +968,10 @@ fn inner_let_reasons() {
         ("saved_stage", SavedStage),
         ("cut", OutOfScope),
         ("cut_alias", OutOfScope),
-        ("okalias", OutOfScope),
+        ("cut_index", OutOfScope),
+        ("cut_product", OutOfScope),
+        ("constant", OutOfScope),
+        ("cut_division", OutOfScope),
         ("later", Later),
         ("constant_operand", ConstantBlock),
         ("param_check", ConstantBlock),

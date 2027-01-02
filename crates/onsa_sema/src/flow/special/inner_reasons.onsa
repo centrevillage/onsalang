@@ -51,9 +51,42 @@ pub flow cut_alias(x: I32 at sample, p: I32 at param) -> I32 at sample {
              scale~(x, u) } else { x }
 }
 
+pub flow cut_index(x: I32 at sample, p: [I32; 2] at param) -> I32 at sample {
+  if x > 0 { let t = p[0]
+             let u = t
+             scale~(x, u) } else { x }
+}
+
 pub flow okalias(x: I32 at sample, p: I32 at param) -> I32 at sample {
   if x > 0 { let v = p
              scale~(x, v) } else { x }
+}
+
+pub flow chain(x: I32 at sample, p: ((I32, I32), I32) at param) -> I32 at sample {
+  if x > 0 { let (v, _) = p
+             let u = (v).1
+             scale~(x, u) + v.0 } else { x }
+}
+
+pub flow retained_root(x: I32 at sample, p: I32 at param, k: I32 at init) -> I32 at sample {
+  if p > 0 { let t = k + 1
+             if x > 0 { let v = t
+                        scale~(x, v + p) } else { x } } else { x }
+}
+
+pub flow cut_product(x: I32 at sample) -> I32 at sample {
+  if x > 0 { let t = 2 * 3
+             scale~(x, t) } else { x }
+}
+
+pub flow constant(x: I32 at sample) -> I32 at sample {
+  if x > 0 { let t = N * 2
+             scale~(x, t) } else { x }
+}
+
+pub flow cut_division(x: I32 at sample) -> I32 at sample {
+  if x > 0 { let t = 100 / N
+             scale~(x, t) } else { x }
 }
 
 pub flow argument(x: I32 at sample, m: I32 at event) -> I32 at sample {

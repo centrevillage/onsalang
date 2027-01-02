@@ -58,6 +58,10 @@ pub(super) fn by(s: ClockStage, at: ClockStage) -> bool {
 }
 
 impl Position {
+    fn cut(&self, arg: lets::Argument) -> bool {
+        self.arg != UseId::Part(arg.expr) && arg.reach < self.path.len()
+    }
+
     fn runs(&self) -> bool {
         self.place != Place::Alias && !(self.place == Place::Const && self.guard.compile_time())
     }
@@ -283,7 +287,7 @@ struct Marker<'a> {
     /// first: the number of conditions kept by [`Marker::mark_arg`] for
     /// each ([`Marker::konst_cond`]).
     args: Vec<ArgumentPath>,
-    part_bindings: Vec<bool>,
+    part_bindings: Vec<Option<ClockStage>>,
     /// Arguments evaluated separately, and refusals at an inner initializer's position.
     part_args: HashMap<ExprId, lets::Argument>,
     arg: UseId,
@@ -335,6 +339,12 @@ pub(super) fn read_stage(c: Clock) -> Option<ClockStage> {
     match c {
         Clock::Const => Some(ClockStage::Init),
         c => c.stage(),
+    }
+}
+
+impl ArgRead {
+    pub(super) fn read_stage(&self) -> Option<ClockStage> {
+        self.stage.or_else(|| read_stage(self.at))
     }
 }
 
@@ -394,7 +404,7 @@ pub(super) fn mark_all(
         arm_of: HashMap::default(),
         branch_arg: false,
         args: Vec::new(),
-        part_bindings: info.uses.part_bindings(info.all_lets()),
+        part_bindings: info.uses.part_bindings(ast, info),
         part_args: HashMap::default(),
         arg: UseId::Position,
         saving: None,
@@ -591,7 +601,7 @@ impl Marker<'_> {
         if let Some(k) = binding
             && let Some(a) = self.args.last()
             && self.ast.expr(a.expr).span.contains(self.ast.expr(e).span.start)
-            && !self.part_bindings[k]
+            && self.part_bindings[k].is_none()
         {
             let a = self.args.pop().unwrap();
             let arg = std::mem::replace(&mut self.arg, UseId::Position);
@@ -628,10 +638,24 @@ impl Marker<'_> {
         let mut at = at;
         let mut alias = false;
         if let Some(l) = inner
-            && let Some(s) = l.stage.stage()
+            && let Some(s) = read_stage(l.stage)
         {
-            alias = (self.saving.is_some() || s.slow_tick() || matches!(s, ClockStage::Event(_))) && self.alias(l, s);
-            if alias {
+            // SPEC-GAP(S-1641): only extend extraction aliases to init/param
+            // when an argument drops a choice enclosing this statement.
+            let cut = binding.and_then(|k| self.part_bindings[k]).is_some_and(|stage| {
+                s <= ClockStage::Param
+                    && stage <= ClockStage::Param
+                    && Guards::of(&self.out.decided, self.ast, &self.path).reach(stage) < self.path.len()
+            });
+            if constant.is_some() {
+                // Keep the replica indices of the binding for constant expressions.
+                if cut {
+                    self.alias(l, s, cut);
+                }
+            } else if (self.saving.is_some() || s.slow_tick() || matches!(s, ClockStage::Event(_)) || cut)
+                && self.alias(l, s, cut)
+            {
+                alias = true;
                 at = s;
             } else if matches!(s, ClockStage::Init | ClockStage::Param) {
                 at = g.tickless(s).unwrap_or(at);
@@ -875,7 +899,7 @@ impl Marker<'_> {
                         if r.at == Clock::Init && self.back(r.expr) {
                             self.out.late.insert(r.expr);
                         }
-                        if let Some(s) = r.stage.or_else(|| read_stage(r.at)) {
+                        if let Some(s) = r.read_stage() {
                             // A periodic modifier condition in a branch is selected at
                             // the body's sample, even for a call giving an event (§11.5).
                             let cond = |n: &PlanNode| n.chain.iter().any(|m| m.cond == Some(r.expr));
@@ -948,19 +972,30 @@ impl Marker<'_> {
     }
 
     // Flatten a name and the projections of the initializer and pattern once.
-    fn alias(&mut self, l: &FlowLet, s: ClockStage) -> bool {
+    fn alias(&mut self, l: &FlowLet, s: ClockStage, cut: bool) -> bool {
         let Some(x) = self.choose.of_name(l.init) else { return false };
         let Some(names) = self.choose.a.names.get(&self.def) else { return false };
         let Some(mut path) = crate::modes::fields_of(self.ast, names, l.init) else { return false };
         let Target::Local(v) = self.body.targets[&x] else { return false };
-        self.local_read(x, v, s);
-        self.out.read_at.entry(v).or_default().insert(s);
         let root = if let Some((root, prefix)) = self.out.aliases.get(&v) {
             path.splice(..0, prefix.iter().cloned());
             *root
         } else {
             x
         };
+        // SPEC-GAP(S-1644): C1 still covers constants evaluated where written.
+        // Only extracting a par index (also clocked as constant) has no evaluation.
+        if l.stage == Clock::Const {
+            let Target::Local(id) = self.body.targets[&root] else { return false };
+            if names.bindings[id.0 as usize].kind != crate::names::body::BindingKind::ParVar {
+                return false;
+            }
+        }
+        // A retained outer guard can move the root beyond its clock.
+        // Mark the definition there and check availability at the actual use.
+        let s = if cut { self.local_position(v).map_or(s, |p| p.at) } else { s };
+        self.local_read(x, v, s);
+        self.out.read_at.entry(v).or_default().insert(s);
         crate::modes::pattern_places(self.ast, self.body, l.pat, &mut path, &mut |id, steps, _| {
             if let Some(id) = id {
                 self.out.aliases.insert(id, (root, steps.to_vec()));
@@ -975,6 +1010,16 @@ impl Marker<'_> {
         Some(self.out.aliases.get(&v).map_or(x, |a| a.0))
     }
 
+    fn local_position(&self, id: LocalId) -> Option<&Position> {
+        let &k = self.info.let_of_local().get(&id)?;
+        position(&self.out.positions, self.info.let_at(k).init)
+    }
+
+    fn cut_argument(&self, p: &Position) -> bool {
+        let UseId::Part(x) = self.arg else { return false };
+        self.part_args.get(&x).is_some_and(|&a| a.at <= ClockStage::Param && p.cut(a))
+    }
+
     // Compare each edge once at the actual read, after mark_arg has
     // restricted the guard path. No walk back through chains of aliases.
     fn local_read(&mut self, e: ExprId, id: LocalId, at: ClockStage) {
@@ -984,12 +1029,18 @@ impl Marker<'_> {
             return;
         }
         let Some(scope) = position(&self.out.positions, self.info.let_at(k).init) else { return };
-        // SPEC-GAP(S-1641): C1 also covers a binding that only extracts a value.
-        if !self.path.starts_with(&scope.path)
-            || !self.pars.starts_with(&scope.pars)
-            || scope.at > at
-            || scope.root != self.consumer
+        let outside = |p: &Position| p.root != self.consumer || !self.pars.starts_with(&p.pars);
+        let unavailable = |p: &Position| outside(p) || p.at > at || !self.path.starts_with(&p.path);
+        let blocked = if !outside(scope)
+            && self.cut_argument(scope)
+            && let Some(&(root, _)) = self.out.aliases.get(&id)
+            && let Target::Local(v) = self.body.targets[&root]
         {
+            self.local_position(v).is_some_and(unavailable)
+        } else {
+            unavailable(scope)
+        };
+        if blocked {
             self.out.blocked.entry(self.consumer).or_insert(Reason::OutOfScope);
         }
         self.local_reads.insert(e);
@@ -1432,8 +1483,11 @@ impl Marker<'_> {
             }
             // The prefix ends at the argument's entry. Choices made inside
             // that same argument already belong to its evaluation.
-            let cut =
-                end.part.zip(scope).is_some_and(|(arg, p)| p.arg != UseId::Part(arg.expr) && arg.reach < p.path.len());
+            let cut = end.part.zip(scope).is_some_and(|(arg, p)| {
+                p.cut(arg)
+                    && !(arg.at <= ClockStage::Param
+                        && self.info.let_at(k).locals.iter().any(|v| self.out.aliases.contains_key(v)))
+            });
             let reason = if cut {
                 Reason::TwoEvaluations
             } else if end.unplaced {

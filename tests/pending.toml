@@ -197,10 +197,3 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 # --- W5-24 U6a: const 引数と型の引数の中の `X::[…]`・`X[a, b]`、入れ子、他言語の数の形の事例と、W5-16 U1d の控えの事例（2026-11-11）
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_inner_let_param_alias.onsa"
-reasons = ["S-1641", "S-1513"]
-until = "M11-06"
-note = "The lets that only extract a value or are constant, read by the argument of a part at a place of C1 (S-1513 line L, S-1641 (b)); opens with M11-06 D1b"
