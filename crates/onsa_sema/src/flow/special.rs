@@ -314,6 +314,7 @@ impl FlowInfo {
         // Copy only inputs of the body plan and start with empty output tables.
         FlowInfo {
             decl: self.decl.clone(),
+            initial: self.initial.clone(),
             clocks: ClockInfo {
                 exprs: self.clocks.exprs.clone(),
                 returned: self.clocks.returned.clone(),
@@ -471,6 +472,7 @@ pub(super) fn build(
         sample_rate: info.sample_rate_calls.iter().copied().collect(),
         sample_tick: info.sample_tick_calls.iter().copied().collect(),
     };
+    let declaration = requests.is_none();
     clocks::stages::of_walk(info, ast, &inputs);
     if let Some((requests, parent)) = requests
         && let Some(d) = requests.calls(a, parent, info, INSTANCE_LIMIT)
@@ -517,6 +519,9 @@ pub(super) fn build(
     // The marking needs the sources of the events to tell which branches guard them.
     info.events = plan::sources(info);
     let m = reads::mark_all((a, id), (ast, &module.text), info, &inputs, missing.as_ref());
+    if declaration && !info.events.is_empty() {
+        info.initial.demand = Some(Arc::new(initial::close(a, id, ast, info, m.initial, &inputs.sample_tick)));
+    }
     info.positions = m.positions;
     info.aliases = m.aliases;
     info.saved = m.saved;

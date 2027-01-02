@@ -1,0 +1,43 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.4", "§18.1"]
+
+// M11-03 U2a2a/t, S-1518 9 (spec §11.11 "誤り"; §11.4: "第 1 引数がイベントの値で `init` を省略した遅延は、初めて刻む時の第 1 引数の初期値を保存値の全て … に入れて"): the first argument of an event delay with no `init` is the whole event value, or the output of a call with
+// `when~` that makes events, and `M` has no `Default`, so the value that `T.default()` replaces has none. These are errors whether the requirement is on the type of the delay or on the type of the value that the calculation starts from. Each flow writes a
+// `default`, and the E0816 comes before the E0200 that the `default` still gets. One error per flow (§18.1). The line is that of the delay, or of the read of the chain; the columns and the notes are no contract.
+
+pub struct M {
+  vel: F32,
+  q: F32,
+}
+
+flow make(x: F32 at sample) -> M at event {
+  Some(M { vel: x, q: 0.0 })
+}
+
+pub flow prev_of_the_whole_value(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + prev~(m).vel //~ E0816
+}
+
+pub flow delay_of_the_whole_value(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + delay~(m, 2).vel //~ E0816
+}
+
+pub flow prev_of_the_whole_value_for_an_event(m: M at event, c: F32 at event default 1.0) -> M at event {
+  Some(prev~(m)) //~ E0816
+}
+
+pub flow output_of_a_when_chain(x: F32 at sample, g: Bool at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + make~(x).when~(g).vel //~ E0816
+}
+
+// §11.4: a sample delay still needs the default of its own type.
+pub flow sample_delay(x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + prev~(M { vel: x, q: 0.0 }).vel //~ E0816
+}
+
+// S-1650: the earlier delay wins even if the other read is visited first.
+pub flow first_root(a: M at event, b: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  let _ = prev~(a.vel) //~ E0816
+  x + b.vel
+}

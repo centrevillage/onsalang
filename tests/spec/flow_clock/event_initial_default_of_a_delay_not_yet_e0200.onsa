@@ -1,0 +1,33 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.4", "§18.1"]
+
+// M11-03 U2a2a/t, S-1518 9 (spec §11.4: "`init` は省略できる。省略すると、第 1 引数がイベントの値なら第 1 引数の初期値（§11.11）で、他は値型の既定値 `T.default()` で始まる … `T.default()` で始まる遅延の `T` が `Default` を満たさなければ E0816"): an event delay with no `init` starts
+// from the initial value of its first argument, which here comes from a `default`, so no type needs a `Default`. Programs by the text, E0200 at the first `default` until the unit that gives a `default` a meaning is in (§18.1). `M` and `S` have no `Default`.
+
+pub struct M {
+  vel: F32,
+  q: F32,
+}
+
+pub const ZERO: M = M { vel: 0.0, q: 0.0 }
+
+pub struct S {
+  l: F32,
+  r: F32,
+}
+
+pub flow default_on_the_input_whole_delayed(m: M at event default ZERO, x: F32 at sample) -> F32 at sample { //~ E0200
+  x + prev~(m).vel
+}
+
+pub flow prev_of_the_own_loop(e: F32 at event) -> F32 at sample {
+  let b default S { l: 0.0, r: 0.0 } = S { l: prev~(^b).r + e, r: prev~(^b).l } //~ E0200
+  b.l
+}
+
+pub flow prev_of_a_let_with_default(m: M at event, x: F32 at sample) -> F32 at sample {
+  let v default M { vel: 0.0, q: 0.0 } = m //~ E0200
+  let old = prev~(v)
+  x + old.vel
+}

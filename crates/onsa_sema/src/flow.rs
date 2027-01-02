@@ -124,6 +124,7 @@ mod check;
 mod clocks;
 mod consts;
 mod hoist;
+mod initial;
 mod lets;
 mod lift;
 mod loops;
@@ -276,7 +277,7 @@ fn binds_none(locals: &[LocalId]) -> bool {
 }
 
 /// The `init` argument of `prev~` / `delay~` / `vdelay~` (§11.4), or the
-/// value of an omitted one (`nodes::default_init`).
+/// value of an omitted one.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub enum InitArg {
@@ -284,7 +285,7 @@ pub enum InitArg {
     Const(ExprId),
     /// An `Init`-rate expression: stored in the state as `<name>.init` (S-06).
     Init(ExprId),
-    /// The omitted `init` of a value type that satisfies `Default`:
+    /// The omitted `init`. Outside event initial values this is
     /// `T.default()` (§11.4, S-29), a constant made at `init` and at `reset`
     /// with no storage. Core gives its value, the one place of it.
     Default,
@@ -377,6 +378,7 @@ pub struct FlowInfo {
     pub inputs: Vec<LocalId>,
     lets: lets::Lets,
     positions: reads::Positions,
+    initial: initial::Initial,
     /// Inner bindings needed at the end of their own stage (§11.3).
     saved: HashSet<(LocalId, ClockStage)>,
     /// Original name and projection of each inner alias of a tick (§11.3).

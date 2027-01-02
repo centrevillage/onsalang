@@ -1,0 +1,37 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.11", "§18.1"]
+
+// M11-03 U2a2a/t (spec §11.3: "`sample / N` の値なら `T.default()` を持つ（この `T` が `Default` を満たさなければ、速い段で読む式で E0816）"): a value of `sample / 4` keeps the requirement on the type read, in a flow that writes a `default` too (S-1518 12: M11-03 changes
+// nothing of `sample / N`). `P` has a `Default` and the field `tag` has none. The `default` is on a `let` after the read: the E0200 that a `default` still gets in this version is at its place, after the E0816.
+
+pub enum Tag {
+  Off,
+  On,
+}
+
+pub struct P {
+  tag: Tag,
+  vel: F32,
+}
+
+impl Default for P {
+  rt fn default() -> P {
+    P { tag: Tag.Off, vel: 0.0 }
+  }
+}
+
+pub rt fn pick(t: Tag, x: F32) -> F32 {
+  match t {
+    Tag.Off => 0.0,
+    Tag.On => x,
+  }
+}
+
+pub flow field_of_a_slow_value(p: F32 at param, x: F32 at sample, c: F32 at event) -> F32 at sample {
+  let a = prev~(p at (sample / 4))
+  let s = P { tag: Tag.On, vel: a }
+  let r = pick(s.tag at sample, x) //~ E0816
+  let k default 1.0 = c
+  r + k
+}

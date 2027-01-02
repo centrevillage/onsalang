@@ -1,0 +1,143 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.3", "§11.4", "§18.1"]
+
+// M11-03 U2a2a/t, S-1518 9 (spec §11.11 "誤り": "`T.default()` に置き換える値の型は `Default` を満たさなければならない（E0816。計算に使う所だけで求め…位置は、周期の段で読む式か、遅延か、その引数）"; "`default` の無いイベントの入力 … 一番外の
+// インスタンスでは `T.default()`"; "利用者の flow の呼び出し … の出力 … `T.default()`"; "計算するのは、周期の段で読む値と、遅延が初めの保存値に使う値と、それらの元だけ"). `M` and `Tag` have no `Default`. The value read has a type that has one (`F32`), and
+// the requirement is on the type of the value that the calculation starts from. Each flow writes a `default` (in this version the new requirement is on the flows that write one), and the E0816 comes before the E0200 that a `default` still gets, whatever the place
+// of the `default`. One error per flow (§18.1). The columns and the notes are no contract: the line is that of the read at the periodic stage, or of the delay.
+
+pub struct M {
+  vel: F32,
+  q: F32,
+}
+
+pub enum Tag {
+  Off,
+  On,
+}
+
+flow level(v: F32 at sample) -> F32 at sample {
+  v
+}
+
+flow make(x: F32 at sample) -> M at event {
+  Some(M { vel: x, q: 0.0 })
+}
+
+// ---- a read at the periodic stage ----
+
+pub flow field_in_the_output(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + m.vel //~ E0816
+}
+
+pub flow field_of_the_whole_read(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + (m at sample).vel //~ E0816
+}
+
+pub flow through_a_let(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  let v = m.vel
+  x + v //~ E0816
+}
+
+pub flow through_two_lets(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  let v = m.vel
+  let w = v
+  x + w //~ E0816
+}
+
+pub flow through_a_computed_let(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  let s = m.vel * 2.0
+  x + s //~ E0816
+}
+
+pub flow through_an_inner_let(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  let g = {
+    let v = m.vel
+    v
+  }
+  x + g //~ E0816
+}
+
+pub flow element_of_a_tuple(m: (F32, Tag) at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + m.0 //~ E0816
+}
+
+pub flow into_a_sample_input(m: M at event, c: F32 at event default 1.0) -> F32 at sample {
+  level~(m.vel) //~ E0816
+}
+
+pub flow output_of_a_call(x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  let e = make~(x)
+  x + e.vel //~ E0816
+}
+
+// ---- an event delay with no `init` starts from the initial value of its first argument (§11.4) ----
+
+pub flow prev_of_the_field(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + prev~(m.vel) //~ E0816
+}
+
+pub flow delay_of_the_field(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + delay~(m.vel, 2) //~ E0816
+}
+
+pub flow vdelay_of_the_field(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  x + vdelay~(m.vel, 2.0, 4) //~ E0816
+}
+
+pub flow delay_for_an_event_output_only(m: M at event, c: F32 at event default 1.0) -> F32 at event {
+  Some(prev~(m.vel)) //~ E0816
+}
+
+// ---- where the `default` is does not matter ----
+
+pub flow read_before_the_default(m: M at event, e: F32 at event, x: F32 at sample) -> F32 at sample {
+  let a = x + m.vel //~ E0816
+  let n default 1.0 = e
+  a + n
+}
+
+pub flow read_after_the_default(m: M at event, e: F32 at event, x: F32 at sample) -> F32 at sample {
+  let n default 1.0 = e
+  x + n + m.vel //~ E0816
+}
+
+pub flow default_in_an_inner_block(m: M at event, e: F32 at event, x: F32 at sample) -> F32 at sample {
+  let g = {
+    let n default 1.0 = e
+    n
+  }
+  x + g + m.vel //~ E0816
+}
+
+// ---- a `default` gives the initial value of its own name only ----
+
+pub flow a_default_on_a_let_does_not_help_another_read(m: M at event, x: F32 at sample) -> F32 at sample {
+  let n default 1.0 = m.vel
+  x + n + m.vel //~ E0816
+}
+
+pub flow a_value_computed_from_a_default_and_a_field(m: M at event, x: F32 at sample) -> F32 at sample {
+  let v default 0.0 = m.vel
+  let s = v + m.q
+  x + s //~ E0816
+}
+
+pub flow through_a_par_body(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  let a = par i in 0 ..< 2 { m.vel }
+  x + a[0] //~ E0816
+}
+
+// §18.1: the earlier read wins over a later clock error or a loop without an initial value.
+pub flow before_a_clock_error(m: M at event, x: F32 at sample, c: F32 at event default 1.0, e: F32 at event) -> F32 at sample {
+  let a = x + m.vel //~ E0816
+  let b = c + e
+  a + b
+}
+
+pub flow before_a_loop_error(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample {
+  let a = x + m.vel //~ E0816
+  let n = prev~(^n) + c
+  a + n
+}

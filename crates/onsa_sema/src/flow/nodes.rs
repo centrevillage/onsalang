@@ -158,9 +158,7 @@ impl NodeBuilder {
     }
 
     /// The node of the delay or the instance call `e` at `span`, the head
-    /// of the chain `chain` if it is one (its frame and its modifiers). The
-    /// `init` of a delay is the written one, else the [`default_init`] of
-    /// its type, whose E0816 is the error.
+    /// of the chain `chain` if it is one (its frame and its modifiers).
     pub(super) fn node(
         &mut self,
         (a, body): (&Analysis, &BodyInfo),
@@ -168,7 +166,7 @@ impl NodeBuilder {
         call: &NodeCall,
         chain: Option<&ModifierChain>,
         span: Span,
-    ) -> Result<(), Diagnostic> {
+    ) {
         let kind = match call.kind {
             NodeKind::Instance(callee) => {
                 PlanKind::Instance { callee: FlowId::decl(callee), args: call.args.clone(), span }
@@ -176,10 +174,7 @@ impl NodeBuilder {
             NodeKind::Delay(delay, len) => {
                 let (arg, d_e, init_e) = call.delay_parts();
                 let ty = body.expr_types.get(&e).copied().unwrap_or(call.ty);
-                let init = match init_e {
-                    Some(e) => InitArg::Init(e),
-                    None => default_init(a, ty, span, delay)?,
-                };
+                let init = init_e.map_or(InitArg::Default, InitArg::Init);
                 // A length the check does not compute (held) is read by no plan.
                 let len = len.unwrap_or_default();
                 match (delay, d_e) {
@@ -204,7 +199,6 @@ impl NodeBuilder {
                 (n.bounds, n.guards, _) = super::plan::bounds::bounds(&n.chain, super::plan::bounds::Ports::of(f));
             }
         }
-        Ok(())
     }
 
     /// The `par` of `count` replicas of `var` from `from`, of a range with
@@ -248,17 +242,4 @@ pub(in crate::flow) fn holds_state(ast: &Ast, e: ExprId) -> bool {
         }
     }
     false
-}
-
-/// The omitted `init` of the delay `of` (§11.4, S-29): `T.default()`, made
-/// of the type in Core (a literal of a number and of `Bool`, Core's
-/// `structural_default`), and the E0816 of a type that does not satisfy
-/// `Default` ([`crate::signal::no_default_signal`]). A value of the error
-/// type is not known, so no diagnostic (§18.1, R-271): it satisfies the bound.
-pub(super) fn default_init(a: &Analysis, ty: TyId, span: Span, of: Delay) -> Result<InitArg, Diagnostic> {
-    let what = format!("the omitted `init` of `{}~`", of.name());
-    match crate::signal::no_default_signal(a, ty, span, &what, "§11.4") {
-        Some(d) => Err(d),
-        None => Ok(InitArg::Default),
-    }
 }

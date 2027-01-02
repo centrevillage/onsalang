@@ -1,0 +1,118 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.3", "§11.4", "§18.1"]
+
+// M11-03 U2a2a/t, S-1518 9 (spec §11.11): forms that are programs by the text, and that stay the E0200 of the first `default` of the flow until the unit that gives a `default` a meaning is in (§18.1: "仕様にあってコンパイラがまだ扱えないもの … は E0200"). A wrong
+// requirement of `Default` (on the type of the read, or on a value that is not used for a calculation) gives E0816 instead. The later units of M11-03 take the markers out. `M` has no `Default`. One error per flow.
+
+use std.midi
+
+pub struct M {
+  vel: F32,
+  q: F32,
+}
+
+pub const ZERO: M = M { vel: 0.0, q: 0.0 }
+
+pub enum Tag {
+  Off,
+  On,
+}
+
+pub struct P {
+  tag: Tag,
+  vel: F32,
+}
+
+impl Default for P {
+  rt fn default() -> P {
+    P { tag: Tag.Off, vel: 0.0 }
+  }
+}
+
+pub rt fn pick(t: Tag, x: F32) -> F32 {
+  match t {
+    Tag.Off => 0.0,
+    Tag.On => x,
+  }
+}
+
+flow make(x: F32 at sample) -> M at event {
+  Some(M { vel: x, q: 0.0 })
+}
+
+flow make_p(x: F32 at sample) -> P at event {
+  Some(P { tag: Tag.On, vel: x })
+}
+
+// ---- the type that the calculation starts from has a `Default`, though the type read has none ----
+
+pub flow field_of_a_type_with_default(m: P at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample { //~ E0200
+  pick(m.tag, x)
+}
+
+pub flow field_of_a_call_output_with_default(x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample { //~ E0200
+  let e = make_p~(x)
+  pick(e.tag, x)
+}
+
+pub flow element_of_a_tuple_with_default(m: (F32, P) at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample { //~ E0200
+  x + m.0
+}
+
+pub flow from_another_module(m: midi.Message at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample { //~ E0200
+  x + (midi.cc_value(m) as F32)
+}
+
+// ---- a `default` is written where the value comes from ----
+
+pub flow default_on_the_input(m: M at event default ZERO, x: F32 at sample) -> F32 at sample { //~ E0200
+  x + m.vel
+}
+
+pub flow default_on_the_input_whole_read(m: M at event default ZERO, x: F32 at sample) -> F32 at sample { //~ E0200
+  x + (m at sample).vel
+}
+
+pub flow default_on_the_input_delayed(m: M at event default ZERO, x: F32 at sample) -> F32 at sample { //~ E0200
+  x + prev~(m.vel)
+}
+
+pub flow default_on_the_let(m: M at event, x: F32 at sample) -> F32 at sample {
+  let v default 0.0 = m.vel //~ E0200
+  x + v
+}
+
+pub flow computed_from_a_let_with_default(m: M at event, x: F32 at sample) -> F32 at sample {
+  let v default 0.0 = m.vel //~ E0200
+  let s = v * 2.0
+  x + s
+}
+
+pub flow default_on_the_receiving_let(x: F32 at sample) -> F32 at sample {
+  let e default ZERO = make~(x) //~ E0200
+  x + e.vel
+}
+
+// ---- no initial value is calculated: not read at a periodic stage, and not used by a delay as its first saved value ----
+
+pub flow delay_with_an_init(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample { //~ E0200
+  x + prev~(m.vel, 0.5)
+}
+
+pub flow delay_with_an_init_for_an_event(m: M at event, c: F32 at event default 1.0) -> F32 at event { //~ E0200
+  Some(prev~(m.vel, 0.5))
+}
+
+pub flow only_emitted(m: M at event, c: F32 at event default 1.0) -> M at event { //~ E0200
+  Some(m)
+}
+
+pub flow only_emitted_computed(m: M at event, c: F32 at event default 1.0) -> F32 at event { //~ E0200
+  Some(m.vel * 2.0)
+}
+
+pub flow never_read(m: M at event, x: F32 at sample, c: F32 at event default 1.0) -> F32 at sample { //~ E0200
+  let v = m.vel
+  x
+}

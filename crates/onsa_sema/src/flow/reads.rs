@@ -204,6 +204,7 @@ impl Cause {
 
 /// What the marking gives.
 pub(super) struct Marked {
+    pub(super) initial: Vec<ExprId>,
     pub(super) positions: Positions,
     pub(super) saved: HashSet<(LocalId, ClockStage)>,
     pub(super) aliases: HashMap<LocalId, (ExprId, Vec<Proj>)>,
@@ -504,6 +505,7 @@ fn mark_pass<'a>(
         conditional: Vec::new(),
         def: id,
         out: Marked {
+            initial: Vec::new(),
             positions: Positions::default(),
             saved: HashSet::default(),
             aliases: HashMap::default(),
@@ -834,7 +836,7 @@ impl Marker<'_> {
                     }
                 }
                 if s.stored_slower_than(at) {
-                    self.no_default(e, s, SlowField::Part);
+                    self.no_default((e, e), s, SlowField::Part);
                 }
                 s
             }
@@ -944,7 +946,7 @@ impl Marker<'_> {
                     let own = self.info.clocks.own_stage(id).filter(|s| s.stored_slower_than(at));
                     if let Some(s) = own.filter(|_| self.body.locals[id.0 as usize].kind != LocalKind::MatchBind) {
                         let name = self.ast.expr(name_at).span.text_in(self.text);
-                        self.no_default(name_at, s, SlowField::Name(name));
+                        self.no_default((e, name_at), s, SlowField::Name(name));
                     }
                 }
                 if let ExprKind::Field { base, .. } = &expr.kind
@@ -1490,7 +1492,15 @@ impl Marker<'_> {
     /// The E0816 at `e` of a value of the tick `s` a faster stage reads from
     /// its field, which starts at `T.default()` (§11.3, S-1186 #14), of a
     /// type that does not satisfy `Default`.
-    fn no_default(&mut self, e: ExprId, s: ClockStage, field: SlowField) {
+    /// An event needs the initial value at the read, before replacing an
+    /// inner alias with the name that supplies its field.
+    fn no_default(&mut self, (read, e): (ExprId, ExprId), s: ClockStage, field: SlowField) {
+        if matches!(s, ClockStage::Event(_)) {
+            self.out.initial.push(read);
+            if self.info.initial.first_default.is_some() {
+                return;
+            }
+        }
         let Some(&ty) = self.body.expr_types.get(&e) else { return };
         let span = self.ast.expr(e).span;
         if let Some(d) = crate::signal::slow_field_default(self.choose.a, ty, span, &s.shown(span), field) {

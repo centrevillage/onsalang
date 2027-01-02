@@ -109,13 +109,7 @@ pub(crate) fn finish_flow(
     }
     // M11-03: until the plan implements event defaults, keep the first
     // mark as E0200 after the errors of the flow itself.
-    if w.diag.is_none()
-        && w.inout_call.is_none()
-        && fcx.held.is_none()
-        && let Some(mark) = w.first_default
-    {
-        fcx.held = Some(Feature::EventDefault.diagnostic(Stage::Flow, mark, &[]));
-    }
+    info.initial.first_default = w.first_default;
     let ty = |p: &PendingLet| body.expr_types.get(&p.init).copied().unwrap_or(error);
     let lets = fcx.pending.iter().zip(&w.checked);
     let lets = lets.map(|(p, &clock)| FlowLet {
@@ -144,7 +138,8 @@ pub(crate) fn finish_flow(
     });
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
-    info.complete = w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() && !fcx.unread;
+    info.complete =
+        w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() && !fcx.unread && w.first_default.is_none();
     super::plan::record(&mut info, std::mem::take(&mut w.recorded), &mut w);
     // An erroneous walk may have read arguments without recording their node (E0816).
     let partial = w.diag.is_some().then(|| {
@@ -154,6 +149,7 @@ pub(crate) fn finish_flow(
     info.out_stage = Some(w.output.stage().unwrap_or(ClockStage::SAMPLE));
     info.edges = Arc::new(w.edges);
     let diag = super::special::build(a, id, module, &mut info, partial, None);
+    let initial = w.first_default.and_then(|_| info.initial_error(a, module));
     #[cfg(test)]
     WALKED.with(|x| x.borrow_mut().push((id, checked, info.complete)));
     if info.complete {
@@ -172,9 +168,11 @@ pub(crate) fn finish_flow(
         info.node_of.clear();
         info.roots = Default::default();
     }
-    let diag = Diagnostic::first_in_file([w.diag, diag, fcx.held].into_iter().flatten(), ast.bare());
+    let diag = Diagnostic::first_in_file([w.diag, diag, initial, fcx.held].into_iter().flatten(), ast.bare());
     if let Some(d) = diag.or(w.inout_call) {
         a.diagnostics.push(d);
+    } else if let Some(mark) = w.first_default {
+        a.diagnostics.push(Feature::EventDefault.diagnostic(Stage::Flow, mark, &[]));
     }
     a.flows.plans.insert(id, info);
 }
@@ -1342,6 +1340,16 @@ impl Walk<'_> {
         false
     }
 
+    fn omitted_init(&self, call: &NodeCall, span: Span) -> Option<Diagnostic> {
+        let NodeKind::Delay(delay, _) = call.kind else { return None };
+        if call.init_expr.is_some() {
+            return None;
+        }
+        let ty = self.body.expr_types.get(&call.expr).copied().unwrap_or(call.ty);
+        let what = format!("the omitted `init` of `{}~`", delay.name());
+        crate::signal::no_default_signal(self.a, ty, span, &what, "§11.4")
+    }
+
     /// A delay or an instance call `call` at `e` (§11.4, §11.5): its clock,
     /// its checks, and at `Check` its node and the clocks its arguments are
     /// read at, in the order of the text (its slot and its node before its
@@ -1360,11 +1368,15 @@ impl Walk<'_> {
                 resets: Vec::new(),
                 ports: Vec::new(),
             });
-            let chain = self.cx.chains.get(&e);
-            (self.node_clocks.len() - 1, self.recorder.node((self.a, self.body), e, call, chain, span))
+            // Keep the partial walk of a rejected delay unchanged until the
+            // event rules apply to every flow. Its reader owns the arguments.
+            let legacy = if self.event_reads.enabled { None } else { self.omitted_init(call, span) };
+            if legacy.is_none() {
+                self.recorder.node((self.a, self.body), e, call, self.cx.chains.get(&e), span);
+            }
+            (self.node_clocks.len() - 1, legacy)
         });
-        // Its node is the innermost reader of its arguments (none of an E0816).
-        let own = slot.as_ref().is_some_and(|(_, recorded)| recorded.is_ok());
+        let own = matches!(slot, Some((_, None)));
         let (clock, args) = match call.kind {
             NodeKind::Instance(d) => {
                 let (c, args) = self.instance(e, d, call);
@@ -1374,14 +1386,19 @@ impl Walk<'_> {
             }
             NodeKind::Delay(delay, _) => self.delay(delay, call, own),
         };
-        if let Some((k, recorded)) = slot {
-            if recorded.is_ok() {
+        if let Some((k, legacy)) = slot {
+            if own {
                 self.recorder.leave_node();
             }
             // S-1155: of a value type neither Copy nor `Default`, the E0810 is the
             // one: not the E0816 of an omitted `init`.
             let not_copy = matches!(call.kind, NodeKind::Delay(..)) && self.check_delay_value(e);
-            if let Err(d) = recorded
+            let omitted = if self.event_reads.enabled && !clock.is_some_and(Clock::is_event) {
+                self.omitted_init(call, span)
+            } else {
+                legacy
+            };
+            if let Some(d) = omitted
                 && !not_copy
             {
                 let found = self.src(span);
