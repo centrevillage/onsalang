@@ -282,6 +282,55 @@ fn clock_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
     }
 }
 
+/// The clocks of the `lets` of a body (`block` is `None`) or of a block of it (the expression they are in) (§11.2, §11.3), the ones that others read first (`components`): one that no loop goes through has the clock its operands give, a loop the
+/// clock of what enters it from outside when that is a tick slower than `sample` (`ring_clock`), the same for all its lets. The lets of the blocks of a right side are clocked before it (`stage::block_lets`).
+pub(super) fn clock_lets(
+    body: &Body,
+    known: &mut Known,
+    lets: &[(PatId, ExprId)],
+    block: Option<ExprId>,
+    guard: Clock,
+) -> Result<Vec<Seen>, (ExprId, Fault)> {
+    let in_block = block.is_some();
+    let mut seen = vec![Seen::both(Clock::Const); lets.len()];
+    for (members, looped) in components(body, lets).map_err(|f| (lets[0].1, f))? {
+        // A name of a loop enters nothing: its `^name`s are read before its clock is worked out.
+        if looped {
+            for &i in &members {
+                let names = body.pat_locals(lets[i].0).map_err(|f| (lets[i].1, f))?;
+                known.extend(names.into_iter().map(|l| (l, Seen { in_block, ..Seen::both(Clock::Const) })));
+            }
+        }
+        for &i in &members {
+            let init = lets[i].1;
+            block_lets(body, known, block.unwrap_or(init), init, guard).map_err(|f| (init, f))?;
+        }
+        let ring =
+            if looped { ring_clock(body, known, lets, &members).map_err(|f| (lets[members[0]].1, f))? } else { None };
+        for &i in &members {
+            let (pat, init) = lets[i];
+            let own = seen_of(body, known, block.unwrap_or(init), init).map_err(|f| (init, f))?;
+            // A step of a loop that gives events of its own (a call of a maker) keeps its source: two makers in one loop (`let a = f~(prev~(^b))`, `let b = g~(a)`) have no one clock (the events of two sources do not join, E0815 where an expression holds both), so the step keeps its own.
+            let clock = match ring {
+                Some(c) if !matches!((c, own.stage), (Clock::Event(_), Clock::Event(_))) => Seen::both(c),
+                _ => own,
+            };
+            // S-1119: the locals the pattern binds (a `let` taken apart) have the clock of the whole right side, as the interpreter has it.
+            let clock = Seen { in_block, ..clock };
+            known.extend(body.pat_locals(pat).map_err(|f| (init, f))?.into_iter().map(|l| (l, clock)));
+            seen[i] = clock;
+        }
+        // The lets of the blocks of a loop that read a name of it were clocked before it had its clocks (with `Const` for the name): again.
+        if looped {
+            for &i in &members {
+                let init = lets[i].1;
+                block_lets(body, known, block.unwrap_or(init), init, guard).map_err(|f| (init, f))?;
+            }
+        }
+    }
+    Ok(seen)
+}
+
 /// A `let` of the body, or (no pattern) its last expression, the output; and when its value is made.
 #[derive(Debug)]
 pub(super) struct Step {
@@ -678,39 +727,11 @@ impl Inst {
                 Seen { stage: stage.unwrap_or(read), read: Some(read), rewritten: stage.is_some(), in_block: false },
             );
         }
-        let (mut known, mut seen) = (inputs.clone(), vec![None; lets.len()]);
-        for (members, looped) in components(body, &lets).map_err(at(decl.body))? {
-            // S-1513: the names of the lets of the blocks of a right side are clocked before it. A loop with such lets is of a later unit (`^`).
-            for &i in &members {
-                let init = lets[i].1;
-                if looped && holds_lets(body, init) {
-                    return Err(at(init)(Fault::Unavailable("a let of a block of a later unit")));
-                }
-                block_lets(body, &mut known, init, init, Clock::Const).map_err(at(init))?;
-            }
-            let ring = if looped {
-                ring_clock(body, &mut known, &lets, &members).map_err(at(lets[members[0]].1))?
-            } else {
-                None
-            };
-            for i in members {
-                let (pat, init) = lets[i];
-                let own = seen_of(body, &known, init, init).map_err(at(init))?;
-                // A step of a loop that gives events of its own (a call of a maker) keeps its source: two makers in one loop (`let a = f~(prev~(^b))`, `let b = g~(a)`) have no one clock (the events of two sources do not join, E0815 where an expression holds both), so the step keeps its own.
-                let clock = match ring {
-                    Some(c) if !matches!((c, own.stage), (Clock::Event(_), Clock::Event(_))) => Seen::both(c),
-                    _ => own,
-                };
-                // S-1119: the locals the pattern binds (a `let` taken apart) have the clock of the whole right
-                // side, as the interpreter has it.
-                known.extend(body.pat_locals(pat).map_err(at(init))?.into_iter().map(|l| (l, clock)));
-                seen[i] = Some(clock);
-            }
-        }
+        let mut known = inputs.clone();
+        let seen = clock_lets(body, &mut known, &lets, None, Clock::Const).map_err(|(e, fault)| at(e)(fault))?;
         // The steps in the order they are written, each with the clocks of the locals before it.
         let (mut known, mut steps) = (inputs, Vec::new());
         for ((pat, init), clock) in lets.iter().zip(seen) {
-            let clock = clock.ok_or(wrong(*init, "a `let` with no clock"))?;
             known.extend(body.pat_locals(*pat).map_err(at(*init))?.into_iter().map(|l| (l, clock)));
             steps.push(Step {
                 pat: Some(*pat),

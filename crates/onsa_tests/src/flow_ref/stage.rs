@@ -8,7 +8,7 @@ use onsa_sema::flow_names::{Delay, FlowBuiltin};
 use onsa_sema::{LocalId, Target};
 use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, PatId, StmtKind};
 
-use super::flow::{Asked, Clock, Known, Seen, clock_in, join, seen_local};
+use super::flow::{Asked, Clock, Known, Seen, clock_in, clock_lets, join, seen_local};
 use super::rate::{args_of, chain_of};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called};
@@ -100,7 +100,7 @@ pub(super) fn reads_block_let(body: &Body, known: &Known, part: ExprId, x: ExprI
 /// Does `x` read a local that `which` picks?
 pub(super) fn reads_outer(body: &Body, x: ExprId, which: &dyn Fn(LocalId) -> bool) -> bool {
     match &body.ast.expr(x).kind {
-        ExprKind::Path(_) | ExprKind::Field { .. } if body.names(x) => {
+        ExprKind::Path(_) | ExprKind::Field { .. } | ExprKind::Feedback(_) if body.names(x) => {
             matches!(body.target(x), Ok(Target::Local(l)) if which(*l))
         }
         _ => body.ast.work_exprs(x).into_iter().any(|y| reads_outer(body, y, which)),
@@ -367,7 +367,7 @@ pub(super) struct Kid {
 
 /// Puts in `known` the clocks of the names of the lets of the blocks in `e` (a part of `root`, under the guard `guard`). §11.3: "ブロックの式のクロックと段の数え方は、最後の値の式で決まる", so what reads such a name asks its right side. The evaluator
 /// has the lets of every stage, each made in its own (M11-06 A, Ba and C, S-1513): an earlier one than the value of its block is held (`plan.rs` makes it there), a later one is made where it is written (`@mem` moves a value and changes none). The others
-/// are `Unavailable`, not a guess: a `^name` in a block with lets, `default` on a let, and what [`later_read`] and `plan.rs` refuse where they meet it.
+/// are `Unavailable`, not a guess: `default` on a let, and what [`later_read`] and `plan.rs` refuse where they meet it.
 pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId, guard: Clock) -> Result<(), Fault> {
     // Nothing is asked of an expression with no such let (the object of a `match` may read a `^name` of a loop).
     if !holds_lets(body, e) {
@@ -379,6 +379,7 @@ pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId
         |known: &Known, c| cond_clock_in(&mut Asked::default(), body, known, root, c).map(|cc| after(guard, cc));
     match &body.ast.expr(e).kind {
         ExprKind::Block(b) => {
+            let mut lets = Vec::new();
             for s in &b.stmts {
                 let StmtKind::Let { attrs, pat, default, init, .. } = &body.ast.stmt(*s).kind else {
                     return Err(later);
@@ -386,15 +387,14 @@ pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId
                 if attrs.iter().any(|a| a.name.name != onsa_syntax::attrs::MEM) || default.is_some() {
                     return Err(later);
                 }
-                block_lets(body, known, root, *init, guard)?;
-                let seen = Seen { in_block: true, ..seen_of(body, known, root, *init)? };
-                known.extend(body.pat_locals(*pat)?.into_iter().map(|l| (l, seen)));
+                lets.push((*pat, *init));
+            }
+            clock_lets(body, known, &lets, Some(root), guard).map_err(|(_, fault)| fault)?;
+            if slow_alias_ahead(body, known, &lets)? {
+                return Err(later);
             }
             if let Some(t) = b.tail {
                 block_lets(body, known, root, t, guard)?;
-            }
-            if !b.stmts.is_empty() && loops(body, e) {
-                return Err(later);
             }
         }
         ExprKind::If { cond, then, else_, .. } => {
@@ -432,17 +432,48 @@ pub(super) fn block_lets(body: &Body, known: &mut Known, root: ExprId, e: ExprId
     Ok(())
 }
 
+/// Is there a `^name` (a read of a later `let`) of a `let` of a slow tick or an event that only takes a name or is a constant with `at`? This version has none (E0200).
+fn slow_alias_ahead(body: &Body, known: &Known, lets: &[(PatId, ExprId)]) -> Result<bool, Fault> {
+    use ExprKind as K;
+    for (n, (pat, x)) in lets.iter().enumerate() {
+        let names = body.pat_locals(*pat)?;
+        let slow = |l| known.get(l).is_some_and(|s| matches!(s.read, Some(Clock::Event(_) | Clock::Tick(..0))));
+        let alias =
+            matches!(body.ast.expr(*x).kind, K::Path(_) | K::Field { .. } | K::TupleIndex { .. } | K::At { .. });
+        if alias && names.iter().any(slow) && lets[..n].iter().any(|l| reads_outer(body, l.1, &|l| names.contains(&l)))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The values of the lets of the blocks in the arguments and conditions of the parts in `e` that no argument or condition of a part reads (§11.5: "引数と条件の値が読まない `let` は、引数の一部に数えない"): each is made only where it is written.
 pub(super) fn unread_lets(body: &Body, e: ExprId, out: &mut HashSet<ExprId>) {
     let (mut read, mut left) = (HashSet::new(), Vec::new());
     part_reads(body, e, &mut read, &mut left);
+    reached(body, &mut read, &mut left);
+    out.extend(left.into_iter().map(|(_, init)| init));
+}
+
+/// The lets of `left` whose names are in `read`, through the other lets taken so; they are taken out of `left`.
+fn reached(body: &Body, read: &mut HashSet<LocalId>, left: &mut Vec<(PatId, ExprId)>) -> Vec<(PatId, ExprId)> {
+    let mut taken = Vec::new();
     while let Some(i) =
         left.iter().position(|(pat, _)| body.pat_locals(*pat).is_ok_and(|l| l.iter().any(|l| read.contains(l))))
     {
-        let (_, init) = left.swap_remove(i);
-        value_reads(body, init, &mut read, &mut left);
+        let (pat, init) = left.swap_remove(i);
+        value_reads(body, init, read, left);
+        taken.push((pat, init));
     }
-    out.extend(left.into_iter().map(|(_, init)| init));
+    taken
+}
+
+/// The lets of blocks that the values of `es` read.
+pub(super) fn value_lets(body: &Body, es: impl Iterator<Item = ExprId>) -> Vec<(PatId, ExprId)> {
+    let (mut read, mut left) = (HashSet::new(), Vec::new());
+    es.for_each(|e| value_reads(body, e, &mut read, &mut left));
+    reached(body, &mut read, &mut left)
 }
 
 /// [`value_reads`] of the arguments and conditions of each part in `e`.
@@ -469,10 +500,53 @@ fn value_reads(body: &Body, e: ExprId, read: &mut HashSet<LocalId>, left: &mut V
     b.tail.into_iter().for_each(|t| value_reads(body, t, read, left));
 }
 
-/// Is there a block with lets in `e` that has state in it?
-fn state_in_lets(body: &Body, e: ExprId) -> bool {
-    matches!(&body.ast.expr(e).kind, ExprKind::Block(b) if !b.stmts.is_empty() && has_state(body, e))
-        || body.ast.work_exprs(e).into_iter().any(|x| state_in_lets(body, x))
+/// The first argument of `e` if it is a call of a delay, what the delay saves.
+pub(super) fn saved_arg(body: &Body, e: ExprId) -> Option<ExprId> {
+    let call = matches!(body.ast.expr(e).kind, ExprKind::Call { .. });
+    (call && matches!(body.called(e), Ok(Called::Builtin(FlowBuiltin::Delay(_)))))
+        .then(|| args_of(body, e).into_iter().nth(Delay::SAVED))
+        .flatten()
+}
+
+/// Is there a let in the first argument `x` of a delay (of the stage `mine`) that the compiler stops (S-1513 K2, K3) and that the evaluator does not make: one that a part reads and that is not made in its place (`early_let`), or one of
+/// another stage in an argument with state or a `^name`?
+pub(super) fn closed_lets(body: &Body, known: &Known, root: ExprId, x: ExprId, mine: Clock) -> Result<bool, Fault> {
+    let (mut read, mut within, mut lets) = (HashSet::new(), Vec::new(), Vec::new());
+    part_reads(body, x, &mut read, &mut within);
+    block_stmts(body, x, &mut lets);
+    // A let in an argument of a part is made with the argument, wherever the argument is.
+    lets.retain(|l| !within.contains(l));
+    let stated = has_state(body, x) || loops(body, x);
+    for &(pat, init) in &lets {
+        if !stated || early_let(body, Some(known), (pat, init), |_| true)? {
+            continue;
+        }
+        // The clock of the names (`block_lets`); a `let _` has none.
+        let stage = match body.pat_locals(pat)?.first().and_then(|l| known.get(l)) {
+            Some(seen) => seen.stage,
+            None => seen_of(body, known, root, init)?.stage,
+        };
+        if stage != mine {
+            return Ok(true);
+        }
+    }
+    for (pat, init) in reached(body, &mut read, &mut lets) {
+        if !early_let(body, Some(known), (pat, init), |_| true)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The lets of the blocks in `e`.
+fn block_stmts(body: &Body, e: ExprId, out: &mut Vec<(PatId, ExprId)>) {
+    if let ExprKind::Block(b) = &body.ast.expr(e).kind {
+        out.extend(b.stmts.iter().filter_map(|s| match &body.ast.stmt(*s).kind {
+            StmtKind::Let { pat, init, .. } => Some((*pat, *init)),
+            _ => None,
+        }));
+    }
+    body.ast.work_exprs(e).into_iter().for_each(|x| block_stmts(body, x, out));
 }
 
 /// Is there a `^name` anywhere in `e`, the statements of its blocks too?
@@ -480,11 +554,29 @@ fn loops(body: &Body, e: ExprId) -> bool {
     matches!(body.ast.expr(e).kind, ExprKind::Feedback(_)) || body.ast.work_exprs(e).into_iter().any(|x| loops(body, x))
 }
 
-/// Does the delay `call` read a name of a let of a block in the value it saves (or hold a block with lets and state in it)? It saves at the end of the stage, which is of a later unit: the evaluator has the names of a block only while the block is
-/// walked or evaluated. A boundary that gathers an argument stores it there too (`rate::visit`).
-pub(super) fn later_read(body: &Body, known: &Known, call: ExprId) -> bool {
-    let first = args_of(body, call).into_iter().nth(Delay::SAVED);
-    first.is_some_and(|x| reads_block_let(body, known, x, x) || state_in_lets(body, x))
+/// Is the let `pat = init` of a block in the first argument of a delay made where it is written? Only one that takes a name, a field or an element of a name that has its value (`ready`), and one of a constant: a part or a choice there
+/// reads no other let of the argument (S-1513 K2, a check of the compiler), and the rest are made at the end of the stage with what the delay saves (§11.3). Not a `^name`.
+pub(super) fn early_let(
+    body: &Body,
+    known: Option<&Known>,
+    (pat, init): (PatId, ExprId),
+    ready: impl Fn(LocalId) -> bool,
+) -> Result<bool, Fault> {
+    let constant = |l| known.and_then(|k| k.get(l)).is_some_and(|s| s.stage == Clock::Const);
+    Ok(taken_from(body, init).is_some_and(ready) || body.pat_locals(pat)?.iter().all(constant))
+}
+
+/// The local `e` takes, or takes a field or an element of, and nothing more.
+fn taken_from(body: &Body, e: ExprId) -> Option<LocalId> {
+    match &body.ast.expr(e).kind {
+        ExprKind::Feedback(_) => None,
+        _ if body.names(e) => match body.target(e) {
+            Ok(Target::Local(l)) => Some(*l),
+            _ => None,
+        },
+        ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. } => taken_from(body, *base),
+        _ => None,
+    }
 }
 
 /// Is there a let in a block in `e` (or `e` itself)?

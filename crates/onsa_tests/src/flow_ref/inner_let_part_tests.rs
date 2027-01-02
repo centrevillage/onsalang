@@ -1,5 +1,5 @@
 //! The parts and delays in the lets of nested blocks on the evaluator (M11-06 Ba, S-1513), by hand from §11.2, §11.3, §11.5, §9.2 and §3.5 of the approved text; the checker still stops such a flow at the E0200 of the feature. The values
-//! and states of the cases `flow_inner_let_part_*.onsa` are asserted by `inner_let_tests`; here the panics of their host steps, the sides of a choice that a let makes, and the forms of later units (Bb, D), which are `Unavailable`.
+//! and states of the cases `flow_inner_let_part_*.onsa` are asserted by `inner_let_tests`; here the panics of their host steps, the sides of a choice that a let makes, and the forms of later units (K2, D), which are `Unavailable`.
 
 use onsa_diag::Span;
 
@@ -220,19 +220,17 @@ fn ran(body: &str) -> Result<(), Fault> {
 }
 
 #[test]
-fn a_delay_that_reads_a_let_of_a_block_in_what_it_saves_is_of_a_later_unit() {
+fn a_part_that_reads_a_computed_let_of_the_first_argument_of_a_delay_is_of_a_later_unit() {
+    let body = "  prev~({\n    let t = x * x\n    accu~(t)\n  })";
+    assert_eq!(ran(body), Err(LATER), "{body}");
+    // A delay that saves a let of a block around it or the input, a `^name` of a later let, or a block of the first argument itself that no part reads, is made.
     for body in [
+        "  prev~({\n    let t = prev~(x)\n    t\n  })",
         "  {\n    let t = x * x\n    prev~(t)\n  }",
         "  {\n    let t = x * x\n    delay~(t + 1, 2)\n  }",
         "  {\n    let t = x\n    let ys = par i in 0 ..< 2 { prev~(t) }\n    ys[0]\n  }",
         "  let ys = par i in 0 ..< 2 {\n    let t = x + x\n    prev~(t)\n  }\n  ys[0]",
-        "  prev~({\n    let t = x * x\n    accu~(t)\n  })",
         "  let r = {\n    let a = x\n    prev~(^y) + a\n  }\n  let y = x\n  r + y",
-    ] {
-        assert_eq!(ran(body), Err(LATER), "{body}");
-    }
-    // A delay that saves the input, or a block of the first argument itself with no part and no let from outside, is made.
-    for body in [
         "  {\n    let t = x * x\n    t + prev~(x)\n  }",
         "  prev~({\n    let t = x * x\n    t\n  })",
         "  prev~(accu~(x) + ({\n    let t = x * x\n    t\n  }))",

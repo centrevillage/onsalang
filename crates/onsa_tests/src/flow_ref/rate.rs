@@ -15,7 +15,9 @@ use super::flow::{Asked, Clock, Ctx, Inst, Keys, Known, Plans, Seen, Step, clock
 use super::reread::{Stages, reads_rewritten, stages_of};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage, View, input_ratio, output_stage};
-use super::stage::{arm_clocks, feedback, in_branch, kids, later_read, reads_block_let, stage_of};
+use super::stage::{
+    arm_clocks, closed_lets, feedback, in_branch, kids, reads_block_let, saved_arg, stage_of, value_lets,
+};
 use super::value::Value;
 use onsa_sema::def::FlowDef;
 
@@ -573,11 +575,20 @@ pub(super) fn ring_clock(
     for i in members {
         inside.extend(body.pat_locals(lets[*i].0)?);
     }
+    // §11.3: the lets of blocks that the values of the members read are of the ring too. Each is clocked under its member (the root, which binds the indices around it), in a copy of `known`: they keep their clocks.
+    let mut entries: Vec<(ExprId, ExprId)> = members.iter().map(|i| (lets[*i].1, lets[*i].1)).collect();
+    let known = &mut known.clone();
+    for i in members {
+        for (pat, init) in value_lets(body, std::iter::once(lets[*i].1)) {
+            inside.extend(body.pat_locals(pat)?);
+            entries.push((lets[*i].1, init));
+        }
+    }
     // A name of the loop enters nothing, but `(a at sample)` over one asks for a clock to be there: they are set again when the steps are clocked.
     known.extend(inside.iter().map(|l| (*l, Seen::both(Clock::Const))));
     let mut clock = Clock::Const;
-    for i in members {
-        let c = entering(body, known, lets[*i].1, lets[*i].1, &inside)?;
+    for (root, e) in entries {
+        let c = entering(body, known, root, e, &inside)?;
         clock = join(clock, c).ok_or(Fault::Internal("clocks that do not join"))?;
     }
     Ok(slow(clock).map(|_| clock.rooted()).or(matches!(clock, Clock::Event(_)).then_some(clock)))
@@ -661,8 +672,11 @@ fn visit(
         out.1.insert(c, clock(c).map_err(here)?);
     }
     let later = Fault::Unavailable("a let of a block of a later unit");
-    if matches!(body.called(call), Ok(Called::Builtin(FlowBuiltin::Delay(_)))) && later_read(body, &seen, call) {
-        return Err(here(later));
+    if let Some(x) = saved_arg(body, call) {
+        let mine = stage_of(body, &seen, root, call).map_err(here)?;
+        if closed_lets(body, &seen, root, x, mine).map_err(here)? {
+            return Err(here(later));
+        }
     }
     if let Ok(Called::Flow(def)) = body.called(call) {
         let decl = view.flow(def).map_err(here)?;

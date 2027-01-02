@@ -32,8 +32,8 @@ use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
 use super::stage::{
-    Kid, Way, arm_clocks, cond_clock_in, const_part, has_state, holds_lets, kept, kids, operands, seen_of, stage_of,
-    with_index,
+    Kid, Way, arm_clocks, cond_clock_in, const_part, has_state, holds_lets, kept, kids, operands, saved_arg, seen_of,
+    stage_of, with_index,
 };
 use super::state::NodeKey;
 use super::value::Value;
@@ -248,6 +248,13 @@ pub(super) fn hoisted_calls(f: &mut Frame, e: ExprId) -> Result<(), Stop> {
             let at = body.ast.expr(*lhs).span;
             let taken = ticks && holds_lets(&body, *rhs) && f.truth(*lhs, at)? == (*op == BinOp::And);
             return if taken { hoisted_calls(f, *rhs) } else { Ok(()) };
+        }
+        // What of the first argument of a delay is done where it is written (`Frame::early_calls`), not its lets: those are made at the end of the stage.
+        ExprKind::Call { .. } if saved_arg(&body, e).is_some_and(|x| holds_lets(&body, x)) => {
+            let saved = saved_arg(&body, e);
+            return operands(&body, e)
+                .into_iter()
+                .try_for_each(|x| if Some(x) == saved { f.early_calls(x) } else { hoisted_calls(f, x) });
         }
         _ => {}
     }

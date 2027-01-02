@@ -25,8 +25,8 @@ use super::reread::stages_of;
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, input_clock};
 use super::stage::{
-    Way, after, arm_clocks, cond_clock_in, const_part, early_ok, has_state, holds_lets, kept, kids_in, made_at,
-    operands, reads_outer, seen_of_in, stage_in, unread_lets, with_index,
+    Way, after, arm_clocks, cond_clock_in, const_part, early_let, early_ok, has_state, holds_lets, kept, kids_in,
+    made_at, operands, reads_outer, saved_arg, seen_of_in, stage_in, unread_lets, with_index,
 };
 
 /// A path: the last node of the steps on the way to an item, or none (nothing chooses it).
@@ -202,7 +202,10 @@ pub(super) fn stage_plan(
         ways: Vec::new(),
         shared: None,
         lets: Lets::new(),
+        saves: Vec::new(),
+        later: Vec::new(),
     };
+    saves_with_lets(body, root, &mut reg.saves);
     unread_lets(body, root, &mut reg.unread);
     let known = reg.enter(known, root, top)?;
     if source {
@@ -234,9 +237,28 @@ struct Reg<'a> {
     /// The lets of the arguments of parts that the values do not read (`stage::unread_lets`), and the guard of the calls around the argument that is walked, which they are under.
     unread: HashSet<ExprId>,
     floor: Clock,
+    /// The first arguments with lets of the delays in `root`, each with its delay, and the names of the lets in them that this stage leaves to the end of the stage (`block_let`).
+    saves: Vec<(ExprId, ExprId)>,
+    later: Vec<LocalId>,
 }
 
 impl Reg<'_> {
+    /// Is `e` in the first argument of a delay that this stage stores (the innermost one with lets)? What such a delay saves is made at the end of its stage (§11.3): the stage makes none of it here, the calls and what a part takes of it excepted.
+    fn saved(&mut self, known: &Known, e: ExprId) -> Result<bool, Fault> {
+        let Some(delay) = self.save_of(e) else { return Ok(false) };
+        Ok(stage_in(&mut self.asked, &self.body, known, self.root, delay)? <= self.here)
+    }
+
+    /// The delay whose first argument with lets holds `e`, the innermost.
+    fn save_of(&self, e: ExprId) -> Option<ExprId> {
+        let at = self.body.ast.expr(e).span;
+        let holding = self.saves.iter().filter_map(|&(x, delay)| {
+            let s = self.body.ast.expr(x).span;
+            (s.file == at.file && s.start <= at.start && at.end <= s.end).then_some((s.end - s.start, delay))
+        });
+        holding.min_by_key(|(len, _)| *len).map(|(_, delay)| delay)
+    }
+
     fn rc(&mut self, known: &Known) -> Rc<Known> {
         match &self.shared {
             Some(k) if **k == *known => k.clone(),
@@ -337,7 +359,7 @@ impl Reg<'_> {
             }
             return self.visit(known, e, guard, path, out);
         }
-        if made == self.here && kept(&self.body, known, e)? {
+        if made == self.here && !self.saved(known, e)? && kept(&self.body, known, e)? {
             // The lets of the blocks in it are made first, each in its place, so that each has its own value for the stages after (a value of a slow tick is not computed again).
             if holds_lets(&self.body, e) && !self.works(e) {
                 self.descend(known, e, guard, path, out)?;
@@ -384,7 +406,9 @@ impl Reg<'_> {
         for kid in kids_in(&mut self.asked, &self.body, known, self.root, e, guard)? {
             self.visit(&kid.known, kid.expr, kid.guard, path, out)?;
             if let Some(i) = ops.iter().position(|o| *o == kid.expr) {
-                if early_ok(&self.body, &kid.known, self.root, kid.expr, (self.here, kid.guard))? {
+                if early_ok(&self.body, &kid.known, self.root, kid.expr, (self.here, kid.guard))?
+                    && !self.saved(&kid.known, kid.expr)?
+                {
                     out.push(Item::Keep { call: e, ops: ops.clone(), i, path });
                     keeps = true;
                 }
@@ -405,10 +429,13 @@ impl Reg<'_> {
         &mut self,
         (site, path, late): (Site, Path, bool),
         (cc, g): (Clock, Clock),
+        saved: bool,
         under: Vec<Item>,
         out: &mut Vec<Item>,
     ) {
-        if (cc == Clock::Const && !has_part(&under) && !has_call(&under)) || (g > self.here && !self.runs_later_sides())
+        if (cc == Clock::Const && !has_part(&under) && !has_call(&under))
+            || (g > self.here && !self.runs_later_sides())
+            || (saved && !has_call(&under))
         {
             return;
         }
@@ -476,7 +503,8 @@ impl Reg<'_> {
                     self.mark(p, Never::If { cond: side.clone(), want });
                     self.walk(known, x, g, p, &mut under)?;
                 }
-                self.decide((Site::Cond(*cond), path, late), (cc, g), under, out);
+                let saved = self.saved(known, e)?;
+                self.decide((Site::Cond(*cond), path, late), (cc, g), saved, under, out);
             }
             K::Binary { op: op @ (BinOp::And | BinOp::Or), lhs, rhs, .. } => {
                 self.walk(known, *lhs, guard, path, out)?;
@@ -484,7 +512,8 @@ impl Reg<'_> {
                 let (g, late, mut under) = (after(guard, cc), self.is_late(*lhs), Vec::new());
                 let p = self.step(path, Way::Short { lhs: *lhs, want: *op == BinOp::And }, late, (cc, g));
                 self.walk(known, *rhs, g, p, &mut under)?;
-                self.decide((Site::Cond(*lhs), path, late), (cc, g), under, out);
+                let saved = self.saved(known, e)?;
+                self.decide((Site::Cond(*lhs), path, late), (cc, g), saved, under, out);
             }
             K::Match { scrutinee, arms, .. } => self.match_arms(known, (e, scrutinee, arms), guard, path, out)?,
             K::Par { var, body: inner, .. } => {
@@ -530,7 +559,7 @@ impl Reg<'_> {
                     let guard = guards.iter().find(|(y, _)| y == x).map_or(guard, |(_, g)| *g);
                     self.walk(known, *x, guard, path, out)?;
                     (self.event_guard, self.floor) = (outer_event, outer_floor);
-                    if early_ok(&body, known, root, *x, (self.here, guard))? {
+                    if early_ok(&body, known, root, *x, (self.here, guard))? && !self.saved(known, *x)? {
                         out.push(Item::Keep { call: e, ops: ops.clone(), i, path });
                     }
                 }
@@ -559,6 +588,15 @@ impl Reg<'_> {
         let stage = seen_of_in(&mut self.asked, &body, known, self.root, init)?.stage;
         if stage > self.here {
             return Ok(());
+        }
+        // A let of the stage of a delay that holds it in its first argument is made at the end of that stage, unless a part or a choice reads it (`early_let`).
+        if let Some(delay) = self.save_of(init) {
+            if stage >= stage_in(&mut self.asked, &body, known, self.root, delay)?
+                && !early_let(&body, Some(known), (pat, init), |l| !self.later.contains(&l))?
+            {
+                self.later.extend(body.pat_locals(pat)?);
+                return Ok(());
+            }
         }
         let taken = body.names(init) || field_of(&body, init).is_some();
         let of_an_event = matches!(stage, Clock::Event(_)) && !taken && !has_state(&body, init);
@@ -614,7 +652,8 @@ impl Reg<'_> {
             acc = at_body;
         }
         let g = after(guard, cc);
-        let used = cc != Clock::Const || has_part(&under) || has_call(&under);
+        let used = (cc != Clock::Const || has_part(&under) || has_call(&under))
+            && (has_call(&under) || !self.saved(known, e)?);
         if used && g <= self.here {
             if !object && !self.late(path) {
                 out.push(Item::Decide { site: Site::Object(e), path });
@@ -626,6 +665,12 @@ impl Reg<'_> {
         }
         Ok(())
     }
+}
+
+/// The first arguments with lets of the delays in `e`, each with its delay.
+fn saves_with_lets(body: &Body, e: ExprId, out: &mut Vec<(ExprId, ExprId)>) {
+    out.extend(saved_arg(body, e).filter(|x| holds_lets(body, *x)).map(|x| (x, e)));
+    body.ast.work_exprs(e).into_iter().for_each(|x| saves_with_lets(body, x, out));
 }
 
 /// Is `e` itself a block with lets?

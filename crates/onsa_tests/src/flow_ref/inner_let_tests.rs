@@ -211,19 +211,13 @@ fn the_lets_of_later_units_are_unavailable() {
     let flow = |body: &str| {
         format!("flow f(x: F32 at sample, p: F32 at param, e: F32 at event) -> F32 at sample {{\n{body}\n}}\n")
     };
-    // A delay that saves a let, a `^name`, `default`, a loop.
-    for body in [
-        "  let y = {\n    let a = x\n    prev~(a)\n  }\n  y",
-        "  let y: F32 = x + prev~({\n    let a = 0.5 * ^y\n    a\n  })\n  y",
-        "  let y: F32 = prev~(^y) + ({\n    let a = x\n    a\n  })\n  y",
-        "  let y = {\n    let a default 0.5 = e\n    a + x\n  }\n  y",
-    ] {
-        with_checked(&flow(body), false, move |a| {
-            let plans = Plans::default();
-            let got = Inst::planned(View::new(a), def_named(a, "f"), &Stages::default(), &plans).map(drop);
-            assert_eq!(got.map_err(|stop| stop.fault), Err(LATER), "{body}");
-        });
-    }
+    // `default`.
+    let body = "  let y = {\n    let a default 0.5 = e\n    a + x\n  }\n  y";
+    with_checked(&flow(body), false, move |a| {
+        let plans = Plans::default();
+        let got = Inst::planned(View::new(a), def_named(a, "f"), &Stages::default(), &plans).map(drop);
+        assert_eq!(got.map_err(|stop| stop.fault), Err(LATER), "{body}");
+    });
 }
 
 /// The outputs of `top` on the column `x` with the `param` `p`.

@@ -1,0 +1,16 @@
+# flow_ref 1 source=tests/spec/flow/flow_inner_let_later_bb.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+@ a let in the first argument of a delay reads ^name
+render flow_inner_let_later_bb.caret_in_a_let_of_the_delay_argument sr=0x41000000 frames=4
+out=[1 3 7 15]
+@ a let in the first argument of prev
+render flow_inner_let_later_bb.let_in_the_argument_of_prev sr=0x41000000 frames=4
+out=[0 11 21 31]
+@ a let in the first argument of delay
+render flow_inner_let_later_bb.let_in_the_argument_of_delay sr=0x41000000 frames=4
+out=[0 0 10 20]
+@ ^name from a let of a block to a later let of the body
+render flow_inner_let_later_bb.caret_from_a_block_to_a_later_let_of_the_body sr=0x41000000 frames=4
+out=[2 6 14 30]
+@ ^name to a later let of the body of a par reads the same replica
+render flow_inner_let_later_bb.caret_to_a_later_let_of_the_replica sr=0x41000000 frames=4
+out=[1010 2020 3030 4040]

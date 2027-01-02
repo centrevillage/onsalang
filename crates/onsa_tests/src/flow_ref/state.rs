@@ -5,6 +5,7 @@
 //! a flow calls are the `children` of the tree: each is a whole [`Inst`], run in a frame of its own (`in_child`) at the
 //! time of its caller (§11.5), and counted in the limit of the tree.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
@@ -13,7 +14,7 @@ use onsa_sema::def::FlowDef;
 use onsa_sema::flow_names::{Delay, FlowBuiltin};
 use onsa_sema::ty::FloatKind;
 use onsa_sema::{DefId, LocalId, Ty};
-use onsa_syntax::ast::{Arg, CallKind, ExprId, ExprKind};
+use onsa_syntax::ast::{Arg, CallKind, ExprId, ExprKind, StmtKind};
 
 use super::call::parts;
 use super::chain::Gate;
@@ -25,7 +26,7 @@ use super::rate::{Bound, Level, args_of, chain_of, child_time, counted, levels, 
 use super::reread::Stages;
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Called, Stage, input_stage_in};
-use super::stage::{has_state, in_branch};
+use super::stage::{early_let, has_state, in_branch, reads_block_let, reads_outer};
 use super::value::{IntKind, Scalar, Shape, Value};
 
 /// The places an instance takes in the limit of the tree (`Limits::most`): some 100 thousand instances, not 2^20.
@@ -357,7 +358,35 @@ impl<'a> Frame<'a> {
             resets: Vec::new(),
             placed: true,
         });
-        Ok(run.saves.len() - 1)
+        let slot = run.saves.len() - 1;
+        self.save_lets(slot, None);
+        Ok(slot)
+    }
+
+    /// §11.3 (S-1513): a save is evaluated at the end of the stage, where a name of a let of a block may hold the value of another replica. So each save (from `first` on, in the replicas this is in) takes the names it reads with the values of its
+    /// own replica: those made so far when its place is held (`bound` is `None`), and the others (a `^name` of a later `let`) as they are made (`bound`, the names of a `let`).
+    pub(super) fn save_lets(&mut self, first: usize, bound: Option<&[LocalId]>) {
+        let Frame { body, locals, run: Some(run), .. } = self else { return };
+        let Some(known) = run.steps.as_ref().and_then(|s| s.first()).map(|s| s.known.clone()) else { return };
+        let block = |l: &LocalId| known.get(l).is_some_and(|s| s.in_block);
+        if bound.is_some_and(|names| !names.iter().any(block)) {
+            return;
+        }
+        for save in run.saves.iter_mut().skip(first).filter(|s| s.key.replicas.starts_with(&run.replicas)) {
+            let read = RefCell::new(Vec::new());
+            reads_outer(body, save.expr, &|l| {
+                if block(&l) && bound.is_none_or(|names| names.contains(&l)) {
+                    read.borrow_mut().push(l);
+                }
+                false
+            });
+            for l in read.into_inner() {
+                if let Some(v) = locals.get(&l) {
+                    save.scope.retain(|(x, _)| *x != l);
+                    save.scope.push((l, v.clone()));
+                }
+            }
+        }
     }
 
     /// A part that the stage `here` makes and that reads a `^name`, or is under a step that decides by one (S-1244, §11.2, §11.3): the name is a `let` of this stage or below it, so the part is made at the end of the stage, after the `let`s and the output, in
@@ -386,6 +415,8 @@ impl<'a> Frame<'a> {
                 resets: Vec::new(),
                 placed: true,
             });
+            let slot = run.saves.len() - 1;
+            self.save_lets(slot, None);
         }
         Ok(())
     }
@@ -415,6 +446,19 @@ impl<'a> Frame<'a> {
             ExprKind::Par { body: inner, .. } => {
                 return self.replicate(e, |_: &()| 0, |f| f.early_calls(*inner)).map(drop);
             }
+            // S-1513: the lets that a part or a choice reads are made in their place, the others at the end of the stage (`early_let`).
+            ExprKind::Block(b) => {
+                for s in &b.stmts {
+                    let StmtKind::Let { pat, init, .. } = &body.ast.stmt(*s).kind else { continue };
+                    self.early_calls(*init)?;
+                    let known = self.run.as_ref().and_then(|r| r.step.as_ref()).map(|(known, _)| known.clone());
+                    let ready = |l| self.locals.contains_key(&l);
+                    if early_let(&body, known.as_deref(), (*pat, *init), ready).map_err(here)? {
+                        self.bind(*pat, *init)?;
+                    }
+                }
+                return b.tail.map_or(Ok(()), |t| self.early_calls(t));
+            }
             ExprKind::Call { kind: CallKind::Flow, args, .. } if chain_of(&body, e).map_err(here)?.is_none() => {
                 if let Called::Builtin(FlowBuiltin::Delay(_)) = body.called(e).map_err(here)? {
                     return args.get(Delay::SAVED).map_or(Ok(()), |a| self.early_calls(a.expr));
@@ -431,7 +475,10 @@ impl<'a> Frame<'a> {
                     }
                     _ => None,
                 }
-                .filter(|d| caret(&body, *d));
+                .filter(|d| {
+                    let known = self.run.as_ref().and_then(|r| r.step.as_ref()).map(|(known, _)| known);
+                    caret(&body, *d) || known.is_some_and(|k| reads_block_let(&body, k, *d, *d))
+                });
                 if let Some(first) = late_d.and(args_of(&body, chain.head).get(Delay::SAVED).copied()) {
                     self.early_calls(first)?;
                     return chain.conds().try_for_each(|c| self.eval(c).map(drop));

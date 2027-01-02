@@ -117,6 +117,11 @@ const ROOTS: &[&str] = &[
     "tests/spec/flow/flow_inner_let_bulk_c.onsa",
     "tests/spec/flow/flow_inner_let_constants_c.onsa",
     "tests/spec/flow/flow_inner_let_hoisted.onsa",
+    "tests/spec/flow/flow_inner_let_feedback.onsa",
+    "tests/spec/flow/flow_inner_let_delay_arg.onsa",
+    "tests/spec/flow/flow_inner_let_later_bb.onsa",
+    "tests/spec/flow/flow_inner_let_names_bb.onsa",
+    "tests/spec/flow/flow_inner_let_accepted.onsa",
 ];
 
 /// The cases of `ROOTS` the checker still stops with a diagnostic that is no E0200, so the evaluator does not take them; each is checked to be so still (`the_cases_held_are_still_not_read`), and leaves the list when it is read.

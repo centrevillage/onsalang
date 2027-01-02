@@ -362,7 +362,10 @@ impl<'a> Frame<'a> {
         let v = self.eval(init)?;
         self.keep_places(init, &v)?;
         let ty = self.body.ty(init).map_err(|fault| Stop { fault, at: self.body.ast.expr(init).span })?;
-        self.destructure(pat, &v, ty)
+        self.destructure(pat, &v, ty)?;
+        let names = self.body.pat_locals(pat).map_err(|fault| Stop { fault, at: self.body.ast.expr(init).span })?;
+        self.save_lets(0, Some(&names));
+        Ok(())
     }
 
     /// A literal of the type of the table (`e` is the literal), negated when the `-` before it is a part of it.
