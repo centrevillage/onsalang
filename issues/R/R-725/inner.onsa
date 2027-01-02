@@ -1,0 +1,9 @@
+pub flow in_a_nested_block(c: Bool at param, x: F32 at sample) -> F32 at sample {
+  if c {
+    @mem(bulk) let d = delay~(x, 4800)
+    d
+  } else {
+    x
+  }
+}
+
