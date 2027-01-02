@@ -1,0 +1,728 @@
+// onsa.toml
+// [package]
+// name = "flow_inner_let_part_late"
+// edition = "2026"
+//
+// [export]
+// prefix = "filpl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.4", "§11.5", "§11.10", "§11.11", "§3.5", "§9.2"]
+//
+// [[test.host]]
+// name = "c: a part in a let of a branch chosen by the event itself keeps its state while the branch is not chosen, and reset clears it"
+// target = "host"
+// flow = "flow_inner_let_part_late.held_events"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, events = [[1, "m", 5], [3, "m", 0]], input = [1, 2, 3, 4], status = 0, output = [1, 206, 506, 4] },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [1, 1] },
+//   { call = "process", params = {}, frames = 2, events = [[1, "m", 2]], input = [1, 1], status = 0, output = [1, 603] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [7, 8], status = 0, output = [7, 8] },
+//   { call = "process", params = {}, frames = 2, events = [[0, "m", 1]], input = [1, 1], status = 0, output = [102, 202] },
+// ]
+// [[test.host]]
+// name = "c: a part in a let of an arm chosen at param, whose input is a value with a branch, resumes"
+// target = "host"
+// flow = "flow_inner_let_part_late.held_param"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 2, mode = 0 }, frames = 2, input = [1, 2], status = 0, output = [3, 9] },
+//   { call = "process", params = { p = 2, mode = 1 }, frames = 2, input = [100, 100], status = 0, output = [100, 100] },
+//   { call = "process", params = { p = 0, mode = 0 }, frames = 2, input = [3, 4], status = 0, output = [9, 9] },
+//   { call = "process", params = { p = 1, mode = 0 }, frames = 2, input = [5, 6], status = 0, output = [19, 31] },
+//   { call = "reset" },
+//   { call = "process", params = { p = 2, mode = 0 }, frames = 2, input = [1, 1], status = 0, output = [3, 6] },
+// ]
+//
+// # Panics. x % 5 and x % 7 below are of the event m: 35 divides by zero in both, 5 only in the first, 7 only in the second.
+// [[test.host]]
+// name = "c: the lets that the input of a part reads are evaluated from the top at the event"
+// target = "host"
+// flow = "flow_inner_let_part_late.panic_order"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, events = [[0, "m", 2]], input = [1, 1], status = 0, output = [100, 200] },
+//   { call = "process", params = {}, frames = 2, events = [[1, "m", 35]], input = [1, 1], status = 1, output = [0, 0], panic_line = 649 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, events = [[0, "m", 5]], input = [1, 1], status = 1, output = [0, 0], panic_line = 649 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, events = [[0, "m", 7]], input = [1, 1], status = 1, output = [0, 0], panic_line = 650 },
+// ]
+// # The stage of `param` is before the events of the same call (§11.3: `param` < the clocks of the events), although the block of `param` is written below.
+// [[test.host]]
+// name = "c: a panic of the value of a let at param comes before a panic of an event of the call"
+// target = "host"
+// flow = "flow_inner_let_part_late.panic_stages"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 2, events = [[0, "m", 5]], input = [1, 1], status = 1, output = [0, 0], panic_line = 666 },
+//   { call = "reset" },
+//   { call = "process", params = { p = 0 }, frames = 2, events = [[0, "m", 5]], input = [1, 1], status = 1, output = [0, 0], panic_line = 660 },
+//   { call = "reset" },
+//   { call = "process", params = { p = 1 }, frames = 0, input = [], status = 1, output = [] },
+// ]
+// # §11.11: the initial value of `v` replaces `m` with 0, so `(m + 1) % 5` is 1 there; the event 4 divides by zero.
+// # §11.5: a part of an arm that is not chosen at `param` does not run its stage of `param`, and the condition of the block is not met.
+// [[test.host]]
+// name = "c: a value with a branch read by a part of an arm at param panics only while the arm is chosen, also with 0 frames"
+// target = "host"
+// flow = "flow_inner_let_part_late.panic_arm"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1, mode = 1 }, frames = 2, input = [3, 4], status = 0, output = [3, 4] },
+//   { call = "process", params = { p = 2, mode = 0 }, frames = 2, input = [1, 1], status = 0, output = [100, 200] },
+//   { call = "process", params = { p = 1, mode = 0 }, frames = 0, input = [], status = 1, output = [] },
+//   { call = "reset" },
+//   { call = "process", params = { p = 1, mode = 0 }, frames = 2, input = [1, 1], status = 1, output = [0, 0], panic_line = 685 },
+// ]
+// [[test.host]]
+// name = "c: the lets of a branch chosen at init are not evaluated at the events while it is not chosen"
+// target = "host"
+// flow = "flow_inner_let_part_late.panic_under_init"
+// steps = [
+//   { call = "init", config = { k = 0 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, events = [[0, "m", 4]], input = [3, 4], status = 0, output = [3, 4] },
+//   { call = "init", config = { k = 1 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, events = [[1, "m", 4]], input = [3, 4], status = 1, output = [0, 0], panic_line = 699 },
+// ]
+// [[test.host]]
+// name = "c: a value with a branch read by a part at init panics in init"
+// target = "host"
+// flow = "flow_inner_let_part_late.panic_at_init"
+// steps = [
+//   { call = "init", config = { k = 1 }, sample_rate = 8.0, status = 1 },
+//   { call = "init", config = { k = 2 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [100, 200] },
+//   { call = "init", config = { k = 0 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [0, 0] },
+// ]
+
+// M11-06 D1/t, S-1513 (the amendments "線 L" and "C1"): a `let` of a block that only the arguments of parts and the conditions of their modifiers read, and a value with a branch read by a late argument, in pairs
+// (`split_X` writes the lets, `direct_X` writes the values where they are read). The values are derived by hand. The line L: "中の `let` は、そのブロックを含む単位…を評価するときに、書いた位置で一度だけ評価し、その値を読む所が全て
+// その評価の後で、同じ選びの中にある" — here the block has no condition, or a condition of `init`, of the same event, or of `param` for a value of `param`, so the value can also be written at its position.
+// `ev` is a running sum of `x` with the last value of the events of `v` (§11.11) in the two low digits. No value of an input `v` is read before its first event here: a flow whose part always runs has an event at the
+// position 0, and a part in a branch chosen by the event itself does not run before the first event (the input is `T.default()` there, and the condition is false).
+
+flow ev(x: U32 at sample, v: U32 at event) -> U32 at sample {
+  let y: U32 = x + prev~(^y)
+  y * 100 + (v at sample)
+}
+
+flow accu(x: U32 at sample) -> U32 at sample {
+  let y: U32 = x + prev~(^y)
+  y
+}
+
+flow scaled(x: I32 at sample, c: I32 at param) -> I32 at sample {
+  let y: I32 = x * c + prev~(^y)
+  y
+}
+
+flow primed(x: I32 at sample, g: I32 at init) -> I32 at sample {
+  let y: I32 = x * g + prev~(^y)
+  y
+}
+
+flow flagged(x: I32 at sample, f: Bool at param) -> I32 at sample {
+  let y: I32 = prev~(^y) + (if f { x } else { 0 })
+  y
+}
+
+const XS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+
+const IS: [I32; 6] = [1, 2, 3, 4, 5, 6]
+
+// ---------------------------------------------------------------- a computation at the events, with no condition, read by the input of a part
+
+pub flow split_plain(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  {
+    let v = m + 1
+    ev~(x, v)
+  }
+}
+
+pub flow direct_plain(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  ev~(x, m + 1)
+}
+
+test "a let of a block with no condition read by the event input of a part" {
+  // The events 5 at 0 and 7 at 2.
+  let es: [split_plain.Event; 2] = [split_plain.Event.m(0, 5), split_plain.Event.m(2, 7)]
+  let fs: [direct_plain.Event; 2] = [direct_plain.Event.m(0, 5), direct_plain.Event.m(2, 7)]
+  let s = split_plain.render(es, XS, 8.0)
+  let d = direct_plain.render(fs, XS, 8.0)
+  assert s.out[0] == 106 && s.out[1] == 306 && s.out[2] == 608 && s.out[3] == 1008 && s.out[4] == 1508 && s.out[5] == 2108
+  assert d.out[0] == 106 && d.out[1] == 306 && d.out[2] == 608 && d.out[3] == 1008 && d.out[4] == 1508 && d.out[5] == 2108
+}
+
+pub flow split_chain(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  {
+    let a = m + 1
+    let b = a * 2
+    ev~(x, b)
+  }
+}
+
+pub flow direct_chain(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  ev~(x, (m + 1) * 2)
+}
+
+test "a chain of two lets read by the event input of a part" {
+  let es: [split_chain.Event; 2] = [split_chain.Event.m(0, 5), split_chain.Event.m(2, 7)]
+  let fs: [direct_chain.Event; 2] = [direct_chain.Event.m(0, 5), direct_chain.Event.m(2, 7)]
+  let s = split_chain.render(es, XS, 8.0)
+  let d = direct_chain.render(fs, XS, 8.0)
+  assert s.out[0] == 112 && s.out[1] == 312 && s.out[2] == 616 && s.out[3] == 1016 && s.out[4] == 1516 && s.out[5] == 2116
+  assert d.out[0] == 112 && d.out[1] == 312 && d.out[2] == 616 && d.out[3] == 1016 && d.out[4] == 1516 && d.out[5] == 2116
+}
+
+pub flow split_two_parts(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  {
+    let v = m + 1
+    ev~(x, v) + ev~(x * 10, v + 40)
+  }
+}
+
+pub flow direct_two_parts(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  ev~(x, m + 1) + ev~(x * 10, m + 1 + 40)
+}
+
+test "one let read by the inputs of two parts" {
+  let es: [split_two_parts.Event; 2] = [split_two_parts.Event.m(0, 5), split_two_parts.Event.m(2, 7)]
+  let fs: [direct_two_parts.Event; 2] = [direct_two_parts.Event.m(0, 5), direct_two_parts.Event.m(2, 7)]
+  let s = split_two_parts.render(es, XS, 8.0)
+  let d = direct_two_parts.render(fs, XS, 8.0)
+  assert s.out[0] == 1152 && s.out[1] == 3352 && s.out[2] == 6656 && s.out[3] == 11056 && s.out[4] == 16556 && s.out[5] == 23156
+  assert d.out[0] == 1152 && d.out[1] == 3352 && d.out[2] == 6656 && d.out[3] == 11056 && d.out[4] == 16556 && d.out[5] == 23156
+}
+
+pub flow split_input_and_reset(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  {
+    let v = m + 1
+    ev~(x, v).reset_if~(v > 5)
+  }
+}
+
+pub flow direct_input_and_reset(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  ev~(x, m + 1).reset_if~(m + 1 > 5)
+}
+
+test "one let read by the input of a part and by its reset_if condition" {
+  // 2 at 0 (v = 3, no reset), 7 at 3 (v = 8, the part is reset before the sample 3 and then gets the event).
+  let es: [split_input_and_reset.Event; 2] = [split_input_and_reset.Event.m(0, 2), split_input_and_reset.Event.m(3, 7)]
+  let fs: [direct_input_and_reset.Event; 2] = [direct_input_and_reset.Event.m(0, 2), direct_input_and_reset.Event.m(3, 7)]
+  let s = split_input_and_reset.render(es, XS, 8.0)
+  let d = direct_input_and_reset.render(fs, XS, 8.0)
+  assert s.out[0] == 103 && s.out[1] == 303 && s.out[2] == 603 && s.out[3] == 408 && s.out[4] == 908 && s.out[5] == 1508
+  assert d.out[0] == 103 && d.out[1] == 303 && d.out[2] == 603 && d.out[3] == 408 && d.out[4] == 908 && d.out[5] == 1508
+}
+
+pub flow split_replicas(x: U32 at sample, m: U32 at event) -> [U32; 2] at sample {
+  let ys = par i in 0 ..< 2 {
+    let v = m + i
+    ev~(x, v)
+  }
+  ys
+}
+
+pub flow direct_replicas(x: U32 at sample, m: U32 at event) -> [U32; 2] at sample {
+  let ys = par i in 0 ..< 2 { ev~(x, m + i) }
+  ys
+}
+
+test "a let of a replica read by the input of the part of the replica" {
+  let es: [split_replicas.Event; 2] = [split_replicas.Event.m(0, 5), split_replicas.Event.m(2, 7)]
+  let fs: [direct_replicas.Event; 2] = [direct_replicas.Event.m(0, 5), direct_replicas.Event.m(2, 7)]
+  let s = split_replicas.render(es, XS, 8.0)
+  let d = direct_replicas.render(fs, XS, 8.0)
+  assert s.out[0][0] == 105 && s.out[0][1] == 305 && s.out[0][3] == 1007 && s.out[0][5] == 2107
+  assert s.out[1][0] == 106 && s.out[1][1] == 306 && s.out[1][3] == 1008 && s.out[1][5] == 2108
+  assert d.out[0][0] == 105 && d.out[0][1] == 305 && d.out[0][3] == 1007 && d.out[0][5] == 2107
+  assert d.out[1][0] == 106 && d.out[1][1] == 306 && d.out[1][3] == 1008 && d.out[1][5] == 2108
+}
+
+// ---------------------------------------------------------------- under a condition of init
+
+pub flow split_under_init(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  if k > 0 {
+    let v = m + 1
+    ev~(x, v)
+  } else {
+    x
+  }
+}
+
+pub flow direct_under_init(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  if k > 0 { ev~(x, m + 1) } else { x }
+}
+
+test "a let of a branch chosen at init read by the event input of a part" {
+  let es: [split_under_init.Event; 2] = [split_under_init.Event.m(0, 5), split_under_init.Event.m(2, 7)]
+  let fs: [direct_under_init.Event; 2] = [direct_under_init.Event.m(0, 5), direct_under_init.Event.m(2, 7)]
+  let a = split_under_init.render(split_under_init.Config { k: 1 }, es, XS, 8.0)
+  let b = split_under_init.render(split_under_init.Config { k: 0 }, es, XS, 8.0)
+  let c = direct_under_init.render(direct_under_init.Config { k: 1 }, fs, XS, 8.0)
+  let d = direct_under_init.render(direct_under_init.Config { k: 0 }, fs, XS, 8.0)
+  assert a.out[0] == 106 && a.out[1] == 306 && a.out[3] == 1008 && a.out[5] == 2108
+  assert c.out[0] == 106 && c.out[1] == 306 && c.out[3] == 1008 && c.out[5] == 2108
+  assert b.out[0] == 1 && b.out[3] == 4 && b.out[5] == 6
+  assert d.out[0] == 1 && d.out[3] == 4 && d.out[5] == 6
+}
+
+// ---------------------------------------------------------------- at a position chosen by the same event
+
+pub flow split_same_event(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  if m > 0 {
+    let v = m + 1
+    ev~(x, v)
+  } else {
+    x
+  }
+}
+
+pub flow direct_same_event(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  if m > 0 { ev~(x, m + 1) } else { x }
+}
+
+test "a let of a branch chosen by the event itself: the part stops, drops the event and resumes" {
+  // 5 at 1, 0 at 3, 2 at 4: the samples 0 and 3 are x. The part sums 2, 3 (samples 1, 2), then 5, 6 (samples 4, 5).
+  let es: [split_same_event.Event; 3] = [split_same_event.Event.m(1, 5), split_same_event.Event.m(3, 0), split_same_event.Event.m(4, 2)]
+  let fs: [direct_same_event.Event; 3] = [direct_same_event.Event.m(1, 5), direct_same_event.Event.m(3, 0), direct_same_event.Event.m(4, 2)]
+  let s = split_same_event.render(es, XS, 8.0)
+  let d = direct_same_event.render(fs, XS, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 206 && s.out[2] == 506 && s.out[3] == 4 && s.out[4] == 1003 && s.out[5] == 1603
+  assert d.out[0] == 1 && d.out[1] == 206 && d.out[2] == 506 && d.out[3] == 4 && d.out[4] == 1003 && d.out[5] == 1603
+}
+
+pub flow split_arm_binding(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  match m {
+    0 => x,
+    n => {
+      let v = n + 1
+      ev~(x, v)
+    },
+  }
+}
+
+pub flow direct_arm_binding(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  match m { 0 => x, n => ev~(x, n + 1) }
+}
+
+test "a let of an arm computed from the binding of the arm" {
+  let es: [split_arm_binding.Event; 3] = [split_arm_binding.Event.m(1, 5), split_arm_binding.Event.m(3, 0), split_arm_binding.Event.m(4, 2)]
+  let fs: [direct_arm_binding.Event; 3] = [direct_arm_binding.Event.m(1, 5), direct_arm_binding.Event.m(3, 0), direct_arm_binding.Event.m(4, 2)]
+  let s = split_arm_binding.render(es, XS, 8.0)
+  let d = direct_arm_binding.render(fs, XS, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 206 && s.out[2] == 506 && s.out[3] == 4 && s.out[4] == 1003 && s.out[5] == 1603
+  assert d.out[0] == 1 && d.out[1] == 206 && d.out[2] == 506 && d.out[3] == 4 && d.out[4] == 1003 && d.out[5] == 1603
+}
+
+// ---------------------------------------------------------------- a condition of reset_if
+
+pub flow split_reset(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  {
+    let r = m > 3
+    accu~(x).reset_if~(r)
+  }
+}
+
+pub flow direct_reset(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  accu~(x).reset_if~(m > 3)
+}
+
+test "a let read by the reset_if condition of a part" {
+  // 1 at 1 (false), 5 at 3 (true: reset before the sample 3), 2 at 4 (false).
+  let es: [split_reset.Event; 3] = [split_reset.Event.m(1, 1), split_reset.Event.m(3, 5), split_reset.Event.m(4, 2)]
+  let fs: [direct_reset.Event; 3] = [direct_reset.Event.m(1, 1), direct_reset.Event.m(3, 5), direct_reset.Event.m(4, 2)]
+  let s = split_reset.render(es, XS, 8.0)
+  let d = direct_reset.render(fs, XS, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 3 && s.out[2] == 6 && s.out[3] == 4 && s.out[4] == 9 && s.out[5] == 15
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[2] == 6 && d.out[3] == 4 && d.out[4] == 9 && d.out[5] == 15
+}
+
+pub flow split_reset_in_branch(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  if m > 0 {
+    let r = m > 3
+    accu~(x).reset_if~(r)
+  } else {
+    x
+  }
+}
+
+pub flow direct_reset_in_branch(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  if m > 0 { accu~(x).reset_if~(m > 3) } else { x }
+}
+
+test "a let read by the reset_if condition of a part in a branch chosen by the same event" {
+  // 1 at 1, 5 at 3 (reset), 0 at 4 (not chosen), 2 at 5 (resumes from 4).
+  let es: [split_reset_in_branch.Event; 4] = [split_reset_in_branch.Event.m(1, 1), split_reset_in_branch.Event.m(3, 5), split_reset_in_branch.Event.m(4, 0), split_reset_in_branch.Event.m(5, 2)]
+  let fs: [direct_reset_in_branch.Event; 4] = [direct_reset_in_branch.Event.m(1, 1), direct_reset_in_branch.Event.m(3, 5), direct_reset_in_branch.Event.m(4, 0), direct_reset_in_branch.Event.m(5, 2)]
+  let s = split_reset_in_branch.render(es, XS, 8.0)
+  let d = direct_reset_in_branch.render(fs, XS, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 2 && s.out[2] == 5 && s.out[3] == 4 && s.out[4] == 5 && s.out[5] == 10
+  assert d.out[0] == 1 && d.out[1] == 2 && d.out[2] == 5 && d.out[3] == 4 && d.out[4] == 5 && d.out[5] == 10
+}
+
+// ---------------------------------------------------------------- nested saves at the steps of the events
+
+pub flow split_saves(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  x + prev~({
+    let a = m *% 2
+    prev~(a) +% a
+  })
+}
+
+pub flow direct_saves(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  x + prev~(prev~(m *% 2) +% m *% 2)
+}
+
+test "a let in the first argument of a delay at the events, read by an inner delay" {
+  // The values of a at the events are 10, 14, 2, 18; the inner delay gives 0, 10, 14, 2, and the outer one saves 10, 24, 16, 20 and gives 0, 10, 24, 16.
+  let es: [split_saves.Event; 4] = [split_saves.Event.m(0, 5), split_saves.Event.m(2, 7), split_saves.Event.m(3, 1), split_saves.Event.m(5, 9)]
+  let fs: [direct_saves.Event; 4] = [direct_saves.Event.m(0, 5), direct_saves.Event.m(2, 7), direct_saves.Event.m(3, 1), direct_saves.Event.m(5, 9)]
+  let s = split_saves.render(es, XS, 8.0)
+  let d = direct_saves.render(fs, XS, 8.0)
+  assert s.out[0] == 1 && s.out[1] == 2 && s.out[2] == 13 && s.out[3] == 28 && s.out[4] == 29 && s.out[5] == 22
+  assert d.out[0] == 1 && d.out[1] == 2 && d.out[2] == 13 && d.out[3] == 28 && d.out[4] == 29 && d.out[5] == 22
+}
+
+// ---------------------------------------------------------------- a value with a branch read by a late argument
+
+pub flow split_branch_event(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  {
+    let t = if m > 2 {
+      let v = m * 3
+      v
+    } else {
+      7
+    }
+    ev~(x, t)
+  }
+}
+
+pub flow direct_branch_event(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  ev~(x, if m > 2 { m * 3 } else { 7 })
+}
+
+test "a value with a branch read by the event input of a part" {
+  let es: [split_branch_event.Event; 2] = [split_branch_event.Event.m(0, 5), split_branch_event.Event.m(2, 1)]
+  let fs: [direct_branch_event.Event; 2] = [direct_branch_event.Event.m(0, 5), direct_branch_event.Event.m(2, 1)]
+  let s = split_branch_event.render(es, XS, 8.0)
+  let d = direct_branch_event.render(fs, XS, 8.0)
+  assert s.out[0] == 115 && s.out[1] == 315 && s.out[2] == 607 && s.out[3] == 1007 && s.out[4] == 1507 && s.out[5] == 2107
+  assert d.out[0] == 115 && d.out[1] == 315 && d.out[2] == 607 && d.out[3] == 1007 && d.out[4] == 1507 && d.out[5] == 2107
+}
+
+pub flow split_branch_param(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  {
+    let t = if p > 0 {
+      let v = p + 1
+      v
+    } else {
+      0
+    }
+    scaled~(x, t)
+  }
+}
+
+pub flow direct_branch_param(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  scaled~(x, if p > 0 { p + 1 } else { 0 })
+}
+
+test "a value with a branch read by the param input of a part" {
+  let s = split_branch_param.render(split_branch_param.Params { p: 2 }, IS, 8.0)
+  let d = direct_branch_param.render(direct_branch_param.Params { p: 2 }, IS, 8.0)
+  let z = split_branch_param.render(split_branch_param.Params { p: 0 }, IS, 8.0)
+  assert s.out[0] == 3 && s.out[1] == 9 && s.out[2] == 18 && s.out[3] == 30 && s.out[4] == 45 && s.out[5] == 63
+  assert d.out[0] == 3 && d.out[1] == 9 && d.out[2] == 18 && d.out[3] == 30 && d.out[4] == 45 && d.out[5] == 63
+  assert z.out[0] == 0 && z.out[5] == 0
+}
+
+pub flow split_branch_in_arm(x: I32 at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  match mode {
+    0 => {
+      let t = if p > 0 {
+        let v = p + 1
+        v
+      } else {
+        0
+      }
+      scaled~(x, t)
+    },
+    _ => x,
+  }
+}
+
+pub flow direct_branch_in_arm(x: I32 at sample, p: I32 at param, mode: I32 at param) -> I32 at sample {
+  match mode { 0 => scaled~(x, if p > 0 { p + 1 } else { 0 }), _ => x }
+}
+
+test "a value with a branch in an arm chosen at param" {
+  let s = split_branch_in_arm.render(split_branch_in_arm.Params { p: 2, mode: 0 }, IS, 8.0)
+  let d = direct_branch_in_arm.render(direct_branch_in_arm.Params { p: 2, mode: 0 }, IS, 8.0)
+  let o = split_branch_in_arm.render(split_branch_in_arm.Params { p: 2, mode: 1 }, IS, 8.0)
+  assert s.out[0] == 3 && s.out[3] == 30 && s.out[5] == 63
+  assert d.out[0] == 3 && d.out[3] == 30 && d.out[5] == 63
+  assert o.out[0] == 1 && o.out[3] == 4 && o.out[5] == 6
+}
+
+pub flow split_match_value(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  {
+    let t = match p {
+      0 => 10,
+      n => {
+        let v = n * 2
+        v
+      },
+    }
+    scaled~(x, t)
+  }
+}
+
+pub flow direct_match_value(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  scaled~(x, match p { 0 => 10, n => n * 2 })
+}
+
+test "a value with a match read by the param input of a part" {
+  let a = split_match_value.render(split_match_value.Params { p: 0 }, IS, 8.0)
+  let b = split_match_value.render(split_match_value.Params { p: 3 }, IS, 8.0)
+  let c = direct_match_value.render(direct_match_value.Params { p: 0 }, IS, 8.0)
+  let d = direct_match_value.render(direct_match_value.Params { p: 3 }, IS, 8.0)
+  assert a.out[0] == 10 && a.out[1] == 30 && a.out[3] == 100 && a.out[5] == 210
+  assert c.out[0] == 10 && c.out[1] == 30 && c.out[3] == 100 && c.out[5] == 210
+  assert b.out[0] == 6 && b.out[1] == 18 && b.out[3] == 60 && b.out[5] == 126
+  assert d.out[0] == 6 && d.out[1] == 18 && d.out[3] == 60 && d.out[5] == 126
+}
+
+pub flow split_and_value(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  {
+    let t = p > 0 && ({
+      let v = 100 / p
+      v > 20
+    })
+    flagged~(x, t)
+  }
+}
+
+pub flow direct_and_value(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  flagged~(x, p > 0 && 100 / p > 20)
+}
+
+test "a value with a let on the right of && read by the param input of a part" {
+  // 100 / 2 = 50 > 20; 100 / 10 = 10; p = 0 does not divide (§3.5).
+  let a = split_and_value.render(split_and_value.Params { p: 2 }, IS, 8.0)
+  let b = split_and_value.render(split_and_value.Params { p: 10 }, IS, 8.0)
+  let z = split_and_value.render(split_and_value.Params { p: 0 }, IS, 8.0)
+  let d = direct_and_value.render(direct_and_value.Params { p: 2 }, IS, 8.0)
+  let e = direct_and_value.render(direct_and_value.Params { p: 0 }, IS, 8.0)
+  assert a.out[0] == 1 && a.out[1] == 3 && a.out[3] == 10 && a.out[5] == 21
+  assert d.out[0] == 1 && d.out[1] == 3 && d.out[3] == 10 && d.out[5] == 21
+  assert b.out[0] == 0 && b.out[5] == 0
+  assert z.out[0] == 0 && z.out[5] == 0
+  assert e.out[0] == 0 && e.out[5] == 0
+}
+
+pub flow split_branch_init(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  {
+    let t = if k > 0 {
+      let v = k + 1
+      v
+    } else {
+      0
+    }
+    primed~(x, t)
+  }
+}
+
+pub flow direct_branch_init(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  primed~(x, if k > 0 { k + 1 } else { 0 })
+}
+
+test "a value with a branch read by the init input of a part" {
+  let s = split_branch_init.render(split_branch_init.Config { k: 2 }, IS, 8.0)
+  let d = direct_branch_init.render(direct_branch_init.Config { k: 2 }, IS, 8.0)
+  let z = split_branch_init.render(split_branch_init.Config { k: 0 }, IS, 8.0)
+  assert s.out[0] == 3 && s.out[1] == 9 && s.out[3] == 30 && s.out[5] == 63
+  assert d.out[0] == 3 && d.out[1] == 9 && d.out[3] == 30 && d.out[5] == 63
+  assert z.out[0] == 0 && z.out[5] == 0
+}
+
+pub flow split_branch_chain(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  {
+    let t = if p > 0 {
+      let v = p + 1
+      v
+    } else {
+      0
+    }
+    let u = t * 2
+    scaled~(x, u)
+  }
+}
+
+pub flow direct_branch_chain(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  scaled~(x, (if p > 0 { p + 1 } else { 0 }) * 2)
+}
+
+test "a value with a branch read through a second let" {
+  let s = split_branch_chain.render(split_branch_chain.Params { p: 1 }, IS, 8.0)
+  let d = direct_branch_chain.render(direct_branch_chain.Params { p: 1 }, IS, 8.0)
+  assert s.out[0] == 4 && s.out[1] == 12 && s.out[3] == 40 && s.out[5] == 84
+  assert d.out[0] == 4 && d.out[1] == 12 && d.out[3] == 40 && d.out[5] == 84
+}
+
+pub flow split_branch_replicas(x: I32 at sample, p: I32 at param) -> [I32; 2] at sample {
+  let ys = par i in 0 ..< 2 {
+    let t = if i == 0 {
+      let v = p
+      v
+    } else {
+      let v = p * 10
+      v
+    }
+    scaled~(x, t)
+  }
+  ys
+}
+
+pub flow direct_branch_replicas(x: I32 at sample, p: I32 at param) -> [I32; 2] at sample {
+  let ys = par i in 0 ..< 2 { scaled~(x, if i == 0 { p } else { p * 10 }) }
+  ys
+}
+
+test "a value with a branch of the index in each replica" {
+  let s = split_branch_replicas.render(split_branch_replicas.Params { p: 2 }, IS, 8.0)
+  let d = direct_branch_replicas.render(direct_branch_replicas.Params { p: 2 }, IS, 8.0)
+  assert s.out[0][0] == 2 && s.out[0][1] == 6 && s.out[0][5] == 42
+  assert s.out[1][0] == 20 && s.out[1][1] == 60 && s.out[1][5] == 420
+  assert d.out[0][0] == 2 && d.out[0][1] == 6 && d.out[0][5] == 42
+  assert d.out[1][0] == 20 && d.out[1][1] == 60 && d.out[1][5] == 420
+}
+
+// ---------------------------------------------------------------- the flows of the host sequences
+
+@export
+pub flow held_events(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  if m > 0 {
+    let v = m + 1
+    ev~(x, v)
+  } else {
+    x
+  }
+}
+
+@export
+pub flow held_param(
+  x: I32 at sample,
+  @param(min: -1000, max: 1000, default: 1)
+  p: I32 at param,
+  @param(min: -1000, max: 1000, default: 0)
+  mode: I32 at param,
+) -> I32 at sample {
+  match mode {
+    0 => {
+      let t = if p > 0 {
+        let v = p + 1
+        v
+      } else {
+        0
+      }
+      scaled~(x, t)
+    },
+    _ => x,
+  }
+}
+
+@export
+pub flow panic_order(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  if m > 0 {
+    let a = 100 / (m % 5)
+    let b = 100 / (m % 7)
+    ev~(x, (a % 10) + (b % 10))
+  } else {
+    x
+  }
+}
+
+@export
+pub flow panic_stages(x: U32 at sample, m: U32 at event, @param(min: 0, max: 1000, default: 2) p: U32 at param) -> U32 at sample {
+  let u = if m > 0 {
+    let v = 100 / (m % 5)
+    ev~(x, v % 10)
+  } else {
+    x
+  }
+  let t = if p > 0 {
+    let w = 100 / (p - 1)
+    w
+  } else {
+    0
+  }
+  u + ev_param~(x, t)
+}
+
+@export
+pub flow panic_arm(
+  x: U32 at sample,
+  @param(min: 0, max: 1000, default: 2)
+  p: U32 at param,
+  @param(min: 0, max: 1000, default: 1)
+  mode: U32 at param,
+) -> U32 at sample {
+  match mode {
+    0 => {
+      let t = if p > 0 {
+        let v = 100 / (p - 1)
+        v
+      } else {
+        0
+      }
+      ev_param~(x, t)
+    },
+    _ => x,
+  }
+}
+
+@export
+pub flow panic_under_init(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  if k > 0 {
+    let v = 100 / ((m + 1) % 5)
+    ev~(x, v % 10)
+  } else {
+    x
+  }
+}
+
+@export
+pub flow panic_at_init(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  {
+    let t = if k > 0 {
+      let v = 100 / (k - 1)
+      v
+    } else {
+      0
+    }
+    ev_init~(x, t)
+  }
+}
+
+// A running sum of `x * c`.
+flow ev_param(x: U32 at sample, c: U32 at param) -> U32 at sample {
+  let y: U32 = x * c + prev~(^y)
+  y
+}
+
+flow ev_init(x: U32 at sample, g: U32 at init) -> U32 at sample {
+  let y: U32 = x * g + prev~(^y)
+  y
+}

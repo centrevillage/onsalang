@@ -1,0 +1,133 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+// M11-06 D1/t, S-1641 (with the line L of S-1513): a `let` that only takes a name, its fields and its tuple elements apart, of `param` or `init`, read by a late input of a part in a branch chosen at `sample`, in pairs
+// (`split_X` writes the `let`, `direct_X` writes the value where it is read). §11.3: "`default` の無い中の `let` の値がこの形なら、その `let` が束縛する名前の読みは、その取り出しを読む所に書いたのと同じである".
+// The values are derived by hand: `scaled` is the running sum of `x * c` over the samples on which it runs, with c = 2, and the branch is chosen where x > 0 (the samples 0, 2, 3 and 5).
+
+pub struct Gain: Default {
+  k: I32,
+}
+
+flow scaled(x: I32 at sample, c: I32 at param) -> I32 at sample {
+  let y: I32 = x * c + prev~(^y)
+  y
+}
+
+flow primed(x: I32 at sample, g: I32 at init) -> I32 at sample {
+  let y: I32 = x * g + prev~(^y)
+  y
+}
+
+const XS: [I32; 6] = [1, -2, 3, 4, -5, 6]
+
+pub flow split_name(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if x > 0 {
+    let v = p
+    scaled~(x, v)
+  } else {
+    x
+  }
+}
+
+pub flow direct_name(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if x > 0 { scaled~(x, p) } else { x }
+}
+
+test "a let of a param name read by a part in a branch chosen at sample" {
+  let s = split_name.render(split_name.Params { p: 2 }, XS, 8.0)
+  let d = direct_name.render(direct_name.Params { p: 2 }, XS, 8.0)
+  assert s.out[0] == 2 && s.out[1] == -2 && s.out[2] == 8 && s.out[3] == 16 && s.out[4] == -5 && s.out[5] == 28
+  assert d.out[0] == 2 && d.out[1] == -2 && d.out[2] == 8 && d.out[3] == 16 && d.out[4] == -5 && d.out[5] == 28
+}
+
+pub flow split_field(x: I32 at sample, s: Gain at param) -> I32 at sample {
+  if x > 0 {
+    let v = s.k
+    scaled~(x, v)
+  } else {
+    x
+  }
+}
+
+pub flow direct_field(x: I32 at sample, s: Gain at param) -> I32 at sample {
+  if x > 0 { scaled~(x, s.k) } else { x }
+}
+
+test "a let of a field of a param read by a part in a branch chosen at sample" {
+  let a = split_field.render(split_field.Params { s: Gain { k: 2 } }, XS, 8.0)
+  let b = direct_field.render(direct_field.Params { s: Gain { k: 2 } }, XS, 8.0)
+  assert a.out[0] == 2 && a.out[1] == -2 && a.out[2] == 8 && a.out[3] == 16 && a.out[4] == -5 && a.out[5] == 28
+  assert b.out[0] == 2 && b.out[1] == -2 && b.out[2] == 8 && b.out[3] == 16 && b.out[4] == -5 && b.out[5] == 28
+}
+
+pub flow split_element(x: I32 at sample, t: (I32, I32) at param) -> I32 at sample {
+  if x > 0 {
+    let v = t.1
+    scaled~(x, v)
+  } else {
+    x
+  }
+}
+
+pub flow direct_element(x: I32 at sample, t: (I32, I32) at param) -> I32 at sample {
+  if x > 0 { scaled~(x, t.1) } else { x }
+}
+
+test "a let of a tuple element of a param read by a part in a branch chosen at sample" {
+  let a = split_element.render(split_element.Params { t: (7, 2) }, XS, 8.0)
+  let b = direct_element.render(direct_element.Params { t: (7, 2) }, XS, 8.0)
+  assert a.out[0] == 2 && a.out[1] == -2 && a.out[2] == 8 && a.out[3] == 16 && a.out[4] == -5 && a.out[5] == 28
+  assert b.out[0] == 2 && b.out[1] == -2 && b.out[2] == 8 && b.out[3] == 16 && b.out[4] == -5 && b.out[5] == 28
+}
+
+pub flow split_destructure(x: I32 at sample, t: (I32, I32) at param) -> I32 at sample {
+  if x > 0 {
+    let (_, v) = t
+    scaled~(x, v)
+  } else {
+    x
+  }
+}
+
+test "a let that takes a param tuple apart, read by a part in a branch chosen at sample" {
+  let a = split_destructure.render(split_destructure.Params { t: (7, 2) }, XS, 8.0)
+  assert a.out[0] == 2 && a.out[1] == -2 && a.out[2] == 8 && a.out[3] == 16 && a.out[4] == -5 && a.out[5] == 28
+}
+
+pub flow split_alias_chain(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if x > 0 {
+    let a = p
+    let b = a
+    scaled~(x, b)
+  } else {
+    x
+  }
+}
+
+test "a chain of two aliases of a param read by a part in a branch chosen at sample" {
+  let a = split_alias_chain.render(split_alias_chain.Params { p: 2 }, XS, 8.0)
+  assert a.out[0] == 2 && a.out[1] == -2 && a.out[2] == 8 && a.out[3] == 16 && a.out[4] == -5 && a.out[5] == 28
+}
+
+pub flow split_init_name(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  if x > 0 {
+    let v = k
+    primed~(x, v)
+  } else {
+    x
+  }
+}
+
+pub flow direct_init_name(x: I32 at sample, k: I32 at init) -> I32 at sample {
+  if x > 0 { primed~(x, k) } else { x }
+}
+
+test "a let of an init name read by a part in a branch chosen at sample" {
+  let a = split_init_name.render(split_init_name.Config { k: 2 }, XS, 8.0)
+  let b = direct_init_name.render(direct_init_name.Config { k: 2 }, XS, 8.0)
+  assert a.out[0] == 2 && a.out[1] == -2 && a.out[2] == 8 && a.out[3] == 16 && a.out[4] == -5 && a.out[5] == 28
+  assert b.out[0] == 2 && b.out[1] == -2 && b.out[2] == 8 && b.out[3] == 16 && b.out[4] == -5 && b.out[5] == 28
+}

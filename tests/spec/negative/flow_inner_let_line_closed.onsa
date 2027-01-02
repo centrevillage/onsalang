@@ -1,0 +1,253 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.3", "§11.5", "§18.1"]
+
+// M11-06 D1/t, S-1513 (the amendments "線 L" and "C1") and S-1643: the forms of a `let` of a nested block that are outside the line L are E0200 in this version (Feature::InnerLet). The line: a `let` of a nested block is
+// evaluated once at its written position when the unit that holds its block is evaluated, and all reads of its value are after that evaluation and in the same choice (a `let` of an earlier stage than the unit is an
+// ordinary hoisting). The marker is on the first `let` of the form. Each form is followed by a flow of the same behaviour written without the closed `let` (the value written where it is read, `at sample`, a `let` moved
+// out or a tuple taken apart), which carries no marker and so must be accepted.
+
+flow ev(x: U32 at sample, v: U32 at event) -> U32 at sample {
+  let y: U32 = x + prev~(^y)
+  y * 100 + (v at sample)
+}
+
+flow accu(x: U32 at sample) -> U32 at sample {
+  let y: U32 = x + prev~(^y)
+  y
+}
+
+flow scaled(x: U32 at sample, c: U32 at param) -> U32 at sample {
+  let y: U32 = x * c + prev~(^y)
+  y
+}
+
+flow primed(x: U32 at sample, g: U32 at init) -> U32 at sample {
+  let y: U32 = x * g + prev~(^y)
+  y
+}
+
+fn make(k: U32) -> U32 {
+  k + 1
+}
+
+// ---------------------------------------------------------------- a computation at the events in a branch chosen at param, read only by a part: evaluated only as a part of the argument
+
+pub flow event_value_in_a_match_of_param(x: U32 at sample, m: U32 at event, mode: U32 at param) -> U32 at sample {
+  match mode {
+    0 => {
+      let v = m + 1 //~ E0200
+      ev~(x, v)
+    },
+    _ => x,
+  }
+}
+
+pub flow written_in_the_argument_in_a_match_of_param(x: U32 at sample, m: U32 at event, mode: U32 at param) -> U32 at sample {
+  match mode { 0 => ev~(x, m + 1), _ => x }
+}
+
+pub flow event_value_in_an_if_of_param(x: U32 at sample, m: U32 at event, p: U32 at param) -> U32 at sample {
+  if p > 0 {
+    let v = m + 1 //~ E0200
+    ev~(x, v)
+  } else {
+    x
+  }
+}
+
+pub flow written_in_the_argument_in_an_if_of_param(x: U32 at sample, m: U32 at event, p: U32 at param) -> U32 at sample {
+  if p > 0 { ev~(x, m + 1) } else { x }
+}
+
+pub flow chain_of_event_values_in_an_if_of_param(x: U32 at sample, m: U32 at event, p: U32 at param) -> U32 at sample {
+  if p > 0 {
+    let a = m + 1 //~ E0200
+    let b = a * 2
+    ev~(x, b)
+  } else {
+    x
+  }
+}
+
+pub flow chain_written_in_the_argument(x: U32 at sample, m: U32 at event, p: U32 at param) -> U32 at sample {
+  if p > 0 { ev~(x, (m + 1) * 2) } else { x }
+}
+
+pub flow event_condition_of_a_modifier_in_an_if_of_param(x: U32 at sample, m: U32 at event, p: U32 at param) -> U32 at sample {
+  if p > 0 {
+    let r = m > 3 //~ E0200
+    accu~(x).reset_if~(r)
+  } else {
+    x
+  }
+}
+
+pub flow condition_written_in_the_modifier(x: U32 at sample, m: U32 at event, p: U32 at param) -> U32 at sample {
+  if p > 0 { accu~(x).reset_if~(m > 3) } else { x }
+}
+
+pub flow event_value_in_replicas_of_param(x: U32 at sample, m: U32 at event, p: U32 at param) -> [U32; 2] at sample {
+  let ys = par i in 0 ..< 2 {
+    if p > 0 {
+      let v = m + i //~ E0200
+      ev~(x, v)
+    } else {
+      x
+    }
+  }
+  ys
+}
+
+pub flow written_in_the_argument_of_each_replica(x: U32 at sample, m: U32 at event, p: U32 at param) -> [U32; 2] at sample {
+  let ys = par i in 0 ..< 2 { if p > 0 { ev~(x, m + i) } else { x } }
+  ys
+}
+
+// ---------------------------------------------------------------- C1: a `let` under a condition, read by an input of a part, where a condition around it is not decided by the stage of the input
+
+pub flow param_value_under_a_sample_condition(x: U32 at sample, p: U32 at param) -> U32 at sample {
+  if x > 0 {
+    let c = p * 2 //~ E0200
+    scaled~(x, c)
+  } else {
+    x
+  }
+}
+
+pub flow param_value_written_in_the_argument(x: U32 at sample, p: U32 at param) -> U32 at sample {
+  if x > 0 { scaled~(x, p * 2) } else { x }
+}
+
+pub flow init_value_under_a_sample_condition(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  if x > 0 {
+    let c = k * 2 //~ E0200
+    primed~(x, c)
+  } else {
+    x
+  }
+}
+
+pub flow init_value_written_in_the_argument(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  if x > 0 { primed~(x, k * 2) } else { x }
+}
+
+pub flow non_rt_call_under_a_param_condition(x: U32 at sample, p: U32 at param, k: U32 at init) -> U32 at sample {
+  if p > 0 {
+    let c = make(k) //~ E0200
+    primed~(x, c)
+  } else {
+    x
+  }
+}
+
+pub flow non_rt_call_written_in_the_argument(x: U32 at sample, p: U32 at param, k: U32 at init) -> U32 at sample {
+  if p > 0 { primed~(x, make(k)) } else { x }
+}
+
+// ---------------------------------------------------------------- a field rooted at a conditional local, and a re-read of the subject of `match` for the field of a binding
+
+pub flow field_of_a_conditional_local(x: U32 at sample, m: U32 at event, k: U32 at init, p: U32 at param) -> U32 at sample {
+  if k > 0 {
+    let a = (m + 1, m) //~ E0200
+    if p > 0 { x + a.0 } else { x }
+  } else {
+    x
+  }
+}
+
+pub flow the_local_computed_at_sample(x: U32 at sample, m: U32 at event, k: U32 at init, p: U32 at param) -> U32 at sample {
+  if k > 0 {
+    let a = ((m at sample) + 1, m at sample)
+    if p > 0 { x + a.0 } else { x }
+  } else {
+    x
+  }
+}
+
+pub flow the_local_taken_apart(x: U32 at sample, m: U32 at event, k: U32 at init, p: U32 at param) -> U32 at sample {
+  if k > 0 {
+    let (a, _) = (m + 1, m)
+    if p > 0 { x + a } else { x }
+  } else {
+    x
+  }
+}
+
+pub flow subject_with_a_statement(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  if k > 0 {
+    match ({
+      let _ = k + 1 //~ E0200
+      (m, m)
+    }) {
+      v => x + v.0,
+    }
+  } else {
+    x
+  }
+}
+
+pub flow the_statement_moved_out(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  let _ = if k > 0 { k + 1 } else { 0 }
+  if k > 0 {
+    match (m, m) {
+      v => x + v.0,
+    }
+  } else {
+    x
+  }
+}
+
+pub flow match_of_a_conditional_local(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  if k > 0 {
+    let a = (m + 1, m) //~ E0200
+    match a {
+      v => x + v.0,
+    }
+  } else {
+    x
+  }
+}
+
+pub flow match_of_a_local_computed_at_sample(x: U32 at sample, m: U32 at event, k: U32 at init) -> U32 at sample {
+  if k > 0 {
+    let a = ((m at sample) + 1, m at sample)
+    match a {
+      v => x + v.0,
+    }
+  } else {
+    x
+  }
+}
+
+// ---------------------------------------------------------------- S-1643: a forward `^` to a constant `let`, or to a `let` of an event that only takes a name, of the same block
+
+pub flow forward_caret_to_a_constant(x: U32 at sample) -> U32 at sample {
+  {
+    let a: U32 = prev~(x +% ^c) //~ E0200
+    let c: U32 = 3
+    a +% c
+  }
+}
+
+pub flow forward_caret_to_a_constant_of_the_body(x: U32 at sample) -> U32 at sample {
+  let a: U32 = prev~(x +% ^c)
+  let c: U32 = 3
+  a +% c
+}
+
+pub flow forward_caret_to_an_alias_of_an_event(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  {
+    let a: U32 = prev~(x +% (^c at sample)) //~ E0200
+    let b: U32 = m
+    let c: U32 = b
+    a +% c
+  }
+}
+
+pub flow forward_caret_to_an_alias_of_the_body(x: U32 at sample, m: U32 at event) -> U32 at sample {
+  let a: U32 = prev~(x +% (^c at sample))
+  let b: U32 = m
+  let c: U32 = b
+  a +% c
+}
