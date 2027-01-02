@@ -122,11 +122,11 @@ pub(super) enum Reason {
     SavedPart,
     SavedStage,
     Revisited,
+    ArmReread,
     OutOfScope,
     GuardedField,
     Later,
     TwoEvaluations,
-    ArgumentOnly,
     UnmarkedRead,
     ConstantBlock,
     UnsupportedStage,
@@ -853,6 +853,7 @@ impl Marker<'_> {
                                 }
                                 self.read_guards(node);
                             } else if self.saving.is_some() {
+                                // SPEC-GAP(S-1642): K2 includes modifiers on built-in delays.
                                 self.early.extend(node.chain.iter().filter_map(|m| m.cond));
                             }
                             if let PlanKind::Vdelay { d, split: VdelaySplit::Keep(s), .. } = node.kind {
@@ -983,6 +984,7 @@ impl Marker<'_> {
             return;
         }
         let Some(scope) = position(&self.out.positions, self.info.let_at(k).init) else { return };
+        // SPEC-GAP(S-1641): C1 also covers a binding that only extracts a value.
         if !self.path.starts_with(&scope.path)
             || !self.pars.starts_with(&scope.pars)
             || scope.at > at
@@ -1085,7 +1087,12 @@ impl Marker<'_> {
             arms.push((m, i));
             let conds = std::mem::take(&mut self.conds);
             let path = std::mem::take(&mut self.path);
+            let blocked = self.out.blocked.contains_key(&self.consumer);
             self.mark(*scrutinee, s, Cond::None);
+            // This read lost its path for the arm field, not for an argument.
+            if !blocked && let Some(reason @ Reason::OutOfScope) = self.out.blocked.get_mut(&self.consumer) {
+                *reason = Reason::ArmReread;
+            }
             self.path = path;
             self.conds = conds;
             root = self.source(*scrutinee);
@@ -1427,15 +1434,8 @@ impl Marker<'_> {
             // that same argument already belong to its evaluation.
             let cut =
                 end.part.zip(scope).is_some_and(|(arg, p)| p.arg != UseId::Part(arg.expr) && arg.reach < p.path.len());
-            // An event calculation exclusively for another argument waits for D.
-            let argument_only = end.ordinary.is_none()
-                && end.part.zip(scope).is_some_and(|(arg, p)| {
-                    matches!(arg.at, ClockStage::Event(_)) && p.arg != UseId::Part(arg.expr) && p.place != Place::Alias
-                });
             let reason = if cut {
                 Reason::TwoEvaluations
-            } else if argument_only {
-                Reason::ArgumentOnly
             } else if end.unplaced {
                 Reason::UnmarkedRead
             } else {

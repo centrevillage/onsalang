@@ -172,7 +172,17 @@ impl Uses {
             for &e in &self.readers[k] {
                 let root = self.roots[&e];
                 let via = match root {
-                    Root::Inner(j) => out[j],
+                    Root::Inner(j) => {
+                        let mut via = out[j];
+                        // The argument's prefix is checked at j. Choices inside
+                        // its initializer belong to the value, not that prefix.
+                        if lets[k].parent == Some(j)
+                            && let Some(arg) = &mut via.part
+                        {
+                            arg.reach = usize::MAX;
+                        }
+                        via
+                    }
                     Root::Use(UseId::Part(x)) => {
                         // An argument contributes to the value only if the
                         // part's result does, even when it runs separately.

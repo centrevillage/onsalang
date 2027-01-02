@@ -20,6 +20,16 @@ pub flow saved_part(x: I32 at sample) -> I32 at sample {
           acc~(t) })
 }
 
+pub flow delay_mod(x: I32 at sample) -> I32 at sample {
+  prev~({ let on = x > 3
+          prev~(x).when~(on) })
+}
+
+pub flow via_nested_delay(x: I32 at sample) -> I32 at sample {
+  prev~({ let a = x + 1
+          acc~(prev~(a)) })
+}
+
 pub flow saved_stage(x: I32 at sample, p: I32 at param) -> I32 at sample {
   prev~({ let t = p + 1
           t * x })
@@ -39,6 +49,11 @@ pub flow cut_alias(x: I32 at sample, p: I32 at param) -> I32 at sample {
   if x > 0 { let t = p * 2
              let u = t
              scale~(x, u) } else { x }
+}
+
+pub flow okalias(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if x > 0 { let v = p
+             scale~(x, v) } else { x }
 }
 
 pub flow argument(x: I32 at sample, m: I32 at event) -> I32 at sample {
@@ -105,6 +120,22 @@ pub flow guarded(x: I32 at sample, k: I32 at init, p: I32 at param, m: I32 at ev
 pub flow unmarked(x: I32 at sample, p: I32 at param, m: I32 at event) -> I32 at sample {
   if p > 0 { let v = m + 1
              ev~(x, v) } else { x }
+}
+
+pub flow hidden(x: I32 at sample, p: I32 at param, m: I32 at event) -> I32 at sample {
+  if p > 0 { let v = m + ({ let a = m + 1
+                            a })
+             ev~(x, v) } else { x }
+}
+
+pub flow deeper(x: I32 at sample, p: I32 at param, m: I32 at event) -> I32 at sample {
+  if p > 0 { let v = 100 / m
+             if p > 1 { ev~(x, v) } else { x } } else { x }
+}
+
+pub flow out(x: I32 at sample, k: I32 at init, m: I32 at event) -> I32 at sample {
+  if k > 0 { let a = (m + 1, m)
+             match a { v => x + v.0 } } else { x }
 }
 
 pub flow scrutinee(x: I32 at sample, k: I32 at init, m: I32 at event) -> I32 at sample {

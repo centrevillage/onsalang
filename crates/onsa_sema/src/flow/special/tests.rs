@@ -854,16 +854,14 @@ pub flow f(x: I32 at sample, m: I32 at event) -> I32 at sample";
         for body in [
             "if x > 0 { let v = 2 * 3\n x + v } else { x }",
             "{ let v = m + 1\n x + v }",
+            "{ let v = m + 1\n ev~(x, v) }",
+            "{ let v = m + 1\n let w = v\n ev~(x, w) }",
             "{ let v = m + 1\n ev~(x, v) + v }",
             "ev~(x, { let v = m + 1\n v })",
             "acc~(x).reset_if~({ let r = m > 5\n r })",
             "if x > 0 { let v = m\n x + v } else { x }",
         ] {
             good(&format!("{head} {{ {body} }}\n{caller}"));
-        }
-        for body in ["{ let v = m + 1\n ev~(x, v) }", "{ let v = m + 1\n let w = v\n ev~(x, w) }"] {
-            let a = analyze(&format!("{head} {{ {body} }}\n{caller}"));
-            assert!(matches!(&a.diagnostics[..], [d] if d.code == Code::E0200), "{body}: {:?}", a.diagnostics);
         }
     }
 }
@@ -965,18 +963,20 @@ fn inner_let_reasons() {
     use Reason::*;
     let expected = [
         ("saved_part", SavedPart),
+        ("delay_mod", SavedPart),
         ("saved_stage", SavedStage),
         ("cut", OutOfScope),
         ("cut_alias", OutOfScope),
-        ("argument", ArgumentOnly),
-        ("argument_alias", ArgumentOnly),
+        ("okalias", OutOfScope),
         ("later", Later),
         ("constant_operand", ConstantBlock),
         ("param_check", ConstantBlock),
         ("event_check", ConstantBlock),
-        ("branch_in_value", TwoEvaluations),
         ("guarded", GuardedField),
         ("unmarked", UnmarkedRead),
+        ("hidden", UnmarkedRead),
+        ("deeper", UnmarkedRead),
+        ("out", ArmReread),
         ("scrutinee", Revisited),
     ];
     let pkg = crate::tests::pkg(&[("main", include_str!("inner_reasons.onsa"))]);

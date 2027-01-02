@@ -379,8 +379,8 @@ fn arm_write(
 pub(super) fn cond_value(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, c: ExprId, s: ClockStage) -> R<Expr> {
     let span = cx.ast.expr(c).span;
     let mut x = c;
-    // Parentheses are part of the expression. Except when saving, work
-    // already ran the statements of each enclosing block (§11.3).
+    // work_of lowers statements in their own pass, including saved ones.
+    // Peel enclosing blocks here only in the ordinary pass (§11.3).
     if info.has_inner_lets() && info.contains_statement(span) && !cx.flow.as_ref().expect("flow context").now.saving {
         while let AK::Block(b) = &cx.ast.expr(x).kind
             && let Some(tail) = b.tail

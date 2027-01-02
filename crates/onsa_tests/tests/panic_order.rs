@@ -39,6 +39,24 @@ fn site_of(src: &str) -> u32 {
 }
 
 #[test]
+fn inner_let_in_a_saved_event_arm_keeps_the_match_after_the_value() {
+    for arms in ["0 => m *% 2, _ => m *% 5", "0 => { let a = m *% 2\n a }, _ => { let b = m *% 5\n b }"] {
+        for m in [0, 6] {
+            let src = format!(
+                r#"pub flow f(x: U32 at sample, m: U32 at event) -> U32 at sample {{
+  ((prev~(match 200 / (m % 2) {{ {arms} }})) at sample) +% x +% ((100 / (m % 3)) at sample)
+}}
+test "m{m}" {{
+  let es: [f.Event; 1] = [f.Event.m(0, {m})]
+  let _ = f.render(es, [1, 2], 8.0)
+}}"#
+            );
+            assert_eq!(site_of(&src), 100, "{src}");
+        }
+    }
+}
+
+#[test]
 fn the_first_panic_of_a_flow_is_where_the_model_of_the_order_of_the_stages_says() {
     let programs = programs();
     assert_eq!(programs.len(), 5, "the sections of the data");

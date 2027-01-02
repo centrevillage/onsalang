@@ -549,7 +549,10 @@ fn pending_inner(
     let rows = info.all_lets().iter().enumerate().filter(|(_, l)| inner(l));
     let (_, first) = rows.clone().next()?;
     if rows.clone().count() != info.positions.len() {
-        return Some((first.span, Reason::Unplaced));
+        // A refused initializer can leave its children unvisited. Keep
+        // the diagnostic at the first statement, as for any count mismatch.
+        let reason = rows.clone().find_map(|(k, _)| closed.get(&info.work_root(k)));
+        return Some((first.span, reason.copied().unwrap_or(Reason::Unplaced)));
     }
     let mut allowed = HashSet::default();
     let mut conditions = HashSet::default();
