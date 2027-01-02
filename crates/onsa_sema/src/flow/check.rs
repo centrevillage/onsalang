@@ -75,12 +75,15 @@ impl<'a> Checker<'a> {
 
     fn declare_flow_inputs(&mut self) -> R<()> {
         let inputs: Vec<FlowInput> = self.a.def(self.def).as_flow().map(|f| f.inputs.clone()).unwrap_or_default();
-        for (k, input) in (0..).zip(inputs) {
+        for (k, input) in (0..).zip(&inputs) {
             let id = self.local_of(Origin::FlowInput(k))?;
             // The body's view of it: an array of N at `sample * N` (§11.9).
             let ty = input.body_ty(&mut self.a.types);
             self.bind_local(id, ty, input.span)?;
             self.fcx().inputs.push(id);
+        }
+        for (k, d) in self.a.def(self.def).input_defaults(self.ast) {
+            self.check_expr(d.value, Some(inputs[k].ty))?;
         }
         Ok(())
     }
@@ -107,8 +110,8 @@ impl<'a> Checker<'a> {
                         }
                         Some(lowered)
                     }
-                    // With no annotation the locals stay unknown above the
-                    // `let` and in its value, so `^s.l` there is E0420 (§4.7,
+                    // With no annotation the locals stay unknown until the
+                    // `let`'s default or value, so `^s.l` above it is E0420 (§4.7,
                     // S-395), whose note shows the `let`
                     // ([`FlowCx::unannotated_let_below`]).
                     None => None,
@@ -160,12 +163,14 @@ impl<'a> Checker<'a> {
     pub(crate) fn check_flow_stmt(&mut self, s: StmtId) -> R<()> {
         let stmt = self.ast.stmt(s);
         match &stmt.kind {
-            StmtKind::Let { pat, init, .. } => self.check_flow_let(s, *pat, *init),
+            StmtKind::Let { pat, default, init, .. } => {
+                self.check_flow_let(s, *pat, default.as_ref().map(|d| d.value), *init)
+            }
             _ => Err(self.flow_syntax(stmt.span)),
         }
     }
 
-    fn check_flow_let(&mut self, s: StmtId, pat: PatId, init: ExprId) -> R<()> {
+    fn check_flow_let(&mut self, s: StmtId, pat: PatId, default: Option<ExprId>, init: ExprId) -> R<()> {
         let span = self.ast.stmt(s).span;
         let Some(&k) = self.fcx().let_of_stmt.get(&s) else {
             onsa_diag::internal::bug(Some(span), "a `let` of a flow body not declared ahead")
@@ -173,7 +178,12 @@ impl<'a> Checker<'a> {
         // The annotation is a value type (§11.2), lowered when the `let` was
         // pre-declared; the clock is written on the value (`let ps = p at
         // sample`, §11.3).
-        let expected = self.fcx().pending[k].annotation;
+        let mut expected = self.fcx().pending[k].annotation;
+        if let Some(d) = default {
+            let ty = self.check_expr(d, expected)?;
+            self.flow_unify_pat(pat, ty)?;
+            expected.get_or_insert(ty);
+        }
         let it = self.check_expr(init, expected)?;
         self.check_binding_reached(self.ast.pat(pat).span, init)?;
         self.flow_unify_pat(pat, it)

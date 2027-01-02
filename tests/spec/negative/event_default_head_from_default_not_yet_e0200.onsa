@@ -1,0 +1,73 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.2", "§4.7", "§18.1"]
+// fixes = 0
+
+// A `default` that names a type decides the head of its `let` before the right side (§11.2: "型は、注釈、`default` の式、右辺の順に
+// 決める"; "`^名前` の型は、…自分の右辺の中では `default` の式が決める型"), so a field or a method of `^name` in the right side is not
+// E0420. Each unit is a program by §11, and is E0200 until the unit that gives a `default` a meaning is in (M11-03; §18.1). The later
+// units of M11-03 take the markers out.
+
+pub struct Stereo: Default {
+  l: F32,
+  r: F32,
+}
+
+pub const SILENT: Stereo = Stereo { l: 0.0, r: 0.0 }
+pub const PAIR: (F32, F32) = (0.0, 0.0)
+pub const K: U32 = 5
+
+fn first[T](a: T, b: T) -> T {
+  if true { a } else { b }
+}
+
+pub flow a_field_with_a_constant(e: F32 at event) -> F32 at sample {
+  let b default SILENT = Stereo { l: prev~(^b).r + e, r: prev~(^b).l } //~ E0200
+  b.l
+}
+
+pub flow a_field_with_a_struct_literal(e: F32 at event) -> F32 at sample {
+  let b default Stereo { l: 0.0, r: 0.0 } = Stereo { l: prev~(^b).r + e, r: e } //~ E0200
+  b.l
+}
+
+pub flow a_field_with_a_generic_call(e: F32 at event) -> F32 at sample {
+  let b default first(SILENT, SILENT) = Stereo { l: prev~(^b).r + e, r: e } //~ E0200
+  b.l
+}
+
+pub flow a_tuple_element(e: F32 at event) -> F32 at sample {
+  let p default PAIR = (prev~(^p).1 + e, prev~(^p).0) //~ E0200
+  p.0
+}
+
+// The head of a tuple of literals is the tuple (§4.7: "解決済みとは、対象の型の頭…が決まっていること").
+
+pub flow a_tuple_element_with_a_tuple_of_literals(e: F32 at event) -> F32 at sample {
+  let p default (0.0, 0.0) = (prev~(^p).1 + e, prev~(^p).0) //~ E0200
+  p.0
+}
+
+pub flow a_method(e: U32 at event) -> U32 at sample {
+  let n default K = match prev~(^n).checked_add(e) { //~ E0200
+    Some(v) => v,
+    None => e,
+  }
+  n
+}
+
+pub flow a_field_in_an_inner_let(e: F32 at event) -> F32 at sample {
+  let y = {
+    let b default SILENT = Stereo { l: prev~(^b).r + e, r: e } //~ E0200
+    b.l
+  }
+  y
+}
+
+pub flow a_field_in_par(e: F32 at event) -> F32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let b default SILENT = Stereo { l: prev~(^b).r + e, r: e } //~ E0200
+    b.l
+  }
+  ps[0] + ps[1]
+}

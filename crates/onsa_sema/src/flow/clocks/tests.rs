@@ -74,6 +74,26 @@ fn a_loop_with_no_tick_from_outside_is_the_sample_of_the_body() {
 }
 
 #[test]
+fn the_default_loop_note_requires_no_event_read_in_the_loop() {
+    for (body, note) in [
+        ("prev~(^n) + 1", true),
+        ("prev~(^n) + x", true),
+        ("prev~(^n) + a + x", false),
+        ("prev~(^n) + m", false),
+        ("prev~(^n) + (a at sample)", false),
+        ("prev~(^b) + 1\n  let b = n + (a at sample)", false),
+        ("prev~(^n) + x\n  let b = a at sample", true),
+    ] {
+        let src = format!(
+            "pub flow f(a: U32 at event, x: U32 at sample) -> U32 at sample {{\n  let m = a + x\n  let n default 0 = {body}\n  n\n}}\n"
+        );
+        let d = walk_of(&src, "f").walked.diag.unwrap();
+        assert_eq!(d.code, onsa_diag::Code::E0810, "{src}");
+        assert_eq!(d.notes.iter().any(|n| n.message.contains("reads no event value")), note, "{src}");
+    }
+}
+
+#[test]
 fn two_lets_that_read_each_other_have_one_clock() {
     let f = walk_of(
         "pub flow f(g: F32 at param) -> F32 at sample {\n  let a = prev~(^b) * g\n  let b = a + g\n  b\n}\n",
@@ -1318,7 +1338,7 @@ a +% d[0]",
             "match true { _ => {\nlet q = 1.0\nq\n}, }",
         ] {
             let a =
-                check(&format!("pub flow f(x: F32 at sample) -> F32 at sample {{\nlet y default {value} = x\ny\n}}"));
+                check(&format!("pub flow f(x: F32 at event) -> F32 at sample {{\nlet y default {value} = x\ny\n}}"));
             let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
             assert_eq!(d.code, Code::E0200);
         }
@@ -1326,7 +1346,9 @@ a +% d[0]",
 
     #[test]
     fn a_default_does_not_block_the_stages_of_later_statements() {
-        let (w, _, _) = nested("let a default {\nlet q = 1\nq\n} = p at sample\nprev~(x).when~(a != 0)");
+        let (w, _, _) = nested(
+            "let a default {\nlet q = 1\nq\n} = m\nlet b = p at sample\nprev~(x +% (a at sample)).when~(b != 0)",
+        );
         assert!(w.diag.is_none(), "{:?}", w.diag);
         assert!(w.nodes[0].ports.is_empty());
     }

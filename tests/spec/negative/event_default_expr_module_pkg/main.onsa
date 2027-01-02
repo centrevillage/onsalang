@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.2", "§15.1", "§18.1"]
+// fixes = 0
+
+// A name of another module in the expression of a `default` is looked up like in any other expression: E0303 for one that is not
+// visible (§15.1), E0302 for one that is not there, E0401 for one of another type (§11.2). One error per unit.
+
+use lib
+
+pub flow a_private_constant_in_a_let(e: U32 at event) -> U32 at sample {
+  let n default lib.HIDDEN = e //~ E0303
+  n
+}
+
+pub flow a_private_constant_in_an_input(e: U32 at event default lib.HIDDEN) -> U32 at sample { //~ E0303
+  e
+}
+
+pub flow a_private_constant_in_an_inner_let(e: U32 at event) -> U32 at sample {
+  let y = {
+    let n default lib.SHOWN + lib.HIDDEN = e //~ E0303
+    n
+  }
+  y
+}
+
+pub flow a_constant_that_is_not_there(e: U32 at event) -> U32 at sample {
+  let n default lib.MISSING = e //~ E0302
+  n
+}
+
+pub flow a_constant_of_another_type_in_a_let(e: U32 at event) -> U32 at sample {
+  let n: U32 default lib.WIDE = e //~ E0401
+  n
+}
+
+pub flow a_constant_of_another_type_in_an_input(e: U32 at event default lib.WIDE) -> U32 at sample { //~ E0401
+  e
+}

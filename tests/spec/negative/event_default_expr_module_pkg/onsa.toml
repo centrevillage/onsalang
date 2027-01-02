@@ -1,0 +1,3 @@
+[package]
+name = "event_default_expr_module_pkg"
+edition = "2026"

@@ -1,0 +1,448 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§11.2", "§4.7", "§18.1"]
+// fixes = 0
+
+// The expression of a `default` written where §11.11 takes it (a `let` of the body, a `let` of an inner block, an event input) is
+// checked by the names, type and flow stages like any other expression (§18.1). Each unit has one error. The columns are pinned only
+// for the E0810 of a `let` (the word `default`). The notes are no contract.
+
+pub struct Stereo {
+  l: F32,
+  r: F32,
+}
+
+pub const K: U32 = 5
+
+fn first[T](a: T, b: T) -> T {
+  if true { a } else { b }
+}
+
+// ---- names (§11.2: "名前は上から順に定義する"; §11.2: "中の `let` の名前は、そのブロックの中だけで見える") ----
+
+pub flow unknown_in_a_let(e: U32 at event) -> U32 at sample {
+  let n default nope = e //~ E0302
+  n
+}
+
+pub flow unknown_in_an_input(e: U32 at event default nope) -> U32 at sample { //~ E0302
+  e
+}
+
+flow part_with_an_unknown_name(e: U32 at event default K + nope) -> U32 at sample { //~ E0302
+  e
+}
+
+pub flow unknown_in_an_inner_let(e: U32 at event) -> U32 at sample {
+  let y = {
+    let n default nope = e //~ E0302
+    n
+  }
+  y
+}
+
+pub flow unknown_in_a_let_of_par(e: U32 at event) -> U32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n default i + nope = e //~ E0302
+    n
+  }
+  ps[0] + ps[1]
+}
+
+pub flow unknown_in_a_closure(e: U32 at event) -> U32 at sample {
+  let n default (fn(k: U32) -> U32 { k + nope }).(1) = e //~ E0806
+  n
+}
+
+pub flow unknown_in_a_generic_call(e: U32 at event) -> U32 at sample {
+  let n default first(1, nope) = e //~ E0302
+  n
+}
+
+pub flow a_name_of_a_sibling_block(e: U32 at event, c: Bool at param) -> U32 at sample {
+  let a = if c {
+    let k = 1
+    e + k
+  } else {
+    e
+  }
+  let n default k = a //~ E0302
+  n
+}
+
+pub flow a_later_let(e: U32 at event) -> U32 at sample {
+  let n default k = e //~ E0801
+  let k = 1
+  n + k
+}
+
+pub flow its_own_name(e: U32 at event) -> U32 at sample {
+  let n default n = e //~ E0801
+  n
+}
+
+pub flow a_later_inner_let(e: U32 at event) -> U32 at sample {
+  let y = {
+    let n default m = e //~ E0801
+    let m = 1
+    n + m
+  }
+  y
+}
+
+// ---- types (§11.2: "型は、注釈、`default` の式、右辺の順に決める") ----
+
+pub flow the_default_against_the_annotation(e: U32 at event) -> U32 at sample {
+  let n: U32 default true = e //~ E0401
+  n
+}
+
+// The annotation comes before the `default`, and the `default` before the right side: the error is on the line of the `default`.
+
+pub flow the_default_before_the_right_side(f: F32 at event) -> U32 at sample {
+  let n: U32 default true = //~ E0401
+    f
+  n
+}
+
+// Without an annotation the `default` decides the type, and the right side is checked against it.
+
+pub flow the_right_side_against_the_default(f: F32 at event) -> U32 at sample {
+  let n default K =
+    f //~ E0401
+  n
+}
+
+pub flow the_input_against_its_type(e: U32 at event default true) -> U32 at sample { //~ E0401
+  e
+}
+
+flow part_with_a_default_of_another_type(e: U32 at event default 1.0 > 0.0) -> U32 at sample { //~ E0401
+  e
+}
+
+pub flow a_default_in_an_inner_let(e: U32 at event, c: Bool at param) -> U32 at sample {
+  let y = if c {
+    let n: U32 default true = e //~ E0401
+    n
+  } else {
+    e
+  }
+  y
+}
+
+pub flow a_default_of_a_let_of_par(f: F32 at event) -> F32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n: F32 default i = f //~ E0401
+    n
+  }
+  ps[0] + ps[1]
+}
+
+pub flow the_result_of_a_closure(e: U32 at event) -> U32 at sample {
+  let n: U32 default (fn(k: U32) -> U32 { true }).(1) = e //~ E0806
+  n
+}
+
+pub flow the_arguments_of_a_generic_call(e: U32 at event) -> U32 at sample {
+  let n: U32 default first(true, false) = e //~ E0401
+  n
+}
+
+pub flow out_of_the_range_of_the_annotation(e: U8 at event) -> U8 at sample {
+  let n: U8 default 300 = e //~ E0408
+  n
+}
+
+pub flow out_of_the_range_of_the_input(e: U8 at event default 300) -> U8 at sample { //~ E0408
+  e
+}
+
+// A literal alone does not decide the head: the right side does, and the literal is then out of its range (§4.7).
+
+pub flow out_of_the_range_of_the_right_side(e: U8 at event) -> U8 at sample {
+  let n default 300 = e //~ E0408
+  n
+}
+
+// ---- the names stage before the type stage before the flow checks (§18.1) ----
+
+pub flow a_name_before_a_type(f: F32 at event) -> U32 at sample {
+  let n: U32 default nope = f //~ E0302
+  n
+}
+
+pub flow a_type_before_a_clock(e: U32 at event, x: F32 at sample) -> U32 at sample {
+  let n: U32 default x = e //~ E0401
+  n
+}
+
+pub flow a_type_before_a_value_of_samples(x: F32 at sample) -> F32 at sample {
+  let y default true = x //~ E0401
+  y
+}
+
+// ---- the clock of a `default` of a `let` is `init` or less (§11.11: "クロックは `init` 以下、入力では定数である（でなければ E0815）") ----
+
+pub flow a_let_reads_a_sample_input(e: F32 at event, x: F32 at sample) -> F32 at sample {
+  let n default x = e //~ E0815
+  n
+}
+
+pub flow a_let_reads_a_param(e: F32 at event, p: F32 at param) -> F32 at sample {
+  let n default p = e //~ E0815
+  n
+}
+
+pub flow a_let_reads_an_event_input(e: U32 at event) -> U32 at sample {
+  let n default e = e //~ E0815
+  n
+}
+
+pub flow a_let_reads_an_event_let(e: U32 at event) -> U32 at sample {
+  let m = e + 1
+  let n default m = e //~ E0815
+  n
+}
+
+pub flow a_let_reads_a_slower_value(e: F32 at event, c: F32 at (sample / 4)) -> F32 at sample {
+  let n default c = e //~ E0815
+  n
+}
+
+pub flow an_inner_let_reads_the_binding_of_an_arm(e: U32 at event) -> U32 at sample {
+  let y = match e {
+    v => {
+      let n default v = v //~ E0815
+      n
+    },
+  }
+  y
+}
+
+pub flow an_inner_let_of_a_branch(e: F32 at event, p: F32 at param, c: Bool at param) -> F32 at sample {
+  let y = if c {
+    let n default p = e //~ E0815
+    n
+  } else {
+    e
+  }
+  y
+}
+
+pub flow an_inner_let_of_par(e: U32 at event) -> U32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n default e = e //~ E0815
+    n
+  }
+  ps[0] + ps[1]
+}
+
+// ---- the `default` of an event input is a constant (the same sentence) ----
+
+pub flow an_input_reads_an_init_input(k: U32 at init, e: U32 at event default k) -> U32 at sample { //~ E0815
+  e + k
+}
+
+pub flow an_input_reads_a_param_input(p: F32 at param, e: F32 at event default p) -> F32 at sample { //~ E0815
+  e + p
+}
+
+pub flow an_input_reads_a_sample_input(x: F32 at sample, e: F32 at event default x) -> F32 at sample { //~ E0815
+  e + x
+}
+
+pub flow an_input_reads_an_event_input(a: U32 at event, e: U32 at event default a) -> U32 at sample { //~ E0815
+  (a at sample) + (e at sample)
+}
+
+flow part_whose_input_reads_an_init_input(k: U32 at init, e: U32 at event default k + 1) -> U32 at sample { //~ E0815
+  e + k
+}
+
+// ---- a `let` whose value is not an event value (§18.1: "値がイベントの値でない `let` に書いた `default` の E0810 は flow の検査の段") ----
+
+pub flow a_value_of_samples(x: F32 at sample) -> F32 at sample {
+  let y default 0.5 = x * 2.0 //~ E0810 @9
+  y
+}
+
+pub flow an_annotated_value_of_samples(x: F32 at sample) -> F32 at sample {
+  let y: F32 default 0.5 = x //~ E0810 @14
+  y
+}
+
+pub flow a_value_of_a_param(p: F32 at param) -> F32 at sample {
+  let y default 0.5 = p //~ E0810 @9
+  y
+}
+
+pub flow a_value_of_init(k: U32 at init) -> U32 at sample {
+  let y default 3 = k //~ E0810 @9
+  y
+}
+
+pub flow a_constant_value() -> U32 at sample {
+  let y default 0 = K //~ E0810 @9
+  y
+}
+
+pub flow a_slower_value(c: F32 at (sample / 4)) -> F32 at sample {
+  let y default 0.0 = c //~ E0810 @9
+  y at sample
+}
+
+pub flow an_event_read_at_sample(m: U32 at event) -> U32 at sample {
+  let y default 0 = m at sample //~ E0810 @9
+  y
+}
+
+// A loop that reads no event value is clocked by the `sample` of the body (§11.3).
+
+pub flow a_loop_that_reads_no_event() -> U32 at sample {
+  let n default 0 = prev~(^n) + 1 //~ E0810 @9
+  n
+}
+
+pub flow a_loop_that_reads_samples(x: F32 at sample) -> F32 at sample {
+  let n default 0.0 = prev~(^n) + x //~ E0810 @9
+  n
+}
+
+pub flow an_inner_value_of_samples(x: F32 at sample) -> F32 at sample {
+  let y = {
+    let n default 0.5 = x //~ E0810 @11
+    n
+  }
+  y
+}
+
+pub flow an_inner_value_of_a_branch(x: F32 at sample, c: Bool at param) -> F32 at sample {
+  let y = if c {
+    let n default 0.5 = x //~ E0810 @11
+    n
+  } else {
+    0.0
+  }
+  y
+}
+
+pub flow a_value_of_samples_in_par(x: F32 at sample) -> F32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n default 0.5 = x //~ E0810 @11
+    n
+  }
+  ps[0] + ps[1]
+}
+
+pub flow a_value_of_a_generic_call(x: F32 at sample) -> F32 at sample {
+  let y default first(0.0, 1.0) = x //~ E0810 @9
+  y
+}
+
+flow part_with_a_value_of_samples(x: F32 at sample) -> F32 at sample {
+  let y default 0.5 = x //~ E0810 @9
+  y
+}
+
+// ---- a literal alone makes `^name` a literal type variable in its own right side (§4.7: "候補の種類だけで誤りと決まる操作…は、
+// E0420 でなく、注釈したときと同じコード"; "`n.x`・`n.0`・`n[0]` は E0413") ----
+
+pub flow a_field_with_a_literal_default(e: F32 at event) -> F32 at sample {
+  let b default 0.0 = prev~(^b).l + e //~ E0413
+  b
+}
+
+pub flow a_tuple_element_with_a_literal_default(e: U32 at event) -> U32 at sample {
+  let n default 0 = prev~(^n).0 +% e //~ E0413
+  n
+}
+
+pub flow an_index_with_a_literal_default(e: U32 at event) -> U32 at sample {
+  let n default 0 = prev~(^n)[0] +% e //~ E0413
+  n
+}
+
+pub flow a_field_with_a_literal_default_in_an_inner_let(e: F32 at event) -> F32 at sample {
+  let y = {
+    let b default 0.0 = prev~(^b).l + e //~ E0413
+    b
+  }
+  y
+}
+
+// ---- the names of the header and of the body in the `default` of an input (S-1646) ----
+
+// The `default` of an input sees every input of the header, and an input is not a constant. It does not see a `let` of the body.
+
+pub flow an_input_reads_a_later_input(e: U32 at event default k, k: U32 at init) -> U32 at sample { //~ E0815
+  e + k
+}
+
+pub flow an_input_reads_itself(e: U32 at event default e) -> U32 at sample { //~ E0815
+  e
+}
+
+pub flow an_input_reads_a_let_of_the_body(e: U32 at event default k) -> U32 at sample { //~ E0302
+  let k = 1
+  e + k
+}
+
+// ---- A delay at sample cannot supply a default (§11.11), so E0813 has no candidate here (§18.1). ----
+
+pub flow a_delay_in_a_let_default(e: U32 at event) -> U32 at sample {
+  let n default prev~(K) = e //~ E0813
+  n
+}
+
+pub flow a_delay_in_an_input_default(e: U32 at event default prev~(1)) -> U32 at sample { //~ E0813
+  e
+}
+
+pub flow a_delayed_param(e: U32 at event, p: U32 at param) -> U32 at sample {
+  let n default prev~(p) = e //~ E0813
+  n
+}
+
+pub flow a_delayed_sum(p: U32 at param, e: U32 at event default prev~(p + 1)) -> U32 at sample { //~ E0813
+  e
+}
+
+pub flow a_longer_delay(e: U32 at event) -> U32 at sample {
+  let n default delay~(K, 4) = e //~ E0813
+  n
+}
+
+pub flow a_delay_with_a_modifier(e: U32 at event) -> U32 at sample {
+  let n default prev~(1).when~(K > 0) = e //~ E0813
+  n
+}
+
+// ---- The loop runs at sample even though it reads an event value (§11.11). ----
+
+pub flow a_loop_that_reads_an_event_and_samples(a: U32 at event, x: U32 at sample) -> U32 at sample {
+  let n default 0 = prev~(^n) + a + x //~ E0810 @9
+  n
+}
+
+pub flow a_loop_that_reads_an_event_at_sample(a: U32 at event) -> U32 at sample {
+  let n default 0 = prev~(^n) + (a at sample) //~ E0810 @9
+  n
+}
+
+// ---- A clock error on the right does not make the default misplaced (§11.3, §11.11). ----
+
+pub flow two_event_clocks(a: U32 at event, b: U32 at event) -> U32 at sample {
+  let n default 0 = a + b //~ E0815
+  n
+}
+
+pub flow an_event_at_init(a: U32 at event) -> U32 at sample {
+  let n default 0 = a at init //~ E0815
+  n
+}
+
+pub flow an_event_at_param(a: U32 at event) -> U32 at sample {
+  let n default 0 = a at param //~ E0815
+  n
+}

@@ -1,0 +1,5 @@
+// The constants that the `default` expressions of main.onsa name.
+
+pub const SHOWN: U32 = 4
+pub const WIDE: U64 = 4
+priv const HIDDEN: U32 = 3

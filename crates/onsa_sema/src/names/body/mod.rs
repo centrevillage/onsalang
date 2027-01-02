@@ -790,6 +790,19 @@ impl<'a> Walker<'a> {
             let name = Ident { name: input.name.clone(), span: input.name_span };
             self.declare(&name, BindingKind::FlowInput, Origin::FlowInput(k as u32), None)?;
         }
+        for (_, d) in self.a.def(self.def).input_defaults(self.ast) {
+            // SPEC-GAP(S-1645): statements here have no enclosing binding or output.
+            let mut todo = vec![d.value];
+            while let Some(e) = todo.pop() {
+                if matches!(&self.ast.expr(e).kind, ExprKind::Block(b) if !b.stmts.is_empty()) {
+                    let diag =
+                        onsa_diag::unsupported::Feature::EventDefault.diagnostic(onsa_diag::Stage::Names, d.mark, &[]);
+                    return Err(self.fail(Fail::Report(diag)));
+                }
+                todo.extend(self.ast.work_exprs(e));
+            }
+            self.expr(d.value)?;
+        }
         let ExprKind::Block(b) = &self.ast.expr(body).kind else { return self.expr(body) };
         self.flow_block(body, b)
     }
@@ -827,11 +840,12 @@ impl<'a> Walker<'a> {
                     if self.flow_types.front().is_some_and(|&(at, _)| at == s) {
                         self.type_sites.extend(self.flow_types.pop_front().map(|(_, t)| t));
                     }
-                    if let Some(d) = default
-                        && !matches!(ast.pat(*pat).kind, onsa_syntax::ast::PatKind::Bind(_))
-                    {
-                        let note = "bind one name first, as in `let t: (U32, U32) default (0, 0) = …`, then take it apart with `let (x, y) = t`";
-                        return Err(self.fail(Fail::Report(misplaced_default(d.mark, note))));
+                    if let Some(d) = default {
+                        if !matches!(ast.pat(*pat).kind, onsa_syntax::ast::PatKind::Bind(_)) {
+                            let note = "bind one name first, as in `let t: (U32, U32) default (0, 0) = …`, then take it apart with `let (x, y) = t`";
+                            return Err(self.fail(Fail::Report(misplaced_default(d.mark, note))));
+                        }
+                        self.expr(d.value)?;
                     }
                     self.expr(*init)?;
                     self.mark_past(s, *init);

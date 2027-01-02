@@ -977,6 +977,18 @@ impl Def {
         }
     }
 
+    /// The expressions in the heading checked as part of the flow body, in input order.
+    pub(crate) fn input_defaults<'a>(
+        &self,
+        ast: &'a onsa_syntax::ast::Ast,
+    ) -> impl Iterator<Item = (usize, &'a onsa_syntax::ast::EventDefault)> + use<'a> {
+        let params = match self.item.map(|i| crate::sig::item_kind(&ast.item(i).kind)) {
+            Some(onsa_syntax::ast::ItemKind::Flow(f)) => f.params.as_slice(),
+            _ => &[],
+        };
+        params.iter().enumerate().filter_map(|(k, p)| Some((k, p.default.as_ref()?)))
+    }
+
     /// Whether it declares an effect, of std or a user's (an E0200, §8.1):
     /// the one test of it, by the kind of its name (R-463).
     pub fn declares_effect(&self) -> bool {

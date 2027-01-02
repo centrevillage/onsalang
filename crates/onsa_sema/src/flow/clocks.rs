@@ -102,13 +102,8 @@ pub(crate) fn finish_flow(
     }
     // M11-03: until the plan implements event defaults, keep the first
     // mark as E0200 after the errors of the flow itself.
-    if w.diag.is_none()
-        && w.inout_call.is_none()
-        && fcx.held.is_none()
-        && let Some(item) = a.def(id).item
-        && let onsa_syntax::ast::ItemKind::Flow(f) = crate::sig::item_kind(&ast.item(item).kind)
-    {
-        let input = f.params.iter().find_map(|p| p.default.as_ref());
+    if w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() {
+        let input = a.def(id).input_defaults(ast).next().map(|(_, d)| d);
         let binding = || {
             fcx.pending.iter().find_map(|p| match &ast.stmt(p.stmt).kind {
                 StmtKind::Let { default, .. } => default.as_ref(),
@@ -294,7 +289,7 @@ pub(super) struct Walk<'a> {
     /// The places around the expression walked that are not evaluated on
     /// every sample, the innermost last.
     sites: Vec<Site>,
-    /// At `Check`: the statement walked.
+    /// At `Check`: the statement walked, none inside a default.
     stmt: Option<Stmt>,
     /// The frame of the instance whose argument is walked now (§11.9), of
     /// the clock a delay there keeps its state at.
@@ -444,7 +439,7 @@ pub(super) fn walk(
     for (l, input) in cx.inputs.iter().zip(&decl.inputs) {
         Arc::make_mut(&mut w.out.locals).insert(*l, input.body_clock());
     }
-    for range in &cx.scopes.defaults {
+    for range in cx.scopes.defaults.values() {
         w.lets[range.clone()].fill(Some(Clock::Error));
         w.checked[range.clone()].fill(Some(Clock::Error));
     }
@@ -481,9 +476,17 @@ impl Walk<'_> {
                 self.choices(self.a.def(self.def).as_flow().unwrap().body, &cx.uses.raised, &mut Vec::new());
             }
             // A scrutinee can itself read the binding of an enclosing arm.
-            let arms = self.names.bindings.iter().filter_map(|b| match &b.origin {
-                Origin::Arm { scrutinee, .. } => Some(std::slice::from_ref(scrutinee)),
-                _ => None,
+            // A match inside a default is checked in place only. Its
+            // scrutinee supplies no clock to the solver, even with inner lets.
+            let body = self.ast.expr(self.a.def(self.def).as_flow().unwrap().body).span;
+            let arms = self.names.bindings.iter().filter_map(|b| {
+                let Origin::Arm { scrutinee, .. } = &b.origin else { return None };
+                let start = self.ast.expr(*scrutinee).span.start;
+                let in_value = match cx.scopes.innermost_let(*scrutinee) {
+                    Some(k) => self.lets[k].is_none() && self.ast.expr(cx.pending[k].init).span.contains(start),
+                    None => body.contains(start),
+                };
+                in_value.then_some(std::slice::from_ref(scrutinee))
             });
             for selectors in arms.chain(self.via.values().map(AsRef::as_ref)) {
                 for &scrutinee in selectors {
@@ -579,6 +582,13 @@ impl Walk<'_> {
     fn check(&mut self) {
         self.mode = Mode::Check;
         self.reader = None;
+        for (_, d) in self.a.def(self.def).input_defaults(self.ast) {
+            // The heading has no binding. Give each expression its own root
+            // in the flow's output scope. No plan survives the held E0200.
+            self.recorder.start_root(Owner::Output);
+            self.check_default(d.value, Clock::Const);
+            self.recorder.end_root();
+        }
         for i in 0..self.value_order.len() {
             let k = self.value_order[i];
             let p = &self.cx.pending[k];
@@ -611,6 +621,12 @@ impl Walk<'_> {
         let parts = std::mem::take(&mut self.parts);
         self.recorder.start_root(Owner::Let(k as u32));
         self.reader = Some(self.component[k]);
+        let StmtKind::Let { default, .. } = &self.ast.stmt(p.stmt).kind else { unreachable!() };
+        if let Some(d) = default
+            && !self.cx.scopes.defaults.contains_key(&k)
+        {
+            self.check_default(d.value, Clock::Init);
+        }
         // Keep the top-level root for bad_clocks and for the path to the
         // outermost forbidden position of a lift (§11.5).
         if self.cx.scopes.direct(p.block) {
@@ -629,7 +645,7 @@ impl Walk<'_> {
         if let Some(x) = self.loop_clash[k] {
             self.report_clash(p.init, x, true);
         }
-        self.check_let(p);
+        self.check_let(p, default.as_ref().map(|d| d.mark), c);
         self.recorder.end_root();
         self.parts = parts;
         (self.reader, self.stmt, self.returning) = outer;
@@ -755,13 +771,14 @@ impl Walk<'_> {
     /// in the frame `frame` (none of a delay: its tick is not named) into a
     /// `let` before its statement ([`lift::lift`]).
     fn lift(&self, e: ExprId, outside: ExprId, kind: &str, frame: Option<ClockFrame>) -> Vec<Fix> {
+        let Some(stmt) = self.stmt else { return Vec::new() };
         let body = lift::Body { a: self.a, def: self.def, ast: self.ast, text: self.text, names: self.names };
         let per = frame.map(|f| checks::per_tick(f.tick(), self.ast.expr(e).span));
         let branch = self.sites.iter().find_map(|site| match site {
             Site::Branch { body, .. } => Some(self.ast.expr(*body).span),
             _ => None,
         });
-        lift::lift(&body, e, outside, kind, self.stmt.expect("statement at Check"), per.as_deref(), branch)
+        lift::lift(&body, e, outside, kind, stmt, per.as_deref(), branch)
     }
 
     /// The join of the clocks of the operands `ops` of `e` (a constant of

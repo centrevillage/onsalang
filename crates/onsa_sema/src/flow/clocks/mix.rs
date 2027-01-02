@@ -55,9 +55,10 @@ pub(super) fn check(w: &mut Walk) {
     };
     let port = w.a.def(w.def).as_flow().is_some_and(|f| f.event_port().is_some());
     if !port && !w.cx.calls.iter().any(gives) {
-        return;
+        return note_default_loop(w, &[]);
     }
     let mixed = Mix::new(w, None).mixed();
+    note_default_loop(w, &mixed);
     let span = |m: &Mixed| w.ast.expr(m.root).span;
     // These checks run after the walk, outside the current statement.
     for m in &mixed {
@@ -70,6 +71,31 @@ pub(super) fn check(w: &mut Walk) {
     if let Some(d) = first.map(|m| m.diagnostic(w)) {
         w.report(d);
     }
+}
+
+/// §11.11: a later binding of the same loop may read an event, even
+/// under `at`. Look only in the reported loop, after all clocks are in.
+fn note_default_loop(w: &mut Walk, mixed: &[Mixed]) {
+    let Some(d) = w.diag.as_mut().filter(|d| d.code == Code::E0810) else { return };
+    let marked = |&k: &usize| {
+        let stmt = &w.ast.stmt(w.cx.pending[k].stmt).kind;
+        w.checked[k] == Some(Clock::SAMPLE)
+            && matches!(stmt, StmtKind::Let { default: Some(x), .. } if x.mark == d.span)
+    };
+    let Some(ks) = w.loops.iter().find(|ks| ks.iter().any(marked)) else { return };
+    // The mix check already follows event values through other bindings.
+    let owner = |m: &Mixed| w.cx.scopes.innermost_let(m.root).map(|k| w.component[k]);
+    if mixed.iter().any(|m| owner(m) == Some(w.component[ks[0]])) {
+        return;
+    }
+    let mut todo: Vec<_> = ks.iter().map(|&k| w.cx.pending[k].init).collect();
+    while let Some(e) = todo.pop() {
+        if w.out.exprs.get(&e).is_some_and(|c| c.is_event()) {
+            return;
+        }
+        todo.extend(w.ast.value_exprs(e));
+    }
+    d.notes.push(onsa_diag::Note::rule("a loop that reads no event value ticks at the body's `sample` clock (§11.3)"));
 }
 
 impl<'w, 'a> Mix<'w, 'a> {

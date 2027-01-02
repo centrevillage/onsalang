@@ -129,8 +129,44 @@ impl Walk<'_> {
         self.body.expr_types.get(&e).copied().unwrap_or(self.error)
     }
 
-    /// §11.3: the value type of a `let` of the body is Copy (E0810).
-    pub(super) fn check_let(&mut self, p: &PendingLet) {
+    /// §11.11: a default has its own clock, independent of the initializer.
+    pub(super) fn check_default(&mut self, e: ExprId, limit: Clock) {
+        let span = self.ast.expr(e).span;
+        // This is not a statement to insert a lifted binding before.
+        let outer = self.stmt.take();
+        let c = grounded(self.expr(e).expect("clock at Check"));
+        self.settle(e, c);
+        if readable_at(c, limit).is_err() {
+            let what = if limit == Clock::Const {
+                "the `default` of an event input must be a constant"
+            } else {
+                "the `default` of a `let` must be at the clock `init` or a constant"
+            };
+            self.err(Code::E0815, span, format!("{what}, but this expression is at `{}` (§11.11)", shown(c, span)));
+        }
+        self.stmt = outer;
+    }
+
+    /// §11.3, §11.11: a `let` binds a Copy value. Only an event value has a default.
+    pub(super) fn check_let(&mut self, p: &PendingLet, default: Option<Span>, c: Clock) {
+        if let Some(mark) = default
+            && !c.is_event()
+            && c != Clock::Error
+            // An invalid `at` still gives its clock. Keep the error on the right.
+            && self.diag.as_ref().is_none_or(|d| !self.ast.expr(p.init).span.contains(d.span.start))
+        {
+            let msg = format!(
+                "a `let` with `default` must bind an event value, but this value is at `{}` (§11.11)",
+                shown(c, mark)
+            );
+            let mut d = Diagnostic::new(Stage::Flow, Code::E0810, mark, msg).with_found(self.src(mark));
+            if matches!(c, Clock::Tick(_)) {
+                d = d.with_rule("give the initial value to the delay, as in `prev~(^y, 0.5)`");
+            } else {
+                d = d.with_rule("write `default` on an event input or a `let` that binds an event value");
+            }
+            self.report(d);
+        }
         if self.checking()
             && let Some(d) = crate::signal::not_copy_signal(self.a, self.ty_of(p.init), p.span)
         {
@@ -719,7 +755,8 @@ impl Walk<'_> {
             bare = *x;
         }
         let feedback = matches!(self.ast.expr(bare).kind, ExprKind::Feedback(_));
-        if promotable(c, to) && !inside && !feedback {
+        // In a default, the promoted delay itself would be too fast (§11.11).
+        if self.stmt.is_some() && promotable(c, to) && !inside && !feedback {
             let wrap = Slot::Operand(OperandPlace::AsAtLeft).wraps(Form::of(self.ast, first));
             let (open, close) = if wrap { ("(", ")") } else { ("", "") };
             let (shown, per) = (to.shown(span), per_tick(to, span));

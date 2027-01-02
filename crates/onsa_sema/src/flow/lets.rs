@@ -236,9 +236,10 @@ impl Uses {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Scopes {
     body: Option<ExprId>,
-    /// M11-03: numbered, but not typed or walked until event defaults are supported.
+    // SPEC-GAP(S-1645): statements in a default are numbered and typed,
+    // but the clock walk skips the entire default that contains them.
     #[serde(skip)]
-    pub(super) defaults: Vec<std::ops::Range<usize>>,
+    pub(super) defaults: HashMap<usize, std::ops::Range<usize>>,
     inner: HashMap<ExprId, usize>,
     /// Lexical par of a binding, independent of the path taken by marking.
     pub(super) replica: HashMap<usize, ExprId>,
@@ -307,7 +308,9 @@ impl FlowCx {
                 });
                 if let Some(d) = default {
                     self.visit_lets(ast, d.value, Some(k), replica);
-                    self.scopes.defaults.push(k + 1..self.pending.len());
+                    if self.pending.len() > k + 1 {
+                        self.scopes.defaults.insert(k, k + 1..self.pending.len());
+                    }
                 }
                 self.visit_lets(ast, init, Some(k), replica);
             }

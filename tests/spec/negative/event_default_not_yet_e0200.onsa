@@ -1,12 +1,14 @@
 // onsa.toml
 // [test]
-// spec = ["§11.11", "§2.2", "§18.1"]
+// spec = ["§11.11", "§11.2", "§2.2", "§4.7", "§18.1"]
 // fixes = 0
 
 // A `default` written where §11.11 takes it is E0200 until the unit that gives it a meaning is in (M11-03; §18.1: "仕様にあってコンパイラがまだ
 // 扱えないもの（機能の一部の形を含む）を含む。コンパイラは扱えない形を黙って誤った結果にせず、検出した位置で E0200 にする"). The later units of M11-03
 // change these expectations: a form that they give a meaning loses its marker. Each unit is otherwise a program. A unit with both forms has one
 // error, the first of them (§18.1: "一つの単位の中では、最初のエラーで検査を止める").
+// The last two groups of this file do not change with those units: the blocks with statements (S-1645) and the E0420 of a head that a later
+// `default` or a literal does not give.
 
 pub const K: U32 = 5
 
@@ -63,4 +65,93 @@ flow part(e: U32 at event default 3) -> U32 at sample { //~ E0200
 
 pub flow calls_the_part(m: U32 at event) -> U32 at sample {
   part~(m)
+}
+
+// ---- a block with statements inside the expression of a `default` (S-1645: closed in this version) ----
+
+// The block, its first statement and the word `default` are on one line, which is the line of the marker.
+
+pub flow a_block_with_statements_in_a_let(e: U32 at event) -> U32 at sample {
+  let n default { let k = 2 //~ E0200
+    k * 3 } = e
+  n
+}
+
+pub flow a_branch_with_statements_in_a_let(e: U32 at event) -> U32 at sample {
+  let n default if K > 1 { let k = K //~ E0200
+    k } else { 0 } = e
+  n
+}
+
+pub flow a_block_with_statements_in_an_inner_let(e: U32 at event) -> U32 at sample {
+  let y = {
+    let n default { let k = 2 //~ E0200
+      k * 3 } = e
+    n
+  }
+  y
+}
+
+pub flow a_block_with_statements_in_an_input(e: U32 at event default { let k = 2 //~ E0200
+  k * 3 }) -> U32 at sample {
+  e
+}
+
+pub flow a_branch_with_statements_in_an_input(e: U32 at event default if true { let k = 2 //~ E0200
+  k } else { 0 }) -> U32 at sample {
+  e
+}
+
+flow part_with_a_block_in_an_input(e: U32 at event default { let k = K //~ E0200
+  k }) -> U32 at sample {
+  e
+}
+
+// ---- the head of a type is not read from a later `default` or from a literal (§11.2, §4.7) ----
+
+// The `default` of a later `let` is not looked at: where `^b` is read before `b`, its head is not known (E0420).
+
+pub struct Stereo {
+  l: F32,
+  r: F32,
+}
+
+pub const SILENT: Stereo = Stereo { l: 0.0, r: 0.0 }
+
+pub flow a_field_before_the_later_default(e: F32 at event) -> F32 at sample {
+  let a = prev~(^b).l //~ E0420
+  let b default SILENT = Stereo { l: e, r: e }
+  a + b.r
+}
+
+pub flow a_method_before_the_later_default(e: U32 at event) -> U32 at sample {
+  let a = prev~(^b).checked_add(1) //~ E0420
+  let b default K = e
+  b
+}
+
+// A literal alone does not decide the head: a method on `^name` in the right side stays E0420.
+
+pub flow a_method_with_a_literal_default(e: U32 at event) -> U32 at sample {
+  let n default 0 = match prev~(^n).checked_add(e) { //~ E0420
+    Some(v) => v,
+    None => e,
+  }
+  n
+}
+
+pub flow a_method_with_a_float_literal_default(e: F32 at event) -> F32 at sample {
+  let g default 0.5 = if prev~(^g).to_bits() == 0 { e } else { 1.0 } //~ E0420
+  g
+}
+
+pub flow a_method_with_a_literal_default_in_par(e: U32 at event) -> U32 at sample {
+  let ps = par i in 0 ..< 2 {
+    let n default 0 = match prev~(^n).checked_add(e) { //~ E0420
+      Some(v) => v,
+      None => e,
+    }
+    n
+  }
+  ps[0] + ps[1]
 }
