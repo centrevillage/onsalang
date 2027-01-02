@@ -8,6 +8,7 @@
     tools/work.py apply <patch> [--to DIR]
     tools/work.py done <worktree> [--discard] [--session ID] [--scratchpad DIR] [--main DIR]
     tools/work.py close [--dry-run] [--session ID] [--scratchpad DIR] [--main DIR]
+    tools/work.py prune [--dry-run]
     tools/work.py remove <path> [--session ID] [--scratchpad DIR] [--main DIR]
     tools/work.py sync [--apply PATCH] [-m SUBJECT] [--tree DIR]
     tools/work.py lines [WORKTREE] [--base B] [--estimate N] [--tree DIR]
@@ -142,6 +143,7 @@ the tree or checks paths out. Exit 0 on success, 1 when a step fails, the patch 
 before applying, 2 on a usage error.
 """
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -917,6 +919,8 @@ def settle(main, e, args, discard=False, dry=False, err=False):
         f" ({e.branch})" if e.path and e.branch else "") + f": {v.why}"  # fmt: skip
     print(line, file=sys.stderr if err and not go else sys.stdout)
     if not go:
+        if args.cmd == "close" and e.path and v.kind in ("changed", "ignored"):
+            prune(e.path, dry)
         return False
     if args.scratchpad is None:
         print("  reports: not checked (no --scratchpad)")
@@ -982,29 +986,45 @@ def close(args):
             print(f"  failed: {x}")
             failed += 1
     print(f"close: {went} {'to remove' if args.dry_run else 'removed'}, {kept} kept, {failed} failed")
-    prune_incremental(main, args.dry_run)
+    prune(main, args.dry_run)
     return 1 if failed else 0
 
 
-def prune_incremental(main, dry):
-    """At a break (`close`, X-38): the incremental caches of the main tree's dev builds go when its `target/debug`
-    is over the gate's limit. The dependencies and the binaries stay: the next build makes the workspace's crates
-    again once. Not while the sweep's runner lives, which builds there."""
-    target = Path(main) / "target"
-    if gate_runs.debug_dir_warning(target, gate_steps.DEBUG_DIR_LIMIT) is None:
+def prune(tree, dry):
+    """Drop incremental caches and unpacked debug objects (X-40), in the main tree only over the gate's limit."""
+    target = tree / "target"
+    debug = target / "debug"
+    if not debug.is_dir() or debug.resolve() != debug or (debug / "deps").is_symlink():
         return
-    inc = target / "debug" / "incremental"
-    with gate_runs.request_lock(main):
-        lock = gate_runs.try_runner(main)
+    if repo.tree_kind(tree) != "worktree" and gate_runs.debug_dir_warning(target, gate_steps.DEBUG_DIR_LIMIT) is None:
+        return
+    inc = debug / "incremental"
+    with gate_runs.request_lock(tree):
+        lock = gate_runs.try_runner(tree)
     if lock is None:
-        print(f"close: {inc} kept: the sweep runs (target/debug is over the gate's limit)")
+        print(f"prune: {debug} kept: the sweep runs")
         return
     lock.close()
-    if dry:
-        print(f"close: would remove {inc} (target/debug is over the gate's limit)")
-        return
-    shutil.rmtree(inc, ignore_errors=True)
-    print(f"close: removed {inc} (target/debug was over the gate's limit)")
+    with (debug / ".cargo-lock").open("a") as cargo:
+        try:
+            fcntl.flock(cargo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"prune: {debug} kept: cargo is building")
+            return
+        count = size = 0
+        for p in (debug / "deps").glob("*.o"):
+            if p.is_file(follow_symlinks=False):
+                count += 1
+                size += p.stat().st_size
+                if not dry:
+                    p.unlink()
+        if inc.is_dir(follow_symlinks=False):
+            for root, _, files in inc.walk():
+                count += len(files)
+                size += sum((root / name).lstat().st_size for name in files)
+            if not dry:
+                shutil.rmtree(inc)
+        print(f"prune: {'would remove' if dry else 'removed'} {count} files ({size} bytes) from {debug}")
 
 
 # ---------------------------------------------------------------- an agent's sync, the parent's commit (U6)
@@ -1596,6 +1616,9 @@ COMMANDS = {
                "全ての作業ツリー（.claude/worktrees/ の下）と worktree- の枝に同じ判定を当て、消せるものを消し、残すものを理由と並べる",
                "区切りで。--dry-run は消さずに表だけを出す。主のツリーの未コミットの数も出す",
                "work.py close --dry-run --session <ID> --scratchpad <scratchpad>"),
+    "prune": C(lambda p: p.add_argument("--dry-run", action="store_true"), lambda a: prune(ROOT, a.dry_run) or 0,
+               ("parent",), "この木の target/debug の deps/*.o と incremental/ を消す（主の木は gate の上限を超えたときだけ）",
+               "gate の警告が出たとき。--dry-run で消す数と大きさを見る", "work.py prune --dry-run"),
     "remove": C(clean_args(("path", "the worktree's path (WorktreeRemove's worktree_path)")), remove, ("parent",),
                 "一つの作業ツリーに同じ判定を当て、消せるなら消して終了 0、残すなら理由を stderr に書いて終了 1",
                 "WorktreeRemove のフックが呼ぶ（Claude Code は 0 でない終了で作業ツリーを残す）",

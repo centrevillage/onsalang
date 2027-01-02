@@ -295,7 +295,7 @@ def auto_line(root, rows, k):
 
 def debug_dir_warning(target, limit):
     """The warning when `<target>/debug` takes more than `limit` bytes on the disk, else None. Cargo
-    does not remove the outputs of the builds before; `cargo clean --profile dev` does."""
+    leaves old debug objects behind; `tools/work.py prune` removes them."""
     debug = Path(target) / "debug"
     size = 0
     for dirpath, _, names in os.walk(debug):
@@ -306,7 +306,7 @@ def debug_dir_warning(target, limit):
                 continue  # removed meanwhile
     if size <= limit:
         return None
-    return f"warning: {debug} takes {size / 2**30:.1f} GB, over {limit / 2**30:.0f} GB: run `cargo clean --profile dev`"
+    return f"warning: {debug} takes {size / 2**30:.1f} GB, over {limit / 2**30:.0f} GB: run `tools/work.py prune`"
 
 
 def save_base(root, keep, out=print, build=None, target_directory=None, debug_limit=None):

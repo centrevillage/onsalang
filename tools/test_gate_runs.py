@@ -67,7 +67,7 @@ class SaveBase(unittest.TestCase):
         (self.target / "debug" / "deps" / "x.o").write_bytes(b"\0" * 65536)
         self.assertIsNone(gate_runs.debug_dir_warning(self.target, 2**30))
         warning = gate_runs.debug_dir_warning(self.target, 1024)
-        self.assertTrue(warning.startswith("warning: ") and "cargo clean --profile dev" in warning, warning)
+        self.assertTrue(warning.startswith("warning: ") and "tools/work.py prune" in warning, warning)
         lines = []
         code = gate_runs.save_base(self.root, 2, out=lines.append, build=self.build,
                                    target_directory=lambda r: self.target, debug_limit=1024)  # fmt: skip

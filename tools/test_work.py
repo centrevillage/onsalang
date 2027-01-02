@@ -3,6 +3,7 @@
 
 Alone: python3 -B tools/test_work.py
 """
+import fcntl
 import io
 import json
 import os
@@ -711,27 +712,72 @@ class Work(unittest.TestCase):
         self.assertEqual(self.clean("done", self.main)[0], 1)  # the main tree is never one
         self.assertTrue(self.main.is_dir())
 
+    def build_files(self, tree):
+        debug = tree / "target" / "debug"
+        for name in ("incremental/crate-x/a.bin", "deps/a.o", "deps/b.o", "deps/b.rlib", "deps/c.rmeta",
+                     "deps/d.d", "deps/bin", "deps/sub/nested.o", "onsa"):
+            path = debug / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * 8192)
+        (debug / ".cargo-lock").touch()
+        return debug
+
+    def check_build(self, debug, kept):
+        for name in ("incremental", "incremental/crate-x/a.bin", "deps/a.o", "deps/b.o"):
+            self.assertEqual((debug / name).exists(), kept, debug / name)
+        for name in ("deps/b.rlib", "deps/c.rmeta", "deps/d.d", "deps/bin", "deps/sub/nested.o", "onsa"):
+            self.assertTrue((debug / name).is_file(), debug / name)
+
     def test_close_prunes_the_incremental_caches_over_the_limit(self):
-        inc = self.main / "target" / "debug" / "incremental"
-        (inc / "crate-x").mkdir(parents=True)
-        (inc / "crate-x" / "a.bin").write_bytes(b"x" * 8192)
-        kept = self.main / "target" / "debug" / "deps"
-        kept.mkdir()
-        (kept / "b.rlib").write_bytes(b"y" * 8192)
+        debug = self.build_files(self.main)
         code, lines = self.clean("close")
-        self.assertEqual((code, inc.is_dir()), (0, True))  # under the limit: nothing said, nothing removed
-        self.assertFalse([x for x in lines if "incremental" in x], lines)
+        self.assertEqual(code, 0)
+        self.check_build(debug, True)
+        self.assertFalse([x for x in lines if x.startswith("prune:")], lines)
         with mock.patch.object(work.gate_steps, "DEBUG_DIR_LIMIT", 4096):
             code, lines = self.clean("close", "--dry-run")
-            self.assertEqual((code, lines[-1], inc.is_dir()),
-                             (0, f"close: would remove {inc} (target/debug is over the gate's limit)", True))
-            with mock.patch.object(work.gate_runs, "try_runner", return_value=None):
+            self.assertEqual((code, lines[-1]), (0, f"prune: would remove 3 files (24576 bytes) from {debug}"))
+            self.check_build(debug, True)
+            with gate_runs.request_lock(self.main):
+                runner = gate_runs.try_runner(self.main)
+            with runner:
                 code, lines = self.clean("close")
-            self.assertEqual((lines[-1], inc.is_dir()),
-                             (f"close: {inc} kept: the sweep runs (target/debug is over the gate's limit)", True))
+            self.assertEqual(code, 0, lines)
+            self.assertIn("the sweep runs", lines[-1])
+            self.check_build(debug, True)
             code, lines = self.clean("close")
-        self.assertEqual((code, lines[-1]), (0, f"close: removed {inc} (target/debug was over the gate's limit)"))
-        self.assertEqual((inc.exists(), (kept / "b.rlib").is_file()), (False, True))
+        self.assertEqual((code, lines[-1]), (0, f"prune: removed 3 files (24576 bytes) from {debug}"))
+        self.check_build(debug, False)
+
+    def test_close_prunes_only_idle_kept_worktrees(self):
+        idle, live, busy = (work.new(n, self.main) for n in ("idle", "live", "busy"))
+        for tree in (idle, live, busy):
+            (tree / "a.txt").write_text("changed\n")
+        self.record(live)
+        a, b, c = map(self.build_files, (idle, live, busy))
+        with (c / ".cargo-lock").open() as cargo:
+            fcntl.flock(cargo, fcntl.LOCK_EX)
+            self.assertEqual(self.clean("close", "--dry-run")[0], 0)
+            self.check_build(a, True)
+            code, lines = self.clean("close")
+        self.assertEqual(code, 0, lines)
+        self.assertIn(f"prune: removed 3 files (24576 bytes) from {a}", lines)
+        self.check_build(a, False)
+        self.check_build(b, True)
+        self.check_build(c, True)
+
+    def test_prune_targets_just_this_tree(self):
+        wt = work.new("this", self.main)
+        debug, main = self.build_files(wt), self.build_files(self.main)
+        with mock.patch.object(work, "ROOT", self.main):
+            self.assertEqual(quiet_out(work.main, ["prune"]), (0, []))
+        self.check_build(main, True)
+        with mock.patch.object(work, "ROOT", wt):
+            self.assertEqual(quiet_out(work.main, ["prune", "--dry-run"])[0], 0)
+            self.check_build(debug, True)
+            self.assertEqual(quiet_out(work.main, ["prune"])[0], 0)
+        self.check_build(debug, False)
+        self.check_build(main, True)
 
     def test_the_hook_worktree_remove(self):
         def hook(path, session="s1"):
@@ -1006,7 +1052,7 @@ class Work(unittest.TestCase):
         self.assertEqual([x.split()[0] for x in quiet_out(work.main, ["help"])[1][: len(names)]], names)
         # in the order of the work (X-9 U8): an agent's first command first
         self.assertEqual(names, ["sync", "lines", "new", "take", "patch", "check", "apply", "waits", "commit", "done", "close",
-                                 "remove", "notes"])  # fmt: skip
+                                 "prune", "remove", "notes"])  # fmt: skip
         self.assertEqual(quiet_out(work.main, ["help", "--role", "i"])[1][0].split()[0], "sync")
 
 
