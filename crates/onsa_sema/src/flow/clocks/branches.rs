@@ -44,6 +44,10 @@ impl Sel {
         self.0.ok().and_then(|(c, _)| c)
     }
 
+    pub(super) fn slow(self) -> bool {
+        matches!(self.clock(), Some(Clock::Tick(k)) if k.slower_than_body())
+    }
+
     /// Whether it is read at the stage of the event `src` (§11.11).
     fn read_at(self, src: EventSrc) -> bool {
         self.0.is_ok_and(|(c, _)| c.is_none_or(|c| readable_at(c, Clock::Event(src)).is_ok()))
@@ -189,7 +193,7 @@ impl Walk<'_> {
                 if self.checking() {
                     for site in &self.sites {
                         if let Site::Branch { sel, .. } = *site
-                            && matches!(sel.clock(), Some(Clock::Tick(k)) if k.slower_than_body())
+                            && sel.slow()
                         {
                             self.slow_choices.push((head, whole));
                             break;
@@ -224,7 +228,7 @@ impl Walk<'_> {
     /// The first input, then the output, of the instance of `g` at `head` at
     /// a tick slower than the `sample` of the body in the frame of its chain
     /// (§11.9), none of a chain with an N in error.
-    fn slow_port(&self, head: ExprId, g: DefId) -> Option<Clock> {
+    pub(super) fn slow_port(&self, head: ExprId, g: DefId) -> Option<Clock> {
         let (f, frame) = (self.a.def(g).as_flow()?, self.frame_of(head)?);
         let ports = f.inputs.iter().map(|i| i.caller_clock()).chain([f.out_clock]);
         let ticks = ports.filter(|c| matches!(c, Clock::Tick(_))).map(|c| rebase(c, frame));

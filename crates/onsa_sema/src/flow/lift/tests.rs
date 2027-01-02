@@ -181,7 +181,8 @@ fn lift_before_the_inner_let_or_tail_outside_every_forbidden_place() {
     if x > 0.0 { prev~(a) } else { x } })
 }
 ";
-    assert!(lifted(src, Code::E0811).contains("    let prev_0 = prev~(a)\n    if"));
+    // The only block that sees a is in the first argument of a delay.
+    assert_eq!(kinds(src), (Code::E0811, 0, 0));
 }
 
 /// No lift takes a `^name` out of the first argument of the delay around it
@@ -282,17 +283,17 @@ fn the_lift_of_a_delay_names_no_tick() {
 }
 
 #[test]
-fn an_inner_lift_keeps_the_outer_delay_of_a_past_read() {
+fn a_lift_out_of_a_delay_must_take_a_delay_with_a_past_read() {
     let src = "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   let y = prev~({
     if c { prev~(^y) } else { x }
   })
   y
 }";
-    assert!(lifted(src, Code::E0811).contains("prev~({\n    let prev_0 = prev~(^y)"));
+    assert!(lifted(src, Code::E0811).contains("let prev_0 = prev~(^y)\n  let y = prev~({"));
     // Only the enclosing delay covers this read, outside the inner delay.
     let src = src.replace("prev~(^y)", "(par i in 0 ..< 2 { prev~(x) + ^y })[0]");
-    assert!(lifted(&src, Code::E0811).contains("prev~({\n    let par_0 = par i in 0 ..< 2 { prev~(x) + ^y }"));
+    assert_eq!(kinds(&src), (Code::E0811, 0, 0));
 }
 
 #[test]

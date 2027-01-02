@@ -353,32 +353,6 @@ fn check_one(a: &mut Analysis, flat: &[&Package], bound: &mut HashMap<ModId, Has
     let _scope = onsa_diag::internal::item_scope(def.span);
     let m = def.module;
     let Some(module) = a.modules.source(flat, m) else { return };
-    let mark = a.diagnostics.len();
-    check_in(a, flat, bound, id, module);
-    if let [d] = &a.diagnostics[mark..]
-        && d.stage == Stage::Flow
-        && matches!(d.code, Code::E0806 | Code::E0811)
-    {
-        let mut d = a.diagnostics.pop().unwrap();
-        let fixes = std::mem::take(&mut d.fixes);
-        if let Some(fix) = fixes.into_iter().find(|f| fits(a, flat, id, module, f) == Some(true)) {
-            d.message.push_str(". Move it to a `let` in the innermost block where it is allowed");
-            d.fixes.push(fix);
-        } else {
-            d = d.with_rule("moving this expression may lose a binding or its enclosing delay. Wrap the computation in a flow to stop it when skipped, or move it and the `let`s it reads before the conditional expression to keep it running (§11.5)");
-        }
-        a.diagnostics.push(d);
-    }
-}
-
-fn check_in(
-    a: &mut Analysis,
-    flat: &[&Package],
-    bound: &mut HashMap<ModId, HashSet<String>>,
-    id: DefId,
-    module: &crate::Module,
-) {
-    let m = a.def(id).module;
     let Some((self_ty, body, ret)) = body_of(a, id) else { return };
     let generics = generics_of(a, id);
     if a.skip_body(id, module) {
@@ -427,28 +401,6 @@ fn check_in(
             a.bodies.insert(id, info);
         }
     }
-}
-
-/// Read only the edited flow on a private analysis. Discard any further
-/// lift request, so the check never tries a candidate recursively.
-fn fits(a: &Analysis, flat: &[&Package], id: DefId, src: &crate::Module, fix: &Fix) -> Option<bool> {
-    let insert = &fix.edits()[0];
-    let start = insert.span.start;
-    let text = onsa_diag::apply_text(&src.text, &fix.edits().iter().collect::<Vec<_>>()).expect("lift edits");
-    let parsed = crate::parse_file(src.file, &text);
-    let module = crate::Module::new(src.segments.clone(), src.file, text, parsed);
-    let item = module.parsed.ast.items.get(a.def(id).item?.0 as usize)?;
-    let onsa_syntax::ast::ItemKind::Flow(f) = crate::sig::item_kind(&item.kind) else { return None };
-    let mut a = a.clone();
-    let DefKind::Flow(flow) = &mut a.defs[id.0 as usize].kind else { return None };
-    flow.body = f.body;
-    let names = crate::names::body::lifted_names(&mut a, id, &module)?;
-    a.names.insert(id, names);
-    let mark = a.diagnostics.len();
-    check_in(&mut a, flat, &mut HashMap::default(), id, &module);
-    Some(a.diagnostics[mark..].iter().all(|d| {
-        d.feature != Some(Feature::InnerLet) && !(start..start + insert.replace.len() as u32).contains(&d.span.start)
-    }))
 }
 
 /// The generic parameters the body and the signature of `def` see: those of

@@ -559,17 +559,6 @@ pub(crate) fn walk_bodies(pkg: &Package, a: &mut Analysis) {
     cycles::report(&flat, a);
 }
 
-pub(crate) fn lifted_names(a: &mut Analysis, id: DefId, module: &crate::Module) -> Option<BodyNames> {
-    let f = a.def(id).as_flow()?;
-    let src = (&module.parsed.ast, module.text.as_str());
-    let generics = crate::body::generics_of(a, id);
-    let mut w = Walker::new(a, id, src.0, src.1, (&generics, None, f.body));
-    w.walk_flow(&f.inputs, f.body).ok()?;
-    let (mut names, sites) = (w.out, (w.type_sites, w.flow_types));
-    names.complete = true;
-    lower_types(a, id, src, (&generics, None), sites, &mut names).is_none().then_some(names)
-}
-
 /// Lower the types written in the body of `def`, in the order of the walk
 /// (`sites`, those before the name that stopped it), into the record: the
 /// first error of the names stage among them comes before that name's, and

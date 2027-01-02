@@ -436,15 +436,14 @@ impl Walk<'_> {
     // `Clock::Error` on false), so an `at` around it reports nothing.
     pub(super) fn stateful_here(&mut self, e: ExprId, thing: Thing, kind: &str, frame: Option<ClockFrame>) -> bool {
         let delay = matches!(thing, Thing::Delay);
-        let forbids = |delay: bool| {
+        let forbids = |outside_branches: bool, lifting: bool| {
             move |s: &&Site| match **s {
-                Site::Branch { past, .. } => past || delay,
+                Site::Branch { past, sel, .. } => past || outside_branches || (lifting && sel.slow()),
                 Site::Choose(_) | Site::Right(_) => true,
             }
         };
         let (span, bare) = (self.ast.expr(e).span, self.ast.bare());
-        let mut forbidden = self.sites.iter().filter(forbids(delay));
-        let Some(&site) = forbidden.next_back() else {
+        let Some(&site) = self.sites.iter().rev().find(forbids(delay, false)) else {
             if self.checking() && !self.sites.is_empty() {
                 self.branch_site(e);
             }
@@ -461,7 +460,7 @@ impl Walk<'_> {
         };
         // The note is of the innermost place that forbids a flow call, one
         // that wraps a delay too: none, a delay is wrapped (§11.5).
-        let rule = match self.sites.iter().rev().find(forbids(false)) {
+        let rule = match self.sites.iter().rev().find(forbids(false, false)) {
             None => Some(WRAP_DELAY),
             Some(Site::Branch { .. }) => Some(TAKE_OUT),
             Some(_) => None,
@@ -471,12 +470,43 @@ impl Walk<'_> {
             d = d.with_rule(rule);
         }
         // Diagnose the innermost violation, but move past the outermost.
-        let outside = match *forbidden.next().unwrap_or(&site) {
+        let outside_branches = delay || self.holds_delay(e) || !self.plain(e);
+        let outside = match *self.sites.iter().find(forbids(outside_branches, true)).unwrap_or(&site) {
             Site::Branch { body, .. } | Site::Choose(body) | Site::Right(body) => body,
         };
-        d.fixes = self.lift(e, outside, kind, frame);
+        if let Some(fix) = self.lift(e, outside, kind, frame) {
+            d.message.push_str(". Move it to a `let` in the innermost block where it is allowed");
+            d.fixes.push(fix);
+        } else {
+            d = d.with_rule("moving this expression may lose a binding or its enclosing delay. Wrap the computation in a flow to stop it when skipped, or move it and the `let`s it reads before the conditional expression to keep it running (§11.5)");
+        }
         self.report(d);
         false
+    }
+
+    /// A lift can stay in a branch only for plain instances throughout
+    /// the moved expression. Events, rate changes and resets can depend
+    /// on the enclosing computation (§11.5, §11.9–§11.11).
+    fn plain(&self, e: ExprId) -> bool {
+        let mut todo = vec![e];
+        while let Some(x) = todo.pop() {
+            if let Some(&i) = self.calls.get(&x)
+                && let NodeKind::Instance(g) = self.cx.calls[i].kind
+            {
+                let Some(f) = self.a.def(g).as_flow() else { return false };
+                if self.slow_port(x, g).is_some()
+                    || f.first_port(|c| !matches!(c, Clock::Const | Clock::Init | Clock::Param | Clock::SAMPLE))
+                        .is_some()
+                    || self.cx.chains.get(&x).is_some_and(|chain| {
+                        chain.mods.iter().any(|m| m.plan.modifier != crate::flow_names::Modifier::When)
+                    })
+                {
+                    return false;
+                }
+            }
+            todo.extend(self.ast.work_exprs(x));
+        }
+        true
     }
 
     /// Whether the body `e` of a `par` holds a built-in delay, by the calls

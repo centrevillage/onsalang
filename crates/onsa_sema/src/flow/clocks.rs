@@ -770,8 +770,8 @@ impl Walk<'_> {
     /// The candidate that lifts the thing with state `e` of the kind `kind`
     /// in the frame `frame` (none of a delay: its tick is not named) into a
     /// `let` before its statement ([`lift::lift`]).
-    fn lift(&self, e: ExprId, outside: ExprId, kind: &str, frame: Option<ClockFrame>) -> Vec<Fix> {
-        let Some(stmt) = self.stmt else { return Vec::new() };
+    fn lift(&self, e: ExprId, outside: ExprId, kind: &str, frame: Option<ClockFrame>) -> Option<Fix> {
+        let stmt = self.stmt?;
         let body = lift::Body { a: self.a, def: self.def, ast: self.ast, text: self.text, names: self.names };
         let per = frame.map(|f| checks::per_tick(f.tick(), self.ast.expr(e).span));
         let branch = self.sites.iter().find_map(|site| match site {
