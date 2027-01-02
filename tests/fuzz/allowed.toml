@@ -53,7 +53,7 @@ note = "an input with two errors: the nested old delays `prev(prev(), )`, outer 
 
 [[allowed]]
 class = "fix|E0811|add `…`|E0801"
-left = "`…` is defined below; names are defined from the top, and a later `…` is read as"
+left = "`…` is used before its definition. Only the first argument of a delay can read `"
 input = "tests/fuzz/52a71840.onsa"
 reasons = ["S-236", "S-267"]
 note = "an input with two errors: the old delay `delay(y,0)` without its `~` reads the `let y` it defines with no `^`; the candidate of the E0811 adds the `~` and the E0801 of the same names stage shows (tests/spec/negative/flow_old_delays.onsa, `leaves`)"

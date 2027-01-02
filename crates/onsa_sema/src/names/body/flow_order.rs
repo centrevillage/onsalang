@@ -251,7 +251,7 @@ impl Walker<'_> {
         let Some(b) = later else { return resolved };
         let name = &head.name;
         let msg = format!(
-            "`{name}` is defined below; names are defined from the top, and a later `let` is read as `^{name}` in the first argument of `prev~` / `delay~` / `vdelay~` (§11.2)"
+            "`{name}` is used before its definition. Only the first argument of a delay can read `^{name}`, and the `let` must be outside the innermost such argument (§11.2)"
         );
         let d = Diagnostic::new(Stage::Names, Code::E0801, head.span, msg)
             .with_found(name.clone())
@@ -306,7 +306,7 @@ impl Walker<'_> {
             return Ok(());
         }
         let msg = format!(
-            "`^{0}` reads the later `{0}`, which only the first argument of `prev~` / `delay~` / `vdelay~` may do (§11.2)",
+            "`^{0}` must occur in the first argument of `prev~`, `delay~` or `vdelay~`, with `{0}` defined outside the innermost such argument (§11.2)",
             name.name
         );
         let d = Diagnostic::new(Stage::Names, Code::E0801, span, msg).with_note(self.let_of(b), "defined here");

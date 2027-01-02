@@ -183,7 +183,7 @@ impl Walk<'_> {
                     c.shown(self.ast.expr(whole).span)
                 );
                 Diagnostic::new(Stage::Flow, Code::E0815, self.ast.expr(whole).span, msg)
-                    .with_rule("wrap the call and its conversion in one flow and call that flow here, or bind the call with a `let` before the branch (§11.5)")
+                    .with_rule("wrap the call and its conversion in one flow and call that flow here, or bind the call with a `let` outside all enclosing branches (§11.5)")
             }),
             (None, None) => {
                 if self.checking() {
@@ -215,7 +215,7 @@ impl Walk<'_> {
             }
             let span = self.ast.expr(whole).span;
             let msg = "the condition that chooses this call in a branch is at a tick slower than the `sample` of the body (§11.5)";
-            let rule = "write `at sample` on the condition, or bind the call with a `let` before the branch and add `when~` (§11.5)";
+            let rule = "write `at sample` on the condition, or bind the call with a `let` outside all enclosing branches and add `when~` (§11.5)";
             let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg).with_found(self.src(span));
             self.report(d.with_rule(rule));
         }
@@ -244,7 +244,7 @@ impl Walk<'_> {
         let word = if matches!(self.ast.expr(o.head).kind, ExprKind::Match { .. }) { "match" } else { "if" };
         Diagnostic::new(Stage::Flow, Code::E0815, span, msg)
             .with_note(self.ast.expr(o.head).span, format!("this `{word}` chooses the branch by values at {by}"))
-            .with_rule("bind the call with a `let` before the branch, which runs it always, or write `.when~(c)` on that `let`, which stops its ticks of `sample` alone and takes the events (§11.5)")
+            .with_rule("bind the call with a `let` outside all enclosing branches, which runs it always, or write `.when~(c)` on that `let`, which stops its ticks of `sample` alone and takes the events (§11.5)")
     }
 
     /// The clock `c` of the `if` / `match` `e` with no `~`, or of a later
@@ -264,7 +264,7 @@ impl Walk<'_> {
             let word = if matches!(self.ast.expr(e).kind, ExprKind::Match { .. }) { "match" } else { "if" };
             let at = self.ast.expr(whole).span;
             let msg = "the events this call in a branch gives would be the clock of the `if` / `match` around it, which chooses it at another stage (§11.5, §11.11)";
-            let mut rule = "bind the call with a `let` before the branch, which gives its events always, or stop it with `.when~(c)` on that `let` (§11.5)".to_string();
+            let mut rule = "bind the call with a `let` outside all enclosing branches, which gives its events always, or stop it with `.when~(c)` on that `let` (§11.5)".to_string();
             let f = match self.cx.calls[i].kind {
                 NodeKind::Instance(g) => self.a.def(g).as_flow(),
                 NodeKind::Delay(..) => None,

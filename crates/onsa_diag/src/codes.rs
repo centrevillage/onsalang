@@ -465,6 +465,8 @@ fn explain_text(code: &str) -> Option<String> {
     match code {
         "E0010" => Some(include_str!("../explain/E0010.md").to_string()),
         "E0200" => Some(crate::unsupported::explain()),
+        "E0309" => Some(include_str!("../explain/E0309.md").to_string()),
+        "E0801" => Some(include_str!("../explain/E0801.md").to_string()),
         "E0806" => Some(include_str!("../explain/E0806.md").to_string()),
         "E0811" => Some(include_str!("../explain/E0811.md").to_string()),
         "E0815" => Some(include_str!("../explain/E0815.md").to_string()),

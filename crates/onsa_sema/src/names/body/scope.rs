@@ -232,7 +232,7 @@ pub(crate) fn unused_binding(b: &Binding, ast: &Ast, readers: Vec<Span>) -> Diag
     let message = match b.reads {
         0 => format!("`{}` is bound and never read; a value that is not used is bound to `_` (§5.1)", b.name),
         _ => format!(
-            "`{}` is read only where the output and no `let _` reach; a value that is not used is bound to `_` (§5.1)",
+            "`{}` is unreachable from the flow output. In each block, follow reads from the block value and any `let _` statements (§5.1)",
             b.name
         ),
     };
@@ -250,7 +250,7 @@ pub(crate) fn unused_binding(b: &Binding, ast: &Ast, readers: Vec<Span>) -> Diag
             0 => String::new(),
             n => format!(" (and {n} more)"),
         };
-        let note = format!("`{}` is read by this `let`{more}, which the output and no `let _` reach", b.name);
+        let note = format!("`{}` is read by this unused `let`{more}", b.name);
         return d.with_note(first, note);
     }
     let names = b.sites.iter().filter_map(|&p| match &ast.pat(p).kind {

@@ -439,9 +439,10 @@ impl Walk<'_> {
             Site::Branch { body, .. } | Site::Choose(body) | Site::Right(body) => body,
         };
         if let Some(fix) = self.lift(e, outside, kind, frame) {
+            d.message.push_str(". Move it to a `let` in the innermost block where it is allowed");
             d = d.with_fix(fix);
-        } else if self.cx.pending.iter().any(|l| !self.cx.scopes.direct(l.block)) {
-            d = d.with_rule("the new `let` would be outside the scope of a name or its delay. Wrap the computation in a flow to stop it with the branch, or move it and the `let`s it reads outside the branch to keep it running (§11.5)");
+        } else {
+            d = d.with_rule("moving this expression would lose a binding or its enclosing delay. Wrap the computation in a flow to stop it with the branch, or move it and the `let`s it reads outside the branch to keep it running (§11.5)");
         }
         self.report(d);
         false

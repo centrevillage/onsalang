@@ -62,12 +62,16 @@ pub(in crate::flow) fn lift(
     let src = span.text_in(b.text);
     let line = b.text[..stmt.start as usize].rfind('\n').map_or(0, |k| k + 1);
     let indent: String = b.text[line..stmt.start as usize].chars().take_while(|c| matches!(c, ' ' | '\t')).collect();
-    let head = format!("let {name} = ");
+    let open = if dest.bare_arm { "{ " } else { "" };
+    let head = format!("{open}let {name} = ");
     let moved = (head.len() as u32, (head.len() + src.len()) as u32);
-    let edits = vec![
+    let mut edits = vec![
         Edit::insert(span.file, stmt.start, format!("{head}{src}\n{indent}")).with_writers(&[moved]),
         Edit::replace(span, name.as_str()),
     ];
+    if dest.bare_arm {
+        edits.push(Edit::insert(span.file, b.ast.expr(stmt.root).span.end, " }"));
+    }
     let on = per.map_or(String::new(), |per| format!(" on every {per}"));
     Some(Fix::new(format!("compute it{on} in a new `let {name}` before this statement"), edits))
 }
@@ -92,16 +96,17 @@ fn around(ast: &Ast, root: ExprId, thing: ExprId) -> Vec<ExprId> {
 pub(in crate::flow) struct Destination {
     stmt: Stmt,
     fed: bool,
+    bare_arm: bool,
 }
 
 /// The last block before entering the outermost forbidden position (§11.5).
-/// Only actual blocks count: an `else if` link has no block of its own.
+/// A bare arm counts as a block, but an `else if` link does not.
 /// At each block take the statement or tail on the path, keeping its
 /// enclosing delay even if a deeper call lies between it and the violation.
 fn destination(b: &Body, stmt: Stmt, outside: ExprId) -> Destination {
     let ast = b.ast;
     let path = around(ast, stmt.root, outside);
-    let mut dest = Destination { stmt, fed: false };
+    let mut dest = Destination { stmt, fed: false, bare_arm: false };
     let mut fed = false;
     for (&x, child) in path.iter().zip(path.iter().copied().skip(1).chain([outside])) {
         fed |= first_argument(b, x) == Some(child);
@@ -109,7 +114,15 @@ fn destination(b: &Body, stmt: Stmt, outside: ExprId) -> Destination {
             let start = ast.expr(child).span.start;
             let start =
                 block.stmts.iter().map(|&s| ast.stmt(s).span).find(|s| s.contains(start)).map_or(start, |s| s.start);
-            dest = Destination { stmt: Stmt { root: child, start }, fed };
+            dest = Destination { stmt: Stmt { root: child, start }, fed, bare_arm: false };
+        } else if let ExprKind::Match { arms, .. } = &ast.expr(x).kind
+            && child != outside
+            && arms.iter().any(|arm| arm.body == child)
+        {
+            // Only enter an arm that allows the thing. An explicit block
+            // supplies its own statement on the next step.
+            let stmt = Stmt { root: child, start: ast.expr(child).span.start };
+            dest = Destination { stmt, fed, bare_arm: true };
         }
     }
     dest

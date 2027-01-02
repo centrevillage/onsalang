@@ -301,6 +301,42 @@ fn applied_until_clean(tag: &str, source: &str, pick: &dyn Fn(&[Value]) -> usize
     panic!("{tag}: the candidates do not stop after {limit} rounds: {counts:?}\n{text}");
 }
 
+#[test]
+fn a_bare_arm_keeps_its_binding_parentheses_comments_and_comma() {
+    for body in ["v > 0.0 && acc~(v) > 1.0", "(v > 0.0 || (acc~(v)) > 1.0)"] {
+        let source = program(&format!(
+            "pub flow f(x: F32 at sample) -> Bool at sample {{
+  match x {{ v => // before
+    {body}, // after
+  }}
+}}
+"
+        ));
+        let (code, fixes) = the_error("bare_arm", &source);
+        assert_eq!((code.as_str(), fixes.len()), ("E0806", 1));
+        let after = edited(&source, &fixes[0]);
+        let name = after.rsplit("let ").next().unwrap().split_whitespace().next().unwrap();
+        assert!(after.contains("v => // before\n    {"));
+        assert!(after.contains(&format!("let {name} = acc~(v)")));
+        assert!(after.contains(&body.replace("acc~(v)", name)));
+        assert!(after.contains("}, // after"));
+        assert_eq!(applied_until_clean("bare_arm", &source, &|_| 0, 1), [1, 0]);
+    }
+}
+
+#[test]
+fn delays_inside_and_outside_a_replica_lift_in_two_rounds() {
+    let source = program(
+        "pub flow f(x: F32 at sample) -> F32 at sample {
+  let a = if x > 0.0 { prev~(x) } else { x }
+  let b = par i in 0 ..< 2 { if x > 0.0 { prev~(a + F32.from(i)) } else { x } }
+  a + b[0]
+}
+",
+    );
+    assert_eq!(applied_until_clean("both", &source, &|_| 0, 2), [1, 1, 0]);
+}
+
 /// The lift takes the thing out of every branch it was in, so one round is enough, however deep the nest is.
 #[test]
 fn the_lift_applied_to_a_nested_branch_stops_in_one_round() {

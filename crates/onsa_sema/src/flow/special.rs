@@ -517,8 +517,10 @@ pub(super) fn build(
             info.complete = false;
             if let Some(mut d) = reads::unused(a, id, ast, info) {
                 // SPEC-GAP(S-1639): renaming this binding to `_` would leave E0200.
-                if reason == Reason::Later && span.contains(d.span.start) {
+                if reason == Reason::Later && span.contains(d.span.start) && !d.fixes.is_empty() {
                     d.fixes.clear();
+                    d.message = "this binding is never read (§5.1)".into();
+                    d = d.with_rule("renaming this binding to `_` would leave a statement that runs later than the enclosing value, which this version cannot handle. Move the statement outside the block if it must run");
                 }
                 return Some(d);
             }
