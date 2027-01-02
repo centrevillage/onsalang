@@ -3,7 +3,7 @@
 //!
 //! What the case files in `tests/spec/` cannot pin (the runner compares a text after a candidate only through the copy `.fixK`, which
 //! the implementation writes, and the spec does not fix the name of the new `let`): the shape of the lift into a `let`
-//! (§11.5: "のうち最も外の式（中の呼び出しと修飾子の連鎖を含む全体）を、それを含む本体の直下の `let`（か出力の式）の直前の
+//! (§11.5: "のうち最も外の式（中の呼び出しと修飾子の連鎖を含む全体）を、それを書ける一番内側のブロックの `let`（か出力の式）の直前の
 //! 新しい `let` に移し、元の位置をその名前に置き換える"、"名前は本体のどの名前とも重ねない"), and that the candidates applied one after the other stop.
 //!
 //! Every test uses the diagnostics and candidates of the check in this process (`check_file`), with no file written. The name of the
@@ -243,10 +243,10 @@ fn a_guard_a_chain_condition_and_an_operand_have_only_the_lift() {
     }
 }
 
-/// S-1172, S-394 (X1): no lift when the thing reads a binding of the arm or is in the body of a `par`; the error then has no candidate
+/// S-1172, S-394 (X1): no lift when the thing reads a binding of the arm; the error then has no candidate
 /// at all (E0811 is still reported).
 #[test]
-fn the_lift_is_not_made_where_it_cannot_be() {
+fn the_lift_keeps_the_replica_and_requires_visible_bindings() {
     let guard_binding = program(
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }\n  match o {\n    Some(v) if acc~(v) > 0.5 => v,\n    _ => 0.0,\n  }\n}\n",
     );
@@ -257,11 +257,8 @@ fn the_lift_is_not_made_where_it_cannot_be() {
         "pub flow f(k: U32 at sample, x: F32 at sample) -> [F32; 2] at sample {\n  par i in 0 ..< 2 {\n    match k {\n      0 if acc~(x * F32.from(i)) > 1.0 => 1.0,\n      _ => 0.0,\n    }\n  }\n}\n",
     );
     let (code, fixes) = the_error("guard_in_par", &guard_in_par);
-    assert_eq!(
-        (code.as_str(), fixes.len()),
-        ("E0811", 0),
-        "a guard in the body of a `par` has no candidate: {fixes:?}"
-    );
+    assert_eq!((code.as_str(), fixes.len()), ("E0811", 1), "{fixes:?}");
+    assert!(edited(&guard_in_par, &fixes[0]).contains("0 ..< 2 {\n    let "));
 
     let arm_binding = program(
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }\n  match o {\n    Some(v) => prev~(v),\n    None => 0.0,\n  }\n}\n",
@@ -273,17 +270,15 @@ fn the_lift_is_not_made_where_it_cannot_be() {
         "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {\n  par i in 0 ..< 2 {\n    if c { prev~(x * F32.from(i)) } else { 0.0 }\n  }\n}\n",
     );
     let (code, fixes) = the_error("branch_in_par", &branch_in_par);
-    assert_eq!((code.as_str(), fixes.len()), ("E0811", 0), "a branch in a `par`: {fixes:?}");
+    assert_eq!((code.as_str(), fixes.len()), ("E0811", 1), "{fixes:?}");
+    assert!(edited(&branch_in_par, &fixes[0]).contains("0 ..< 2 {\n    let "));
 
     let right_in_par = program(
         "pub flow f(x: F32 at sample) -> [F32; 2] at sample {\n  par i in 0 ..< 2 {\n    if x > 0.0 && acc~(x) > F32.from(i) { 1.0 } else { 0.0 }\n  }\n}\n",
     );
     let (code, fixes) = the_error("right_in_par", &right_in_par);
-    assert_eq!(
-        (code.as_str(), fixes.len()),
-        ("E0806", 0),
-        "an operand in the body of a `par` has no candidate: {fixes:?}"
-    );
+    assert_eq!((code.as_str(), fixes.len()), ("E0806", 1), "{fixes:?}");
+    assert!(edited(&right_in_par, &fixes[0]).contains("0 ..< 2 {\n    let "));
 }
 
 // ---- the candidates applied one after the other stop (spec §18.1; S-1183) ----------------------------------

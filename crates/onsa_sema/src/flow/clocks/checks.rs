@@ -403,11 +403,12 @@ impl Walk<'_> {
         let forbids = |delay: bool| {
             move |s: &&Site| match **s {
                 Site::Branch { past, .. } => past || delay,
-                Site::Choose | Site::Right => true,
+                Site::Choose(_) | Site::Right(_) => true,
             }
         };
         let (span, bare) = (self.ast.expr(e).span, self.ast.bare());
-        let Some(&site) = self.sites.iter().rev().find(forbids(delay)) else {
+        let mut forbidden = self.sites.iter().filter(forbids(delay));
+        let Some(&site) = forbidden.next_back() else {
             if self.checking() && !self.sites.is_empty() {
                 self.branch_site(e);
             }
@@ -419,8 +420,8 @@ impl Walk<'_> {
         let (code, msg) = match site {
             Site::Branch { .. } if delay => (Code::E0811, BRANCH_DELAY),
             Site::Branch { .. } => (Code::E0811, BRANCH_PAST),
-            Site::Choose => (Code::E0811, CHOOSE),
-            Site::Right => (Code::E0806, RIGHT),
+            Site::Choose(_) => (Code::E0811, CHOOSE),
+            Site::Right(_) => (Code::E0806, RIGHT),
         };
         // The note is of the innermost place that forbids a flow call, one
         // that wraps a delay too: none, a delay is wrapped (§11.5).
@@ -433,7 +434,11 @@ impl Walk<'_> {
         if let Some(rule) = rule {
             d = d.with_rule(rule);
         }
-        if let Some(fix) = self.lift(e, kind, frame) {
+        // Diagnose the innermost violation, but move past the outermost.
+        let outside = match *forbidden.next().unwrap_or(&site) {
+            Site::Branch { body, .. } | Site::Choose(body) | Site::Right(body) => body,
+        };
+        if let Some(fix) = self.lift(e, outside, kind, frame) {
             d = d.with_fix(fix);
         } else if self.cx.pending.iter().any(|l| !self.cx.scopes.direct(l.block)) {
             d = d.with_rule("the new `let` would be outside the scope of a name or its delay. Wrap the computation in a flow to stop it with the branch, or move it and the `let`s it reads outside the branch to keep it running (§11.5)");

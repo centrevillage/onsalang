@@ -1,0 +1,55 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.5", "§18.1"]
+// fixes = 1
+
+// S-1172, S-1513 (§11.5). A delay reading an arm binding cannot leave the match. In a `par` the lift stays in the replica.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub rt fn wrap(x: F32) -> F32 {
+  x
+}
+
+pub flow arm_reads_an_option_binding(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }
+  match o {
+    Some(v) => prev~(v), //~ E0811
+    None => 0.0,
+  }
+}
+
+pub flow arm_reads_a_variable_pattern(k: U32 at sample) -> F32 at sample {
+  match k {
+    0 => 0.0,
+    n => prev~(F32.from(n)), //~ E0811
+  }
+}
+
+pub flow arm_reads_a_binding_inside_a_call(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 2.0 { Some(x) } else { None }
+  match o {
+    Some(v) => wrap(acc~(prev~(v))), //~ E0811
+    None => 0.0,
+  }
+}
+
+pub flow branch_in_a_par_body(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    let prev_0 = prev~(x * F32.from(i))
+    if c { prev_0 } else { 0.0 } //~ E0811
+  }
+}
+
+pub flow arm_in_a_par_body(x: F32 at sample, k: U32 at sample) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    let prev_0 = prev~(x * F32.from(i))
+    match k {
+      0 => prev_0, //~ E0811
+      _ => 0.0,
+    }
+  }
+}

@@ -38,20 +38,26 @@ pub(in crate::flow) struct Stmt {
 /// of its node, §11.6), the first `n` that no binding of the body, parameter
 /// of the heading or name of the module has (§5.1), and `per` the tick it is
 /// computed on (§11.9; none of a delay, of the tick of its first argument).
-/// None when the thing is
-/// in the body of a replication or reads a binding of an arm (§11.5: the
-/// `let` would be outside them), or any binding the statement does not see.
+/// None when the new statement would lose a binding or a delay (§11.2).
 // S-1190: of two things with state side by side, the one at the place of
 // the diagnostic only is moved; the other stays, the error of the next
 // round.
-pub(in crate::flow) fn lift(b: &Body, thing: ExprId, kind: &str, stmt: Stmt, per: Option<&str>) -> Option<Fix> {
+pub(in crate::flow) fn lift(
+    b: &Body,
+    thing: ExprId,
+    outside: ExprId,
+    kind: &str,
+    stmt: Stmt,
+    per: Option<&str>,
+) -> Option<Fix> {
     // Its parentheses stay, around the name (§18.1: the edit changes only
     // what changes).
-    let (ast, span) = (b.ast, b.ast.inside(thing));
-    let around = around(ast, stmt.root, thing);
-    if around.iter().any(|&x| matches!(ast.expr(x).kind, ExprKind::Par { .. })) || !reads_seen(b, thing) {
+    let span = b.ast.inside(thing);
+    let dest = destination(b, stmt, outside);
+    if !reads_seen(b, thing, Some(dest)) {
         return None;
     }
+    let stmt = dest.stmt;
     let name = free_name(b, kind, span);
     let src = span.text_in(b.text);
     let line = b.text[..stmt.start as usize].rfind('\n').map_or(0, |k| k + 1);
@@ -82,13 +88,51 @@ fn around(ast: &Ast, root: ExprId, thing: ExprId) -> Vec<ExprId> {
     onsa_diag::internal::bug(Some(ast.expr(thing).span), "a thing with state outside its statement")
 }
 
-/// Whether every binding `thing` reads is an input or a top-level `let`,
-/// or is bound in `thing` (the index of a `par` it is), and every `^name`
-/// in it is in the first argument of a delay in it: out of the delay around
-/// it, one would be the E0801 of §11.2.
-pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId) -> bool {
+#[derive(Clone, Copy)]
+pub(in crate::flow) struct Destination {
+    stmt: Stmt,
+    fed: bool,
+}
+
+/// The last block before entering the outermost forbidden position (§11.5).
+/// Only actual blocks count: an `else if` link has no block of its own.
+/// At each block take the statement or tail on the path, keeping its
+/// enclosing delay even if a deeper call lies between it and the violation.
+fn destination(b: &Body, stmt: Stmt, outside: ExprId) -> Destination {
+    let ast = b.ast;
+    let path = around(ast, stmt.root, outside);
+    let mut dest = Destination { stmt, fed: false };
+    let mut fed = false;
+    for (&x, child) in path.iter().zip(path.iter().copied().skip(1).chain([outside])) {
+        fed |= first_argument(b, x) == Some(child);
+        if let ExprKind::Block(block) = &ast.expr(x).kind {
+            let start = ast.expr(child).span.start;
+            let start =
+                block.stmts.iter().map(|&s| ast.stmt(s).span).find(|s| s.contains(start)).map_or(start, |s| s.start);
+            dest = Destination { stmt: Stmt { root: child, start }, fed };
+        }
+    }
+    dest
+}
+
+fn first_argument(b: &Body, x: ExprId) -> Option<ExprId> {
+    match &b.ast.expr(x).kind {
+        ExprKind::Call { callee, kind: CallKind::Flow, args }
+            if matches!(b.names.paths.get(callee), Some(PathRes::FlowBuiltin(FlowBuiltin::Delay(_)))) =>
+        {
+            args.first().map(|a| a.expr)
+        }
+        _ => None,
+    }
+}
+
+/// A resolved binding outside the initializer or tail containing the use
+/// belongs to the destination block or an ancestor. Inside, only bindings
+/// moving with `thing` survive. A `^name` must keep a delay around it.
+/// Without a destination (E0815), require visibility at the top level.
+pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId, dest: Option<Destination>) -> bool {
     let span = b.ast.expr(thing).span;
-    let mut todo = vec![(thing, false)];
+    let mut todo = vec![(thing, dest.is_some_and(|d| d.fed))];
     while let Some((x, fed)) = todo.pop() {
         let kind = &b.ast.expr(x).kind;
         if matches!(kind, ExprKind::Feedback(_)) && !fed {
@@ -96,19 +140,15 @@ pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId) -> bool {
         }
         if let Some(PathRes::Local(id)) = b.names.paths.get(&x) {
             let binding = &b.names.bindings[id.0 as usize];
-            let inside = span.start <= binding.span.start && binding.span.end <= span.end;
-            if !inside && b.names.scopes[binding.scope.0 as usize].parent.is_some() {
+            let hidden = match dest {
+                Some(d) => b.ast.expr(d.stmt.root).span.contains(binding.span.start),
+                None => b.names.scopes[binding.scope.0 as usize].parent.is_some(),
+            };
+            if hidden && !span.contains(binding.span.start) {
                 return false;
             }
         }
-        let first = match kind {
-            ExprKind::Call { callee, kind: CallKind::Flow, args }
-                if matches!(b.names.paths.get(callee), Some(PathRes::FlowBuiltin(FlowBuiltin::Delay(_)))) =>
-            {
-                args.first().map(|a| a.expr)
-            }
-            _ => None,
-        };
+        let first = first_argument(b, x);
         todo.extend(b.ast.work_exprs(x).into_iter().map(|y| (y, fed || Some(y) == first)));
     }
     true

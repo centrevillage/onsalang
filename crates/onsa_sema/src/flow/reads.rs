@@ -1398,7 +1398,7 @@ impl Marker<'_> {
         let a = self.choose.a;
         let Some(names) = a.names.get(&self.def) else { return false };
         let b = super::lift::Body { a, def: self.def, ast: self.ast, text: self.text, names };
-        super::lift::reads_seen(&b, e)
+        super::lift::reads_seen(&b, e, None)
     }
 
     /// The E0816 at `e` of a value of the tick `s` a faster stage reads from

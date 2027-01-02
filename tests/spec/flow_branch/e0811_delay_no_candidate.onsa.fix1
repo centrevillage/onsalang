@@ -1,0 +1,55 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§18.1"]
+// fixes = 1
+
+// S-1172, S-1513 (§11.5). No lift can take an arm binding out of scope. The delay in a `par` can move within the replica.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow reads_a_binding(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  match o {
+    Some(v) => prev~(v), //~ E0811
+    None => 0.0,
+  }
+}
+
+pub flow reads_a_binding_in_a_flow_argument(x: F32 at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  match o {
+    Some(v) => acc~(prev~(v)), //~ E0811
+    None => 0.0,
+  }
+}
+
+pub flow reads_a_binding_in_an_inner_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let o: Option[F32] = if x > 0.0 { Some(x) } else { None }
+  match o {
+    Some(v) => if c { prev~(v) } else { 0.0 }, //~ E0811
+    None => 0.0,
+  }
+}
+
+pub flow in_the_body_of_a_par(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
+  par i in 0 ..< 2 { let prev_0 = prev~(x * F32.from(i))
+  if c { prev_0 } else { 0.0 } } //~ E0811
+}
+
+pub flow in_a_guard_that_reads_a_binding(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match k {
+    n if acc~(F32.from(n)) > 2.0 => 1.0, //~ E0811
+    _ => 0.0,
+  }
+}
+
+pub flow in_a_later_guard_that_reads_a_binding(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match k {
+    0 => 0.0,
+    n if prev~(n) > 2 => 1.0, //~ E0811
+    _ => 2.0,
+  }
+}

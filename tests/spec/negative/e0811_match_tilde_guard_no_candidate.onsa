@@ -1,10 +1,9 @@
 // onsa.toml
 // [test]
 // spec = ["§2.6", "§11.5", "§18.1"]
-// fixes = 0
+// fixes = 1
 
-// S-394, S-1172 (§11.5): a stateful expression in a guard cannot move to an earlier `let` if it reads an arm binding
-// or is inside a `par`. In both cases E0811 has no candidate.
+// S-1172, S-1513 (§11.5). A guard reading an arm binding has no lift. In a `par` the lift stays in the replica.
 
 pub flow acc(x: F32 at sample) -> F32 at sample {
   let y = x + prev~(^y)
@@ -48,7 +47,7 @@ pub flow guard_state_reads_the_binding_of_a_tuple_pattern(x: F32 at sample, y: F
   }
 }
 
-// ---- E0811 without a candidate: the guard is in the body of a `par` ----
+// ---- The guard lifts within the body of a `par` ----
 
 pub flow guard_in_a_par_tilde_body(k: U32 at sample, x: F32 at sample) -> [F32; 2] at sample {
   par i in 0 ..< 2 {

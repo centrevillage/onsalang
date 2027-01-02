@@ -1,8 +1,7 @@
 //! Tests of the lift into a `let` (§11.5, S-1172): the name of the new
 //! `let`, which no name of the body, of the heading or of the module has;
 //! where it is inserted (right before the statement, at the indent of its
-//! first line); and the forms where it is not made (a binding of an arm
-//! read, the body of a `par`).
+//! first line); and which bindings remain visible at the destination.
 
 use onsa_diag::{Code, Diagnostic};
 
@@ -129,7 +128,7 @@ fn a_thing_that_reads_a_previous_value_is_moved() {
 }
 
 #[test]
-fn no_lift_where_the_let_would_not_see_what_the_thing_reads_or_would_leave_a_replication() {
+fn no_lift_where_the_let_would_not_see_what_the_thing_reads() {
     let opt = "let o: Option[F32] = if x > 2.0 { Some(x) } else { None }";
     // a branch that reads a binding of its arm: no candidate
     let arm = format!(
@@ -141,18 +140,48 @@ fn no_lift_where_the_let_would_not_see_what_the_thing_reads_or_would_leave_a_rep
         "pub flow f(x: F32 at sample) -> F32 at sample {{\n  {opt}\n  match o {{\n    Some(v) if prev~(v) > 0.5 => v,\n    _ => 0.0,\n  }}\n}}\n"
     );
     assert_eq!(kinds(&guard), (Code::E0811, 0, 0));
-    // in the body of a `par`: neither a branch nor a right of `&&` has
-    // one, though they read no index
+    let inner = "pub flow f(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 { let a = x + 1.0
+    { if a > 1.0 { prev~(a) } else { a } } } else { x }
+}
+";
+    assert_eq!(kinds(inner), (Code::E0811, 0, 0));
+}
+
+#[test]
+fn lifts_stay_in_the_replication() {
     let branch = "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
   par i in 0 ..< 2 { if c { prev~(x) } else { F32.from(i) } }
 }
 ";
-    assert_eq!(kinds(branch), (Code::E0811, 0, 0));
+    assert!(lifted(branch, Code::E0811).contains("0 ..< 2 { let prev_0 = prev~(x)"));
     let right = "pub flow f(x: F32 at sample) -> [Bool; 2] at sample {
   par i in 0 ..< 2 { x > F32.from(i) && acc~(x) > 1.0 }
 }
 ";
-    assert_eq!(kinds(right), (Code::E0806, 0, 0));
+    assert!(lifted(right, Code::E0806).contains("0 ..< 2 { let acc_0 = acc~(x)"));
+}
+
+#[test]
+fn lift_before_the_inner_let_or_tail_outside_every_forbidden_place() {
+    let src = "pub flow f(x: F32 at sample) -> F32 at sample {
+  { let a = x + 1.0
+    { let b = if x > 0.0 { { if a > 1.0 { prev~(a) } else { x } } } else { a }
+      b } }
+}
+";
+    assert!(lifted(src, Code::E0811).contains("{ let prev_0 = prev~(a)\n    let b = if"));
+    let src = "pub flow f(x: F32 at sample) -> Bool at sample {
+  match x { v => { v > 0.0 && acc~(v) > 1.0 } }
+}
+";
+    assert!(lifted(src, Code::E0806).contains("v => { let acc_0 = acc~(v)"));
+    let src = "pub flow f(x: F32 at sample) -> F32 at sample {
+  prev~({ let a = x + 1.0
+    if x > 0.0 { prev~(a) } else { x } })
+}
+";
+    assert!(lifted(src, Code::E0811).contains("    let prev_0 = prev~(a)\n    if"));
 }
 
 /// No lift takes a `^name` out of the first argument of the delay around it

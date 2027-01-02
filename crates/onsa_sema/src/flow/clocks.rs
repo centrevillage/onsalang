@@ -246,9 +246,9 @@ enum Site {
     Branch { past: bool, head: ExprId, body: ExprId, sel: Sel },
     /// A guard of a `match` or a condition of a chain after the first, which
     /// chooses (E0811, S-1094, S-394: no `~` makes it evaluated every sample).
-    Choose,
+    Choose(ExprId),
     /// The right of `&&` / `||` (E0806).
-    Right,
+    Right(ExprId),
 }
 
 pub(super) struct Walk<'a> {
@@ -611,8 +611,8 @@ impl Walk<'_> {
         let parts = std::mem::take(&mut self.parts);
         self.recorder.start_root(Owner::Let(k as u32));
         self.reader = Some(self.component[k]);
-        // A nested `let` keeps the statement of the body around it: a candidate
-        // that moves a thing out goes before that one, out of every branch (§11.5).
+        // Keep the top-level root for bad_clocks and for the path to the
+        // outermost forbidden position of a lift (§11.5).
         if self.cx.scopes.direct(p.block) {
             self.stmt = Some(Stmt { root: p.init, start: p.span.start });
         }
@@ -743,8 +743,8 @@ impl Walk<'_> {
     fn placed(&mut self, x: ExprId, p: Pos) -> Option<Clock> {
         let site = match p {
             Pos::Always | Pos::Cond => return self.scrutinee(x),
-            Pos::Choose => Site::Choose,
-            Pos::Right => Site::Right,
+            Pos::Choose => Site::Choose(x),
+            Pos::Right => Site::Right(x),
             Pos::Link => onsa_diag::internal::bug(self.span(x), "a later `if` of a chain walked as a part"),
             Pos::Branch { .. } => onsa_diag::internal::bug(self.span(x), "a branch walked as a part"),
         };
@@ -754,10 +754,10 @@ impl Walk<'_> {
     /// The candidate that lifts the thing with state `e` of the kind `kind`
     /// in the frame `frame` (none of a delay: its tick is not named) into a
     /// `let` before its statement ([`lift::lift`]).
-    fn lift(&self, e: ExprId, kind: &str, frame: Option<ClockFrame>) -> Option<Fix> {
+    fn lift(&self, e: ExprId, outside: ExprId, kind: &str, frame: Option<ClockFrame>) -> Option<Fix> {
         let body = lift::Body { a: self.a, def: self.def, ast: self.ast, text: self.text, names: self.names };
         let per = frame.map(|f| checks::per_tick(f.tick(), self.ast.expr(e).span));
-        lift::lift(&body, e, kind, self.stmt?, per.as_deref())
+        lift::lift(&body, e, outside, kind, self.stmt?, per.as_deref())
     }
 
     /// The join of the clocks of the operands `ops` of `e` (a constant of

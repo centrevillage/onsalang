@@ -104,7 +104,7 @@ impl Walk<'_> {
     pub(super) fn bind_fast(&mut self, pat: PatId, sel: Sel) {
         let sel = self.sites.iter().fold(sel, |acc, s| match *s {
             Site::Branch { sel, .. } => acc.with(sel),
-            Site::Choose | Site::Right => acc,
+            Site::Choose(_) | Site::Right(_) => acc,
         });
         let (ast, body, level, fast) = (self.ast, self.body, self.parts, &mut self.fast);
         crate::pat::each_bind(ast, pat, true, &mut |q, _| {
