@@ -1497,3 +1497,20 @@ outer",
         });
     }
 }
+
+#[test]
+fn event_loop_init_notes_explain_where_to_write_the_initial_value() {
+    for (body, hint) in [
+        ("let n default 0 = prev~(^n, 5) + e\nn", "remove the `init`"),
+        ("let old = prev~(^a, 5)\nlet (a, b) = (old + e, e)\na + b", "before splitting"),
+        ("let old = {\nlet k: U32 = 3\nprev~(^v, k)\n}\nlet v = old + e\nv", "visible at `let v`"),
+        ("let old = prev~(^v, {\nlet k = 5\nk })\nlet v = old + e\nv", "annotate `let v`"),
+        ("let old = prev~(^v, (1, 2))\nlet (p, q) = old\nlet v = (p + e, q)\nv.0", "annotate `let v`"),
+    ] {
+        let a = check(&format!("pub flow g(e: U32 at event default 0) -> U32 at sample {{\n{body}\n}}"));
+        let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };
+        assert_eq!(d.code, onsa_diag::Code::E0020);
+        assert!(d.fixes.is_empty(), "{d:?}");
+        assert!(d.notes.iter().any(|n| n.message.contains(hint) && n.message.contains("`default`")), "{d:?}");
+    }
+}
