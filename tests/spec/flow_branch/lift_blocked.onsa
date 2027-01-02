@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.5", "§12.4", "§18.1"]
+// fixes = 0
+
+// R-725. Moving the delay alone leaves the marked let without its field.
+pub flow inner(c: Bool at param, x: F32 at sample) -> F32 at sample {
+  if c {
+    @mem(bulk) let d = delay~(x, 4800) //~ E0811
+    d
+  } else { x }
+}
+
+pub flow direct(c: Bool at sample, x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = if c { delay~(x, 4800) } else { x } //~ E0811
+  d
+}
+
+pub flow array(c: Bool at sample, x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let w = if c { prev~([x; 512])[0] } else { 0.0 } //~ E0811
+  w
+}
+
+// S-1513. The only destination is above q, or outside the delay covering ^y.
+flow ok(x: F32 at sample) -> Bool at sample { x > prev~(x) }
+flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
+
+pub flow k2_reads(x: F32 at sample) -> F32 at sample {
+  prev~({
+    let q = x * 2.0
+    acc~(if x > 0.0 && ok~(q) { 1.0 } else { 0.0 }) //~ E0806
+  })
+}
+
+pub flow past_read(x: F32 at sample, a: Bool at sample) -> F32 at sample {
+  let z = prev~({
+    if a { 0.0 } else if (par i in 0 ..< 2 { ^y + prev~(x) })[0] > 0.0 { 1.0 } else { 2.0 } //~ E0811
+  })
+  let y = z + x
+  y
+}

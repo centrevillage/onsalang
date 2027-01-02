@@ -28,6 +28,14 @@ pub(in crate::flow) struct Body<'a> {
 pub(in crate::flow) struct Stmt {
     pub(in crate::flow) root: ExprId,
     pub(in crate::flow) start: u32,
+    /// Initializer of the innermost marked let around the use (§12.4).
+    pub(in crate::flow) bulk: Option<onsa_diag::Span>,
+}
+
+pub(in crate::flow) enum Blocked {
+    Binding,
+    Feedback,
+    Bulk,
 }
 
 /// The candidate that moves the thing with state `thing`, the outermost in
@@ -38,7 +46,7 @@ pub(in crate::flow) struct Stmt {
 /// of its node, §11.6), the first `n` that no binding of the body, parameter
 /// of the heading or name of the module has (§5.1), and `per` the tick it is
 /// computed on (§11.9; none of a delay, of the tick of its first argument).
-/// No candidate if that move loses a binding or a delay (§11.2).
+/// No candidate if that move loses a binding, a delay or a bulk placement (§11.2, §12.4).
 // S-1190: of two things with state side by side, the one at the place of
 // the diagnostic only is moved; the other stays, the error of the next
 // round.
@@ -50,11 +58,12 @@ pub(in crate::flow) fn lift(
     stmt: Stmt,
     per: Option<&str>,
     branch: Option<onsa_diag::Span>,
-) -> Option<Fix> {
+) -> Result<Fix, Blocked> {
     let dest = destinations(b, stmt, outside);
-    if !reads_seen(b, thing, Some(dest)) {
-        return None;
+    if stmt.bulk.is_some_and(|init| !init.contains(dest.stmt.start)) {
+        return Err(Blocked::Bulk);
     }
+    reads_seen(b, thing, Some(dest))?;
     let per = per.filter(|_| !branch.is_some_and(|s| s.contains(dest.stmt.start)));
     let span = b.ast.inside(thing);
     let stmt = dest.stmt;
@@ -73,7 +82,7 @@ pub(in crate::flow) fn lift(
         edits.push(Edit::insert(span.file, b.ast.expr(stmt.root).span.end, " }"));
     }
     let on = per.map_or(String::new(), |per| format!(" on every {per}"));
-    Some(Fix::new(format!("compute it{on} in a new `let {name}` before this statement"), edits))
+    Ok(Fix::new(format!("compute it{on} in a new `let {name}` before this statement"), edits))
 }
 
 /// The expressions under `root` that hold `thing`, the outermost first
@@ -114,7 +123,7 @@ fn destinations(b: &Body, stmt: Stmt, outside: ExprId) -> Destination {
             let start = ast.expr(child).span.start;
             let start =
                 block.stmts.iter().map(|&s| ast.stmt(s).span).find(|s| s.contains(start)).map_or(start, |s| s.start);
-            dest = Destination { stmt: Stmt { root: child, start }, bare_arm: false };
+            dest = Destination { stmt: Stmt { root: child, start, ..stmt }, bare_arm: false };
         } else if let ExprKind::Match { arms, .. } = &ast.expr(x).kind
             && child != outside
             && !matches!(ast.expr(child).kind, ExprKind::Block(_))
@@ -122,7 +131,7 @@ fn destinations(b: &Body, stmt: Stmt, outside: ExprId) -> Destination {
         {
             // Only enter an arm that allows the thing. An explicit block
             // supplies its own statement on the next step.
-            let stmt = Stmt { root: child, start: ast.expr(child).span.start };
+            let stmt = Stmt { root: child, start: ast.expr(child).span.start, ..stmt };
             dest = Destination { stmt, bare_arm: true };
         }
     }
@@ -144,13 +153,13 @@ fn first_argument(b: &Body, x: ExprId) -> Option<ExprId> {
 /// belongs to the destination block or an ancestor. Inside, only bindings
 /// moving with `thing` survive. A `^name` must keep a delay around it.
 /// Without a destination (E0815), require visibility at the top level.
-pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId, dest: Option<Destination>) -> bool {
+pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId, dest: Option<Destination>) -> Result<(), Blocked> {
     let span = b.ast.expr(thing).span;
     let mut todo = vec![(thing, false)];
     while let Some((x, fed)) = todo.pop() {
         let kind = &b.ast.expr(x).kind;
         if matches!(kind, ExprKind::Feedback(_)) && !fed {
-            return false;
+            return Err(Blocked::Feedback);
         }
         if let Some(PathRes::Local(id)) = b.names.paths.get(&x) {
             let binding = &b.names.bindings[id.0 as usize];
@@ -159,13 +168,13 @@ pub(in crate::flow) fn reads_seen(b: &Body, thing: ExprId, dest: Option<Destinat
                 None => b.names.scopes[binding.scope.0 as usize].parent.is_some(),
             };
             if hidden && !span.contains(binding.span.start) {
-                return false;
+                return Err(Blocked::Binding);
             }
         }
         let first = first_argument(b, x);
         todo.extend(b.ast.work_exprs(x).into_iter().map(|y| (y, fed || Some(y) == first)));
     }
-    true
+    Ok(())
 }
 
 /// The first `<kind>_<n>` that is no binding of the body, no parameter of

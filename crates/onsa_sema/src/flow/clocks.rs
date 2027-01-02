@@ -48,6 +48,12 @@ mod to_sample;
 use branches::{Outside, Raised, Sel};
 use checks::Thing;
 
+impl PendingLet {
+    fn mem(&self, ast: &Ast) -> Option<StmtId> {
+        matches!(&ast.stmt(self.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()).then_some(self.stmt)
+    }
+}
+
 /// Whether the receiver and arguments are all constant (§11.3, S-1049).
 fn constant_args(joined: Option<Clock>) -> bool {
     joined == Some(Clock::Const)
@@ -125,7 +131,7 @@ pub(crate) fn finish_flow(
         init: p.init,
         span: p.span,
         state: false,
-        mem: matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()).then_some(p.stmt),
+        mem: p.mem(ast),
     });
     info.set_lets(lets);
     #[cfg(test)]
@@ -607,7 +613,7 @@ impl Walk<'_> {
         }
         if let Some(out) = self.cx.output {
             self.recorder.start_root(Owner::Output);
-            self.stmt = Some(Stmt { root: out, start: self.ast.expr(out).span.start });
+            self.stmt = Some(Stmt { root: out, start: self.ast.expr(out).span.start, bulk: None });
             if let (Some(c), Some(f)) = (self.expr(out), self.a.def(self.def).as_flow()) {
                 self.report_slow_choices();
                 let at = f.body_out_clock(c);
@@ -628,7 +634,7 @@ impl Walk<'_> {
         let parts = std::mem::take(&mut self.parts);
         self.recorder.start_root(Owner::Let(k as u32));
         self.reader = Some(self.component[k]);
-        let StmtKind::Let { default, .. } = &self.ast.stmt(p.stmt).kind else { unreachable!() };
+        let StmtKind::Let { attrs, default, .. } = &self.ast.stmt(p.stmt).kind else { unreachable!() };
         if let Some(d) = default
             && !self.cx.scopes.defaults.contains_key(&k)
         {
@@ -637,7 +643,13 @@ impl Walk<'_> {
         // Keep the top-level root for bad_clocks and for the path to the
         // outermost forbidden position of a lift (§11.5).
         if self.cx.scopes.direct(p.block) {
-            self.stmt = Some(Stmt { root: p.init, start: p.span.start });
+            self.stmt = Some(Stmt { root: p.init, start: p.span.start, bulk: None });
+        }
+        use onsa_syntax::attrs::{BULK, MEM};
+        if let Some(stmt) = &mut self.stmt
+            && attrs.iter().any(|a| a.is(MEM, BULK))
+        {
+            stmt.bulk = Some(self.ast.expr(p.init).span);
         }
         let c = grounded(self.expr(p.init).unwrap_or(Clock::Const));
         if self.cx.scopes.direct(p.block) {
@@ -777,8 +789,14 @@ impl Walk<'_> {
     /// The candidate that lifts the thing with state `e` of the kind `kind`
     /// in the frame `frame` (none of a delay: its tick is not named) into a
     /// `let` before its statement ([`lift::lift`]).
-    fn lift(&self, e: ExprId, outside: ExprId, kind: &str, frame: Option<ClockFrame>) -> Option<Fix> {
-        let stmt = self.stmt?;
+    fn lift(
+        &self,
+        stmt: Stmt,
+        e: ExprId,
+        outside: ExprId,
+        kind: &str,
+        frame: Option<ClockFrame>,
+    ) -> Result<Fix, lift::Blocked> {
         let body = lift::Body { a: self.a, def: self.def, ast: self.ast, text: self.text, names: self.names };
         let per = frame.map(|f| checks::per_tick(f.tick(), self.ast.expr(e).span));
         let branch = self.sites.iter().find_map(|site| match site {

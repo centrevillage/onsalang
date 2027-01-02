@@ -1,0 +1,72 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.5", "§11.9", "§12.4", "§18.1"]
+// fixes = 1
+
+// S-1513. No destination inside the first argument of a delay.
+flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
+
+pub flow nested_past(x: F32 at sample, g: Bool at sample) -> F32 at sample {
+  let acc_0 = acc~(x)
+  let y = prev~({
+    if g {
+      if ^y > 0.0 { acc_0 } else { x } //~ E0811
+    } else { x }
+  })
+  y
+}
+
+// The innermost block for a plain call, outside all branches for the others.
+flow receive(m: F32 at event) -> F32 at sample { m }
+flow send(x: F32 at sample) -> F32 at event { Some(x) }
+flow fast(v: F32 at (sample / 4)) -> F32 at sample { v at sample }
+flow slow(p: F32 at param) -> F32 at (sample / 4) { p }
+
+pub flow plain(x: F32 at sample, g: Bool at sample) -> Bool at sample {
+  if g {
+    if x > 0.0 {
+      let acc_0 = acc~(x)
+      x > 1.0 && acc_0 > 0.0 //~ E0806
+    } else { false }
+  } else { false }
+}
+
+pub flow event_in(m: F32 at event, g: Bool at sample) -> Bool at sample {
+  let receive_0 = receive~(m)
+  if g { g && receive_0 > 0.0 } else { false } //~ E0806
+}
+
+pub flow event_out(x: F32 at sample, g: Bool at sample) -> Bool at sample {
+  let send_0 = send~(x)
+  if g { g && (send_0 at sample) > 0.0 } else { false } //~ E0806
+}
+
+pub flow slow_in(v: F32 at (sample / 4), g: Bool at sample) -> Bool at sample {
+  let fast_0 = fast~(v)
+  if g { g && fast_0 > 0.0 } else { false } //~ E0806
+}
+
+pub flow slow_out(p: F32 at param, g: Bool at sample) -> Bool at sample {
+  let slow_0 = slow~(p)
+  if g { g && (slow_0 at sample) > 0.0 } else { false } //~ E0806
+}
+
+pub flow reset(x: F32 at sample, g: Bool at sample) -> Bool at sample {
+  let acc_0 = acc~(x).reset_if~(g)
+  if g { g && acc_0 > 0.0 } else { false } //~ E0806
+}
+
+pub flow rate(x: F32 at sample, g: Bool at sample) -> Bool at sample {
+  let acc_0 = acc~(x).up~(2).down~(2)
+  if g { g && acc_0 > 0.0 } else { false } //~ E0806
+}
+
+// R-725. The inserted let stays inside the marked initializer.
+pub flow inside_bulk(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  @mem(bulk) let d = {
+    let delay_0 = delay~(x, 4800)
+    let v = if c { delay_0 } else { x } //~ E0811
+    v
+  }
+  d
+}

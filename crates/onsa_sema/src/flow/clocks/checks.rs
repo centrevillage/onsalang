@@ -98,6 +98,11 @@ const BRANCH_PAST: &str = "a flow instance or a `par` that holds state cannot be
 const CHOOSE: &str = "a flow instance, a delay or a `par` that holds state cannot be in a guard or a later condition of a chain, evaluated until one is taken only (§11.5)";
 const RIGHT: &str = "a flow instance, a delay or a `par` that holds state cannot be on the right of `&&` / `||`, evaluated when the left does not decide only (§11.5)";
 const WRAP_DELAY: &str = "write the delay in a flow and call that flow here: a call in a branch stops with it (§11.5)";
+const WRAP_BULK: &str =
+    "wrap the marked `let` and its delay in a flow and call it here to stop it with the branch (§11.5)";
+const LOST_BINDING: &str = "a binding this expression reads would be out of scope. To keep it running, move it and the `let`s it reads outside this conditional expression (§11.5)";
+const LOST_DELAY: &str = "moving this expression would take a `^name` out of the first argument of its delay. To keep it running, move it and the `let`s it reads outside this conditional expression but within that argument (§11.5)";
+const LOST_BULK: &str = "moving this expression alone would take it out of the `let` marked `@mem(bulk)`. To keep it running, move it with the marked `let` and the `let`s it reads outside this conditional expression (§11.5)";
 const TAKE_OUT: &str = "take the `if` / `match` into a `let` below what it reads past, and read that: `let t = match v { … }`, then `prev~(^t)` (§11.2)";
 
 impl Walk<'_> {
@@ -458,27 +463,42 @@ impl Walk<'_> {
             Site::Choose(_) => (Code::E0811, CHOOSE),
             Site::Right(_) => (Code::E0806, RIGHT),
         };
-        // The note is of the innermost place that forbids a flow call, one
-        // that wraps a delay too: none, a delay is wrapped (§11.5).
-        let rule = match self.sites.iter().rev().find(forbids(false, false)) {
-            None => Some(WRAP_DELAY),
-            Some(Site::Branch { .. }) => Some(TAKE_OUT),
-            Some(_) => None,
-        };
         let mut d = Diagnostic::new(Stage::Flow, code, span, msg).with_found(self.src(span));
-        if let Some(rule) = rule {
-            d = d.with_rule(rule);
-        }
         // Diagnose the innermost violation, but move past the outermost.
         let outside_branches = delay || self.holds_delay(e) || !self.plain(e);
         let outside = match *self.sites.iter().find(forbids(outside_branches, true)).unwrap_or(&site) {
             Site::Branch { body, .. } | Site::Choose(body) | Site::Right(body) => body,
         };
-        if let Some(fix) = self.lift(e, outside, kind, frame) {
-            d.message.push_str(". Move it to a `let` in the innermost block where it is allowed");
-            d.fixes.push(fix);
-        } else {
-            d = d.with_rule("moving this expression may lose a binding or its enclosing delay. Wrap the computation in a flow to stop it when skipped, or move it and the `let`s it reads before the conditional expression to keep it running (§11.5)");
+        let lift = self.stmt.map(|stmt| self.lift(stmt, e, outside, kind, frame)).transpose();
+        // SPEC-GAP(S-1648): a slow choice forbids the wrapper (E0815).
+        // So does a slow input. The delay is not walked on error, but
+        // a local's clock can already be known.
+        let slow_input = delay
+            && self.calls.get(&e).is_some_and(|&i| {
+                let first = self.cx.calls[i].delay_parts().0;
+                let Some(Target::Local(id)) = self.body.targets.get(&first) else { return false };
+                matches!(self.out.locals.get(id), Some(Clock::Tick(k)) if k.slower_than_body())
+            });
+        let slow_choice = self.sites.iter().any(|s| matches!(s, Site::Branch { sel, .. } if sel.slow()));
+        let rule = match (self.sites.iter().rev().find(forbids(false, false)), &lift) {
+            (None, _) if slow_choice || slow_input => None,
+            (None, Err(lift::Blocked::Bulk)) => Some(WRAP_BULK),
+            (None, _) => Some(WRAP_DELAY),
+            (Some(Site::Branch { .. }), _) => Some(TAKE_OUT),
+            _ => None,
+        };
+        if let Some(rule) = rule {
+            d = d.with_rule(rule);
+        }
+        match lift {
+            Ok(Some(fix)) => {
+                d.message.push_str(". Move it to a `let` in the innermost block where it is allowed");
+                d.fixes.push(fix);
+            }
+            Err(lift::Blocked::Binding) => d = d.with_rule(LOST_BINDING),
+            Err(lift::Blocked::Feedback) => d = d.with_rule(LOST_DELAY),
+            Err(lift::Blocked::Bulk) => d = d.with_rule(LOST_BULK),
+            Ok(None) => {}
         }
         self.report(d);
         false
