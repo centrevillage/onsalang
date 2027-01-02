@@ -567,7 +567,7 @@ pub(super) fn early_let(
 }
 
 /// The local `e` takes, or takes a field or an element of, and nothing more.
-fn taken_from(body: &Body, e: ExprId) -> Option<LocalId> {
+pub(super) fn taken_from(body: &Body, e: ExprId) -> Option<LocalId> {
     match &body.ast.expr(e).kind {
         ExprKind::Feedback(_) => None,
         _ if body.names(e) => match body.target(e) {

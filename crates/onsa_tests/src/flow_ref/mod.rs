@@ -114,6 +114,8 @@ mod inner_let_c_tests;
 #[cfg(test)]
 mod inner_let_feedback_tests;
 #[cfg(test)]
+mod inner_let_late_tests;
+#[cfg(test)]
 mod inner_let_part_tests;
 #[cfg(test)]
 mod inner_let_stage_tests;

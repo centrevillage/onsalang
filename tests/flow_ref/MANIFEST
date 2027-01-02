@@ -128,8 +128,10 @@ file flow_inner_let_held_values.tsv rows=95 tests=10 evaluated=10 unavailable=0 
 file flow_inner_let_hoisted.tsv rows=243 tests=27 evaluated=27 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_later_bb.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_later_c.tsv rows=38 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
+file flow_inner_let_param_alias.tsv rows=27 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_part_arms.tsv rows=83 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_part_inputs.tsv rows=131 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
+file flow_inner_let_part_late.tsv rows=120 tests=19 evaluated=19 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_part_replicas.tsv rows=86 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_part_run.tsv rows=41 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file flow_inner_let_values.tsv rows=75 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
@@ -339,4 +341,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=340 rows=14240 tests=2518 evaluated=2426 unavailable=3 skipped=89 waiting=0
+total files=342 rows=14387 tests=2543 evaluated=2451 unavailable=3 skipped=89 waiting=0

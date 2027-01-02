@@ -26,7 +26,7 @@ use super::scalar::Fault;
 use super::sema_view::{Body, Called, input_clock};
 use super::stage::{
     Way, after, arm_clocks, cond_clock_in, const_part, early_let, early_ok, has_state, holds_lets, kept, kids_in,
-    made_at, operands, reads_outer, saved_arg, seen_of_in, stage_in, unread_lets, with_index,
+    made_at, operands, reads_outer, saved_arg, seen_of_in, stage_in, taken_from, unread_lets, with_index,
 };
 
 /// A path: the last node of the steps on the way to an item, or none (nothing chooses it).
@@ -197,6 +197,7 @@ pub(super) fn stage_plan(
         event_args: Vec::new(),
         event_guard: None,
         closed: Vec::new(),
+        indexes: Vec::new(),
         unread: HashSet::new(),
         floor: Clock::Const,
         ways: Vec::new(),
@@ -206,6 +207,7 @@ pub(super) fn stage_plan(
         later: Vec::new(),
     };
     saves_with_lets(body, root, &mut reg.saves);
+    par_vars(body, root, &mut reg.indexes)?;
     unread_lets(body, root, &mut reg.unread);
     let known = reg.enter(known, root, top)?;
     if source {
@@ -234,6 +236,8 @@ struct Reg<'a> {
     event_guard: Option<Clock>,
     /// The names of the lets of blocks that the arguments of a part may not read at this stage (`block_let`).
     closed: Vec<LocalId>,
+    /// The indexes of the `par`s, and the names that only take them: their stage is the constant one, but they are no constant `let` (S-1644).
+    indexes: Vec<LocalId>,
     /// The lets of the arguments of parts that the values do not read (`stage::unread_lets`), and the guard of the calls around the argument that is walked, which they are under.
     unread: HashSet<ExprId>,
     floor: Clock,
@@ -572,7 +576,7 @@ impl Reg<'_> {
     }
 
     /// What the stage does at a let of a block: the parts of its right side, then its names for the later items of the stage. The arguments of a part may not read the names of a let whose side is chosen later than the stage (C1), nor, of a
-    /// computation of an event under a side of `param`, one that §11.5 lets the arguments alone make ("引数の一部としてだけ評価する"), which the evaluator has not.
+    /// computation of an event under a side of `param`, one that §11.5 lets the arguments alone make ("引数の一部としてだけ評価する"), which the evaluator has not. A let that only takes is not one of these (S-1641).
     fn block_let(
         &mut self,
         known: &Known,
@@ -600,10 +604,21 @@ impl Reg<'_> {
         }
         let taken = body.names(init) || field_of(&body, init).is_some();
         let of_an_event = matches!(stage, Clock::Event(_)) && !taken && !has_state(&body, init);
-        if guard > self.here || (of_an_event && guard == Clock::Param) {
+        // §11.3: a let that only takes a name apart is that taking written where its names are read (S-1641), so it is as closed as what it takes from. Of a constant one the spec has no say yet: it is closed as a computation (S-1644).
+        let from = taken_from(&body, init);
+        if from.is_some_and(|l| self.indexes.contains(&l)) {
+            self.indexes.extend(body.pat_locals(pat)?);
+        }
+        let varies = |l| self.indexes.contains(&l) || known.get(&l).is_some_and(|s| s.stage != Clock::Const);
+        let closed = match from {
+            Some(l) if self.closed.contains(&l) => true,
+            Some(l) if varies(l) => false,
+            _ => guard > self.here || (of_an_event && guard == Clock::Param),
+        };
+        if closed {
             self.closed.extend(body.pat_locals(pat)?);
         }
-        if guard <= self.here {
+        if guard <= self.here || !closed {
             out.push(Item::Bind { pat, init, path });
         }
         Ok(())
@@ -671,6 +686,14 @@ impl Reg<'_> {
 fn saves_with_lets(body: &Body, e: ExprId, out: &mut Vec<(ExprId, ExprId)>) {
     out.extend(saved_arg(body, e).filter(|x| holds_lets(body, *x)).map(|x| (x, e)));
     body.ast.work_exprs(e).into_iter().for_each(|x| saves_with_lets(body, x, out));
+}
+
+/// The indexes of the `par`s in `e`.
+fn par_vars(body: &Body, e: ExprId, out: &mut Vec<LocalId>) -> Result<(), Fault> {
+    if let ExprKind::Par { var, .. } = &body.ast.expr(e).kind {
+        out.push(body.par_var(var.span)?);
+    }
+    body.ast.work_exprs(e).into_iter().try_for_each(|x| par_vars(body, x, out))
 }
 
 /// Is `e` itself a block with lets?

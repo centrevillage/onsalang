@@ -9,13 +9,13 @@ use super::scalar::Fault;
 use super::sema_view::View;
 use super::value::{IntKind, Value};
 
-const LATER: Fault = Fault::Unavailable("a let of a block of a later unit");
+pub(super) const LATER: Fault = Fault::Unavailable("a let of a block of a later unit");
 
-fn line(src: &str, at: Span) -> usize {
+pub(super) fn line(src: &str, at: Span) -> usize {
     1 + src[..at.start as usize].matches('\n').count()
 }
 
-fn ints(v: &[Value]) -> Vec<i128> {
+pub(super) fn ints(v: &[Value]) -> Vec<i128> {
     v.iter()
         .map(|x| match x {
             Value::Int(_, n, _) => *n,
@@ -24,7 +24,7 @@ fn ints(v: &[Value]) -> Vec<i128> {
         .collect()
 }
 
-fn i32s(v: &[i32]) -> Vec<Value> {
+pub(super) fn i32s(v: &[i32]) -> Vec<Value> {
     v.iter().map(|x| Value::int(IntKind::I32, i128::from(*x))).collect()
 }
 
@@ -32,10 +32,10 @@ fn bools(v: &[u8]) -> Vec<Value> {
     v.iter().map(|x| Value::Bool(*x != 0)).collect()
 }
 
-type Ran = Result<Vec<i128>, (PanicAt, usize)>;
+pub(super) type Ran = Result<Vec<i128>, (PanicAt, usize)>;
 
 /// `top`, one `process` of all the frames after `init`, with the columns `cols` and the `param`s `params`.
-fn run(src: &str, params: &[(&'static str, i32)], cols: Vec<(&'static str, Vec<Value>)>) -> Ran {
+pub(super) fn run(src: &str, params: &[(&'static str, i32)], cols: Vec<(&'static str, Vec<Value>)>) -> Ran {
     let (text, params) = (src.to_string(), params.to_vec());
     with_checked(src, false, move |a| {
         let mut me = Instance::init(View::new(a), def_named(a, "top"), 8.0, &[], None).expect("init");
