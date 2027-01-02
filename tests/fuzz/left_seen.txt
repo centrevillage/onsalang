@@ -9,11 +9,13 @@ fix|E0002|remove the empty brackets|E0002	expected `…`, found `…`
 fix|E0002|remove the empty brackets|E0002	expected `…`, found newline
 fix|E0002|remove the empty brackets|E0002	expected a type, found `…`
 fix|E0002|remove the empty list|E0002	expected `…` or `…`, found `…`
+fix|E0002|remove the empty list|E0002	expected `…`, found `…`
 fix|E0002|remove the line break|E0001	`…` (U+#) cannot be written outside comments and strings: a name is written with
 fix|E0002|remove the line break|E0002	expected `…` or `…`, found `…`
 fix|E0002|remove the line break|E0002	expected `…` or `…`, found identifier
 fix|E0002|remove the line break|E0002	expected an expression, found `…`
 fix|E0002|remove the line break|E0002	expected newline or `…`, found identifier
+fix|E0002|remove the line break|E0002	expected newline or `…`, found integer literal
 fix|E0002|remove the line break|E0002	expected variant name, found `…`
 fix|E0002|remove the line break|E0002	ranges cannot be patterns, and these alternatives do not merge into one guard
 fix|E0002|remove the line break|E0002	this `…` is never closed
@@ -125,6 +127,7 @@ fix|E0020|remove the `…`|E0020	a callee that is no path of names is called wit
 fix|E0020|remove the leading zero|E0002	a string with an interpolation cannot be a pattern; compare in a guard
 fix|E0020|remove the line break|E0002	this `…` is never closed
 fix|E0020|remove the spaces|E0002	expected `…` or `…`, found `…`
+fix|E0020|remove the spaces|E0002	this `…` is never closed
 fix|E0020|remove the space|E0002	a `…` at the start of an expression in a header starts the body
 fix|E0020|remove the space|E0002	empty brackets are not written here
 fix|E0020|remove the space|E0002	expected `…` or `…`, found `…`
@@ -137,6 +140,7 @@ fix|E0020|take the `…` out|E0002	expected a pattern, found `…`
 fix|E0020|take the `…` out|E0011	`…` and `…` are not chained; parenthesize the inner one (§#.#)
 fix|E0020|write `…` before the name|E0002	expected a type, found float literal
 fix|E0020|write `…` before the name|E0002	expected a type, found integer literal
+fix|E0020|write `…` with no rate|E0307	`…` is not the name of a type declaration
 fix|E0020|write `…`|E0002	expected `…` (parameter types are always written, P#), found `…`
 fix|E0020|write `…`|E0002	expected `…`, found `…`
 fix|E0020|write a doc comment `…`|E0004	this doc comment documents no declaration; `…` goes right before an item, a memb
@@ -147,6 +151,7 @@ fix|E0020|write a line comment|E0020	a postfix `…` is written right after its 
 fix|E0020|write each `…` as `…`|E0002	expected a declaration, found `…`
 fix|E0020|write it against its operand|E0002	expected a declaration, found identifier
 fix|E0020|write it against its operand|E0002	expected an expression, found `…`
+fix|E0020|write it against its operand|E0002	expected an operand right after the prefix operator, found `…`
 fix|E0020|write it against its operand|E0011	`…` and `…` are written in parentheses when they are an operand (§#.#)
 fix|E0020|write it against its operand|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|write it against its operand|E0020	a member `…` is written without spaces around it
@@ -183,20 +188,25 @@ fix|E0806|call the item without `…`|E0302	cannot find `…`
 fix|E0806|call the item without `…`|E0806	a flow body cannot contain an anonymous function; flows call named `…` functions
 fix|E0806|call the item without `…`|E0806	a flow body cannot contain function values; `…` calls one (§#.#, §#.#)
 fix|E0806|call the item without `…`|E0806	a flow body cannot contain function values; call the function directly (§#.#)
+fix|E0806|compute it on every sample in a new `…` before this statement|E0200	this version does not support `…` in a nested block of a flow (§#.#)
 fix|E0806|compute it on every sample in a new `…` before this statement|E0200	this version does not support the rates of the modifiers `…` and `…` of an insta
+fix|E0806|compute it on every sample in a new `…` before this statement|E0200	this version does not support this use of a nested flow `…` (§#.#, §#.#, §#.#)
 fix|E0806|remove `…`|E0302	cannot find `…`
 fix|E0806|remove `…`|E0806	a flow body cannot contain a call with `…`, which calls an `…` method (§#.#, §#.
 fix|E0806|write `…` in place of `…`|E0806	a flow body cannot contain a call with `…` (§#.#): `…` is a flow; calling it cre
 fix|E0811|add `…`|E0200	this version does not support a flow instance, a delay or a `…` where it is eval
 fix|E0811|add `…`|E0302	cannot find `…`
 fix|E0811|add `…`|E0801	`…` is defined below; names are defined from the top, and a later `…` is read as
+fix|E0811|add `…`|E0801	`…` is used before its definition. Only the first argument of a delay can read `
 fix|E0811|add `…`|E0808	`…` / `…` replicates `…` instances; the bounds `…` give none (§#.#)
 fix|E0811|add `…`|E0811	a flow instance, a delay or a `…` cannot be in a branch of `…` / `…`, evaluated
 fix|E0811|compute it on every sample in a new `…` before this statement|E0200	this version does not support the rates of the modifiers `…` and `…` of an insta
+fix|E0811|compute it on every sample in a new `…` before this statement|E0811	a flow instance, a delay or a `…` that holds state cannot be in a branch of `…`
 fix|E0811|compute it on every sample in a new `…` before this statement|E0815	this argument is at the clock `…` but the input `…` of `…` is at `…`; a value is
 fix|E0811|write `…`, which evaluates every branch|E0200	this version does not support `…`, which evaluates every branch
 fix|E0811|write `…`, which evaluates every branch|E0200	this version does not support the rates of the modifiers `…` and `…` of an insta
 fix|E0811|write `…`, which evaluates every branch|E0811	a flow instance, a delay or a `…` cannot be in a branch of `…` / `…`, evaluated
+fix|E0811|write `…`, which evaluates every branch|E0811	a flow instance, a delay or a `…` that holds state cannot be in a branch of `…`
 fix|E0811|write `…`, which evaluates every branch|E0815	this argument is at the clock `…` but the input `…` of `…` is at `…`; a value is
 fix|E0812|remove `…`|E0302	cannot find `…`
 fix|E0812|remove `…`|E0808	`…` / `…` replicates `…` instances; the bounds `…` give none (§#.#)
