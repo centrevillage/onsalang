@@ -359,6 +359,29 @@ pub(super) fn mark_all(
     inputs: &Inputs,
     missing: Option<&Missing>,
 ) -> Marked {
+    let walk = |readers| mark_pass((a, id), (ast, text), info, inputs, missing, readers);
+    let mut m = walk(info.uses.part_bindings(ast, info, None));
+    // Only a failed placement needs a second walk. The first has found
+    // the actual argument stages and ordinary event reads for all chains.
+    if m.out.blocked.values().any(|r| *r == Reason::OutOfScope) {
+        let readers = info.uses.part_bindings(ast, info, Some((&m.part_args, &m.out)));
+        if readers != m.part_bindings {
+            m = walk(readers);
+        }
+    }
+    m.check_conditional();
+    m.out.konsts.sort_by_key(|k| ast.expr(k.expr).span.start);
+    m.out
+}
+
+fn mark_pass<'a>(
+    (a, id): (&'a Analysis, DefId),
+    (ast, text): (&'a Ast, &'a str),
+    info: &'a FlowInfo,
+    inputs: &'a Inputs,
+    missing: Option<&'a Missing>,
+    part_bindings: Vec<Option<ClockStage>>,
+) -> Marker<'a> {
     let body = &info.body;
     let Inputs { nodes, sample_rate, sample_tick } = inputs;
     let choose = Choose { a, ast, body, clocks: &info.clocks, nodes, sample_rate, sample_tick };
@@ -404,7 +427,7 @@ pub(super) fn mark_all(
         arm_of: HashMap::default(),
         branch_arg: false,
         args: Vec::new(),
-        part_bindings: info.uses.part_bindings(ast, info),
+        part_bindings,
         part_args: HashMap::default(),
         arg: UseId::Position,
         saving: None,
@@ -447,9 +470,7 @@ pub(super) fn mark_all(
         m.consumer = info.output_index();
         m.mark(e, info.out_stage.expect("output of the walk"), Cond::None);
     }
-    m.check_conditional();
-    m.out.konsts.sort_by_key(|k| ast.expr(k.expr).span.start);
-    m.out
+    m
 }
 
 /// The locals of the `let`s the initializer of each `let` reads (by its
@@ -641,11 +662,14 @@ impl Marker<'_> {
             && let Some(s) = read_stage(l.stage)
         {
             // SPEC-GAP(S-1641): only extend extraction aliases to init/param
-            // when an argument drops a choice enclosing this statement.
+            // for a dropped choice or a read before the statement runs.
             let cut = binding.and_then(|k| self.part_bindings[k]).is_some_and(|stage| {
                 s <= ClockStage::Param
-                    && stage <= ClockStage::Param
-                    && Guards::of(&self.out.decided, self.ast, &self.path).reach(stage) < self.path.len()
+                    && match stage {
+                        ClockStage::Event(_) => stage < at && g.tickless(s).is_none(),
+                        ClockStage::Tick(_) => false,
+                        _ => Guards::of(&self.out.decided, self.ast, &self.path).reach(stage) < self.path.len(),
+                    }
             });
             if constant.is_some() {
                 // Keep the replica indices of the binding for constant expressions.
@@ -977,7 +1001,7 @@ impl Marker<'_> {
         let Some(names) = self.choose.a.names.get(&self.def) else { return false };
         let Some(mut path) = crate::modes::fields_of(self.ast, names, l.init) else { return false };
         let Target::Local(v) = self.body.targets[&x] else { return false };
-        let root = if let Some((root, prefix)) = self.out.aliases.get(&v) {
+        let mut root = if let Some((root, prefix)) = self.out.aliases.get(&v) {
             path.splice(..0, prefix.iter().cloned());
             *root
         } else {
@@ -986,9 +1010,19 @@ impl Marker<'_> {
         // SPEC-GAP(S-1644): C1 still covers constants evaluated where written.
         // Only extracting a par index (also clocked as constant) has no evaluation.
         if l.stage == Clock::Const {
-            let Target::Local(id) = self.body.targets[&root] else { return false };
-            if names.bindings[id.0 as usize].kind != crate::names::body::BindingKind::ParVar {
-                return false;
+            let mut before = l.span.start;
+            loop {
+                let Some(&Target::Local(id)) = self.body.targets.get(&root) else { return false };
+                if names.bindings[id.0 as usize].kind == crate::names::body::BindingKind::ParVar {
+                    break;
+                }
+                let Some(&k) = self.info.let_of_local().get(&id) else { return false };
+                let prev = self.info.let_at(k);
+                if prev.span.start >= before || prev.name.is_none() {
+                    return false;
+                }
+                before = prev.span.start;
+                root = prev.init;
             }
         }
         // A retained outer guard can move the root beyond its clock.
@@ -1015,11 +1049,6 @@ impl Marker<'_> {
         position(&self.out.positions, self.info.let_at(k).init)
     }
 
-    fn cut_argument(&self, p: &Position) -> bool {
-        let UseId::Part(x) = self.arg else { return false };
-        self.part_args.get(&x).is_some_and(|&a| a.at <= ClockStage::Param && p.cut(a))
-    }
-
     // Compare each edge once at the actual read, after mark_arg has
     // restricted the guard path. No walk back through chains of aliases.
     fn local_read(&mut self, e: ExprId, id: LocalId, at: ClockStage) {
@@ -1032,7 +1061,7 @@ impl Marker<'_> {
         let outside = |p: &Position| p.root != self.consumer || !self.pars.starts_with(&p.pars);
         let unavailable = |p: &Position| outside(p) || p.at > at || !self.path.starts_with(&p.path);
         let blocked = if !outside(scope)
-            && self.cut_argument(scope)
+            && matches!(self.info.let_at(k).stage, Clock::Const | Clock::Init | Clock::Param)
             && let Some(&(root, _)) = self.out.aliases.get(&id)
             && let Target::Local(v) = self.body.targets[&root]
         {

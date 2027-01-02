@@ -969,6 +969,7 @@ fn inner_let_reasons() {
         ("cut", OutOfScope),
         ("cut_alias", OutOfScope),
         ("cut_index", OutOfScope),
+        ("cut_name", OutOfScope),
         ("cut_product", OutOfScope),
         ("constant", OutOfScope),
         ("cut_division", OutOfScope),

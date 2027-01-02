@@ -141,14 +141,16 @@ impl Uses {
 
     /// §11.5. Before cutting the guards of an argument, find the
     /// statements its value reads, including through other statements.
-    /// Keep the earliest init/param reader. SAMPLE stands for a part
-    /// that cannot cut this binding's path, including a surrounding argument.
-    pub(super) fn part_bindings(&self, ast: &Ast, info: &FlowInfo) -> Vec<Option<ClockStage>> {
+    /// After marking, include actual reads in event expressions too.
+    pub(super) fn part_bindings(
+        &self,
+        ast: &Ast,
+        info: &FlowInfo,
+        marked: Option<(&HashMap<ExprId, Argument>, &reads::Marked)>,
+    ) -> Vec<Option<ClockStage>> {
         let mut part = vec![None; self.readers.len()];
         if !self.is_empty() {
             let lets = info.all_lets();
-            let stages: HashMap<_, _> =
-                info.nodes.iter().flat_map(|n| &n.args).filter_map(|r| r.read_stage().map(|s| (r.expr, s))).collect();
             for k in value_order(lets.iter().map(|l| l.parent)).into_iter().rev() {
                 part[k] = self.readers[k]
                     .iter()
@@ -158,9 +160,12 @@ impl Uses {
                         Root::Use(UseId::Part(x)) => Some(if ast.expr(x).span.contains(lets[k].span.start) {
                             ClockStage::SAMPLE
                         } else {
-                            stages.get(&x).copied().unwrap_or(ClockStage::SAMPLE)
+                            marked.and_then(|(args, _)| args.get(&x)).map_or(ClockStage::SAMPLE, |a| a.at)
                         }),
-                        Root::Use(UseId::Position) => None,
+                        Root::Use(UseId::Position) => marked.and_then(|(_, m)| {
+                            let Target::Local(v) = info.body.targets[e] else { return None };
+                            m.read_at.get(&v)?.iter().copied().find(|s| matches!(s, ClockStage::Event(_)))
+                        }),
                     })
                     .min();
             }

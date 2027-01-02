@@ -74,6 +74,51 @@ pub flow retained_root(x: I32 at sample, p: I32 at param, k: I32 at init) -> I32
                         scale~(x, v + p) } else { x } } else { x }
 }
 
+pub flow event_only(x: I32 at sample, m: I32 at event, p: I32 at param) -> I32 at sample {
+  if m > 3 { let v = p
+             ev~(x, m + v) } else { x }
+}
+
+pub flow event_and_param(x: I32 at sample, m: I32 at event, p: I32 at param) -> I32 at sample {
+  if m > 3 { let v = p
+             scale~(x, v) + ev~(x, m + v) } else { x }
+}
+
+pub flow sample_and_param(x: I32 at sample, p: I32 at param) -> I32 at sample {
+  if x > 3 { let v = p
+             scale~(x, v) + acc~(x + v) } else { x }
+}
+
+pub flow reset_only(x: I32 at sample, m: I32 at event, p: I32 at param) -> I32 at sample {
+  if m > 3 { let v = p
+             acc~(x).reset_if~(m > v) } else { x }
+}
+
+pub flow reset_and_param(x: I32 at sample, m: I32 at event, p: I32 at param) -> I32 at sample {
+  if m > 3 { let v = p
+             scale~(x, v).reset_if~(m > v) } else { x }
+}
+
+pub flow event_value(x: I32 at sample, m: I32 at event, p: I32 at param) -> I32 at sample {
+  if m > 3 { let v = p
+             (m + v) at sample } else { x }
+}
+
+flow scaled(x: U32 at sample, c: U32 at param) -> U32 at sample { x *% c }
+
+pub flow index_chain(x: U32 at sample) -> [U32; 2] at sample {
+  par i in 3 ..< 5 {
+    let j = i
+    if x > 3 { let h = j
+               scaled~(x, h) } else { x }
+  }
+}
+
+pub flow cut_name(x: I32 at sample) -> I32 at sample {
+  if x > 0 { let t = N
+             scale~(x, t) } else { x }
+}
+
 pub flow cut_product(x: I32 at sample) -> I32 at sample {
   if x > 0 { let t = 2 * 3
              scale~(x, t) } else { x }
