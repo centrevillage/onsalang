@@ -87,11 +87,31 @@ pub(super) struct Replicas {
 }
 
 impl FlowLowerCx<'_> {
+    /// A kept aggregate read again in its own stage would outlive the
+    /// store to its field, preventing local storage reuse (§12.4, R-709).
+    /// Make it there from the start. The initializer is already lowered,
+    /// so the override applies only to subsequent reads in this scope.
+    pub(super) fn let_field(&mut self, lw: &mut Lowerer, l: onsa_sema::LocalId, v: &Expr) -> R<Option<Expr>> {
+        let stage = self.now.stage;
+        if !matches!(stage, ClockStage::Init | ClockStage::Param)
+            || !lw.m.tys.is_aggregate(v.ty)
+            || !self.info.read_at.get(&l).is_some_and(|reads| reads.contains(&stage))
+            || self.info.kept_field(l) != Some(FieldOf::Let(l))
+            || !lw.m.copy(v.ty)
+        {
+            return Ok(None);
+        }
+        let state = &self.now.scopes.last().expect("flow state").state;
+        let dst = sfield(lw, self.info, state, FieldOf::Let(l), v.span)?;
+        self.now.local_override.insert(l.0, dst.clone());
+        Ok(Some(dst))
+    }
+
     pub(crate) fn store_let(&self, lw: &Lowerer, cx: &FnCx, l: &FlowLet, mark_at: Span, out: &mut Vec<Stmt>) -> R<()> {
         let state = &self.now.scopes[0].state;
         let span = l.span;
         for &v in &l.locals {
-            let x = local_expr(cx, LocalId(v.0), span);
+            let made = self.now.local_override.get(&v.0);
             if !lw.probes.is_empty()
                 && let TyKind::Struct(id) = lw.m.tys.kind(state.ty)
                 && let Some(&(value, mark)) = lw.probes.get(id).and_then(|p| p.fields.get(&v))
@@ -106,13 +126,15 @@ impl FlowLowerCx<'_> {
                 }
                 let probe = match lw.clock_locals.get(&(cx.def, v.0)) {
                     Some(c) => super::constants::local(lw, cx, c.clone())?,
-                    None => x.clone(),
+                    None => made.cloned().unwrap_or_else(|| local_expr(cx, LocalId(v.0), span)),
                 };
                 assign(out, &dst, probe)?;
                 assign(out, &marked, lit(Types::BOOL, mark_at, Lit::Bool(true)))?;
             }
-            let scope = self.now.scopes.last().expect("flow state");
-            store_field(lw, self.info, &scope.state, v, span, x, out)?;
+            if made.is_none() {
+                let scope = self.now.scopes.last().expect("flow state");
+                store_field(lw, self.info, &scope.state, v, span, local_expr(cx, LocalId(v.0), span), out)?;
+            }
         }
         Ok(())
     }

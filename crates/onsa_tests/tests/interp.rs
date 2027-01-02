@@ -12,6 +12,8 @@ mod arg_tail_grid;
 mod constant_model;
 #[path = "interp/fn_values.rs"]
 mod fn_values;
+#[path = "interp/r709.rs"]
+mod r709;
 
 /// A one-module package `t` (no manifest, spec §15.1), as the CLI loads one.
 fn load(src: &str) -> (onsa_driver::Loaded, onsa_driver::Analyzed) {

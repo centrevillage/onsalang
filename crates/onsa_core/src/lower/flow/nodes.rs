@@ -96,26 +96,35 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
     Ok(Some(Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(result)) }))))
 }
 
-/// The value `v` of `init` a `let` of `pat` binds, of a `par` lowered here
-/// (`{ …; let t = build …; t }`, [`lower_flow_expr`]): of a binding `l`,
-/// its `Build` made in `l` (§12.7, R-565), which later references read, not
-/// in `t` copied to `l`. No other place stands for `l` there: a `let` of
-/// the flow is lowered at its own stage, which reads it from no field
-/// (`FlowInfo::from_state`). The `par` may be in parentheses (§3.1).
-pub(crate) fn made_in(cx: &mut FnCx, (pat, init): (onsa_syntax::ast::PatId, ExprId), v: &mut Expr) {
+/// The field to build a single binding in, if any. A `par` lowered here
+/// must memoise the same place (field or local) as the binding.
+pub(crate) fn made_in(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    (pat, init): (onsa_syntax::ast::PatId, ExprId),
+    v: &mut Expr,
+) -> R<Option<Expr>> {
     let bind = matches!(cx.ast.pat(pat).kind, onsa_syntax::ast::PatKind::Bind(_));
-    let (Some(f), Some(&l), true) = (cx.flow.as_mut(), cx.info.pat_locals.get(&pat), bind) else { return };
+    let (Some(f), Some(&l), true) = (cx.flow.as_mut(), cx.info.pat_locals.get(&pat), bind) else { return Ok(None) };
+    let dst = f.let_field(lw, l, v)?;
+    build_in(&mut f.now, init, v, LocalId(l.0), dst.as_ref());
+    Ok(dst)
+}
+
+/// `{ …; let t = build …; t }` ([`lower_flow_expr`]): make the `Build`
+/// in the binding without a copy (§12.7, R-565).
+fn build_in(now: &mut StageCx, init: ExprId, v: &mut Expr, l: LocalId, dst: Option<&Expr>) {
     let ExprKind::Block(b) = &mut v.kind else { return };
     let (Some(Expr { kind: ExprKind::Local(t), span, ty }), Some(Stmt { kind: StmtKind::Let(u, x), .. })) =
         (b.value.as_deref(), b.stmts.last())
     else {
         return;
     };
-    let memo = f.now.expr_override.get(&init).is_some_and(|m| matches!(m.kind, ExprKind::Local(m) if m == *t));
+    let memo = now.expr_override.get(&init).is_some_and(|m| matches!(m.kind, ExprKind::Local(m) if m == *t));
     if !memo || u != t || !matches!(x.kind, ExprKind::Build { .. }) {
         return;
     }
-    f.now.expr_override.insert(init, Expr::new(*ty, *span, ExprKind::Local(LocalId(l.0))));
+    now.expr_override.insert(init, dst.cloned().unwrap_or_else(|| Expr::new(*ty, *span, ExprKind::Local(l))));
     if let Some(Stmt { kind: StmtKind::Let(_, x), .. }) = b.stmts.pop() {
         b.value = Some(Box::new(x));
     }
@@ -307,9 +316,19 @@ fn keep(cx: &mut FnCx, out: &mut Vec<Stmt>, (name, owner): (&str, Owner), v: Exp
 /// the choice is made once where it is written): a local of the head of the
 /// function, of each replica of the `par`s around `c`.
 pub(super) fn chosen_once(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, c: ExprId, v: Expr) -> R<Expr> {
-    let info = cx.flow.as_ref().expect("flow context").info;
-    let pars = info.around(info.par_around(cx.ast, c));
-    let v = headed(cx, out, ("__chosen", &pars), v, &mut lw.m.tys)?;
+    let f = cx.flow.as_ref().expect("flow context");
+    // A let built in its own field by let_field already lasts through
+    // the end of this stage, including in each replica (R-709).
+    let v = if let Some(&onsa_sema::body::Target::Local(l)) = cx.info.targets.get(&c)
+        && f.info.own_stage(l) == Some(f.now.stage)
+        && f.info.kept_field(l) == Some(FieldOf::Let(l))
+        && f.now.local_override.contains_key(&l.0)
+    {
+        v
+    } else {
+        let pars = f.info.around(f.info.par_around(cx.ast, c));
+        headed(cx, out, ("__chosen", &pars), v, &mut lw.m.tys)?
+    };
     cx.flow.as_mut().expect("flow context").now.expr_override.insert(c, v.clone());
     Ok(v)
 }
@@ -321,7 +340,8 @@ pub(crate) fn save_inner(lw: &mut Lowerer, cx: &mut FnCx, l: &onsa_sema::flow::F
     let (info, stage) = (f.info, f.now.stage);
     for &id in &l.locals {
         if let Some(pars) = info.saved_pars(id, stage) {
-            let x = local_expr(cx, LocalId(id.0), l.span);
+            let now = &cx.flow.as_ref().unwrap().now;
+            let x = now.local_override.get(&id.0).cloned().unwrap_or_else(|| local_expr(cx, LocalId(id.0), l.span));
             let v = headed(cx, out, ("let", pars), x, &mut lw.m.tys)?;
             cx.flow.as_mut().unwrap().now.saved.insert(id.0, v);
         }

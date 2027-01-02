@@ -494,7 +494,9 @@ pub(super) fn bind_let(
     (mut v, how): (Expr, Option<Outcome>),
     out: &mut Vec<Stmt>,
 ) -> R<()> {
-    flow::made_in(cx, (pat, init), &mut v);
+    if let Some(dst) = flow::made_in(lw, cx, (pat, init), &mut v)? {
+        return super::build::assign(out, &dst, v);
+    }
     bind_irrefutable(lw, cx, pat, (v, how), out)
 }
 
